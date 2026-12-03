@@ -30,8 +30,9 @@ jobs:
           git -C upstream checkout --detach FETCH_HEAD
           test "$(git -C upstream rev-parse HEAD)" = "$UPSTREAM_COMMIT"
           python3 ghostlane-ui/apply_theme.py upstream
+          git -C upstream add -N -- 'androidApp/src/main/res/drawable/vpnflow_launcher_bg.xml' 'androidApp/src/main/res/drawable/vpnflow_launcher_fg.xml' 'androidApp/src/main/res/drawable/vpnflow_launcher.xml' 'androidApp/src/main/res/drawable-v26/vpnflow_launcher.xml'
           git -C upstream diff --name-only | tee theme-files.txt
-          printf '%s\n' 'androidApp/src/main/AndroidManifest.xml' 'sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/theme/Theme.android.kt' 'sharedUI/src/commonMain/composeResources/values-ru/strings.xml' 'sharedUI/src/commonMain/composeResources/values/strings.xml' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/kit/Pk.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/kit/PkChrome.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/kit/PkBoard.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenContent.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/components/LocationSelection.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/Color.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/PkPalette.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/Type.kt' 'sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/components/kit/PkVersionLineTest.kt' | sort > expected-ui-files.txt
+          printf '%s\n' 'androidApp/src/main/AndroidManifest.xml' 'androidApp/src/main/res/drawable/vpnflow_launcher_bg.xml' 'androidApp/src/main/res/drawable/vpnflow_launcher_fg.xml' 'androidApp/src/main/res/drawable/vpnflow_launcher.xml' 'androidApp/src/main/res/drawable-v26/vpnflow_launcher.xml' 'sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/theme/Theme.android.kt' 'sharedUI/src/commonMain/composeResources/values-ru/strings.xml' 'sharedUI/src/commonMain/composeResources/values/strings.xml' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/kit/Pk.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/kit/PkChrome.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/kit/PkBoard.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenContent.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/components/LocationSelection.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/Color.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/PkPalette.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/Type.kt' 'sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/components/kit/PkVersionLineTest.kt' | sort > expected-ui-files.txt
           sort theme-files.txt | diff -u expected-ui-files.txt -
           git -C upstream diff --check
           python3 ghostlane-ui/apply_theme.py upstream
@@ -88,6 +89,9 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs VPNFlow-theme-arm64.apk | tee signature.txt
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging VPNFlow-theme-arm64.apk > badging.txt
           grep -F "package: name='org.proofkit.app.vpnflowtheme'" badging.txt
+          grep -F "application-label:'VPN Flow'" badging.txt
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump resources VPNFlow-theme-arm64.apk > resources.txt
+          grep -F "drawable/vpnflow_launcher" resources.txt
           unzip -Z1 VPNFlow-theme-arm64.apk > entries.txt
           grep -Fx 'lib/arm64-v8a/libghostlane_core.so' entries.txt
           sha256sum VPNFlow-theme-arm64.apk > SHA256SUMS.txt
