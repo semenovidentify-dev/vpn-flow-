@@ -33,7 +33,7 @@ public final class MainActivity extends Activity {
     private AlertDialog pairing, recovery;
     private TextView pairingStatus;
     private android.widget.Button pairingButton;
-    private EditText pairingAddress,pairingCode;
+    private EditText pairingAddress;
     private boolean connecting=false;
     private String loadingOrigin="", loadingKey="";
     private int loadingAttempt=-1;
@@ -176,7 +176,7 @@ public final class MainActivity extends Activity {
     private void pairingBusy(boolean busy,String message){
         if(pairing==null||!pairing.isShowing())return;
         pairingButton.setEnabled(!busy);pairingButton.setAlpha(busy?.65f:1f);
-        pairingAddress.setEnabled(!busy);pairingCode.setEnabled(!busy);
+        pairingAddress.setEnabled(!busy);
         pairingStatus.setText(message);pairingStatus.setTextColor(busy?0xffc9c0c5:0xffff9b88);
     }
     private void showPairing(boolean required){
@@ -187,15 +187,12 @@ public final class MainActivity extends Activity {
         content.setBackground(glass(0xff34282d,0xff19171e,0x30ffffff,28));
         TextView brand=label("MusicFlow",13,0xffff8874,true);add(content,brand,0);
         add(content,label("Подключение",26,0xfff7f4f5,true),12);
-        TextView caption=label("Вставь полную ссылку из MusicFlow на Mac. Достаточно сделать это один раз.",15,0xffc1b8bf,false);
+        TextView caption=label("Скопируй ссылку на пульт из MusicFlow на Mac и вставь сюда. Подключение сохранится автоматически.",15,0xffc1b8bf,false);
         caption.setLineSpacing(dp(3),1f);add(content,caption,10);
-        add(content,label("Ссылка или IP Mac",13,0xffc1b8bf,false),20);
-        pairingAddress=field("http://…",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
-        pairingAddress.setText(origin);add(content,pairingAddress,8);
-        add(content,label("Код (если вводишь IP отдельно)",13,0xffc1b8bf,false),12);
-        pairingCode=field("32 символа",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        if(!required&&Endpoint.validKey(key))pairingCode.setHint("Код (необязательно)");
-        add(content,pairingCode,10);
+        add(content,label("Ссылка на пульт",13,0xffc1b8bf,false),20);
+        pairingAddress=field("http://…",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        pairingAddress.setContentDescription("Ссылка на пульт");
+        add(content,pairingAddress,8);
         pairingStatus=label("",13,0xffff9b88,false);pairingStatus.setMinHeight(dp(22));add(content,pairingStatus,12);
         pairingButton=action("Подключить",true);add(content,pairingButton,8);
         android.widget.Button cancel=action(required?"Закрыть":"Отмена",false);add(content,cancel,8);
@@ -206,12 +203,12 @@ public final class MainActivity extends Activity {
         pairingButton.setOnClickListener(v->{
             if(connecting)return;
             try{
-                Endpoint.Pairing input=Endpoint.parse(pairingAddress.getText().toString(),pairingCode.getText().toString(),origin,key);
+                Endpoint.Pairing input=Endpoint.parseLink(pairingAddress.getText().toString());
                 origin=input.origin;key=input.key;
                 ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(pairingAddress.getWindowToken(),0);
                 connect();
             }catch(IllegalArgumentException e){pairingBusy(false,e.getMessage());}
-            catch(Exception e){pairingBusy(false,"Проверь адрес и код");}
+            catch(Exception e){pairingBusy(false,"Проверь ссылку на пульт");}
         });
         pairing.show();
         android.view.Window w=pairing.getWindow();
