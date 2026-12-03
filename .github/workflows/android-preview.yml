@@ -1,7 +1,7 @@
 name: VPNFlow Android interface preview
 on:
   push:
-    branches: [main]
+    branches: [main, 'audit/lazy-settings']
     paths:
       - 'ghostlane-ui/**'
       - '.github/workflows/android-preview.yml'
@@ -9,7 +9,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: vpnflow-theme-preview
+  group: vpnflow-theme-preview-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build:
