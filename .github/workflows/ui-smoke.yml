@@ -30,7 +30,7 @@ jobs:
           git init upstream
           git -C upstream fetch --depth 1 https://github.com/ghostlane-project/ghostlane.git 9bde5e4c023a96cabc04d43f3a111f9c5d7b433c
           git -C upstream checkout --detach FETCH_HEAD
-          python3 ghostlane-ui/apply_theme.py upstream
+          python3 ghostlane-ui/apply_polish.py upstream
           cd upstream
           cp sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/theme/Theme.android.kt sharedUI/src/jvmMain/kotlin/org/olcbox/app/ui/theme/Theme.jvm.kt
           python3 - <<'PY'
@@ -75,7 +75,7 @@ jobs:
                   }
               }
 
-              @Test fun addServer() = primary(BoardFixture.Scene(connected = false, empty = true), "Add server")
+              @Test fun addServer() = primary(BoardFixture.Scene(connected = false, empty = true), "Paste from clipboard")
               @Test fun connect() = primary(BoardFixture.Scene(connected = false, seats = false), "Connect")
               @Test fun cancel() = primary(BoardFixture.Scene(connected = false, connecting = true), "Cancel")
               @Test fun disconnect() = primary(BoardFixture.Scene(connected = true), "Disconnect")

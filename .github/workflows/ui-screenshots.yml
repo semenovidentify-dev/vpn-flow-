@@ -30,7 +30,7 @@ jobs:
           git init upstream
           git -C upstream fetch --depth 1 https://github.com/ghostlane-project/ghostlane.git 9bde5e4c023a96cabc04d43f3a111f9c5d7b433c
           git -C upstream checkout --detach FETCH_HEAD
-          python3 ghostlane-ui/apply_theme.py upstream
+          python3 ghostlane-ui/apply_polish.py upstream
           cd upstream
           cp sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/theme/Theme.android.kt sharedUI/src/jvmMain/kotlin/org/olcbox/app/ui/theme/Theme.jvm.kt
           cat > sharedUI/src/jvmTest/kotlin/org/olcbox/app/ui/render/VpnFlowPreviewRenderTest.kt <<'EOF'

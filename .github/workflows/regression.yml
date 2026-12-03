@@ -30,7 +30,7 @@ jobs:
           git init upstream
           git -C upstream fetch --depth 1 https://github.com/ghostlane-project/ghostlane.git 9bde5e4c023a96cabc04d43f3a111f9c5d7b433c
           git -C upstream checkout --detach FETCH_HEAD
-          python3 ghostlane-ui/apply_theme.py upstream
+          python3 ghostlane-ui/apply_polish.py upstream
           cd upstream
           # Keep desktop theme for the original regression suite.
           sdkmanager "platforms;android-36" "platforms;android-37.0" "build-tools;36.0.0" "ndk;28.2.13676358"
