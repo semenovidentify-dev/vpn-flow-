@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/ui-screenshots.yml'
+      - 'ghostlane-ui/**'
   workflow_dispatch:
 permissions:
   contents: read
