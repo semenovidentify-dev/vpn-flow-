@@ -49,10 +49,11 @@ def tap(n):
 def screenshot(name):
     folder=Path("musicflow-screenshots"); folder.mkdir(exist_ok=True)
     (folder/(name+".png")).write_bytes(subprocess.check_output(["adb","exec-out","screencap","-p"],timeout=20))
-def enter(value,index=0):
+def enter(value):
     wait_node(lambda n:n.get("class")=="android.widget.EditText")
     fields=[n for n in dump().iter("node") if n.get("class")=="android.widget.EditText"]
-    tap(fields[index]); shell("input","text",value)
+    assert len(fields)==1, "Expected exactly one pairing field"
+    tap(fields[0]); shell("input","text",value)
     # Hide only if the IME is visible; otherwise Back could dismiss pairing.
     if "mInputShown=true" in shell("dumpsys","input_method"):shell("input","keyevent","4")
 def launch(clear=False):
@@ -106,12 +107,11 @@ try:
     launch(True)
     before=len(requests)
     enter("http://10.0.2.2:8765/")
-    enter(KEY,1)
     tap(wait_node(lambda n:n.get("text","").lower()=="подключить"))
-    wait_node(lambda n:"MusicFlow test connected" in n.get("text",""))
-    wait_requests(before)
-    wait_saved()
-    print("Separate address and code: passed")
+    wait_node(lambda n:"Ссылка неполная" in n.get("text",""))
+    assert len(requests)==before, "Incomplete link must not trigger a network request"
+    screenshot("05-incomplete-link")
+    print("Incomplete link: clear validation error, no network request")
 except Exception:
     screenshot("99-failure")
     raise
