@@ -64,7 +64,7 @@ PATCHES = {
   "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreen.kt": [
     [
       "    HomeScreenContent(\n        chrome = HomeChrome(",
-      "    fun pasteServerFromClipboard() {\n        onImportFromClipboardRequested(\n            { scope.launch { snackbarHostState.showSnackbar(getString(Res.string.imported_from_clipboard)) } },\n            { message -> scope.launch { snackbarHostState.showSnackbar(message) } }\n        )\n    }\n    HomeScreenContent(\n        chrome = HomeChrome("
+      "    var clipboardImportInProgress by remember { mutableStateOf(false) }\n    fun pasteServerFromClipboard() {\n        if (clipboardImportInProgress) return\n        clipboardImportInProgress = true\n        onImportFromClipboardRequested(\n            {\n                clipboardImportInProgress = false\n                scope.launch { snackbarHostState.showSnackbar(getString(Res.string.imported_from_clipboard)) }\n            },\n            { message ->\n                clipboardImportInProgress = false\n                scope.launch { snackbarHostState.showSnackbar(message) }\n            }\n        )\n    }\n    HomeScreenContent(\n        chrome = HomeChrome("
     ],
     [
       "            onAddClick = { isAddSheetOpen = true },",
@@ -85,6 +85,12 @@ PATCHES = {
     [
       "<string name=\"add_paste\">Вставить ссылку или URI</string>",
       "<string name=\"add_paste\">Вставить из буфера обмена</string>"
+    ]
+  ],
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenModel.kt": [
+    [
+      "            } catch (e: Exception) {\n                val message = e.message ?: getString(Res.string.import_failed)\n                _state.update {\n                    it.copy(\n                        canStartVpn = false,\n                        startBlockedReason = message\n                    )\n                }\n                onError(message)\n            }",
+      "            } catch (e: CancellationException) {\n                throw e\n            } catch (e: Exception) {\n                // Import failure is not a failure of the already selected tunnel.\n                // Leave connection eligibility untouched; report the import error only.\n                onError(e.message ?: getString(Res.string.import_failed))\n            }"
     ]
   ]
 }
