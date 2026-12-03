@@ -1,12 +1,10 @@
 package media.musicflow.remote;
-import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
@@ -37,6 +35,8 @@ public final class MainActivity extends Activity {
     private android.widget.Button pairingButton;
     private EditText pairingAddress,pairingCode;
     private boolean connecting=false;
+    private String loadingOrigin="", loadingKey="";
+    private int loadingAttempt=-1;
     private final java.util.concurrent.ExecutorService network=java.util.concurrent.Executors.newSingleThreadExecutor();
     private int connectionAttempt=0;
     private final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
@@ -80,9 +80,9 @@ public final class MainActivity extends Activity {
             }
             @Override public void onPageFinished(WebView view,String url){
                 if(!Endpoint.sameOrigin(origin,url))return;
-                if(errorShown)return;
+                if(errorShown||!connecting||loadingAttempt!=connectionAttempt)return;
                 view.evaluateJavascript("(function(){const s=document.getElementById('edit-connection');if(s)s.onclick=function(){location.href='musicflow://settings';};const a=document.getElementById('lyrics-link');if(a)a.removeAttribute('target');if(typeof api==='function'){window.__mfProbe='pending';api('status').then(()=>window.__mfProbe='ok').catch(()=>window.__mfProbe='failed');}else window.__mfProbe='missing';})()",null);
-                verifyWebView(connectionAttempt,0);
+                verifyWebView(loadingAttempt,0);
             }
             @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse e){
                 if(r.isForMainFrame()&&!errorShown){errorShown=true;runOnUiThread(()->showRecovery("WebView: HTTP "+e.getStatusCode()));}
@@ -101,7 +101,7 @@ public final class MainActivity extends Activity {
             web.evaluateJavascript("window.__mfProbe||'pending'",value->{
                 if(isFinishing()||isDestroyed()||attempt!=connectionAttempt||errorShown)return;
                 if("\"ok\"".equals(value)){
-                    prefs.edit().putString("origin",origin).putString("key",key).apply();
+                    prefs.edit().putString("origin",loadingOrigin).putString("key",loadingKey).apply();
                     connecting=false;
                     web.setContentDescription(null);
                     if(pairing!=null&&pairing.isShowing())pairing.dismiss();
@@ -128,6 +128,12 @@ public final class MainActivity extends Activity {
                 if(isFinishing()||isDestroyed()||attempt!=connectionAttempt)return;
                 if(!result.ok){showRecovery(result.message);return;}
                 pairingBusy(true,"Открываем плеер…");
+                loadingOrigin=target;loadingKey=secret;loadingAttempt=attempt;
+                handler.postDelayed(()->{
+                    if(!isFinishing()&&!isDestroyed()&&connecting&&attempt==connectionAttempt){
+                        errorShown=true;web.stopLoading();showRecovery("Плеер не загрузился вовремя. Попробуй снова.");
+                    }
+                },15000);
                 web.loadUrl(target+"/?native=1&reload="+System.currentTimeMillis()+"#"+secret);
             });
         });
@@ -160,7 +166,7 @@ public final class MainActivity extends Activity {
     private android.widget.Button action(String text,boolean primary){
         android.widget.Button b=new android.widget.Button(this);b.setText(text);b.setAllCaps(false);
         b.setTextSize(15);b.setTextColor(primary?0xffffffff:0xffc5bec2);
-        b.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));
+        b.setTypeface(android.graphics.Typeface.create("sans-serif-medium",android.graphics.Typeface.NORMAL));
         b.setMinHeight(dp(48));b.setElevation(0);b.setStateListAnimator(null);
         b.setBackground(primary?glass(0xffff826e,0xffff4b38,0x66ffffff,16):glass(0x18ffffff,0x08ffffff,0,16));
         return b;
@@ -213,6 +219,7 @@ public final class MainActivity extends Activity {
     }
     private void showRecovery(String message){
         connecting=false;
+        if(web!=null)web.setContentDescription(null);
         if(pairing!=null&&pairing.isShowing()){pairingBusy(false,message);return;}
         if(isFinishing()||isDestroyed()||(recovery!=null&&recovery.isShowing()))return;
         recovery=new AlertDialog.Builder(this).setTitle("Не удалось подключиться").setMessage(message)
@@ -223,6 +230,7 @@ public final class MainActivity extends Activity {
     @Override public void onBackPressed(){if(Build.VERSION.SDK_INT<33)back();}
     private void back(){
         if(isFinishing()||isDestroyed()||web==null)return;
+        if(connecting){connectionAttempt++;connecting=false;web.stopLoading();showPairing(false);return;}
         web.evaluateJavascript("(function(){const l=document.getElementById('lyrics-panel'),q=document.getElementById('library-screen'),c=document.getElementById('connection');if(l&&!l.hidden){document.getElementById('lyrics-close').click();return true}if(c&&c.open){c.open=false;return true}if(q&&!q.hidden){document.getElementById('tab-player').click();return true}return false})()",result->{if(!isFinishing()&&!isDestroyed()&&!"true".equals(result))new AlertDialog.Builder(this).setItems(new String[]{"Подключение","Закрыть приложение"},(d,w)->{if(w==0)showPairing(false);else finish();}).show();});
     }
     @Override protected void onPause(){super.onPause();web.onPause();}
