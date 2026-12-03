@@ -18,12 +18,13 @@ final class ConnectionProbe {
         if(!Endpoint.validKey(key))return new Result(false,"Неверный формат кода подключения");
         HttpURLConnection c=null;
         try{
-            c=(HttpURLConnection)new URL(origin+"/api/status").openConnection();
+            c=(HttpURLConnection)new URL(origin+"/api/status").openConnection(java.net.Proxy.NO_PROXY);
             c.setInstanceFollowRedirects(false);
-            c.setConnectTimeout(3500);c.setReadTimeout(3500);
+            c.setConnectTimeout(6000);c.setReadTimeout(6000);
             c.setRequestProperty("Authorization","Bearer "+key);
             c.setRequestProperty("Accept","application/json");
             c.setUseCaches(false);
+            c.setRequestProperty("Connection","close");
             int status=c.getResponseCode();
             if(status==401)return new Result(false,"Mac отвечает, но код подключения неверный (401)");
             if(status==403)return new Result(false,"Mac отклонил адрес (403)");
@@ -43,7 +44,7 @@ final class ConnectionProbe {
                     return new Result(false,"Ответ не похож на MusicFlow");
             }
             return new Result(true,"Mac доступен, код принят");
-        }catch(SocketTimeoutException e){return new Result(false,"Mac не ответил вовремя. Проверь Wi-Fi, VPN и адрес.");}
+        }catch(SocketTimeoutException e){return new Result(false,"Нет ответа от Mac (тайм-аут TCP/HTTP). Проверь разрешение локальной сети, VPN для MusicFlow и адрес.");}
         catch(ConnectException|NoRouteToHostException e){return new Result(false,"Нет соединения с Mac. Проверь адрес, порт и запущенный MusicFlow.");}
         catch(IOException|RuntimeException e){return new Result(false,"Не удалось соединиться с Mac ("+e.getClass().getSimpleName()+").");}
         finally{if(c!=null)c.disconnect();}
