@@ -6,7 +6,7 @@ PATCHES = {
   "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenContent.kt": [
     [
       "import androidx.compose.foundation.Canvas",
-      "import androidx.compose.foundation.Canvas\nimport androidx.compose.animation.animateColorAsState\nimport androidx.compose.animation.core.animateFloatAsState\nimport androidx.compose.foundation.interaction.MutableInteractionSource\nimport androidx.compose.foundation.interaction.collectIsPressedAsState\nimport androidx.compose.foundation.layout.offset\nimport androidx.compose.ui.graphics.Path\nimport multiplatform_app.sharedui.generated.resources.add_paste"
+      "import androidx.compose.foundation.Canvas\nimport androidx.compose.animation.animateColorAsState\nimport androidx.compose.animation.core.animateFloatAsState\nimport androidx.compose.foundation.interaction.MutableInteractionSource\nimport androidx.compose.foundation.interaction.collectIsPressedAsState\nimport androidx.compose.foundation.layout.offset\nimport androidx.compose.animation.Crossfade\nimport multiplatform_app.sharedui.generated.resources.add_paste"
     ],
     [
       "empty -> stringResource(Res.string.flow_add_server)",
@@ -30,7 +30,7 @@ PATCHES = {
     ],
     [
       "wave.animateTo(1f, tween(durationMillis = 420, easing = FastOutSlowInEasing))",
-      "wave.animateTo(1f, tween(durationMillis = 680, easing = FastOutSlowInEasing))"
+      "wave.animateTo(1f, tween(durationMillis = 560, easing = FastOutSlowInEasing))"
     ],
     [
       "    val light = if (lit) Color(0xFFFFA48C) else Color.White\n    val base = if (lit) orange else Color(0xFFFAFAFA)\n    val dark = if (lit) Color(0xFFE13D2B) else Color(0xFFECECEC)\n    val glyph = if (lit) Color.White else if (enabled) orange else Color(0xFFAAAAAA)",
@@ -38,7 +38,7 @@ PATCHES = {
     ],
     [
       "            // One brief, draw-only ripple. No blur, distortion shader or idle animation.\n            Canvas(Modifier.size(diameter)) {\n                val progress = wave.value\n                if (progress < 1f) {\n                    val fade = (1f - progress) * (1f - progress)\n                    val radius = size.minDimension * (0.12f + 0.46f * progress)\n                    drawCircle(if (lit) Color.White.copy(alpha = 0.25f * fade) else Color(0xFFFF563F).copy(alpha = 0.12f * fade),\n                        radius = radius, style = Stroke(3.dp.toPx()))\n                    drawCircle(Color.White.copy(alpha = 0.10f * fade),\n                        radius = radius + 4.dp.toPx(), style = Stroke(6.dp.toPx()))\n                }\n            }",
-      "            // Short refracted caustic: draw-only, clipped to the fixed\n            // hit target. No background capture, blur or perpetual idle animation.\n            Canvas(Modifier.size(diameter)) {\n                val d = size.minDimension\n                // No permanent arcs or secondary borders; only an internal press glow.\n                if (pressGlow.value > 0f) {\n                    drawCircle(brush = Brush.radialGradient(\n                        colors = listOf(Color.White.copy(alpha = 0.24f * pressGlow.value), Color.Transparent),\n                        center = center, radius = d * 0.43f), radius = d * 0.43f)\n                }\n                val progress = wave.value\n                if (progress < 1f) {\n                    val fade = (1f - progress) * (1f - progress)\n                    val y = d * (-0.22f + 1.44f * progress)\n                    val bend = d * (0.16f + 0.09f * fade)\n                    // Two offset, curved light layers mimic spectral glass refraction.\n                    for (layer in 0..2) {\n                        val shift = (layer - 1) * d * 0.025f * fade\n                        val ribbon = Path().apply {\n                            moveTo(-d * 0.1f, y + shift)\n                            cubicTo(d * 0.24f, y - bend + shift,\n                                d * 0.63f, y + bend + shift, d * 1.1f, y - d * 0.09f + shift)\n                        }\n                        val tint = when (layer) {\n                            0 -> Color(0xFFFF8F76).copy(alpha = 0.50f * fade)\n                            1 -> Color.White.copy(alpha = 0.80f * fade)\n                            else -> Color(0xFFFFD6B5).copy(alpha = 0.48f * fade)\n                        }\n                        drawPath(ribbon, tint, style = Stroke(d * (if (layer == 1) 0.045f else 0.065f), cap = StrokeCap.Round))\n                    }\n                    // A soft light bloom instead of concentric strokes at the rim.\n                    drawCircle(brush = Brush.radialGradient(\n                        colors = listOf(Color.White.copy(alpha = 0.18f * fade), Color.Transparent),\n                        center = center, radius = d * (0.14f + 0.29f * progress)),\n                        radius = d * (0.14f + 0.29f * progress))\n                }\n            }"
+      "            // Full-face liquid light sweep, finite and clipped. No permanent ring.\n            Canvas(Modifier.size(diameter)) {\n                val d = size.minDimension\n                val held = pressGlow.value\n                if (held > 0f) {\n                    drawCircle(brush = Brush.radialGradient(\n                        colors = listOf(Color.White.copy(alpha = 0.44f * held), Color.Transparent),\n                        center = center, radius = d * 0.64f))\n                }\n                val progress = wave.value\n                if (progress < 1f) {\n                    val envelope = 1f - progress\n                    val x = d * (-0.75f + 2.5f * progress)\n                    val spread = d * 0.64f\n                    val tint = if (lit) Color.White else orange\n                    drawCircle(brush = Brush.linearGradient(\n                        colors = listOf(Color.Transparent, tint.copy(alpha = 0.09f * envelope),\n                            tint.copy(alpha = (if (lit) 0.52f else 0.24f) * envelope),\n                            tint.copy(alpha = 0.09f * envelope), Color.Transparent),\n                        start = Offset(x - spread, d * 0.12f),\n                        end = Offset(x + spread, d * 0.88f)))\n                    drawCircle(brush = Brush.radialGradient(\n                        colors = listOf(Color.White.copy(alpha = 0.32f * envelope), Color.Transparent),\n                        center = Offset(x, d * 0.43f), radius = d * 0.8f))\n                }\n            }"
     ],
     [
       "    val orange = Color(0xFFFF563F)\n    val lit",
@@ -59,12 +59,28 @@ PATCHES = {
     [
       "    Column(horizontalAlignment = Alignment.CenterHorizontally) {\n        Text(status, style = MaterialTheme.typography.titleMedium,\n            color = if (active) Color(0xFFFF563F) else Color(0xFF656565))\n        Spacer(Modifier.height(6.dp))\n        Text(if (active) value() else \"00:00\",\n            modifier = if (active) Modifier else Modifier.clearAndSetSemantics { },\n            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Medium),\n            color = if (active) Color(0xFF282828) else Color.Transparent,\n            maxLines = 1)",
       "    Column(Modifier.fillMaxWidth().offset(y = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {\n        Text(status, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,\n            style = MaterialTheme.typography.titleMedium,\n            color = if (active) Color(0xFFFF563F) else Color(0xFF656565))\n        Spacer(Modifier.height(6.dp))\n        Text(if (active) value() else \"00:00\",\n            modifier = Modifier.fillMaxWidth().then(if (active) Modifier else Modifier.clearAndSetSemantics { }),\n            textAlign = TextAlign.Center,\n            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Medium),\n            color = if (active) Color(0xFF282828) else Color.Transparent,\n            maxLines = 1)"
+    ],
+    [
+      "            if (busy) {\n                FlowConnectingGlyph()\n            } else {\n                Canvas(Modifier.size(58.dp)) {\n                    val stroke = 3.dp.toPx()\n                    val center = Offset(size.width / 2f, size.height / 2f)\n                    if (add) {\n                        val half = size.width * 0.29f\n                        drawLine(glyph, Offset(center.x - half, center.y), Offset(center.x + half, center.y), stroke, StrokeCap.Round)\n                        drawLine(glyph, Offset(center.x, center.y - half), Offset(center.x, center.y + half), stroke, StrokeCap.Round)\n                    } else {\n                        val inset = size.width * 0.16f\n                        drawArc(glyph, -48f, 276f, false, Offset(inset, inset), Size(size.width - inset * 2, size.height - inset * 2), style = Stroke(stroke, cap = StrokeCap.Round))\n                        drawLine(glyph, Offset(center.x, size.height * 0.12f), Offset(center.x, size.height * 0.40f), stroke, StrokeCap.Round)\n                    }\n                }\n            }",
+      "            Crossfade(targetState = busy, animationSpec = tween(260, easing = FastOutSlowInEasing),\n                modifier = Modifier.size(58.dp), label = \"flow-glyph\") { loading ->\n                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {\n                if (loading) {\n                FlowConnectingGlyph()\n            } else {\n                Canvas(Modifier.size(58.dp)) {\n                    val stroke = 3.8.dp.toPx()\n                    val center = Offset(size.width / 2f, size.height / 2f)\n                    if (add) {\n                        val half = size.width * 0.29f\n                        drawLine(glyph, Offset(center.x - half, center.y), Offset(center.x + half, center.y), stroke, StrokeCap.Round)\n                        drawLine(glyph, Offset(center.x, center.y - half), Offset(center.x, center.y + half), stroke, StrokeCap.Round)\n                    } else {\n                        val inset = size.width * 0.16f\n                        drawArc(glyph, -48f, 276f, false, Offset(inset, inset), Size(size.width - inset * 2, size.height - inset * 2), style = Stroke(stroke, cap = StrokeCap.Round))\n                        drawLine(glyph, Offset(center.x, size.height * 0.12f), Offset(center.x, size.height * 0.40f), stroke, StrokeCap.Round)\n                    }\n                }\n            }\n                }\n            }"
+    ],
+    [
+      "    LaunchedEffect(tapSequence) {",
+      "    var wasBusy by remember { mutableStateOf(busy) }\n    LaunchedEffect(busy, active) {\n        if (wasBusy && !busy && active) tapSequence++\n        wasBusy = busy\n    }\n    LaunchedEffect(tapSequence) {"
+    ],
+    [
+      "            add(\n                PkHeaderAction(\n                    icon = PkIcons.History,\n                    label = stringResource(Res.string.settings_diagnostics),\n                    onClick = callbacks.onDiagnosticsClick\n                )\n            )",
+      "            if (!LocalVpnFlowDashboard.current) add(\n                PkHeaderAction(\n                    icon = PkIcons.History,\n                    label = stringResource(Res.string.settings_diagnostics),\n                    onClick = callbacks.onDiagnosticsClick\n                )\n            )"
+    ],
+    [
+      "        onBrandTap = callbacks.onBrandTap,\n        actions = buildList {",
+      "        onBrandTap = callbacks.onBrandTap,\n        glassActions = LocalVpnFlowDashboard.current,\n        actions = buildList {"
     ]
   ],
   "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreen.kt": [
     [
       "    HomeScreenContent(\n        chrome = HomeChrome(",
-      "    fun pasteServerFromClipboard() {\n        onImportFromClipboardRequested(\n            { scope.launch { snackbarHostState.showSnackbar(getString(Res.string.imported_from_clipboard)) } },\n            { message -> scope.launch { snackbarHostState.showSnackbar(message) } }\n        )\n    }\n    HomeScreenContent(\n        chrome = HomeChrome("
+      "    var clipboardImportInProgress by remember { mutableStateOf(false) }\n    fun pasteServerFromClipboard() {\n        if (clipboardImportInProgress) return\n        clipboardImportInProgress = true\n        onImportFromClipboardRequested(\n            {\n                clipboardImportInProgress = false\n                scope.launch { snackbarHostState.showSnackbar(getString(Res.string.imported_from_clipboard)) }\n            },\n            { message ->\n                clipboardImportInProgress = false\n                scope.launch { snackbarHostState.showSnackbar(message) }\n            }\n        )\n    }\n    HomeScreenContent(\n        chrome = HomeChrome("
     ],
     [
       "            onAddClick = { isAddSheetOpen = true },",
@@ -73,6 +89,10 @@ PATCHES = {
     [
       "                    ActionTarget.AddServerList -> isAddSheetOpen = true",
       "                    ActionTarget.AddServerList -> if (flowDashboard) pasteServerFromClipboard() else isAddSheetOpen = true"
+    ],
+    [
+      "dismissButton = { TextButton(onClick = { confirmRemove = null }) { Text(stringResource(Res.string.action_cancel)) } }",
+      "dismissButton = { TextButton(onClick = { confirmRemove = null }) { Text(stringResource(Res.string.action_cancel), color = MaterialTheme.colorScheme.onSurface) } }"
     ]
   ],
   "sharedUI/src/commonMain/composeResources/values/strings.xml": [
@@ -85,6 +105,54 @@ PATCHES = {
     [
       "<string name=\"add_paste\">Вставить ссылку или URI</string>",
       "<string name=\"add_paste\">Вставить из буфера обмена</string>"
+    ]
+  ],
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenModel.kt": [
+    [
+      "            } catch (e: Exception) {\n                val message = e.message ?: getString(Res.string.import_failed)\n                _state.update {\n                    it.copy(\n                        canStartVpn = false,\n                        startBlockedReason = message\n                    )\n                }\n                onError(message)\n            }",
+      "            } catch (e: CancellationException) {\n                throw e\n            } catch (e: Exception) {\n                // Import failure is not a failure of the already selected tunnel.\n                // Leave connection eligibility untouched; report the import error only.\n                onError(e.message ?: getString(Res.string.import_failed))\n            }"
+    ]
+  ],
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/kit/PkChrome.kt": [
+    [
+      "    iconModifier: Modifier = Modifier\n) {",
+      "    iconModifier: Modifier = Modifier,\n    glass: Boolean = false\n) {"
+    ],
+    [
+      ".background(if (LocalThemeIsDark.current.value) MaterialTheme.colorScheme.surfaceContainer else Color.Transparent)",
+      ".background(if (glass) Color(0xFFF7F7F9) else if (LocalThemeIsDark.current.value) MaterialTheme.colorScheme.surfaceContainer else Color.Transparent)"
+    ],
+    [
+      ".border(if (LocalThemeIsDark.current.value) 1.dp else 0.dp, if (LocalThemeIsDark.current.value) MaterialTheme.colorScheme.outlineVariant else Color.Transparent, RoundedCornerShape(corner.dp))",
+      ".border(if (glass || LocalThemeIsDark.current.value) 1.dp else 0.dp, if (glass) Color(0xFFE9E9ED) else if (LocalThemeIsDark.current.value) MaterialTheme.colorScheme.outlineVariant else Color.Transparent, RoundedCornerShape(corner.dp))"
+    ],
+    [
+      "    actions: List<PkHeaderAction>,\n    modifier: Modifier = Modifier\n) {",
+      "    actions: List<PkHeaderAction>,\n    modifier: Modifier = Modifier,\n    glassActions: Boolean = false\n) {"
+    ],
+    [
+      "                    tint = if (action.strong) MaterialTheme.colorScheme.onSurface else null",
+      "                    tint = if (action.strong) MaterialTheme.colorScheme.onSurface else null,\n                    glass = glassActions"
+    ]
+  ],
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt": [
+    [
+      "            AnimatedContent(\n                targetState = route,\n                transitionSpec = {\n                    fadeIn(\n                        animationSpec = tween(\n                            durationMillis = 180,\n                            delayMillis = 60,\n                            easing = LinearOutSlowInEasing\n                        )\n                    ).togetherWith(\n                        fadeOut(\n                            animationSpec = tween(\n                                durationMillis = 90,\n                                easing = FastOutLinearInEasing\n                            )\n                        )\n                    ).using(\n                        SizeTransform(\n                            clip = false,\n                            sizeAnimationSpec = { _, _ ->\n                                tween(\n                                    durationMillis = 320,\n                                    easing = FastOutSlowInEasing\n                                )\n                            }\n                        )\n                    )\n                },\n                label = \"appSettingsRoute\"\n            ) { currentRoute ->\n",
+      "            key(route) {\n                val currentRoute = route\n"
+    ],
+    [
+      "import multiplatform_app.sharedui.generated.resources.app_logs_title",
+      "import multiplatform_app.sharedui.generated.resources.app_logs_title\nimport multiplatform_app.sharedui.generated.resources.settings_diagnostics"
+    ],
+    [
+      "            title = stringResource(Res.string.app_logs_title),\n            value = stringResource(Res.string.settings_app_log_value),",
+      "            title = stringResource(Res.string.settings_diagnostics),\n            value = stringResource(Res.string.settings_app_log_value),"
+    ]
+  ],
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/locations/LocationViewModel.kt": [
+    [
+      "            locations.clear()\n            locations.addAll(nextLocations)\n            refusedLists = bundle.refusedLists",
+      "            if (locations.toList() != nextLocations) {\n                locations.clear()\n                locations.addAll(nextLocations)\n            }\n            if (refusedLists != bundle.refusedLists) refusedLists = bundle.refusedLists"
     ]
   ]
 }
@@ -103,6 +171,8 @@ def main():
         seen.add(rel)
     if seen != set(PATCHES):
         raise SystemExit("Missing overlay targets")
+    for rel in ("androidApp/src/main/res/drawable/vpnflow_launcher_fg.xml", "androidApp/src/main/res/drawable/vpnflow_launcher.xml"):
+        apply_theme.NEW_FILES[rel] = apply_theme.NEW_FILES[rel].replace('android:strokeWidth="4"', 'android:strokeWidth="5.6"')
     apply_theme.main()
 
 if __name__ == "__main__":
