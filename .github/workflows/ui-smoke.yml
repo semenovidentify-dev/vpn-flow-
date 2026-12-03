@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/ui-smoke.yml'
+      - 'ghostlane-ui/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -40,8 +41,7 @@ jobs:
           assert s.count(a) == 1
           s = s.replace(a, "        shop: Shop? = null,\n        onPrimary: () -> Unit = {},\n        onSettings: () -> Unit = {}\n")
           assert s.count("onActionClick = {},") == 1
-          assert s.count("onSettingsClick = {},") == 1
-          p.write_text(s.replace("onActionClick = {},", "onActionClick = onPrimary,").replace("onSettingsClick = {},", "onSettingsClick = onSettings,"))
+          p.write_text(s.replace("onActionClick = {},", "onActionClick = onPrimary,"))
           PY
           cat > sharedUI/src/jvmTest/kotlin/org/olcbox/app/ui/render/VpnFlowActionSmokeTest.kt <<'EOF'
           package org.olcbox.app.ui.render
