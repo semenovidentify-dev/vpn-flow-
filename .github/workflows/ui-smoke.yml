@@ -1,7 +1,7 @@
 name: VPN Flow button smoke tests
 on:
   push:
-    branches: [main]
+    branches: [main, 'fix/final-regressions']
     paths:
       - '.github/workflows/ui-smoke.yml'
       - 'ghostlane-ui/**'
@@ -41,7 +41,8 @@ jobs:
           assert s.count(a) == 1
           s = s.replace(a, "        shop: Shop? = null,\n        onPrimary: () -> Unit = {},\n        onSettings: () -> Unit = {}\n")
           assert s.count("onActionClick = {},") == 1
-          p.write_text(s.replace("onActionClick = {},", "onActionClick = onPrimary,"))
+          assert s.count("onSettingsClick = {},") == 1
+          p.write_text(s.replace("onActionClick = {},", "onActionClick = onPrimary,").replace("onSettingsClick = {},", "onSettingsClick = onSettings,"))
           PY
           cat > sharedUI/src/jvmTest/kotlin/org/olcbox/app/ui/render/VpnFlowActionSmokeTest.kt <<'EOF'
           package org.olcbox.app.ui.render
@@ -53,6 +54,8 @@ jobs:
           import androidx.compose.ui.test.performClick
           import androidx.compose.ui.test.onNodeWithContentDescription
           import androidx.compose.ui.test.onNodeWithText
+          import androidx.compose.ui.test.performScrollTo
+          import org.olcbox.app.ui.components.kit.pkTied
           import kotlin.test.Test
           import kotlin.test.assertEquals
           import kotlin.test.assertTrue
@@ -75,6 +78,35 @@ jobs:
               @Test fun connect() = primary(BoardFixture.Scene(connected = false, seats = false), "Connect")
               @Test fun cancel() = primary(BoardFixture.Scene(connected = false, connecting = true), "Cancel")
               @Test fun disconnect() = primary(BoardFixture.Scene(connected = true), "Disconnect")
+              @Test fun settingsOpens() {
+                  var presses = 0
+                  measuredOn(phone, { BoardFixture.Home(BoardFixture.Scene(connected = false), onSettings = { presses++ }) }) {
+                      onNodeWithContentDescription("Application settings").performClick()
+                      runOnIdle { assertEquals(1, presses) }
+                  }
+              }
+
+              @Test fun pickingServerCallsSelection() {
+                  var selected: String? = null
+                  measuredOn(phone, { BoardFixture.Home(BoardFixture.Scene(connected = false, seats = false), onSelect = { selected = it }) }) {
+                      onNodeWithText("Change").performClick()
+                      waitForIdle()
+                      val target = BoardFixture.locations().first { it.storageId == BoardFixture.FLAGGED }
+                      onNodeWithText(pkTied(BoardFixture.nameOf(target))).performScrollTo().performClick()
+                      runOnIdle { assertEquals(BoardFixture.FLAGGED, selected) }
+                  }
+              }
+
+              @Test fun unselectedServerDoesNotConnect() {
+                  var presses = 0
+                  measuredOn(phone, { BoardFixture.Home(BoardFixture.Scene(connected = false, selectedId = "", seats = false), onPrimary = { presses++ }) }) {
+                      onNode(SemanticsMatcher("choose server") {
+                          it.config.getOrNull(SemanticsActions.OnClick)?.label == "Choose server"
+                      }).performClick()
+                      runOnIdle { assertEquals(0, presses) }
+                  }
+              }
+
               @Test fun serverPickerOpens() {
                   measuredOn(phone, { BoardFixture.Home(BoardFixture.Scene(connected = false, seats = false)) }) {
                       val before = laidTexts().size
