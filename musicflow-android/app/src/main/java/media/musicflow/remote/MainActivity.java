@@ -1,0 +1,131 @@
+package media.musicflow.remote;
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.text.InputType;
+import android.view.View;
+import android.view.WindowInsets;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebResourceError;
+import android.webkit.WebSettings;
+import java.io.ByteArrayInputStream;
+
+public final class MainActivity extends Activity {
+    private static final int REQUEST_LAN=21;
+    private static final String LAN="android.permission.ACCESS_LOCAL_NETWORK";
+    private WebView web;
+    private SharedPreferences prefs;
+    private String origin="", key="";
+    private boolean errorShown=false;
+    private AlertDialog pairing;
+    private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+    @Override public void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        prefs=getSharedPreferences("connection", MODE_PRIVATE);
+        web=new WebView(this);
+        web.setBackgroundColor(Color.rgb(22,19,21));
+        getWindow().setStatusBarColor(Color.TRANSPARENT);
+        getWindow().setNavigationBarColor(Color.TRANSPARENT);
+        getWindow().getDecorView().setSystemUiVisibility(0);
+        getWindow().setDecorFitsSystemWindows(false);
+        web.setOnApplyWindowInsetsListener((v,insets)->{
+            android.graphics.Insets i=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
+            v.setPadding(i.left,i.top,i.right,i.bottom);return insets;
+        });
+        setContentView(web);
+        WebSettings s=web.getSettings();
+        s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false); s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        s.setJavaScriptCanOpenWindowsAutomatically(false); s.setSupportMultipleWindows(false);
+        s.setBuiltInZoomControls(false); s.setDisplayZoomControls(false);
+        WebView.setWebContentsDebuggingEnabled(false);
+        web.setWebViewClient(new WebViewClient(){
+            @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest r){
+                String u=r.getUrl().toString();
+                if(!r.isForMainFrame()) return !Endpoint.sameOrigin(origin,u);
+                if(u.equals("musicflow://settings")){runOnUiThread(()->showPairing(false));return true;}
+                if(Endpoint.sameOrigin(origin,u)) return false;
+                if(r.hasGesture() && "https".equals(r.getUrl().getScheme()) && "genius.com".equals(r.getUrl().getHost())){
+                    try{startActivity(new Intent(Intent.ACTION_VIEW,r.getUrl()));}catch(Exception e){toast("Нет браузера");}
+                }
+                return true;
+            }
+            @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest r){
+                String u=r.getUrl().toString();
+                if(Endpoint.sameOrigin(origin,u)||u.startsWith("blob:"))return null;
+                return new WebResourceResponse("text/plain","UTF-8",403,"Blocked",java.util.Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
+            }
+            @Override public void onPageFinished(WebView view,String url){
+                if(!Endpoint.sameOrigin(origin,url))return;
+                errorShown=false;
+                view.evaluateJavascript("(function(){const s=document.getElementById('settings');if(s)s.onclick=function(){location.href='musicflow://settings';};const a=document.getElementById('lyrics-link');if(a)a.removeAttribute('target');})()",null);
+            }
+            @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){
+                if(r.isForMainFrame()&&!errorShown){errorShown=true;runOnUiThread(()->showRecovery());}
+            }
+        });
+        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,this::back);
+        try{origin=Endpoint.normalize(prefs.getString("origin",""));key=prefs.getString("key","");}catch(Exception e){origin="";}
+        if(origin.isEmpty()||!Endpoint.validKey(key))showPairing(true);else connect();
+    }
+    private void connect(){
+        if(Build.VERSION.SDK_INT>=37 && getApplicationInfo().targetSdkVersion>=37 && checkSelfPermission(LAN)!=PackageManager.PERMISSION_GRANTED){
+            requestPermissions(new String[]{LAN},REQUEST_LAN);return;
+        }
+        errorShown=false;
+        web.loadUrl(origin+"/#"+key);
+    }
+    @Override public void onRequestPermissionsResult(int r,String[] p,int[] grants){
+        super.onRequestPermissionsResult(r,p,grants);
+        if(r==REQUEST_LAN){if(grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED)connect();else showRecovery();}
+    }
+    private void showPairing(boolean required){
+        if(isFinishing() || (pairing!=null&&pairing.isShowing()))return;
+        LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(24),dp(8),dp(24),dp(8));
+        TextView caption=new TextView(this);caption.setText("Адрес и код из MusicFlow на Mac. Сохраняются на телефоне.");content.addView(caption);
+        EditText addr=new EditText(this);addr.setSingleLine(true);addr.setHint("192.168.x.x:8765");addr.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);addr.setText(origin);content.addView(addr);
+        EditText code=new EditText(this);code.setSingleLine(true);code.setHint("Код подключения");code.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);content.addView(code);
+        if(!required&&Endpoint.validKey(key))code.setHint("Оставь пустым, чтобы сохранить код");
+        pairing=new AlertDialog.Builder(this).setTitle("Подключение").setView(content).setPositiveButton("Подключить",null).setNegativeButton(required?"Закрыть":"Отмена",(d,w)->{if(required)finish();}).create();
+        pairing.setOnCancelListener(d->{if(required)finish();});
+        pairing.setOnShowListener(d->pairing.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            try{
+                String next=Endpoint.normalize(addr.getText().toString());
+                String k=code.getText().toString().trim();
+                if(k.isEmpty()&&next.equals(origin))k=key;
+                if(!Endpoint.validKey(k)){code.setError("Нужны 32 символа из панели Mac");return;}
+                origin=next;key=k;
+                prefs.edit().putString("origin",origin).putString("key",key).apply();
+                pairing.dismiss();connect();
+            }catch(Exception e){addr.setError("Проверь локальный IP и порт");}
+        }));
+        pairing.show();
+    }
+    private void showRecovery(){
+        if(isFinishing())return;
+        new AlertDialog.Builder(this).setTitle("Mac недоступен").setMessage("Проверь Wi-Fi, VPN и запущенный MusicFlow на Mac.")
+            .setPositiveButton("Повторить",(d,w)->connect()).setNeutralButton("Подключение",(d,w)->showPairing(false)).setNegativeButton("Закрыть",null).show();
+    }
+    private void back(){
+        web.evaluateJavascript("(function(){const l=document.getElementById('lyrics-panel'),q=document.getElementById('library-screen'),c=document.getElementById('connection');if(l&&!l.hidden){document.getElementById('lyrics-close').click();return true}if(c&&c.open){c.open=false;return true}if(q&&!q.hidden){document.getElementById('tab-player').click();return true}return false})()",result->{if(!"true".equals(result))new AlertDialog.Builder(this).setItems(new String[]{"Подключение","Закрыть приложение"},(d,w)->{if(w==0)showPairing(false);else finish();}).show();});
+    }
+    @Override protected void onPause(){super.onPause();web.onPause();}
+    @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();}
+    @Override protected void onDestroy(){if(web!=null){web.stopLoading();web.destroy();}super.onDestroy();}
+    private void toast(String text){Toast.makeText(this,text,Toast.LENGTH_SHORT).show();}
+}
