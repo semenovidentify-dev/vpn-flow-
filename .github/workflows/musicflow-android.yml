@@ -24,10 +24,11 @@ jobs:
           mkdir -p /tmp/musicflow-tests
           javac -d /tmp/musicflow-tests musicflow-android/app/src/main/java/media/musicflow/remote/Endpoint.java musicflow-android/tests/EndpointTest.java
           java -cp /tmp/musicflow-tests media.musicflow.remote.EndpointTest
-      - uses: android-actions/setup-android@v3
       - name: Build and lint
         run: |
-          sdkmanager "platforms;android-36" "build-tools;35.0.0"
+          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0"
           gradle -p musicflow-android :app:assembleDebug :app:lintDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
