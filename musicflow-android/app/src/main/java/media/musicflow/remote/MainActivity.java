@@ -35,6 +35,7 @@ public final class MainActivity extends Activity {
     private AlertDialog pairing, recovery;
     private final java.util.concurrent.ExecutorService network=java.util.concurrent.Executors.newSingleThreadExecutor();
     private int connectionAttempt=0;
+    private final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -76,7 +77,8 @@ public final class MainActivity extends Activity {
             @Override public void onPageFinished(WebView view,String url){
                 if(!Endpoint.sameOrigin(origin,url))return;
                 errorShown=false;
-                view.evaluateJavascript("(function(){const s=document.getElementById('edit-connection');if(s)s.onclick=function(){location.href='musicflow://settings';};const a=document.getElementById('lyrics-link');if(a)a.removeAttribute('target');})()",null);
+                view.evaluateJavascript("(function(){const s=document.getElementById('edit-connection');if(s)s.onclick=function(){location.href='musicflow://settings';};const a=document.getElementById('lyrics-link');if(a)a.removeAttribute('target');if(typeof api==='function'){window.__mfProbe='pending';api('status').then(()=>window.__mfProbe='ok').catch(()=>window.__mfProbe='failed');}else window.__mfProbe='missing';})()",null);
+                verifyWebView(connectionAttempt,0);
             }
             @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse e){
                 if(r.isForMainFrame()&&!errorShown){errorShown=true;runOnUiThread(()->showRecovery("WebView: HTTP "+e.getStatusCode()));}
@@ -88,6 +90,18 @@ public final class MainActivity extends Activity {
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,this::back);
         try{origin=Endpoint.normalize(prefs.getString("origin",""));key=prefs.getString("key","");}catch(Exception e){origin="";}
         if(origin.isEmpty()||!Endpoint.validKey(key))showPairing(true);else connect();
+    }
+    private void verifyWebView(int attempt,int round){
+        handler.postDelayed(()->{
+            if(isFinishing()||isDestroyed()||attempt!=connectionAttempt||web==null||errorShown)return;
+            web.evaluateJavascript("window.__mfProbe||'pending'",value->{
+                if(isFinishing()||isDestroyed()||attempt!=connectionAttempt||errorShown)return;
+                if("\"ok\"".equals(value))return;
+                if(round<8&&"\"pending\"".equals(value)){verifyWebView(attempt,round+1);return;}
+                errorShown=true;
+                showRecovery("Mac принял код, но веб-пульт не запустился. Проверь версию MusicFlow и Android System WebView.");
+            });
+        },500);
     }
     private void connect(){
         if(Build.VERSION.SDK_INT>=37 && getApplicationInfo().targetSdkVersion>=37 && checkSelfPermission(LAN)!=PackageManager.PERMISSION_GRANTED){
@@ -124,17 +138,10 @@ public final class MainActivity extends Activity {
         pairing.setOnCancelListener(d->{if(required)finish();});
         pairing.setOnShowListener(d->pairing.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             try{
-                String raw=addr.getText().toString().trim();
-                int hash=raw.indexOf('#');
-                String embedded=hash>=0?raw.substring(hash+1):"";
-                String next=Endpoint.normalize(hash>=0?raw.substring(0,hash):raw);
-                String k=code.getText().toString().trim();
-                if(k.isEmpty()&&Endpoint.validKey(embedded))k=embedded;
-                if(k.isEmpty()&&next.equals(origin))k=key;
-                if(!Endpoint.validKey(k)){code.setError("Нужны 32 символа из панели Mac");return;}
-                origin=next;key=k;
+                Endpoint.Pairing input=Endpoint.parse(addr.getText().toString(),code.getText().toString(),origin,key);
+                origin=input.origin;key=input.key;
                 pairing.dismiss();connect();
-            }catch(Exception e){addr.setError("Проверь локальный IP и порт");}
+            }catch(IllegalArgumentException e){addr.setError(e.getMessage());}catch(Exception e){addr.setError("Проверь локальный IP и порт");}
         }));
         pairing.show();
     }
@@ -155,6 +162,6 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onPause(){super.onPause();web.onPause();}
     @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();}
-    @Override protected void onDestroy(){connectionAttempt++;network.shutdownNow();if(pairing!=null)pairing.dismiss();if(recovery!=null)recovery.dismiss();if(web!=null){web.stopLoading();web.destroy();web=null;}super.onDestroy();}
+    @Override protected void onDestroy(){connectionAttempt++;handler.removeCallbacksAndMessages(null);network.shutdownNow();if(pairing!=null)pairing.dismiss();if(recovery!=null)recovery.dismiss();if(web!=null){web.stopLoading();web.destroy();web=null;}super.onDestroy();}
     private void toast(String text){Toast.makeText(this,text,Toast.LENGTH_SHORT).show();}
 }
