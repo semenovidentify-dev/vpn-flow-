@@ -115,9 +115,14 @@ public final class MainActivity extends Activity {
             });
         },500);
     }
+    private boolean hasLanPermission(){
+        return Build.VERSION.SDK_INT<37||checkSelfPermission(LAN)==PackageManager.PERMISSION_GRANTED;
+    }
     private void connect(){
-        if(Build.VERSION.SDK_INT>=37 && getApplicationInfo().targetSdkVersion>=37 && checkSelfPermission(LAN)!=PackageManager.PERMISSION_GRANTED){
-            requestPermissions(new String[]{LAN},REQUEST_LAN);return;
+        if(!hasLanPermission()){
+            pairingBusy(true,"Разреши доступ к локальной сети…");
+            requestPermissions(new String[]{LAN},REQUEST_LAN);
+            return;
         }
         final String target=origin, secret=key;
         final int attempt=++connectionAttempt;
@@ -128,7 +133,7 @@ public final class MainActivity extends Activity {
             ConnectionProbe.Result result=ConnectionProbe.check(target,secret);
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed()||attempt!=connectionAttempt)return;
-                if(!result.ok){showRecovery(result.message);return;}
+                if(!result.ok){showRecovery(!hasLanPermission()?"Нет разрешения на доступ к локальной сети. Проверь «Устройства поблизости».":result.message);return;}
                 pairingBusy(true,"Открываем плеер…");
                 loadingOrigin=target;loadingKey=secret;loadingAttempt=attempt;
                 handler.postDelayed(()->{
@@ -142,7 +147,16 @@ public final class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int r,String[] p,int[] grants){
         super.onRequestPermissionsResult(r,p,grants);
-        if(r==REQUEST_LAN){if(grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED)connect();else showRecovery();}
+        if(r==REQUEST_LAN){
+            if(grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED){connect();return;}
+            connecting=false;
+            pairingBusy(false,"Нет доступа к локальной сети. Разреши «Устройства поблизости» в настройках MusicFlow.");
+            if(isFinishing()||isDestroyed())return;
+            new AlertDialog.Builder(this).setTitle("Доступ к локальной сети")
+                .setMessage("MusicFlow нужен доступ к Mac в домашней сети. Разреши доступ в настройках приложения и повтори подключение.")
+                .setPositiveButton("Настройки",(d,w)->startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName()))))
+                .setNegativeButton("Отмена",null).show();
+        }
     }
     private android.graphics.drawable.GradientDrawable glass(int top,int bottom,int stroke,int radius){
         android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable(
