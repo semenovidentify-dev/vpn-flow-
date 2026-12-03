@@ -1,0 +1,20 @@
+# VPN Flow — working context
+
+Updated 2026-12-04. Android ARM64, target test device Pixel 10 / Android 17. Ghostlane upstream pinned to 9bde5e4c023a96cabc04d43f3a111f9c5d7b433c. UI overlays in ghostlane-ui; no changes to servers or router as part of this audit.
+
+## Build and branch
+- Installed/test reference: Optimized 53df92c, Actions run 47215653546, artifact VPNFlow-theme-arm64 (15779097713). Real LTE throughput and battery not verified by CI.
+- Branch audit/lazy-settings: 0902db9 deferred subscription-related work and added standalone import tests. All four Actions successful: 47218881579, 47218881618, 47218881505, 47218881587.
+- b0268cc: hide subscription controls if no subscriptions, hide inactive external-app automation in basic settings (still visible when enabled or admin mode). Only settings overlay changed. CI runs 47221936319, 47221936324, 47221936303, 47221936307 started; outcomes pending at time of writing.
+
+## Product decisions
+- Light, minimal coral #FF563F UI; stable connect-button geometry across states; lightweight glass/press effects; avoid expensive shader work. Keep UI test mechanisms out of production.
+- Preserve manual key/file/QR import, app exclusion, diagnostics and essential connection options. Unused advanced options should not clutter everyday use; preserve existing enabled settings and data.
+- Preserve working transport/native core/DNS/MTU/routing unless a reproducible fault and comparison justify a change. Do not equate APK/UI optimization with VPN throughput improvement.
+
+## Audit to continue
+- Verify b0268cc build, UI screenshots, smoke/regression outcomes. Inspect basic and advanced settings, active/inactive automation, no/one subscription, split tunneling and repeat import.
+- Inspect startup work, flow collection scope, package-list enumeration, update checks, unnecessary composition and allocations. Measure actual startup/memory before and after.
+- Service review: watchdog 15 s, wake lock refresh 30 s, timeout 120 s. Preserve these until screen-off/recovery and battery measurements justify changes. Audit cancellation and network transition races, native threads and VP8 data path separately.
+- Compare real LTE throughput, latency, DNS lookup, Speedtest server selection, thermal and screen-off battery on same server/profile/network conditions; CI is not evidence of real LTE performance.
+- Capture current UI screenshots and verify release APK before sharing. No private profile keys, meeting links or server credentials in repository or logs.
