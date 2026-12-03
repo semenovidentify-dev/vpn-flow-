@@ -9,12 +9,11 @@ public class EndpointTest {
         if(Endpoint.sameOrigin("http://192.168.0.3:8765","http://192.168.0.3:80/api/status"))throw new AssertionError();
         if(!Endpoint.validKey("0123456789abcdef0123456789abcdef")||Endpoint.validKey("bad"))throw new AssertionError();
         String key="0123456789abcdef0123456789abcdef";
-        var pair=Endpoint.parse("http://192.168.0.3:8765/#"+key,"","","");
+        var pair=Endpoint.parseLink("  http://192.168.0.3:8765/#"+key+"  ");
         if(!pair.origin.equals("http://192.168.0.3:8765")||!pair.key.equals(key))throw new AssertionError("full link");
-        if(!Endpoint.parse("192.168.0.3"," "+key+" ","","").key.equals(key))throw new AssertionError("separate key");
-        if(!Endpoint.parse("192.168.0.3","",pair.origin,key).key.equals(key))throw new AssertionError("stored key");
-        try{Endpoint.parse("192.168.0.3/#"+key,"ffffffffffffffffffffffffffffffff","","");throw new AssertionError("mismatch");}catch(IllegalArgumentException expected){}
-        try{Endpoint.parse("192.168.0.4","",pair.origin,key);throw new AssertionError("reuse on other host");}catch(IllegalArgumentException expected){}
+        for(String invalid:new String[]{"","192.168.0.3","http://192.168.0.3:8765/","http://192.168.0.3:8765/#bad","http://8.8.8.8/#"+key,"http://192.168.0.3/#"+key+"#extra","http://192.168.0.3/?key="+key}){
+            try{Endpoint.parseLink(invalid);throw new AssertionError("accepted invalid link");}catch(IllegalArgumentException expected){}
+        }
         System.out.println("Endpoint tests passed");
     }
 }
