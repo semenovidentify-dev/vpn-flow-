@@ -65,7 +65,7 @@ jobs:
           export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
           mkdir -p "$OLCBOX_RENDER_DIR"
           chmod +x gradlew
-          ./gradlew --no-daemon -Polcbox.version=1.0.514 -Polcbox.versionCode=100514 -Polcbox.labSuffix=.vpnflowtheme :sharedUI:jvmTest --tests '*VpnFlowPreviewRenderTest*' --stacktrace
+          ./gradlew --no-daemon --no-build-cache -Polcbox.version=1.0.514 -Polcbox.versionCode=100514 -Polcbox.labSuffix=.vpnflowtheme :sharedUI:jvmTest --tests '*VpnFlowPreviewRenderTest*' --stacktrace
           test "$(find "$OLCBOX_RENDER_DIR" -name '*.png' | wc -l)" -eq 4
           printf '%s\n' 'Headless Compose renders using demo server data and Android light theme. Not emulator or device screenshots.' > "$OLCBOX_RENDER_DIR/README.txt"
       - uses: actions/upload-artifact@v4
