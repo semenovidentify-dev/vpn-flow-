@@ -18,3 +18,8 @@ Updated 2026-12-04. Android ARM64, target test device Pixel 10 / Android 17. Gho
 - Service review: watchdog 15 s, wake lock refresh 30 s, timeout 120 s. Preserve these until screen-off/recovery and battery measurements justify changes. Audit cancellation and network transition races, native threads and VP8 data path separately.
 - Compare real LTE throughput, latency, DNS lookup, Speedtest server selection, thermal and screen-off battery on same server/profile/network conditions; CI is not evidence of real LTE performance.
 - Capture current UI screenshots and verify release APK before sharing. No private profile keys, meeting links or server credentials in repository or logs.
+
+## Follow-up 2026-12-04
+- User confirmed installed b0268cc works on device. Its four CI runs passed; APK artifact 15780909060. Permanent MTS Link room LTE-MTS-Permanent is already configured and working; continuous uptime and idle traffic not measured. Do not change server/room during Android audit.
+- 3f2e237 scopes proxy, split-tunnel, home, subscription and routing state collectors to the open settings sheet; split-tunnel restart callbacks read current state directly. No core/service/transport changes. Static anchors verified, CI outcomes pending.
+- Existing personal-client mode already disables periodic subscription refresh, room occupancy polling, automatic latency measurements and traffic sampling. Retain connection recovery and essential status; profile CPU/thermal impact on device before adjusting watchdog/VP8.
