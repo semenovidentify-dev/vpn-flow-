@@ -24,6 +24,7 @@ jobs:
           mkdir -p /tmp/musicflow-tests
           javac -d /tmp/musicflow-tests musicflow-android/app/src/main/java/media/musicflow/remote/Endpoint.java musicflow-android/tests/EndpointTest.java
           java -cp /tmp/musicflow-tests media.musicflow.remote.EndpointTest
+      - uses: android-actions/setup-android@v3
       - name: Build and lint
         run: |
           sdkmanager "platforms;android-36" "build-tools;35.0.0"
