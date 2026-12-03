@@ -33,6 +33,8 @@ public final class MainActivity extends Activity {
     private String key="";
     private boolean errorShown=false;
     private AlertDialog pairing, recovery;
+    private final java.util.concurrent.ExecutorService network=java.util.concurrent.Executors.newSingleThreadExecutor();
+    private int connectionAttempt=0;
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -77,10 +79,10 @@ public final class MainActivity extends Activity {
                 view.evaluateJavascript("(function(){const s=document.getElementById('edit-connection');if(s)s.onclick=function(){location.href='musicflow://settings';};const a=document.getElementById('lyrics-link');if(a)a.removeAttribute('target');})()",null);
             }
             @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse e){
-                if(r.isForMainFrame()&&!errorShown){errorShown=true;runOnUiThread(()->showRecovery());}
+                if(r.isForMainFrame()&&!errorShown){errorShown=true;runOnUiThread(()->showRecovery("WebView: HTTP "+e.getStatusCode()));}
             }
             @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){
-                if(r.isForMainFrame()&&!errorShown){errorShown=true;runOnUiThread(()->showRecovery());}
+                if(r.isForMainFrame()&&!errorShown){errorShown=true;runOnUiThread(()->showRecovery("WebView: ошибка "+e.getErrorCode()+". Проверь Wi-Fi и VPN."));}
             }
         });
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,this::back);
@@ -91,8 +93,18 @@ public final class MainActivity extends Activity {
         if(Build.VERSION.SDK_INT>=37 && getApplicationInfo().targetSdkVersion>=37 && checkSelfPermission(LAN)!=PackageManager.PERMISSION_GRANTED){
             requestPermissions(new String[]{LAN},REQUEST_LAN);return;
         }
+        final String target=origin, secret=key;
+        final int attempt=++connectionAttempt;
         errorShown=false;
-        web.loadUrl(origin+"/?native=1&reload="+System.currentTimeMillis()+"#"+key);
+        network.execute(()->{
+            ConnectionProbe.Result result=ConnectionProbe.check(target,secret);
+            runOnUiThread(()->{
+                if(isFinishing()||isDestroyed()||attempt!=connectionAttempt)return;
+                if(!result.ok){showRecovery(result.message);return;}
+                prefs.edit().putString("origin",target).putString("key",secret).apply();
+                web.loadUrl(target+"/?native=1&reload="+System.currentTimeMillis()+"#"+secret);
+            });
+        });
     }
     @Override public void onRequestPermissionsResult(int r,String[] p,int[] grants){
         super.onRequestPermissionsResult(r,p,grants);
@@ -100,12 +112,14 @@ public final class MainActivity extends Activity {
     }
     private void showPairing(boolean required){
         if(isFinishing() || isDestroyed() || (pairing!=null&&pairing.isShowing()))return;
+        connectionAttempt++;
         LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(24),dp(8),dp(24),dp(8));
         TextView caption=new TextView(this);caption.setText("Вставь ссылку из MusicFlow на Mac или адрес и код отдельно. Данные сохраняются на телефоне.");content.addView(caption);
         EditText addr=new EditText(this);addr.setSingleLine(true);addr.setHint("IP или ссылка MusicFlow");addr.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);addr.setText(origin);content.addView(addr);
         EditText code=new EditText(this);code.setSingleLine(true);code.setHint("Код подключения");code.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);content.addView(code);
         if(!required&&Endpoint.validKey(key))code.setHint("Оставь пустым, чтобы сохранить код");
+        code.setTypeface(android.graphics.Typeface.DEFAULT);
         pairing=new AlertDialog.Builder(this).setTitle("Подключение").setView(content).setPositiveButton("Подключить",null).setNegativeButton(required?"Закрыть":"Отмена",(d,w)->{if(required)finish();}).create();
         pairing.setOnCancelListener(d->{if(required)finish();});
         pairing.setOnShowListener(d->pairing.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
@@ -119,15 +133,17 @@ public final class MainActivity extends Activity {
                 if(k.isEmpty()&&next.equals(origin))k=key;
                 if(!Endpoint.validKey(k)){code.setError("Нужны 32 символа из панели Mac");return;}
                 origin=next;key=k;
-                prefs.edit().putString("origin",origin).putString("key",key).apply();
                 pairing.dismiss();connect();
             }catch(Exception e){addr.setError("Проверь локальный IP и порт");}
         }));
         pairing.show();
     }
     private void showRecovery(){
+        showRecovery("Проверь Wi-Fi, VPN и запущенный MusicFlow на Mac.");
+    }
+    private void showRecovery(String message){
         if(isFinishing()||isDestroyed()||(recovery!=null&&recovery.isShowing()))return;
-        recovery=new AlertDialog.Builder(this).setTitle("Mac недоступен").setMessage("Проверь Wi-Fi, VPN и запущенный MusicFlow на Mac.")
+        recovery=new AlertDialog.Builder(this).setTitle("Не удалось подключиться").setMessage(message)
             .setPositiveButton("Повторить",(d,w)->connect()).setNeutralButton("Подключение",(d,w)->showPairing(false)).setNegativeButton("Закрыть",null).show();
     }
     // Android 12 legacy callback only; API 33+ uses the registered OnBackInvokedCallback.
@@ -139,6 +155,6 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onPause(){super.onPause();web.onPause();}
     @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();}
-    @Override protected void onDestroy(){if(pairing!=null)pairing.dismiss();if(recovery!=null)recovery.dismiss();if(web!=null){web.stopLoading();web.destroy();web=null;}super.onDestroy();}
+    @Override protected void onDestroy(){connectionAttempt++;network.shutdownNow();if(pairing!=null)pairing.dismiss();if(recovery!=null)recovery.dismiss();if(web!=null){web.stopLoading();web.destroy();web=null;}super.onDestroy();}
     private void toast(String text){Toast.makeText(this,text,Toast.LENGTH_SHORT).show();}
 }
