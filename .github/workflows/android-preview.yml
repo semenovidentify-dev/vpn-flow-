@@ -1,0 +1,106 @@
+name: VPNFlow Android theme preview
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ghostlane-ui/**'
+      - '.github/workflows/android-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: vpnflow-theme-preview
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      UPSTREAM_COMMIT: '9bde5e4c023a96cabc04d43f3a111f9c5d7b433c'
+      ANDROID_NDK_VERSION: '28.2.13676358'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch and verify upstream
+        run: |
+          set -euo pipefail
+          git init upstream
+          git -C upstream fetch --depth 1 https://github.com/ghostlane-project/ghostlane.git "$UPSTREAM_COMMIT"
+          git -C upstream checkout --detach FETCH_HEAD
+          test "$(git -C upstream rev-parse HEAD)" = "$UPSTREAM_COMMIT"
+          python3 ghostlane-ui/apply_theme.py upstream
+          git -C upstream diff --name-only | tee theme-files.txt
+          test "$(wc -l < theme-files.txt)" -eq 3
+          if grep -v '/ui/theme/' theme-files.txt; then exit 1; fi
+          git -C upstream diff --check
+          python3 ghostlane-ui/apply_theme.py upstream
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Install Android SDK and build dependencies
+        run: |
+          set -euo pipefail
+          sdkmanager "platforms;android-36" "platforms;android-37.0" "build-tools;36.0.0" "ndk;$ANDROID_NDK_VERSION"
+          test -s "$ANDROID_HOME/platforms/android-37.0/android.jar"
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends cmake clang libclang-dev
+          df -h /
+      - name: Restore native build cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            upstream/out/core/src/target
+          key: core-android-${{ runner.os }}-${{ runner.arch }}-${{ env.UPSTREAM_COMMIT }}-ndk28
+      - name: Build unchanged pinned native core
+        working-directory: upstream
+        run: |
+          set -euo pipefail
+          bash scripts/build-ghostlane-core-android.sh "$PWD/out/core"
+          test -s out/core/jniLibs/arm64-v8a/libghostlane_core.so
+          test -s out/core/report.txt
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compile preview and run tests
+        working-directory: upstream
+        run: |
+          set -euo pipefail
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+          chmod +x gradlew
+          ./gradlew --no-daemon -Polcbox.version=1.0.514 -Polcbox.versionCode=100514 -Polcbox.labSuffix=.vpnflowtheme -Polcbox.android.abiFilters=arm64-v8a -PghostlaneCoreDir="$PWD/out/core" :sharedUI:jvmTest :androidApp:assemblePlayDebug --stacktrace
+          apk="$(find androidApp/build/outputs/apk/play/debug -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$apk" && test -s "$apk"
+          ./gradlew --no-daemon -Polcbox.version=1.0.514 -Polcbox.versionCode=100514 -Polcbox.labSuffix=.vpnflowtheme -Polcbox.android.abiFilters=arm64-v8a -PghostlaneCoreDir="$PWD/out/core" -Pghostlane.apk="$PWD/$apk" :androidApp:testPlayDebugUnitTest --stacktrace
+          mkdir -p ../dist
+          cp "$apk" ../dist/VPNFlow-theme-arm64.apk
+          cp LICENSE THIRD_PARTY_NOTICES.md out/core/report.txt ../dist/
+          printf "app_commit=%s\nupstream_commit=%s\n" "$GITHUB_SHA" "$UPSTREAM_COMMIT" > ../dist/build-revisions.txt
+      - name: Verify APK and separate package
+        run: |
+          set -euo pipefail
+          cd dist
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs VPNFlow-theme-arm64.apk | tee signature.txt
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging VPNFlow-theme-arm64.apk > badging.txt
+          grep -F "package: name='org.proofkit.app.vpnflowtheme'" badging.txt
+          unzip -Z1 VPNFlow-theme-arm64.apk > entries.txt
+          grep -Fx 'lib/arm64-v8a/libghostlane_core.so' entries.txt
+          sha256sum VPNFlow-theme-arm64.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VPNFlow-theme-arm64
+          path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-reports
+          path: |
+            upstream/sharedUI/build/test-results/
+            upstream/androidApp/build/test-results/
+          if-no-files-found: ignore
