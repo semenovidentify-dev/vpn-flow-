@@ -78,7 +78,7 @@ public final class MainActivity extends Activity {
                 if(r.isForMainFrame()&&!errorShown){errorShown=true;runOnUiThread(()->showRecovery());}
             }
         });
-        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,this::back);
+        if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,this::back);
         try{origin=Endpoint.normalize(prefs.getString("origin",""));key=prefs.getString("key","");}catch(Exception e){origin="";}
         if(origin.isEmpty()||!Endpoint.validKey(key))showPairing(true);else connect();
     }
@@ -87,7 +87,7 @@ public final class MainActivity extends Activity {
             requestPermissions(new String[]{LAN},REQUEST_LAN);return;
         }
         errorShown=false;
-        web.loadUrl(origin+"/#"+key);
+        web.loadUrl(origin+"/?native=1&reload="+System.currentTimeMillis()+"#"+key);
     }
     @Override public void onRequestPermissionsResult(int r,String[] p,int[] grants){
         super.onRequestPermissionsResult(r,p,grants);
@@ -97,16 +97,20 @@ public final class MainActivity extends Activity {
         if(isFinishing() || (pairing!=null&&pairing.isShowing()))return;
         LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(24),dp(8),dp(24),dp(8));
-        TextView caption=new TextView(this);caption.setText("Адрес и код из MusicFlow на Mac. Сохраняются на телефоне.");content.addView(caption);
-        EditText addr=new EditText(this);addr.setSingleLine(true);addr.setHint("192.168.x.x:8765");addr.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);addr.setText(origin);content.addView(addr);
+        TextView caption=new TextView(this);caption.setText("Вставь ссылку из MusicFlow на Mac или адрес и код отдельно. Данные сохраняются на телефоне.");content.addView(caption);
+        EditText addr=new EditText(this);addr.setSingleLine(true);addr.setHint("IP или ссылка MusicFlow");addr.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);addr.setText(origin);content.addView(addr);
         EditText code=new EditText(this);code.setSingleLine(true);code.setHint("Код подключения");code.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);content.addView(code);
         if(!required&&Endpoint.validKey(key))code.setHint("Оставь пустым, чтобы сохранить код");
         pairing=new AlertDialog.Builder(this).setTitle("Подключение").setView(content).setPositiveButton("Подключить",null).setNegativeButton(required?"Закрыть":"Отмена",(d,w)->{if(required)finish();}).create();
         pairing.setOnCancelListener(d->{if(required)finish();});
         pairing.setOnShowListener(d->pairing.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             try{
-                String next=Endpoint.normalize(addr.getText().toString());
+                String raw=addr.getText().toString().trim();
+                int hash=raw.indexOf('#');
+                String embedded=hash>=0?raw.substring(hash+1):"";
+                String next=Endpoint.normalize(hash>=0?raw.substring(0,hash):raw);
                 String k=code.getText().toString().trim();
+                if(k.isEmpty()&&Endpoint.validKey(embedded))k=embedded;
                 if(k.isEmpty()&&next.equals(origin))k=key;
                 if(!Endpoint.validKey(k)){code.setError("Нужны 32 символа из панели Mac");return;}
                 origin=next;key=k;
@@ -121,6 +125,7 @@ public final class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Mac недоступен").setMessage("Проверь Wi-Fi, VPN и запущенный MusicFlow на Mac.")
             .setPositiveButton("Повторить",(d,w)->connect()).setNeutralButton("Подключение",(d,w)->showPairing(false)).setNegativeButton("Закрыть",null).show();
     }
+    @Override public void onBackPressed(){back();}
     private void back(){
         web.evaluateJavascript("(function(){const l=document.getElementById('lyrics-panel'),q=document.getElementById('library-screen'),c=document.getElementById('connection');if(l&&!l.hidden){document.getElementById('lyrics-close').click();return true}if(c&&c.open){c.open=false;return true}if(q&&!q.hidden){document.getElementById('tab-player').click();return true}return false})()",result->{if(!"true".equals(result))new AlertDialog.Builder(this).setItems(new String[]{"Подключение","Закрыть приложение"},(d,w)->{if(w==0)showPairing(false);else finish();}).show();});
     }
