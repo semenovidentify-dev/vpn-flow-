@@ -5,6 +5,10 @@ import apply_theme
 PATCHES = {
   "androidApp/src/main/AndroidManifest.xml": [
     [
+      "        <receiver\n            android:name=\".AutomationReceiver\"\n            android:exported=\"true\">",
+      "        <receiver\n            android:name=\".AutomationReceiver\"\n            android:enabled=\"false\"\n            android:exported=\"false\">"
+    ],
+    [
       "        android:name=\".App\"\n",
       "        android:name=\".App\"\n        android:allowBackup=\"false\"\n"
     ]
@@ -207,8 +211,8 @@ PATCHES = {
       "        if (AdminState.configuratorVisible && subscriptionsCount > 0) {\n            SettingsNavigationRow(\n                title = stringResource(Res.string.settings_server_list_updates),"
     ],
     [
-      "            SettingsSwitchRow(\n                title = stringResource(Res.string.automation_control),",
-      "            if (AdminState.configuratorVisible || controlFromOtherApps) SettingsSwitchRow(\n                title = stringResource(Res.string.automation_control),"
+      "            // Start, stop and toggle by intent for automation apps. Android only,\n            // off until turned on; the receiver reads the same small store.\n            val automationSettings = remember { AutomationSettings(context) }\n            var controlFromOtherApps by remember { mutableStateOf(automationSettings.isEnabled()) }\n            SettingsSwitchRow(\n                title = stringResource(Res.string.automation_control),\n                value = stringResource(Res.string.automation_control_note),\n                icon = PkIcons.Apps,\n                checked = controlFromOtherApps,\n                enabled = true,\n                onCheckedChange = { checked ->\n                    controlFromOtherApps = checked\n                    automationSettings.setEnabled(checked)\n                }\n            )",
+      ""
     ],
     [
       "            AnimatedContent(\n                targetState = route,\n                transitionSpec = {\n                    fadeIn(\n                        animationSpec = tween(\n                            durationMillis = 180,\n                            delayMillis = 60,\n                            easing = LinearOutSlowInEasing\n                        )\n                    ).togetherWith(\n                        fadeOut(\n                            animationSpec = tween(\n                                durationMillis = 90,\n                                easing = FastOutLinearInEasing\n                            )\n                        )\n                    ).using(\n                        SizeTransform(\n                            clip = false,\n                            sizeAnimationSpec = { _, _ ->\n                                tween(\n                                    durationMillis = 320,\n                                    easing = FastOutSlowInEasing\n                                )\n                            }\n                        )\n                    )\n                },\n                label = \"appSettingsRoute\"\n            ) { currentRoute ->\n",
