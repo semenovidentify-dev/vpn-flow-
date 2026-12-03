@@ -10,7 +10,7 @@ permissions:
   contents: read
 concurrency:
   group: vpnflow-theme-preview
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest
