@@ -1,0 +1,36 @@
+name: MusicFlow Android
+on:
+  push:
+    branches: [musicflow-android]
+    paths: ['musicflow-android/**', '.github/workflows/musicflow-android.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Endpoint tests
+        run: |
+          mkdir -p /tmp/musicflow-tests
+          javac -d /tmp/musicflow-tests musicflow-android/app/src/main/java/media/musicflow/remote/Endpoint.java musicflow-android/tests/EndpointTest.java
+          java -cp /tmp/musicflow-tests media.musicflow.remote.EndpointTest
+      - name: Build and lint
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;35.0.0"
+          gradle -p musicflow-android :app:assembleDebug :app:lintDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MusicFlow-Android-debug
+          path: musicflow-android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 3
