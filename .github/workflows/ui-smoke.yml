@@ -41,8 +41,9 @@ jobs:
           assert s.count(a) == 1
           s = s.replace(a, "        shop: Shop? = null,\n        onPrimary: () -> Unit = {},\n        onSettings: () -> Unit = {}\n")
           assert s.count("onActionClick = {},") == 1
-          assert s.count("onSettingsClick = {},") == 1
-          p.write_text(s.replace("onActionClick = {},", "onActionClick = onPrimary,").replace("onSettingsClick = {},", "onSettingsClick = onSettings,"))
+          anchor = "onAddClick = {},\n                onSettingsClick = {},\n                onSortClick = {},"
+          assert s.count(anchor) == 1
+          p.write_text(s.replace("onActionClick = {},", "onActionClick = onPrimary,").replace(anchor, anchor.replace("onSettingsClick = {},", "onSettingsClick = onSettings,")))
           PY
           cat > sharedUI/src/jvmTest/kotlin/org/olcbox/app/ui/render/VpnFlowActionSmokeTest.kt <<'EOF'
           package org.olcbox.app.ui.render
