@@ -3,6 +3,12 @@
 import apply_theme
 
 PATCHES = {
+  "androidApp/src/main/AndroidManifest.xml": [
+    [
+      "        android:name=\".App\"\n",
+      "        android:name=\".App\"\n        android:allowBackup=\"false\"\n"
+    ]
+  ],
   "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenContent.kt": [
     [
       "    val locations = board.model.subscriptionGroups.flatMap { it.locations } + board.model.customLocations",
@@ -161,6 +167,14 @@ PATCHES = {
   ],
   "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenModel.kt": [
     [
+      "            val content = buildLogsExport(logs.value)\n            logExporter.writeLogs(target, content)",
+      "            if (personalClient) {\n                onError(getString(Res.string.logs_save_failed))\n                return@launch\n            }\n            val content = buildLogsExport(logs.value)\n            logExporter.writeLogs(target, content)"
+    ],
+    [
+      "            val content = buildLogsExport(logs.value)\n            logExporter.shareLogs(content)",
+      "            if (personalClient) {\n                onError(getString(Res.string.logs_share_failed))\n                return@launch\n            }\n            val content = buildLogsExport(logs.value)\n            logExporter.shareLogs(content)"
+    ],
+    [
       "            } catch (e: Exception) {\n                val message = e.message ?: getString(Res.string.import_failed)\n                _state.update {\n                    it.copy(\n                        canStartVpn = false,\n                        startBlockedReason = message\n                    )\n                }\n                onError(message)\n            }",
       "            } catch (e: CancellationException) {\n                throw e\n            } catch (e: Exception) {\n                // Import failure is not a failure of the already selected tunnel.\n                // Leave connection eligibility untouched; report the import error only.\n                onError(e.message ?: getString(Res.string.import_failed))\n            }"
     ]
@@ -205,8 +219,8 @@ PATCHES = {
       "import multiplatform_app.sharedui.generated.resources.app_logs_title\nimport multiplatform_app.sharedui.generated.resources.settings_diagnostics"
     ],
     [
-      "            title = stringResource(Res.string.app_logs_title),\n            value = stringResource(Res.string.settings_app_log_value),",
-      "            title = stringResource(Res.string.settings_diagnostics),\n            value = stringResource(Res.string.settings_app_log_value),"
+      "        SettingsNavigationRow(\n            title = stringResource(Res.string.app_logs_title),\n            value = stringResource(Res.string.settings_app_log_value),\n            icon = PkIcons.History,\n            enabled = true,\n            onClick = onApplicationLogsClick\n        )\n\n",
+      ""
     ],
     [
       "    installedApps: List<AndroidInstalledApp>,\n    logs: List<String>,",
