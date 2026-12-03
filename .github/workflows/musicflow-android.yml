@@ -4,6 +4,9 @@ on:
     branches: [musicflow-android]
     paths: ['musicflow-android/**', '.github/workflows/musicflow-android.yml']
   workflow_dispatch:
+concurrency:
+  group: musicflow-android-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
@@ -19,6 +22,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+          cache-read-only: false
       - name: Endpoint tests
         run: |
           mkdir -p /tmp/musicflow-tests
@@ -30,10 +34,39 @@ jobs:
           export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0"
-          gradle -p musicflow-android :app:assembleDebug :app:lintDebug --no-daemon
+          gradle -p musicflow-android :app:assembleDebug :app:lintDebug --no-daemon --offline || gradle -p musicflow-android :app:assembleDebug :app:lintDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: MusicFlow-Android-debug
           path: musicflow-android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 3
+  pairing:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: MusicFlow-Android-debug
+          path: apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: adb install apk/app-debug.apk && python3 musicflow-android/tests/android_pairing_smoke.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: MusicFlow-emulator-screenshots
+          path: musicflow-screenshots/*.png
+          if-no-files-found: warn
+          retention-days: 7
