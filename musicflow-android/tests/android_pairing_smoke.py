@@ -1,5 +1,6 @@
 """Android emulator smoke test using a synthetic MusicFlow HTTP service."""
 import http.server, json, re, shlex, subprocess, threading, time, xml.etree.ElementTree as ET
+from pathlib import Path
 KEY="0123456789abcdef0123456789abcdef"
 WRONG="f"*32
 PKG="media.musicflow.remote"
@@ -42,10 +43,15 @@ def wait_node(predicate,timeout=35):
 def tap(n):
     x1,y1,x2,y2=map(int,re.findall(r"\d+",n.attrib["bounds"]))
     shell("input","tap",(x1+x2)//2,(y1+y2)//2)
-def enter(value):
-    tap(wait_node(lambda n:n.get("class")=="android.widget.EditText"))
-    shell("input","text",value)
-    shell("input","keyevent","4")
+def screenshot(name):
+    folder=Path("musicflow-screenshots"); folder.mkdir(exist_ok=True)
+    (folder/(name+".png")).write_bytes(subprocess.check_output(["adb","exec-out","screencap","-p"],timeout=20))
+def enter(value,index=0):
+    wait_node(lambda n:n.get("class")=="android.widget.EditText")
+    fields=[n for n in dump().iter("node") if n.get("class")=="android.widget.EditText"]
+    tap(fields[index]); shell("input","text",value)
+    # Hide only if the IME is visible; otherwise Back could dismiss pairing.
+    if "mInputShown=true" in shell("dumpsys","input_method"):shell("input","keyevent","4")
 def launch(clear=False):
     shell("am","force-stop",PKG)
     if clear:shell("pm","clear",PKG)
@@ -54,10 +60,13 @@ server=http.server.ThreadingHTTPServer(("0.0.0.0",8765),Server)
 threading.Thread(target=server.serve_forever,daemon=True).start()
 try:
     launch(True)
+    wait_node(lambda n:n.get("text")=="Подключение")
+    screenshot("01-pairing")
     enter("http://10.0.2.2:8765/#"+WRONG)
     tap(wait_node(lambda n:n.get("text","").lower()=="подключить"))
     wait_node(lambda n:"401" in n.get("text",""))
     assert 401 in requests
+    screenshot("02-wrong-key")
     print("Incorrect key: HTTP 401 shown in native UI")
     launch(True)
     before=len(requests)
@@ -66,9 +75,19 @@ try:
     wait_node(lambda n:"MusicFlow test connected" in n.get("text",""))
     assert requests[before:].count(200)>=2
     print("Valid link: native HTTP and WebView both authorized")
+    screenshot("03-connected-fixture")
     before=len(requests)
     launch()
     wait_node(lambda n:"MusicFlow test connected" in n.get("text",""))
     assert requests[before:].count(200)>=2
     print("Restart: saved pairing reused")
+    launch(True)
+    enter("http://10.0.2.2:8765/")
+    enter(KEY,1)
+    tap(wait_node(lambda n:n.get("text","").lower()=="подключить"))
+    wait_node(lambda n:"MusicFlow test connected" in n.get("text",""))
+    print("Separate address and code: passed")
+except Exception:
+    screenshot("99-failure")
+    raise
 finally:server.shutdown()
