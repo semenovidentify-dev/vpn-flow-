@@ -33,6 +33,10 @@ public final class MainActivity extends Activity {
     private String key="";
     private boolean errorShown=false;
     private AlertDialog pairing, recovery;
+    private TextView pairingStatus;
+    private android.widget.Button pairingButton;
+    private EditText pairingAddress,pairingCode;
+    private boolean connecting=false;
     private final java.util.concurrent.ExecutorService network=java.util.concurrent.Executors.newSingleThreadExecutor();
     private int connectionAttempt=0;
     private final android.os.Handler handler=new android.os.Handler(android.os.Looper.getMainLooper());
@@ -76,7 +80,7 @@ public final class MainActivity extends Activity {
             }
             @Override public void onPageFinished(WebView view,String url){
                 if(!Endpoint.sameOrigin(origin,url))return;
-                errorShown=false;
+                if(errorShown)return;
                 view.evaluateJavascript("(function(){const s=document.getElementById('edit-connection');if(s)s.onclick=function(){location.href='musicflow://settings';};const a=document.getElementById('lyrics-link');if(a)a.removeAttribute('target');if(typeof api==='function'){window.__mfProbe='pending';api('status').then(()=>window.__mfProbe='ok').catch(()=>window.__mfProbe='failed');}else window.__mfProbe='missing';})()",null);
                 verifyWebView(connectionAttempt,0);
             }
@@ -96,7 +100,13 @@ public final class MainActivity extends Activity {
             if(isFinishing()||isDestroyed()||attempt!=connectionAttempt||web==null||errorShown)return;
             web.evaluateJavascript("window.__mfProbe||'pending'",value->{
                 if(isFinishing()||isDestroyed()||attempt!=connectionAttempt||errorShown)return;
-                if("\"ok\"".equals(value))return;
+                if("\"ok\"".equals(value)){
+                    prefs.edit().putString("origin",origin).putString("key",key).apply();
+                    connecting=false;
+                    web.setContentDescription(null);
+                    if(pairing!=null&&pairing.isShowing())pairing.dismiss();
+                    return;
+                }
                 if(round<8&&"\"pending\"".equals(value)){verifyWebView(attempt,round+1);return;}
                 errorShown=true;
                 showRecovery("Mac принял код, но веб-пульт не запустился. Проверь версию MusicFlow и Android System WebView.");
@@ -109,13 +119,15 @@ public final class MainActivity extends Activity {
         }
         final String target=origin, secret=key;
         final int attempt=++connectionAttempt;
-        errorShown=false;
+        errorShown=false;connecting=true;
+        pairingBusy(true,"Проверяем подключение к Mac…");
+        web.setContentDescription("Подключение к Mac");
         network.execute(()->{
             ConnectionProbe.Result result=ConnectionProbe.check(target,secret);
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed()||attempt!=connectionAttempt)return;
                 if(!result.ok){showRecovery(result.message);return;}
-                prefs.edit().putString("origin",target).putString("key",secret).apply();
+                pairingBusy(true,"Открываем плеер…");
                 web.loadUrl(target+"/?native=1&reload="+System.currentTimeMillis()+"#"+secret);
             });
         });
@@ -124,31 +136,84 @@ public final class MainActivity extends Activity {
         super.onRequestPermissionsResult(r,p,grants);
         if(r==REQUEST_LAN){if(grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED)connect();else showRecovery();}
     }
+    private android.graphics.drawable.GradientDrawable glass(int top,int bottom,int stroke,int radius){
+        android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable(
+            android.graphics.drawable.GradientDrawable.Orientation.TL_BR,new int[]{top,bottom});
+        d.setCornerRadius(dp(radius));if(stroke!=0)d.setStroke(dp(1),stroke);return d;
+    }
+    private TextView label(String text,int size,int color,boolean bold){
+        TextView t=new TextView(this);t.setText(text);t.setTextSize(size);t.setTextColor(color);
+        t.setTypeface(android.graphics.Typeface.create("sans-serif",bold?android.graphics.Typeface.BOLD:android.graphics.Typeface.NORMAL));
+        t.setIncludeFontPadding(false);return t;
+    }
+    private void add(LinearLayout parent,View child,int top){
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(top);parent.addView(child,p);
+    }
+    private EditText field(String hint,int kind){
+        EditText e=new EditText(this);e.setSingleLine(true);e.setTextSize(15);
+        e.setTextColor(0xfff8f5f6);e.setHintTextColor(0xffaaa2a8);e.setInputType(kind);
+        e.setTypeface(android.graphics.Typeface.DEFAULT);e.setPadding(dp(16),dp(14),dp(16),dp(14));
+        e.setBackground(glass(0x38ffffff,0x12ffffff,0x24ffffff,15));
+        e.setMinHeight(dp(52));e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        e.setSaveEnabled(false);return e;
+    }
+    private android.widget.Button action(String text,boolean primary){
+        android.widget.Button b=new android.widget.Button(this);b.setText(text);b.setAllCaps(false);
+        b.setTextSize(15);b.setTextColor(primary?0xffffffff:0xffc5bec2);
+        b.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));
+        b.setMinHeight(dp(48));b.setElevation(0);b.setStateListAnimator(null);
+        b.setBackground(primary?glass(0xffff826e,0xffff4b38,0x66ffffff,16):glass(0x18ffffff,0x08ffffff,0,16));
+        return b;
+    }
+    private void pairingBusy(boolean busy,String message){
+        if(pairing==null||!pairing.isShowing())return;
+        pairingButton.setEnabled(!busy);pairingButton.setAlpha(busy?.65f:1f);
+        pairingAddress.setEnabled(!busy);pairingCode.setEnabled(!busy);
+        pairingStatus.setText(message);pairingStatus.setTextColor(busy?0xffc9c0c5:0xffff9b88);
+    }
     private void showPairing(boolean required){
-        if(isFinishing() || isDestroyed() || (pairing!=null&&pairing.isShowing()))return;
-        connectionAttempt++;
+        if(isFinishing()||isDestroyed()||(pairing!=null&&pairing.isShowing()))return;
+        connectionAttempt++;connecting=false;
         LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(24),dp(8),dp(24),dp(8));
-        TextView caption=new TextView(this);caption.setText("Вставь ссылку из MusicFlow на Mac или адрес и код отдельно. Данные сохраняются на телефоне.");content.addView(caption);
-        EditText addr=new EditText(this);addr.setSingleLine(true);addr.setHint("IP или ссылка MusicFlow");addr.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);addr.setText(origin);content.addView(addr);
-        EditText code=new EditText(this);code.setSingleLine(true);code.setHint("Код подключения");code.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);content.addView(code);
-        if(!required&&Endpoint.validKey(key))code.setHint("Оставь пустым, чтобы сохранить код");
-        code.setTypeface(android.graphics.Typeface.DEFAULT);
-        pairing=new AlertDialog.Builder(this).setTitle("Подключение").setView(content).setPositiveButton("Подключить",null).setNegativeButton(required?"Закрыть":"Отмена",(d,w)->{if(required)finish();}).create();
-        pairing.setOnCancelListener(d->{if(required)finish();});
-        pairing.setOnShowListener(d->pairing.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+        content.setPadding(dp(24),dp(28),dp(24),dp(20));
+        content.setBackground(glass(0xff34282d,0xff19171e,0x30ffffff,28));
+        TextView brand=label("MusicFlow",13,0xffff8874,true);add(content,brand,0);
+        add(content,label("Подключение",26,0xfff7f4f5,true),12);
+        TextView caption=label("Вставь полную ссылку из MusicFlow на Mac. Достаточно сделать это один раз.",15,0xffc1b8bf,false);
+        caption.setLineSpacing(dp(3),1f);add(content,caption,10);
+        pairingAddress=field("Ссылка или IP Mac",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
+        pairingAddress.setText(origin);add(content,pairingAddress,24);
+        pairingCode=field("Код, если вводишь IP отдельно",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        if(!required&&Endpoint.validKey(key))pairingCode.setHint("Код (необязательно)");
+        add(content,pairingCode,10);
+        pairingStatus=label("",13,0xffff9b88,false);pairingStatus.setMinHeight(dp(22));add(content,pairingStatus,12);
+        pairingButton=action("Подключить",true);add(content,pairingButton,8);
+        android.widget.Button cancel=action(required?"Закрыть":"Отмена",false);add(content,cancel,8);
+        android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.setFillViewport(false);scroll.addView(content);
+        pairing=new AlertDialog.Builder(this).setView(scroll).create();
+        pairing.setOnCancelListener(d->{connectionAttempt++;connecting=false;if(required)finish();});
+        cancel.setOnClickListener(v->{connectionAttempt++;connecting=false;pairing.dismiss();if(required)finish();});
+        pairingButton.setOnClickListener(v->{
+            if(connecting)return;
             try{
-                Endpoint.Pairing input=Endpoint.parse(addr.getText().toString(),code.getText().toString(),origin,key);
+                Endpoint.Pairing input=Endpoint.parse(pairingAddress.getText().toString(),pairingCode.getText().toString(),origin,key);
                 origin=input.origin;key=input.key;
-                pairing.dismiss();connect();
-            }catch(IllegalArgumentException e){addr.setError(e.getMessage());}catch(Exception e){addr.setError("Проверь локальный IP и порт");}
-        }));
+                ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(pairingAddress.getWindowToken(),0);
+                connect();
+            }catch(IllegalArgumentException e){pairingBusy(false,e.getMessage());}
+            catch(Exception e){pairingBusy(false,"Проверь адрес и код");}
+        });
         pairing.show();
+        android.view.Window w=pairing.getWindow();
+        if(w!=null){w.setBackgroundDrawableResource(android.R.color.transparent);w.setLayout(Math.min(dp(420),getResources().getDisplayMetrics().widthPixels-dp(32)),-2);w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);}
+        content.setFocusableInTouchMode(true);content.requestFocus();
     }
     private void showRecovery(){
         showRecovery("Проверь Wi-Fi, VPN и запущенный MusicFlow на Mac.");
     }
     private void showRecovery(String message){
+        connecting=false;
+        if(pairing!=null&&pairing.isShowing()){pairingBusy(false,message);return;}
         if(isFinishing()||isDestroyed()||(recovery!=null&&recovery.isShowing()))return;
         recovery=new AlertDialog.Builder(this).setTitle("Не удалось подключиться").setMessage(message)
             .setPositiveButton("Повторить",(d,w)->connect()).setNeutralButton("Подключение",(d,w)->showPairing(false)).setNegativeButton("Закрыть",null).show();
