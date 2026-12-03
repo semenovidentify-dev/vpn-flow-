@@ -5,6 +5,14 @@ import apply_theme
 PATCHES = {
   "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenContent.kt": [
     [
+      "    val locations = board.model.subscriptionGroups.flatMap { it.locations } + board.model.customLocations",
+      "    val locations = remember(board.model.subscriptionGroups, board.model.customLocations) {\n        board.model.subscriptionGroups.flatMap { it.locations } + board.model.customLocations\n    }\n    val dashboardBackground = remember {\n        Brush.radialGradient(listOf(Color(0xFFFFF1EB), Color.White), radius = 680f)\n    }"
+    ],
+    [
+      "Modifier.fillMaxSize().background(\n                    Brush.radialGradient(listOf(Color(0xFFFFF1EB), Color.White), radius = 680f)\n                )",
+      "Modifier.fillMaxSize().background(dashboardBackground)"
+    ],
+    [
       "import androidx.compose.foundation.Canvas",
       "import androidx.compose.foundation.Canvas\nimport androidx.compose.animation.animateColorAsState\nimport androidx.compose.animation.core.animateFloatAsState\nimport androidx.compose.foundation.interaction.MutableInteractionSource\nimport androidx.compose.foundation.interaction.collectIsPressedAsState\nimport androidx.compose.foundation.layout.offset\nimport androidx.compose.animation.Crossfade\nimport multiplatform_app.sharedui.generated.resources.add_paste"
     ],
@@ -222,6 +230,14 @@ PATCHES = {
     ]
   ],
   "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/locations/LocationViewModel.kt": [
+    [
+      "    private val olcrtcStatus: OlcrtcStatusClient =\n        OlcrtcStatusClient(org.olcbox.app.data.datasource.createProxyHttpClient()),\n    private val roomStatusEnabled: Boolean = true,\n) : ViewModel() {",
+      "    olcrtcStatus: OlcrtcStatusClient? = null,\n    private val roomStatusEnabled: Boolean = true,\n) : ViewModel() {\n    // Personal builds disable room occupancy. Do not construct its HTTP engine on startup.\n    private val roomStatusClient by lazy {\n        olcrtcStatus ?: OlcrtcStatusClient(org.olcbox.app.data.datasource.createProxyHttpClient())\n    }"
+    ],
+    [
+      "when (val status = olcrtcStatus.statusFor(key))",
+      "when (val status = roomStatusClient.statusFor(key))"
+    ],
     [
       "            locations.clear()\n            locations.addAll(nextLocations)\n            refusedLists = bundle.refusedLists",
       "            if (locations.toList() != nextLocations) {\n                locations.clear()\n                locations.addAll(nextLocations)\n            }\n            if (refusedLists != bundle.refusedLists) refusedLists = bundle.refusedLists"
