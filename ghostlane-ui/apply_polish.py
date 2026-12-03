@@ -181,6 +181,14 @@ PATCHES = {
   ],
   "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt": [
     [
+      "        if (AdminState.configuratorVisible) {\n            SettingsNavigationRow(\n                title = stringResource(Res.string.settings_server_list_updates),",
+      "        if (AdminState.configuratorVisible && subscriptionsCount > 0) {\n            SettingsNavigationRow(\n                title = stringResource(Res.string.settings_server_list_updates),"
+    ],
+    [
+      "            SettingsSwitchRow(\n                title = stringResource(Res.string.automation_control),",
+      "            if (AdminState.configuratorVisible || controlFromOtherApps) SettingsSwitchRow(\n                title = stringResource(Res.string.automation_control),"
+    ],
+    [
       "            AnimatedContent(\n                targetState = route,\n                transitionSpec = {\n                    fadeIn(\n                        animationSpec = tween(\n                            durationMillis = 180,\n                            delayMillis = 60,\n                            easing = LinearOutSlowInEasing\n                        )\n                    ).togetherWith(\n                        fadeOut(\n                            animationSpec = tween(\n                                durationMillis = 90,\n                                easing = FastOutLinearInEasing\n                            )\n                        )\n                    ).using(\n                        SizeTransform(\n                            clip = false,\n                            sizeAnimationSpec = { _, _ ->\n                                tween(\n                                    durationMillis = 320,\n                                    easing = FastOutSlowInEasing\n                                )\n                            }\n                        )\n                    )\n                },\n                label = \"appSettingsRoute\"\n            ) { currentRoute ->\n",
       "            key(route) {\n                val currentRoute = route\n"
     ],
