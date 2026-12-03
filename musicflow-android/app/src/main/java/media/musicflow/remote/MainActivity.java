@@ -29,9 +29,10 @@ public final class MainActivity extends Activity {
     private static final String LAN="android.permission.ACCESS_LOCAL_NETWORK";
     private WebView web;
     private SharedPreferences prefs;
-    private String origin="", key="";
+    private volatile String origin="";
+    private String key="";
     private boolean errorShown=false;
-    private AlertDialog pairing;
+    private AlertDialog pairing, recovery;
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -53,6 +54,7 @@ public final class MainActivity extends Activity {
         s.setJavaScriptCanOpenWindowsAutomatically(false); s.setSupportMultipleWindows(false);
         s.setBuiltInZoomControls(false); s.setDisplayZoomControls(false);
         WebView.setWebContentsDebuggingEnabled(false);
+        android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
         web.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest r){
                 String u=r.getUrl().toString();
@@ -72,7 +74,10 @@ public final class MainActivity extends Activity {
             @Override public void onPageFinished(WebView view,String url){
                 if(!Endpoint.sameOrigin(origin,url))return;
                 errorShown=false;
-                view.evaluateJavascript("(function(){const s=document.getElementById('settings');if(s)s.onclick=function(){location.href='musicflow://settings';};const a=document.getElementById('lyrics-link');if(a)a.removeAttribute('target');})()",null);
+                view.evaluateJavascript("(function(){const s=document.getElementById('edit-connection');if(s)s.onclick=function(){location.href='musicflow://settings';};const a=document.getElementById('lyrics-link');if(a)a.removeAttribute('target');})()",null);
+            }
+            @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse e){
+                if(r.isForMainFrame()&&!errorShown){errorShown=true;runOnUiThread(()->showRecovery());}
             }
             @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){
                 if(r.isForMainFrame()&&!errorShown){errorShown=true;runOnUiThread(()->showRecovery());}
@@ -94,7 +99,7 @@ public final class MainActivity extends Activity {
         if(r==REQUEST_LAN){if(grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED)connect();else showRecovery();}
     }
     private void showPairing(boolean required){
-        if(isFinishing() || (pairing!=null&&pairing.isShowing()))return;
+        if(isFinishing() || isDestroyed() || (pairing!=null&&pairing.isShowing()))return;
         LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(24),dp(8),dp(24),dp(8));
         TextView caption=new TextView(this);caption.setText("Вставь ссылку из MusicFlow на Mac или адрес и код отдельно. Данные сохраняются на телефоне.");content.addView(caption);
@@ -121,16 +126,19 @@ public final class MainActivity extends Activity {
         pairing.show();
     }
     private void showRecovery(){
-        if(isFinishing())return;
-        new AlertDialog.Builder(this).setTitle("Mac недоступен").setMessage("Проверь Wi-Fi, VPN и запущенный MusicFlow на Mac.")
+        if(isFinishing()||isDestroyed()||(recovery!=null&&recovery.isShowing()))return;
+        recovery=new AlertDialog.Builder(this).setTitle("Mac недоступен").setMessage("Проверь Wi-Fi, VPN и запущенный MusicFlow на Mac.")
             .setPositiveButton("Повторить",(d,w)->connect()).setNeutralButton("Подключение",(d,w)->showPairing(false)).setNegativeButton("Закрыть",null).show();
     }
-    @Override public void onBackPressed(){back();}
+    // Android 12 legacy callback only; API 33+ uses the registered OnBackInvokedCallback.
+    @android.annotation.SuppressLint("GestureBackNavigation")
+    @Override public void onBackPressed(){if(Build.VERSION.SDK_INT<33)back();}
     private void back(){
-        web.evaluateJavascript("(function(){const l=document.getElementById('lyrics-panel'),q=document.getElementById('library-screen'),c=document.getElementById('connection');if(l&&!l.hidden){document.getElementById('lyrics-close').click();return true}if(c&&c.open){c.open=false;return true}if(q&&!q.hidden){document.getElementById('tab-player').click();return true}return false})()",result->{if(!"true".equals(result))new AlertDialog.Builder(this).setItems(new String[]{"Подключение","Закрыть приложение"},(d,w)->{if(w==0)showPairing(false);else finish();}).show();});
+        if(isFinishing()||isDestroyed()||web==null)return;
+        web.evaluateJavascript("(function(){const l=document.getElementById('lyrics-panel'),q=document.getElementById('library-screen'),c=document.getElementById('connection');if(l&&!l.hidden){document.getElementById('lyrics-close').click();return true}if(c&&c.open){c.open=false;return true}if(q&&!q.hidden){document.getElementById('tab-player').click();return true}return false})()",result->{if(!isFinishing()&&!isDestroyed()&&!"true".equals(result))new AlertDialog.Builder(this).setItems(new String[]{"Подключение","Закрыть приложение"},(d,w)->{if(w==0)showPairing(false);else finish();}).show();});
     }
     @Override protected void onPause(){super.onPause();web.onPause();}
     @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();}
-    @Override protected void onDestroy(){if(web!=null){web.stopLoading();web.destroy();}super.onDestroy();}
+    @Override protected void onDestroy(){if(pairing!=null)pairing.dismiss();if(recovery!=null)recovery.dismiss();if(web!=null){web.stopLoading();web.destroy();web=null;}super.onDestroy();}
     private void toast(String text){Toast.makeText(this,text,Toast.LENGTH_SHORT).show();}
 }
