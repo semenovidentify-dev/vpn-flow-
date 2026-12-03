@@ -1,7 +1,7 @@
 name: VPN Flow full regression tests
 on:
   push:
-    branches: [main, 'fix/**']
+    branches: [main, 'fix/**', 'audit/lazy-settings']
     paths:
       - '.github/workflows/regression.yml'
       - 'ghostlane-ui/**'

@@ -1,7 +1,7 @@
 name: VPN Flow UI screenshots
 on:
   push:
-    branches: [main]
+    branches: [main, 'audit/lazy-settings']
     paths:
       - '.github/workflows/ui-screenshots.yml'
       - 'ghostlane-ui/**'
