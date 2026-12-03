@@ -1,0 +1,74 @@
+"""Android emulator smoke test using a synthetic MusicFlow HTTP service."""
+import http.server, json, re, shlex, subprocess, threading, time, xml.etree.ElementTree as ET
+KEY="0123456789abcdef0123456789abcdef"
+WRONG="f"*32
+PKG="media.musicflow.remote"
+requests=[]
+SCRIPT="""const token=location.hash.slice(1)||sessionStorage.getItem('mf-key')||'';
+if(token){sessionStorage.setItem('mf-key',token);history.replaceState(null,'',location.pathname)}
+async function api(path){const r=await fetch('/api/'+path,{headers:{Authorization:'Bearer '+token}});if(!r.ok)throw Error('HTTP '+r.status);return r.json()}
+api('status').then(()=>document.getElementById('ready').textContent='MusicFlow test connected').catch(()=>document.getElementById('ready').textContent='Connection failed');"""
+class Server(http.server.BaseHTTPRequestHandler):
+    def log_message(self,*a): pass
+    def do_GET(self):
+        path=self.path.split('?')[0]
+        if path=="/api/status":
+            ok=self.headers.get("Authorization")=="Bearer "+KEY
+            requests.append(200 if ok else 401)
+            self.send_response(200 if ok else 401); self.send_header("Content-Type","application/json"); self.end_headers()
+            self.wfile.write(json.dumps({"online":False,"state":{}}).encode()); return
+        if path=="/":
+            self.send_response(200);self.send_header("Content-Type","text/html; charset=utf-8");self.end_headers()
+            self.wfile.write(b'<html><head><meta name="viewport" content="width=device-width"></head><body><h1 id="ready">Connecting</h1><script src="/remote.js"></script></body></html>');return
+        if path=="/remote.js":
+            self.send_response(200);self.send_header("Content-Type","application/javascript");self.end_headers();self.wfile.write(SCRIPT.encode());return
+        self.send_error(404)
+def adb(*args):
+    return subprocess.check_output(["adb",*args],text=True,timeout=30)
+def shell(*args):
+    return adb("shell"," ".join(shlex.quote(str(a)) for a in args))
+def dump():
+    shell("uiautomator","dump","/sdcard/musicflow-smoke.xml")
+    return ET.fromstring(shell("cat","/sdcard/musicflow-smoke.xml"))
+def wait_node(predicate,timeout=35):
+    end=time.monotonic()+timeout
+    while time.monotonic()<end:
+        try:
+            for n in dump().iter("node"):
+                if predicate(n):return n
+        except (subprocess.SubprocessError,ET.ParseError):pass
+        time.sleep(.5)
+    raise AssertionError("Expected UI element not found")
+def tap(n):
+    x1,y1,x2,y2=map(int,re.findall(r"\d+",n.attrib["bounds"]))
+    shell("input","tap",(x1+x2)//2,(y1+y2)//2)
+def enter(value):
+    tap(wait_node(lambda n:n.get("class")=="android.widget.EditText"))
+    shell("input","text",value)
+    shell("input","keyevent","4")
+def launch(clear=False):
+    shell("am","force-stop",PKG)
+    if clear:shell("pm","clear",PKG)
+    shell("am","start","-n",PKG+"/.MainActivity")
+server=http.server.ThreadingHTTPServer(("0.0.0.0",8765),Server)
+threading.Thread(target=server.serve_forever,daemon=True).start()
+try:
+    launch(True)
+    enter("http://10.0.2.2:8765/#"+WRONG)
+    tap(wait_node(lambda n:n.get("text","").lower()=="подключить"))
+    wait_node(lambda n:"401" in n.get("text",""))
+    assert 401 in requests
+    print("Incorrect key: HTTP 401 shown in native UI")
+    launch(True)
+    before=len(requests)
+    enter("http://10.0.2.2:8765/#"+KEY)
+    tap(wait_node(lambda n:n.get("text","").lower()=="подключить"))
+    wait_node(lambda n:"MusicFlow test connected" in n.get("text",""))
+    assert requests[before:].count(200)>=2
+    print("Valid link: native HTTP and WebView both authorized")
+    before=len(requests)
+    launch()
+    wait_node(lambda n:"MusicFlow test connected" in n.get("text",""))
+    assert requests[before:].count(200)>=2
+    print("Restart: saved pairing reused")
+finally:server.shutdown()
