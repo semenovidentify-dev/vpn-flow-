@@ -1,4 +1,4 @@
-name: VPNFlow Android theme preview
+name: VPNFlow Android interface preview
 on:
   push:
     branches: [main]
@@ -31,8 +31,8 @@ jobs:
           test "$(git -C upstream rev-parse HEAD)" = "$UPSTREAM_COMMIT"
           python3 ghostlane-ui/apply_theme.py upstream
           git -C upstream diff --name-only | tee theme-files.txt
-          test "$(wc -l < theme-files.txt)" -eq 3
-          if grep -v '/ui/theme/' theme-files.txt; then exit 1; fi
+          printf '%s\n' 'androidApp/src/main/AndroidManifest.xml' 'sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/theme/Theme.android.kt' 'sharedUI/src/commonMain/composeResources/values-ru/strings.xml' 'sharedUI/src/commonMain/composeResources/values/strings.xml' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/kit/Pk.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/kit/PkChrome.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenContent.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/components/LocationSelection.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/Color.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/PkPalette.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/Type.kt' 'sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/components/kit/PkVersionLineTest.kt' | sort > expected-ui-files.txt
+          sort theme-files.txt | diff -u expected-ui-files.txt -
           git -C upstream diff --check
           python3 ghostlane-ui/apply_theme.py upstream
       - uses: actions/setup-java@v4
