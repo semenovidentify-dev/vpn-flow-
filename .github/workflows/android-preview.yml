@@ -32,7 +32,7 @@ jobs:
           python3 ghostlane-ui/apply_theme.py upstream
           git -C upstream add -N -- 'androidApp/src/main/res/drawable/vpnflow_launcher_bg.xml' 'androidApp/src/main/res/drawable/vpnflow_launcher_fg.xml' 'androidApp/src/main/res/drawable/vpnflow_launcher.xml' 'androidApp/src/main/res/drawable-v26/vpnflow_launcher.xml'
           git -C upstream diff --name-only | tee theme-files.txt
-          printf '%s\n' 'androidApp/src/main/AndroidManifest.xml' 'androidApp/src/main/res/drawable/vpnflow_launcher_bg.xml' 'androidApp/src/main/res/drawable/vpnflow_launcher_fg.xml' 'androidApp/src/main/res/drawable/vpnflow_launcher.xml' 'androidApp/src/main/res/drawable-v26/vpnflow_launcher.xml' 'sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/theme/Theme.android.kt' 'sharedUI/src/commonMain/composeResources/values-ru/strings.xml' 'sharedUI/src/commonMain/composeResources/values/strings.xml' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/kit/Pk.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/kit/PkChrome.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/kit/PkBoard.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenContent.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/components/LocationSelection.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/Color.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/PkPalette.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/Type.kt' 'sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/components/kit/PkVersionLineTest.kt' | sort > expected-ui-files.txt
+          printf '%s\n' 'androidApp/src/main/AndroidManifest.xml' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/VpnDisclosureScreen.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/TransportMismatch.kt' 'sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/HomeScreenModelImportLinkTest.kt' 'sharedUI/src/commonMain/composeResources/values-zh/strings.xml' 'sharedUI/src/commonMain/composeResources/values-fa/strings.xml' 'androidApp/src/main/res/drawable/vpnflow_launcher_bg.xml' 'androidApp/src/main/res/drawable/vpnflow_launcher_fg.xml' 'androidApp/src/main/res/drawable/vpnflow_launcher.xml' 'androidApp/src/main/res/drawable-v26/vpnflow_launcher.xml' 'sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/theme/Theme.android.kt' 'sharedUI/src/commonMain/composeResources/values-ru/strings.xml' 'sharedUI/src/commonMain/composeResources/values/strings.xml' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/kit/Pk.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/kit/PkChrome.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/kit/PkBoard.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenContent.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/components/LocationSelection.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/Color.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/PkPalette.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/Type.kt' 'sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/components/kit/PkVersionLineTest.kt' | sort > expected-ui-files.txt
           sort theme-files.txt | diff -u expected-ui-files.txt -
           git -C upstream diff --check
           python3 ghostlane-ui/apply_theme.py upstream
@@ -59,6 +59,17 @@ jobs:
             ~/.cargo/git
             upstream/out/core/src/target
           key: core-android-${{ runner.os }}-${{ runner.arch }}-${{ env.UPSTREAM_COMMIT }}-ndk28
+      - name: Restore finished native core
+        id: finished-core
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            upstream/out/core/jniLibs
+            upstream/out/core/symbols
+            upstream/out/core/kotlin
+            upstream/out/core/report.txt
+            upstream/out/core/ghostlane-core-android.commit
+          key: finished-core-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.UPSTREAM_COMMIT }}-ndk${{ env.ANDROID_NDK_VERSION }}
       - name: Build unchanged pinned native core
         working-directory: upstream
         run: |
@@ -66,6 +77,17 @@ jobs:
           bash scripts/build-ghostlane-core-android.sh "$PWD/out/core"
           test -s out/core/jniLibs/arm64-v8a/libghostlane_core.so
           test -s out/core/report.txt
+      - name: Save verified native core before UI tests
+        if: steps.finished-core.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            upstream/out/core/jniLibs
+            upstream/out/core/symbols
+            upstream/out/core/kotlin
+            upstream/out/core/report.txt
+            upstream/out/core/ghostlane-core-android.commit
+          key: ${{ steps.finished-core.outputs.cache-primary-key }}
       - uses: gradle/actions/setup-gradle@v4
       - name: Compile preview and run tests
         working-directory: upstream
