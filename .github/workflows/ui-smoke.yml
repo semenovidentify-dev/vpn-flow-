@@ -1,7 +1,7 @@
 name: VPN Flow button smoke tests
 on:
   push:
-    branches: [main, 'fix/final-regressions']
+    branches: [main, 'fix/final-regressions', 'audit/flow-layout']
     paths:
       - '.github/workflows/ui-smoke.yml'
       - 'ghostlane-ui/**'
@@ -105,6 +105,22 @@ jobs:
                           it.config.getOrNull(SemanticsActions.OnClick)?.label == "Choose server"
                       }).performClick()
                       runOnIdle { assertEquals(0, presses) }
+                  }
+              }
+
+              @Test fun primaryButtonDoesNotMoveBetweenStates() {
+                  for (shape in listOf(phone, phone.copy(widthDp = 360, heightDp = 780))) {
+                      fun bounds(scene: BoardFixture.Scene, label: String) =
+                          measuredOn(shape, { BoardFixture.Home(scene) }) {
+                              onNode(SemanticsMatcher("primary action: $label") {
+                                  it.config.getOrNull(SemanticsActions.OnClick)?.label == label
+                              }).fetchSemanticsNode().place()
+                          }
+                      val idle = bounds(BoardFixture.Scene(connected = false, seats = false), "Connect")
+                      val busy = bounds(BoardFixture.Scene(connected = false, connecting = true, seats = false), "Cancel")
+                      val connected = bounds(BoardFixture.Scene(connected = true, seats = false), "Disconnect")
+                      assertEquals(idle, busy, "button moved while connecting")
+                      assertEquals(idle, connected, "button moved when connected")
                   }
               }
 
