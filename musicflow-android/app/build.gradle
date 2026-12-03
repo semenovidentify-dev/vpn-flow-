@@ -1,13 +1,13 @@
 plugins { id 'com.android.application' }
 android {
     namespace 'media.musicflow.remote'
-    compileSdk 36
+    compileSdk 37
     defaultConfig {
         applicationId 'media.musicflow.remote'
         minSdk 31
-        targetSdk 36
-        versionCode 3
-        versionName '0.1.2-alpha'
+        targetSdk 37
+        versionCode 4
+        versionName '0.1.3-alpha'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
