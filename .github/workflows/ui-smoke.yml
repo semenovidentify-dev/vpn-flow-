@@ -1,0 +1,104 @@
+name: VPN Flow button smoke tests
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/ui-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare pinned source and renderer
+        run: |
+          set -euo pipefail
+          git init upstream
+          git -C upstream fetch --depth 1 https://github.com/ghostlane-project/ghostlane.git 9bde5e4c023a96cabc04d43f3a111f9c5d7b433c
+          git -C upstream checkout --detach FETCH_HEAD
+          python3 ghostlane-ui/apply_theme.py upstream
+          cd upstream
+          cp sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/theme/Theme.android.kt sharedUI/src/jvmMain/kotlin/org/olcbox/app/ui/theme/Theme.jvm.kt
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("sharedUI/src/jvmTest/kotlin/org/olcbox/app/ui/render/BoardFixture.kt")
+          s = p.read_text()
+          a = "        shop: Shop? = null\n"
+          assert s.count(a) == 1
+          s = s.replace(a, "        shop: Shop? = null,\n        onPrimary: () -> Unit = {},\n        onSettings: () -> Unit = {}\n")
+          assert s.count("onActionClick = {},") == 1
+          assert s.count("onSettingsClick = {},") == 1
+          p.write_text(s.replace("onActionClick = {},", "onActionClick = onPrimary,").replace("onSettingsClick = {},", "onSettingsClick = onSettings,"))
+          PY
+          cat > sharedUI/src/jvmTest/kotlin/org/olcbox/app/ui/render/VpnFlowActionSmokeTest.kt <<'EOF'
+          package org.olcbox.app.ui.render
+
+          import androidx.compose.ui.semantics.SemanticsActions
+          import androidx.compose.ui.semantics.getOrNull
+          import androidx.compose.ui.test.ExperimentalTestApi
+          import androidx.compose.ui.test.SemanticsMatcher
+          import androidx.compose.ui.test.performClick
+          import androidx.compose.ui.test.onNodeWithContentDescription
+          import androidx.compose.ui.test.onNodeWithText
+          import kotlin.test.Test
+          import kotlin.test.assertEquals
+          import kotlin.test.assertTrue
+
+          @OptIn(ExperimentalTestApi::class)
+          class VpnFlowActionSmokeTest {
+              private val phone = Phone("android", 412, 915, language = "en")
+
+              private fun primary(scene: BoardFixture.Scene, label: String) {
+                  var presses = 0
+                  measuredOn(phone, { BoardFixture.Home(scene, onPrimary = { presses++ }) }) {
+                      onNode(SemanticsMatcher("primary action: $label") {
+                          it.config.getOrNull(SemanticsActions.OnClick)?.label == label
+                      }).performClick()
+                      runOnIdle { assertEquals(1, presses) }
+                  }
+              }
+
+              @Test fun addServer() = primary(BoardFixture.Scene(connected = false, empty = true), "Add server")
+              @Test fun connect() = primary(BoardFixture.Scene(connected = false, seats = false), "Connect")
+              @Test fun cancel() = primary(BoardFixture.Scene(connected = false, connecting = true), "Cancel")
+              @Test fun disconnect() = primary(BoardFixture.Scene(connected = true), "Disconnect")
+              @Test fun serverPickerOpens() {
+                  measuredOn(phone, { BoardFixture.Home(BoardFixture.Scene(connected = false, seats = false)) }) {
+                      val before = laidTexts().size
+                      onNodeWithText("Change").performClick()
+                      waitForIdle()
+                      assertTrue(laidTexts().size > before, "server picker did not expand")
+                  }
+              }
+          }
+          EOF
+          sdkmanager "platforms;android-36" "platforms;android-37.0" "build-tools;36.0.0" "ndk;28.2.13676358"
+      - name: Test primary controls and server picker
+        working-directory: upstream
+        run: |
+          set -euo pipefail
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+          chmod +x gradlew
+          ./gradlew --no-daemon -Polcbox.version=1.0.514 -Polcbox.versionCode=100514 -Polcbox.labSuffix=.vpnflowtheme :sharedUI:jvmTest --tests '*VpnFlowActionSmokeTest*' --stacktrace
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vpnflow-action-smoke-reports
+          path: |
+            upstream/sharedUI/build/test-results/jvmTest/
+            upstream/sharedUI/build/reports/tests/jvmTest/
+          if-no-files-found: warn
