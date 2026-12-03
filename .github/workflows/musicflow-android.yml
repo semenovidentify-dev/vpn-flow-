@@ -22,8 +22,9 @@ jobs:
       - name: Endpoint tests
         run: |
           mkdir -p /tmp/musicflow-tests
-          javac -d /tmp/musicflow-tests musicflow-android/app/src/main/java/media/musicflow/remote/Endpoint.java musicflow-android/tests/EndpointTest.java
+          javac -d /tmp/musicflow-tests musicflow-android/app/src/main/java/media/musicflow/remote/Endpoint.java musicflow-android/app/src/main/java/media/musicflow/remote/ConnectionProbe.java musicflow-android/tests/EndpointTest.java musicflow-android/tests/ConnectionProbeTest.java
           java -cp /tmp/musicflow-tests media.musicflow.remote.EndpointTest
+          java -cp /tmp/musicflow-tests media.musicflow.remote.ConnectionProbeTest
       - name: Build and lint
         run: |
           export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
