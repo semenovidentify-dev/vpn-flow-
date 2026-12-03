@@ -16,7 +16,7 @@ class Server(http.server.BaseHTTPRequestHandler):
         if path=="/api/status":
             ok=self.headers.get("Authorization")=="Bearer "+KEY
             requests.append(200 if ok else 401)
-            self.send_response(200 if ok else 401); self.send_header("Content-Type","application/json"); self.end_headers()
+            self.send_response(200 if ok else 401); self.send_header("Content-Type","application/json"); self.send_header("Cache-Control","no-store"); self.end_headers()
             self.wfile.write(json.dumps({"online":False,"state":{}}).encode()); return
         if path=="/":
             self.send_response(200);self.send_header("Content-Type","text/html; charset=utf-8");self.end_headers()
@@ -29,8 +29,11 @@ def adb(*args):
 def shell(*args):
     return adb("shell"," ".join(shlex.quote(str(a)) for a in args))
 def dump():
-    shell("uiautomator","dump","/sdcard/musicflow-smoke.xml")
-    return ET.fromstring(shell("cat","/sdcard/musicflow-smoke.xml"))
+    path="/sdcard/musicflow-smoke.xml"
+    shell("rm","-f",path)
+    result=shell("uiautomator","dump",path)
+    if "dumped to" not in result.lower():raise ET.ParseError("No fresh UI hierarchy")
+    return ET.fromstring(shell("cat",path))
 def wait_node(predicate,timeout=35):
     end=time.monotonic()+timeout
     while time.monotonic()<end:
@@ -55,7 +58,23 @@ def enter(value,index=0):
 def launch(clear=False):
     shell("am","force-stop",PKG)
     if clear:shell("pm","clear",PKG)
-    shell("am","start","-n",PKG+"/.MainActivity")
+    shell("am","start","-W","-n",PKG+"/.MainActivity")
+def wait_requests(before,count=2,timeout=20):
+    end=time.monotonic()+timeout
+    while time.monotonic()<end:
+        if requests[before:].count(200)>=count:return
+        time.sleep(.2)
+    raise AssertionError("Expected fresh authorized requests; received "+str(requests[before:]))
+def wait_saved(timeout=15):
+    end=time.monotonic()+timeout
+    while time.monotonic()<end:
+        try:
+            root=ET.fromstring(shell("run-as",PKG,"cat","shared_prefs/connection.xml"))
+            fields={n.get("name"):n.text for n in root}
+            if fields.get("origin")=="http://10.0.2.2:8765" and fields.get("key")==KEY:return
+        except (subprocess.SubprocessError,ET.ParseError):pass
+        time.sleep(.3)
+    raise AssertionError("Pairing preferences not saved after WebView authorization")
 server=http.server.ThreadingHTTPServer(("0.0.0.0",8765),Server)
 threading.Thread(target=server.serve_forever,daemon=True).start()
 try:
@@ -73,19 +92,25 @@ try:
     enter("http://10.0.2.2:8765/#"+KEY)
     tap(wait_node(lambda n:n.get("text","").lower()=="подключить"))
     wait_node(lambda n:"MusicFlow test connected" in n.get("text",""))
-    assert requests[before:].count(200)>=2
+    wait_requests(before)
     print("Valid link: native HTTP and WebView both authorized")
+    wait_saved()
     screenshot("03-connected-fixture")
     before=len(requests)
     launch()
     wait_node(lambda n:"MusicFlow test connected" in n.get("text",""))
-    assert requests[before:].count(200)>=2
+    wait_requests(before)
+    wait_saved()
+    screenshot("04-restart-fixture")
     print("Restart: saved pairing reused")
     launch(True)
+    before=len(requests)
     enter("http://10.0.2.2:8765/")
     enter(KEY,1)
     tap(wait_node(lambda n:n.get("text","").lower()=="подключить"))
     wait_node(lambda n:"MusicFlow test connected" in n.get("text",""))
+    wait_requests(before)
+    wait_saved()
     print("Separate address and code: passed")
 except Exception:
     screenshot("99-failure")
