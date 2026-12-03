@@ -27,6 +27,23 @@ final class Endpoint {
         if(port<1||port>65535) throw new IllegalArgumentException("Неверный порт");
         return "http://"+host+":"+port;
     }
+    static final class Pairing {
+        final String origin,key;
+        Pairing(String origin,String key){this.origin=origin;this.key=key;}
+    }
+    static Pairing parse(String address,String supplied,String oldOrigin,String oldKey){
+        String raw=address==null?"":address.trim();
+        int hash=raw.indexOf('#');
+        String embedded=hash>=0?raw.substring(hash+1).trim():"";
+        String target=normalize(hash>=0?raw.substring(0,hash):raw);
+        String typed=supplied==null?"":supplied.trim();
+        if(hash>=0&&!validKey(embedded))throw new IllegalArgumentException("Некорректный код в ссылке");
+        if(!typed.isEmpty()&&!embedded.isEmpty()&&!typed.equals(embedded))throw new IllegalArgumentException("Код в ссылке и поле не совпадают");
+        String secret=typed.isEmpty()?embedded:typed;
+        if(secret.isEmpty()&&target.equals(oldOrigin))secret=oldKey;
+        if(!validKey(secret))throw new IllegalArgumentException("Нужен 32-символьный код из панели Mac");
+        return new Pairing(target,secret);
+    }
     static boolean sameOrigin(String origin,String url) {
         try {
             URI a=URI.create(origin), b=URI.create(url);
