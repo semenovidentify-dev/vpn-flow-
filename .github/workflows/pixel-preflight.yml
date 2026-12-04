@@ -1,0 +1,43 @@
+name: VPN Flow fast preflight
+on:
+  push:
+    branches: ['audit/pixel-idle']
+    paths:
+      - 'ghostlane-ui/**'
+      - '.github/workflows/android-preview.yml'
+      - '.github/workflows/pixel-preflight.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: vpnflow-preflight-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  overlay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      UPSTREAM_COMMIT: '9bde5e4c023a96cabc04d43f3a111f9c5d7b433c'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check Python syntax
+        run: python3 -m py_compile ghostlane-ui/apply_theme.py ghostlane-ui/apply_polish.py
+      - name: Check actual pinned source and overlay idempotence
+        run: |
+          set -euo pipefail
+          git init upstream
+          git -C upstream fetch --depth 1 https://github.com/ghostlane-project/ghostlane.git "$UPSTREAM_COMMIT"
+          git -C upstream checkout --detach FETCH_HEAD
+          test "$(git -C upstream rev-parse HEAD)" = "$UPSTREAM_COMMIT"
+          python3 ghostlane-ui/apply_polish.py upstream
+          git -C upstream add -N -- .
+          git -C upstream diff --check
+          git -C upstream diff --binary > first.diff
+          python3 ghostlane-ui/apply_polish.py upstream
+          git -C upstream add -N -- .
+          git -C upstream diff --check
+          git -C upstream diff --binary > second.diff
+          cmp first.diff second.diff
+          git -C upstream diff --stat
