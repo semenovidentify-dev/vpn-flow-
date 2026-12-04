@@ -418,6 +418,32 @@ def main():
             start = after.index("            onModeSelected = { mode ->")
             end = after.index("            onSplitTunnelModeSelected =", start)
             after = after[:start] + after[end:]
+        if rel == "sharedUI/src/commonMain/composeResources/values-ru/strings.xml":
+            for old, new in [
+                ("    <string name=\"routing_rules_note\">Домен включает свои поддомены; адрес — один IP или подсеть. Свои правила важнее списков режима. На Android и Linux в комнатах olcRTC правило «через туннель» может только исключить сайт из списка региона.</string>", "    <string name=\"routing_rules_note\">Домен или IP. Свои правила приоритетны. В olcRTC правило «через туннель» отменяет исключение из туннеля.</string>"),
+                ("    <string name=\"routing_region_subtitle\">Какие сайты открываются напрямую, а какие через туннель</string>", "    <string name=\"routing_region_subtitle\">Как направлять трафик</string>"),
+                ("    <string name=\"routing_global_summary\">Все подключения идут через туннель. В сеть вы выходите с адреса сервера.</string>", "    <string name=\"routing_global_summary\">Весь трафик через VPN.</string>"),
+                ("    <string name=\"routing_russia_summary\">Российские сайты, домены .ru и локальная сеть идут напрямую. Всё остальное — через туннель, включая DNS.</string>", "    <string name=\"routing_russia_summary\">Российские сайты и локальная сеть — напрямую, остальное через VPN.</string>"),
+                ("    <string name=\"routing_blocked_summary\">Заблокированные в России сайты и сервисы, закрытые для пользователей из России, идут через туннель, всё остальное — напрямую. На Android комнаты olcRTC по-прежнему пропускают всё через себя.</string>", "    <string name=\"routing_blocked_summary\">Заблокированные сайты — через VPN. Для olcRTC этот режим не ограничивает трафик.</string>"),
+                ("    <string name=\"routing_lists_note\">Списки сайтов и IP для региона встроены в приложение и работают без сети. Местные адреса идут напрямую, остальной трафик и DNS — через VPN. Изменение переподключает туннель.</string>", "    <string name=\"routing_lists_note\">Списки работают без сети. Изменение режима переподключает VPN.</string>"),
+                ("    <string name=\"routing_blocked_note\">Список (Re:filter) встроен в приложение и работает без сети. В него входят целые диапазоны адресов некоторых крупных сервисов, например части Google и Cloudflare, поэтому другие сайты на них тоже идут через туннель. Имена заблокированных сайтов определяются через туннель. Изменение переподключает туннель.</string>", "    <string name=\"routing_blocked_note\">Список Re:filter включает и общие IP-адреса сервисов. В olcRTC режим не ограничивает трафик. Изменение переподключает VPN.</string>"),
+            ]:
+                if after.count(old) != 1:
+                    raise SystemExit("Unexpected V11 routing resource anchor: " + old[:80])
+                after = after.replace(old, new, 1)
+        if rel == "sharedUI/src/commonMain/composeResources/values/strings.xml":
+            for old, new in [
+                ("    <string name=\"routing_rules_note\">A domain covers its subdomains; an address can be one IP or a prefix. Your rules win over the mode's lists. On Android and Linux, in olcRTC rooms a tunnel rule can only take a site out of a region's direct list.</string>", "    <string name=\"routing_rules_note\">Domain or IP. Your rules take priority. In olcRTC, a tunnel rule overrides a direct exception.</string>"),
+                ("    <string name=\"routing_region_subtitle\">Which sites connect directly and which go through the tunnel</string>", "    <string name=\"routing_region_subtitle\">How to route traffic</string>"),
+                ("    <string name=\"routing_global_summary\">Every connection leaves through the tunnel. Your exit is the server's.</string>", "    <string name=\"routing_global_summary\">All traffic uses the VPN.</string>"),
+                ("    <string name=\"routing_russia_summary\">Russian sites, .ru domains and your local network go straight out. Everything else rides the tunnel, DNS included.</string>", "    <string name=\"routing_russia_summary\">Russian sites and local networks connect directly; the rest uses the VPN.</string>"),
+                ("    <string name=\"routing_blocked_summary\">Sites blocked in Russia, and services that shut Russian users out, go through the tunnel; everything else connects directly. On Android, olcRTC rooms still carry everything.</string>", "    <string name=\"routing_blocked_summary\">Blocked sites use the VPN. This mode does not restrict traffic in olcRTC rooms.</string>"),
+                ("    <string name=\"routing_lists_note\">Regional site and IP lists are bundled for offline use. Local destinations go directly; other traffic and DNS use the VPN. Changes reconnect the tunnel.</string>", "    <string name=\"routing_lists_note\">Lists work offline. Changing mode reconnects the VPN.</string>"),
+                ("    <string name=\"routing_blocked_note\">The list (Re:filter) is bundled with the app and works offline. It includes whole address ranges of some large services, such as parts of Google and Cloudflare, so other sites hosted there go through the tunnel too. Blocked names are resolved through the tunnel. Changes reconnect the tunnel.</string>", "    <string name=\"routing_blocked_note\">Re:filter includes shared service IPs. This mode does not restrict olcRTC traffic. Changes reconnect the VPN.</string>"),
+            ]:
+                if after.count(old) != 1:
+                    raise SystemExit("Unexpected V11 routing resource anchor: " + old[:80])
+                after = after.replace(old, new, 1)
         entry[2] = after
         seen.add(rel)
     if seen != set(PATCHES):
