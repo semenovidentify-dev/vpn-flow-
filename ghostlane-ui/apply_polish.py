@@ -811,7 +811,7 @@ def main():
     if len(design_targets) != 4:
         raise SystemExit("V23 design overlay targets missing: " + str(design_targets))
 
-    # V24: a discoverable gesture opens the existing lazy settings routes.
+    # V24: an invisible upward gesture opens the existing lazy settings routes.
     # Keep one short-lived blurred layer and let the platform sheet animate.
     sheet_targets = set()
     for entry in apply_theme.FILES:
@@ -840,7 +840,7 @@ def main():
                 """        snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
             if (chrome.showAppSettingsButton) {
-                FlowSettingsHandle(callbacks.onSettingsClick)
+                FlowSettingsSwipeZone(callbacks.onSettingsClick)
             }
         },
         topBar = {""")
@@ -848,13 +848,10 @@ def main():
             after = replace_one(after, "/** Identical layout in every state, and timer reads isolated from the button. */",
                 """// A single bounded gesture target above Android's navigation area.
 @Composable
-private fun FlowSettingsHandle(onOpen: () -> Unit) {
-    val label = stringResource(Res.string.app_settings)
+private fun FlowSettingsSwipeZone(onOpen: () -> Unit) {
     val latestOpen by rememberUpdatedState(onOpen)
     Box(
         Modifier.fillMaxWidth().navigationBarsPadding().height(48.dp)
-            .semantics { contentDescription = label }
-            .clickable(role = Role.Button, onClickLabel = label, onClick = onOpen)
             .pointerInput(Unit) {
                 val threshold = 24.dp.toPx()
                 var displacement = 0f
@@ -869,12 +866,8 @@ private fun FlowSettingsHandle(onOpen: () -> Unit) {
                     change.consume()
                     displacement += amount
                 }
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        Box(Modifier.size(width = 36.dp, height = 4.dp)
-            .background(Color(0xFFB7B7B7), RoundedCornerShape(2.dp)))
-    }
+            }
+    ) {}
 }
 
 /** Identical layout in every state, and timer reads isolated from the button. */""")
@@ -932,6 +925,7 @@ import org.olcbox.app.ui.features.home.LocalFlowHomeVisible
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             containerColor = MaterialTheme.colorScheme.background,
             scrimColor = Color.Black.copy(alpha = 0.12f),
+            dragHandle = null,
             contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
         ) {
         Box(Modifier.fillMaxWidth().fillMaxHeight(0.86f)) {
