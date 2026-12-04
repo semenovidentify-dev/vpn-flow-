@@ -41,3 +41,26 @@ jobs:
           git -C upstream diff --binary > second.diff
           cmp first.diff second.diff
           git -C upstream diff --stat
+      - name: Check newly added resource translations
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          import xml.etree.ElementTree as ET
+
+          relative = Path("sharedUI/src/commonMain/composeResources")
+          root = Path("upstream") / relative
+          def keys(source):
+              return {(node.tag, node.attrib["name"]) for node in ET.fromstring(source)
+                      if node.tag in ("string", "plurals", "string-array") and "name" in node.attrib
+                      and node.attrib.get("translatable") != "false"}
+          original = subprocess.check_output(
+              ["git", "-C", "upstream", "show", "HEAD:" + str(relative / "values/strings.xml")]
+          )
+          added = keys((root / "values/strings.xml").read_bytes()) - keys(original)
+          for locale in ("values-ru", "values-zh", "values-fa"):
+              missing = added - keys((root / locale / "strings.xml").read_bytes())
+              if missing:
+                  raise SystemExit(f"{locale}: missing added translations {sorted(missing)}")
+          print(f"Checked {len(added)} new resource keys across three translations")
+          PY
