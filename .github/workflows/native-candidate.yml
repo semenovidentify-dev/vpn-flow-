@@ -8,6 +8,7 @@ on:
       - 'ghostlane-ui/native-candidates/vp8-batch-capacity-experiment.patch'
       - 'ghostlane-ui/native-candidates/vp8-batch-bench.rs'
       - 'ghostlane-ui/native-candidates/vp8-pending-order-experiment.patch'
+      - 'ghostlane-ui/native-candidates/vp8-queue-reject-experiment.patch'
       - '.github/workflows/native-candidate.yml'
   workflow_dispatch:
 permissions:
@@ -98,6 +99,17 @@ jobs:
           git -C core apply --check "$patch"
           git -C core apply "$patch"
           test "$(git -C core diff --name-only)" = "olc/olc-vp8channel/src/writer.rs"
+          git -C core diff --check
+          cd core
+          cargo +"$RUST_TOOLCHAIN" test --locked -p olc-vp8channel
+      - name: Test V28 isolated full-queue allocation experiment
+        run: |
+          set -euo pipefail
+          patch="$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/vp8-queue-reject-experiment.patch"
+          git -C core apply --check "$patch"
+          git -C core apply "$patch"
+          expected="$(printf '%s\n' olc/olc-vp8channel/src/channel.rs olc/olc-vp8channel/src/wire.rs olc/olc-vp8channel/src/writer.rs)"
+          test "$(git -C core diff --name-only)" = "$expected"
           git -C core diff --check
           cd core
           cargo +"$RUST_TOOLCHAIN" test --locked -p olc-vp8channel
