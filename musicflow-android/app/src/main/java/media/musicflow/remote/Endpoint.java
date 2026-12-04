@@ -41,6 +41,24 @@ final class Endpoint {
         try{return new Pairing(normalize(raw.substring(0,hash)),secret);}
         catch(IllegalArgumentException e){throw new IllegalArgumentException("Неверный локальный адрес в ссылке");}
     }
+    // Public Yandex Music thumbnails only; never allow an external document or arbitrary API.
+    static boolean isPublicCover(String url,String method,boolean mainFrame,java.util.Map<String,String> headers) {
+        if(mainFrame || !"GET".equals(method) || headers==null)return false;
+        try{
+            URI u=URI.create(url);
+            String h=u.getHost();
+            if(!"https".equals(u.getScheme()) || !("avatars.yandex.net".equals(h)||"avatars.mds.yandex.net".equals(h)) ||
+                (u.getPort()!=-1&&u.getPort()!=443)||u.getUserInfo()!=null||u.getRawQuery()!=null||u.getRawFragment()!=null)return false;
+            if(!u.getRawPath().matches("/get-music-content/[0-9]+/[a-zA-Z0-9._-]+/([0-9]{2,4}x[0-9]{2,4}|orig)"))return false;
+            String dest="",accept="";
+            for(var header:headers.entrySet()){
+                if("Authorization".equalsIgnoreCase(header.getKey())||"Cookie".equalsIgnoreCase(header.getKey()))return false;
+                if("Sec-Fetch-Dest".equalsIgnoreCase(header.getKey()))dest=header.getValue();
+                if("Accept".equalsIgnoreCase(header.getKey()))accept=header.getValue();
+            }
+            return "image".equals(dest)||(dest.isEmpty()&&accept.toLowerCase(java.util.Locale.ROOT).contains("image/"));
+        }catch(RuntimeException e){return false;}
+    }
     static boolean sameOrigin(String origin,String url) {
         try {
             URI a=URI.create(origin), b=URI.create(url);
