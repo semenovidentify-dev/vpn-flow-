@@ -117,7 +117,21 @@ jobs:
           grep -F "drawable/vpnflow_qs_tile" resources.txt
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree VPNFlow-theme-arm64.apk AndroidManifest.xml > manifest.txt
           grep -F 'QuickSettingsTileService' manifest.txt
-          grep -F 'VPN Flow' resources.txt
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump --values resources VPNFlow-theme-arm64.apk > resource-values.txt
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          values = Path("resource-values.txt").read_text()
+          manifest = Path("manifest.txt").read_text()
+          label = re.search(r"^\s*resource (0x[0-9a-f]+) \S+:string/qs_tile_label:.*(?:\n(?!\s*(?:resource|config|type|spec resource)\b)[^\n]*)*", values, re.M | re.I)
+          assert label and re.search(r'(?<![\w])VPN Flow(?![\w])', label.group()), "Quick Settings label value mismatch"
+          icon = re.search(r"spec resource (0x[0-9a-f]+) \S+:drawable/vpnflow_qs_tile:", values, re.I)
+          assert icon, "Missing tile drawable"
+          service = next((block for block in re.split(r"(?m)^\s*E: service\b", manifest)[1:] if re.search(r'android:name[^\n]*="org\.olcbox\.app\.QuickSettingsTileService"', block)), "")
+          assert service, "Missing Quick Settings service"
+          assert re.search(r"android:label[^\n]*=@" + re.escape(label.group(1)), service, re.I), "Tile label reference mismatch"
+          assert re.search(r"android:icon[^\n]*=@" + re.escape(icon.group(1)), service, re.I), "Tile icon reference mismatch"
+          PY
           unzip -Z1 VPNFlow-theme-arm64.apk > entries.txt
           grep -Fx 'lib/arm64-v8a/libghostlane_core.so' entries.txt
           sha256sum VPNFlow-theme-arm64.apk > SHA256SUMS.txt
