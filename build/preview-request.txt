@@ -1,9 +1,9 @@
-reviewed_revision=b5651ba44cb2ec25c5498f753edc6f2433a64d39
-batch=V26 RC on field-tested V25; root bidirectional interactive settings drag, over-slop tracking, cached progressive blur, touch shield; temporary signer
-version_name=26.0.0
-preflight=47392168293
-native_candidate=vp8-two-datagram
-native_tests=47349562803
+reviewed_revision=f8e9c29876272721187ffd4a13d2ad0ea8fa8f24
+batch=V27 RC; V26 bidirectional gestures plus velocity-aware spring, early service foreground, tested VP8 deferred-route ordering and allocation candidate; temporary signer
+version_name=27.0.0
+preflight=47395347497
+native_candidate=vp8-pending-order
+native_tests=47394775828
 profile_lab=false
 profile_capture=false
 release_signing=false
