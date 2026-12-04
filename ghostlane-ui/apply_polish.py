@@ -359,6 +359,11 @@ def main():
             if after.count(old) != 1:
                 raise SystemExit("Unexpected overlay anchor: " + rel)
             after = after.replace(old, new, 1)
+        if rel == "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt":
+            if after.count(".collectAsState()") != 2 or after.count("import androidx.compose.runtime.collectAsState\n") != 1:
+                raise SystemExit("Unexpected settings collectors")
+            after = after.replace("import androidx.compose.runtime.collectAsState\n", "import androidx.lifecycle.compose.collectAsStateWithLifecycle\n")
+            after = after.replace(".collectAsState()", ".collectAsStateWithLifecycle()")
         entry[2] = after
         seen.add(rel)
     if seen != set(PATCHES):
