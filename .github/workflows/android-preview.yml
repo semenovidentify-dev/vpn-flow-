@@ -170,13 +170,21 @@ jobs:
           set -euo pipefail
           mode="$(sed -n 's/^release_signing=//p' build/preview-request.txt)"
           publish="$(sed -n 's/^publish_release=//p' build/preview-request.txt)"
+          check="$(sed -n 's/^release_check=//p' build/preview-request.txt)"
           mode="${mode:-false}"
           publish="${publish:-false}"
+          check="${check:-false}"
           [[ "$mode" == true || "$mode" == false ]]
           [[ "$publish" == true || "$publish" == false ]]
+          [[ "$check" == true || "$check" == false ]]
           if [[ "$publish" == true ]]; then test "$mode" = true; fi
+          if [[ "$check" == true ]]; then
+            test "$mode" = false && test "$publish" = false
+            ! grep -Eq '^profile_(lab|capture)=true$' build/preview-request.txt
+          fi
           echo "enabled=$mode" >> "$GITHUB_OUTPUT"
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
+          echo "check=$check" >> "$GITHUB_OUTPUT"
       - name: Compile preview and run tests
         working-directory: upstream
         run: |
@@ -192,7 +200,7 @@ jobs:
           test "$version_code" -le 2100000000
           args=(-Polcbox.version="$version_name" -Polcbox.versionCode="$version_code" -Polcbox.labSuffix=.vpnflowtheme -Polcbox.android.abiFilters=arm64-v8a -PghostlaneCoreDir="$PWD/out/core")
           mkdir -p ../dist
-          if grep -qx 'release_signing=true' ../build/preview-request.txt; then
+          if grep -Eq '^release_(signing|check)=true$' ../build/preview-request.txt; then
             ./gradlew --no-daemon "${args[@]}" -Pvpnflow.personalRelease=true :sharedUI:jvmTest :androidApp:assemblePlayRelease --stacktrace
             apk="$(find androidApp/build/outputs/apk/play/release -maxdepth 1 -name '*.apk' -print -quit)"
             test -n "$apk" && test -s "$apk"
@@ -232,8 +240,14 @@ jobs:
           grep -Fx "Signer #1 certificate SHA-256 digest: $VPNFLOW_SIGNING_CERT_SHA256" "$keydir/cert.txt"
           grep -Fx "Number of signers: 1" "$keydir/cert.txt"
           rm -f dist/VPNFlow-unsigned.apk
-      - name: Test signed personal release
-        if: steps.personal-signing.outputs.enabled == 'true'
+      - name: Prepare unsigned validation APK (never uploaded)
+        if: steps.personal-signing.outputs.check == 'true'
+        run: |
+          set -euo pipefail
+          mv dist/VPNFlow-unsigned.apk dist/VPNFlow-theme-arm64.apk
+          printf '%s\n' 'UNSIGNED VALIDATION ONLY. Not an installable release.' > dist/signature.txt
+      - name: Test personal release variant
+        if: steps.personal-signing.outputs.enabled == 'true' || steps.personal-signing.outputs.check == 'true'
         working-directory: upstream
         run: |
           set -euo pipefail
@@ -245,7 +259,9 @@ jobs:
         run: |
           set -euo pipefail
           cd dist
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs VPNFlow-theme-arm64.apk | tee signature.txt
+          if ! grep -qx 'release_check=true' ../build/preview-request.txt; then
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs VPNFlow-theme-arm64.apk | tee signature.txt
+          fi
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging VPNFlow-theme-arm64.apk > badging.txt
           grep -F "package: name='org.proofkit.app.vpnflowtheme'" badging.txt
           grep -F "versionCode='$((100514 + GITHUB_RUN_NUMBER))'" badging.txt
@@ -254,7 +270,7 @@ jobs:
           [[ "$version_name" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           grep -F "versionName='$version_name'" badging.txt
           grep -F "application-label:'VPN Flow'" badging.txt
-          if grep -qx 'release_signing=true' ../build/preview-request.txt; then
+          if grep -Eq '^release_(signing|check)=true$' ../build/preview-request.txt; then
             if grep -F 'application-debuggable' badging.txt; then exit 1; fi
             if grep -F 'CN=Android Debug' signature.txt; then exit 1; fi
           fi
@@ -321,14 +337,25 @@ jobs:
               print("Embedded baseline profile:", "present" if "assets/dexopt/baseline.prof" in apk.namelist() else "absent")
           PY
           cat native-audit.txt
-          if grep -qx 'release_signing=true' ../build/preview-request.txt; then
+          if grep -Eq '^release_(signing|check)=true$' ../build/preview-request.txt; then
             grep -Fx 'ZIP alignment: PASS' native-audit.txt
             if grep -F '16KB=FAIL' native-audit.txt; then exit 1; fi
           fi
       - uses: actions/upload-artifact@v4
+        if: steps.personal-signing.outputs.check != 'true'
         with:
           name: VPNFlow-pixel-arm64
           path: dist/
+          if-no-files-found: error
+      - name: Upload unsigned release validation reports only
+        if: steps.personal-signing.outputs.check == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: VPNFlow-release-validation
+          path: |
+            dist/*.txt
+            dist/LICENSE
+            dist/THIRD_PARTY_NOTICES.md
           if-no-files-found: error
       - name: Check optional Pixel lab request
         id: profile-request
