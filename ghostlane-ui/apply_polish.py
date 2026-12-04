@@ -695,6 +695,38 @@ def main():
     if lifecycle_targets != 1:
         raise SystemExit("V22 Activity lifecycle overlay missing")
 
+    # V23: foreground-only release entry; no polling or installer permission.
+    for entry in apply_theme.FILES:
+        if entry[0] == "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt":
+            after = entry[2]
+            after = replace_one(after, "import androidx.compose.ui.platform.LocalContext\n",
+                "import androidx.compose.ui.platform.LocalContext\nimport androidx.compose.ui.platform.LocalUriHandler\n")
+            after = replace_one(after, "            val notificationContext = LocalContext.current\n",
+                """            if (directSettings) {
+                val releaseBrowser = LocalUriHandler.current
+                SettingsNavigationRow(
+                    title = stringResource(Res.string.update_settings),
+                    value = "VPN Flow · v" + CurrentAppInfo.value.version.removePrefix("v"),
+                    icon = Icons.Outlined.Refresh,
+                    enabled = true,
+                    onClick = {
+                        releaseBrowser.openUri("https://github.com/semenovidentify-dev/vpn-flow-/releases/latest")
+                    }
+                )
+            }
+            val notificationContext = LocalContext.current
+""")
+            entry[2] = after
+        elif entry[0] == "androidApp/build.gradle.kts":
+            entry[2] = replace_one(entry[2], """        release {
+            if (hasReleaseKeystore) {""", """        release {
+            if (providers.gradleProperty("vpnflow.personalRelease").orNull == "true") {
+                applicationIdSuffix = ".vpnflowtheme"
+                isDebuggable = false
+                isJniDebuggable = false
+            }
+            if (hasReleaseKeystore) {""")
+
     apply_theme.main()
 
 if __name__ == "__main__":
