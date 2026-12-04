@@ -1,7 +1,7 @@
 name: Pixel 10 profile tool checks
 on:
   push:
-    branches: ['audit/lazy-settings']
+    branches: ['audit/lazy-settings', 'audit/pixel-idle']
     paths:
       - 'tools/pixel10_profile.py'
       - '.github/workflows/pixel-profile-tool.yml'
