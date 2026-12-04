@@ -5,6 +5,7 @@ on:
     paths:
       - 'ghostlane-ui/native-candidates/vp8-single-datagram.patch'
       - 'ghostlane-ui/native-candidates/vp8-batch-capacity-experiment.patch'
+      - 'ghostlane-ui/native-candidates/vp8-batch-bench.rs'
       - '.github/workflows/native-candidate.yml'
   workflow_dispatch:
 permissions:
@@ -44,6 +45,11 @@ jobs:
       - name: Test full VP8 crate
         working-directory: core
         run: cargo +"$RUST_TOOLCHAIN" test --locked -p olc-vp8channel
+      - name: Install host-only microbenchmark
+        run: cp ghostlane-ui/native-candidates/vp8-batch-bench.rs core/olc/olc-vp8channel/tests/vpnflow_batch_bench.rs
+      - name: Benchmark baseline in release mode
+        working-directory: core
+        run: cargo +"$RUST_TOOLCHAIN" test --release --locked -p olc-vp8channel --test vpnflow_batch_bench -- --ignored --nocapture
       - name: Verify experimental batch capacity patch on top of tested baseline
         run: |
           set -euo pipefail
@@ -56,3 +62,6 @@ jobs:
       - name: Test experimental VP8 crate
         working-directory: core
         run: cargo +"$RUST_TOOLCHAIN" test --locked -p olc-vp8channel
+      - name: Benchmark candidate in release mode
+        working-directory: core
+        run: cargo +"$RUST_TOOLCHAIN" test --release --locked -p olc-vp8channel --test vpnflow_batch_bench -- --ignored --nocapture
