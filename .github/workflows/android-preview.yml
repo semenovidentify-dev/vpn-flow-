@@ -72,6 +72,26 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y --no-install-recommends cmake clang libclang-dev
           df -h /
+      - name: Select reviewed native candidate
+        id: native-plan
+        run: |
+          set -euo pipefail
+          candidate="$(sed -n 's/^native_candidate=//p' build/preview-request.txt)"
+          case "$candidate" in
+            ""|stock)
+              echo "cache_suffix=" >> "$GITHUB_OUTPUT"
+              ;;
+            vp8-single-datagram)
+              patch="$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/vp8-single-datagram.patch"
+              digest="$(sha256sum "$patch" | cut -d ' ' -f 1)"
+              echo "VPNFLOW_NATIVE_PATCH=$patch" >> "$GITHUB_ENV"
+              echo "VPNFLOW_NATIVE_PATCH_SHA256=$digest" >> "$GITHUB_ENV"
+              echo "cache_suffix=-vp8-$digest" >> "$GITHUB_OUTPUT"
+              python3 ghostlane-ui/prepare_native_candidate.py upstream
+              bash -n upstream/scripts/build-ghostlane-core-android.sh
+              ;;
+            *) echo "Unsupported native candidate: $candidate" >&2; exit 1 ;;
+          esac
       - name: Restore native build cache
         uses: actions/cache@v4
         with:
@@ -79,7 +99,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             upstream/out/core/src/target
-          key: core-android-${{ runner.os }}-${{ runner.arch }}-${{ env.UPSTREAM_COMMIT }}-ndk28
+          key: core-android-${{ runner.os }}-${{ runner.arch }}-${{ env.UPSTREAM_COMMIT }}-ndk28${{ steps.native-plan.outputs.cache_suffix }}
       - name: Restore finished native core
         id: finished-core
         uses: actions/cache/restore@v4
@@ -90,14 +110,18 @@ jobs:
             upstream/out/core/kotlin
             upstream/out/core/report.txt
             upstream/out/core/ghostlane-core-android.commit
-          key: finished-core-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.UPSTREAM_COMMIT }}-ndk${{ env.ANDROID_NDK_VERSION }}
-      - name: Build unchanged pinned native core
+          key: finished-core-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.UPSTREAM_COMMIT }}-ndk${{ env.ANDROID_NDK_VERSION }}${{ steps.native-plan.outputs.cache_suffix }}
+      - name: Build verified pinned native core
         working-directory: upstream
         run: |
           set -euo pipefail
           bash scripts/build-ghostlane-core-android.sh "$PWD/out/core"
           test -s out/core/jniLibs/arm64-v8a/libghostlane_core.so
           test -s out/core/report.txt
+          if [ -n "${VPNFLOW_NATIVE_PATCH_SHA256:-}" ]; then
+            grep -Fx "VPNFLOW_PATCH_SHA256 $VPNFLOW_NATIVE_PATCH_SHA256" out/core/report.txt
+            grep -Fx "VPNFLOW_VP8_TESTS PASS" out/core/report.txt
+          fi
       - name: Save verified native core before UI tests
         if: steps.finished-core.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
