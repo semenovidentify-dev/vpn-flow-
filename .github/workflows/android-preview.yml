@@ -77,9 +77,11 @@ jobs:
         run: |
           set -euo pipefail
           candidate="$(sed -n 's/^native_candidate=//p' build/preview-request.txt)"
+          # A missing candidate must never silently replace the working patched core.
+          test -n "$candidate" || { echo "Explicit native_candidate is required" >&2; exit 1; }
           python3 ghostlane-ui/prepare_arm64_only.py upstream
           case "$candidate" in
-            ""|stock)
+            stock)
               echo "cache_suffix=-arm64" >> "$GITHUB_OUTPUT"
               ;;
             vp8-single-datagram)
