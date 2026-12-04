@@ -5,14 +5,21 @@ KEY="0123456789abcdef0123456789abcdef"
 WRONG="f"*32
 PKG="media.musicflow.remote"
 requests=[]
+heartbeats=[]
 SCRIPT="""const token=location.hash.slice(1)||sessionStorage.getItem('mf-key')||'';
 if(token){sessionStorage.setItem('mf-key',token);history.replaceState(null,'',location.pathname)}
 async function api(path){const r=await fetch('/api/'+path,{headers:{Authorization:'Bearer '+token}});if(!r.ok)throw Error('HTTP '+r.status);return r.json()}
-api('status').then(()=>document.getElementById('ready').textContent='MusicFlow test connected').catch(()=>document.getElementById('ready').textContent='Connection failed');"""
+api('status').then(()=>document.getElementById('ready').textContent='MusicFlow test connected').catch(()=>document.getElementById('ready').textContent='Connection failed');
+setInterval(()=>api('heartbeat').catch(()=>{}),500);"""
 class Server(http.server.BaseHTTPRequestHandler):
     def log_message(self,*a): pass
     def do_GET(self):
         path=self.path.split('?')[0]
+        if path=="/api/heartbeat":
+            if self.headers.get("Authorization")!="Bearer "+KEY:
+                self.send_error(401);return
+            heartbeats.append(time.monotonic())
+            self.send_response(200);self.send_header("Content-Type","application/json");self.send_header("Cache-Control","no-store");self.end_headers();self.wfile.write(b"{}");return
         if path=="/api/status":
             ok=self.headers.get("Authorization")=="Bearer "+KEY
             requests.append(200 if ok else 401)
@@ -132,6 +139,22 @@ try:
     wait_saved()
     screenshot("04-restart-fixture")
     print("Restart: saved pairing reused")
+    def wait_heartbeat_after(before,timeout=12):
+        deadline=time.monotonic()+timeout
+        while time.monotonic()<deadline:
+            if len(heartbeats)>before:return
+            time.sleep(.2)
+        raise AssertionError("Foreground WebView heartbeat did not resume")
+    wait_heartbeat_after(len(heartbeats))
+    shell("input","keyevent","KEYCODE_HOME")
+    time.sleep(2) # Allow an already in-flight request to finish.
+    count=len(heartbeats)
+    time.sleep(3)
+    assert len(heartbeats)==count,"Offscreen WebView must stop JS timer requests"
+    shell("am","start","-W","-n",PKG+"/.MainActivity")
+    wait_node(lambda n:"MusicFlow test connected" in n.get("text",""))
+    wait_heartbeat_after(count)
+    print("Lifecycle: background heartbeats stopped, foreground resumed")
     launch(True)
     before=len(requests)
     enter("http://10.0.2.2:8765/")
