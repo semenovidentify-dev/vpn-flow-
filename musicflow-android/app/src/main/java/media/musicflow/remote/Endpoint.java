@@ -47,7 +47,7 @@ final class Endpoint {
         try{
             URI u=URI.create(url);
             String h=u.getHost();
-            if(!"https".equals(u.getScheme()) || !("avatars.yandex.net".equals(h)||"avatars.mds.yandex.net".equals(h)) ||
+            if(!"https".equals(u.getScheme()) || !("avatars.yandex.net".equals(h)||"avatars.mds.yandex.net".equals(h)||"music-avatars.music.yandex.net".equals(h)) ||
                 (u.getPort()!=-1&&u.getPort()!=443)||u.getUserInfo()!=null||u.getRawQuery()!=null||u.getRawFragment()!=null)return false;
             if(!u.getRawPath().matches("/get-music-content/[0-9]+/[a-zA-Z0-9._-]+/([0-9]{2,4}x[0-9]{2,4}|orig)"))return false;
             String dest="",accept="";
