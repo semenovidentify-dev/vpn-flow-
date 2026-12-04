@@ -272,6 +272,46 @@ jobs:
           name: VPNFlow-pixel-profile-lab
           path: dist-profile/
           if-no-files-found: error
+      - name: Check optional ART capture request
+        id: capture-request
+        run: |
+          if grep -qx 'profile_capture=true' build/preview-request.txt; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Build isolated ART profile capture APK
+        if: steps.capture-request.outputs.enabled == 'true'
+        working-directory: upstream
+        run: |
+          set -euo pipefail
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+          version_code=$((100514 + GITHUB_RUN_NUMBER))
+          version_name="$(sed -n 's/^version_name=//p' ../build/preview-request.txt)"
+          version_name="${version_name:-1.0.514}"
+          [[ "$version_name" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          rm -rf androidApp/build/outputs/apk/play/pixelProfile
+          ./gradlew --no-daemon -Pvpnflow.profileCapture=true -Polcbox.version="$version_name" -Polcbox.versionCode="$version_code" -Polcbox.android.abiFilters=arm64-v8a -PghostlaneCoreDir="$PWD/out/core" :androidApp:assemblePlayPixelProfile --stacktrace
+          apk="$(find androidApp/build/outputs/apk/play/pixelProfile -maxdepth 1 -name '*.apk' -print -quit)"
+          test -s "$apk"
+          mkdir -p ../dist-capture
+          cp "$apk" ../dist-capture/VPNFlow-pixel-art-capture.apk
+          cd ../dist-capture
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs VPNFlow-pixel-art-capture.apk > signature.txt
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging VPNFlow-pixel-art-capture.apk > badging.txt
+          grep -F "package: name='org.proofkit.app.vpnflowcapture'" badging.txt
+          ! grep -Fx "application-debuggable" badging.txt
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree VPNFlow-pixel-art-capture.apk AndroidManifest.xml > manifest.txt
+          grep -A 4 "E: profileable" manifest.txt | grep -E "android:shell.*0xffffffff"
+          grep -F "androidx.profileinstaller.ProfileInstallReceiver" manifest.txt
+          sha256sum VPNFlow-pixel-art-capture.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        if: steps.capture-request.outputs.enabled == 'true'
+        with:
+          name: VPNFlow-pixel-art-capture
+          path: dist-capture/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
