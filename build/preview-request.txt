@@ -1,4 +1,4 @@
-reviewed_revision=4c996b5fef6abacca6780e5c6b392331565a6424
-batch=10; defer updater preferences; lifecycle-aware settings; isolated Pixel profile lab
-preflight=47316527541
+reviewed_revision=24cabec635f59d9f1142daf90236e19e56b0547f
+batch=10-lab-retry; fix isolated manifest label merge; normal APK V10 already delivered
+preflight=47318763868
 profile_lab=true
