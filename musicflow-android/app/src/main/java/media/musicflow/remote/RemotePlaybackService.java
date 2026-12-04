@@ -57,7 +57,7 @@ public final class RemotePlaybackService extends Service {
         NotificationChannel channel=new NotificationChannel(CHANNEL,"Управление музыкой на Mac",NotificationManager.IMPORTANCE_LOW);
         channel.setSound(null,null);channel.enableVibration(false);manager.createNotificationChannel(channel);
         session=new MediaSession(this,"MusicFlow remote");
-        session.setSessionActivity(PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT));
+        session.setSessionActivity(PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class).setAction(Intent.ACTION_MAIN).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT));
         session.setCallback(new MediaSession.Callback(){
             @Override public void onPlay(){enqueue("play",null);}
             @Override public void onPause(){enqueue("pause",null);}

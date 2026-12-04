@@ -151,7 +151,7 @@ public final class MainActivity extends Activity {
                     confirmedOrigin=loadingOrigin;confirmedKey=loadingKey;
                     prefs.edit().putString("origin",confirmedOrigin).putString("key",confirmedKey).apply();
                     connecting=false;
-                    closePairingPanel();
+                    closePairingPanel();setRemoteControls(true);
                     if(!stopped){startRemoteSession();installNativeBridge();updatePowerMode();}
                     if(stopped)pauseWebTimers();
                     web.setContentDescription(null);
@@ -168,7 +168,9 @@ public final class MainActivity extends Activity {
     }
     private void connect(){
         if(isFinishing()||isDestroyed())return;
-        openPairingPanel();setRemoteControls(false);
+        // A saved connection restores the player without exposing the setup form.
+        if(pairingPanel==null&&(confirmedOrigin.isEmpty()||!Endpoint.validKey(confirmedKey)||!origin.equals(confirmedOrigin)||!key.equals(confirmedKey)))openPairingPanel();
+        setRemoteControls(false);
         if(!stopped)resumeWebTimers();
         connecting=true;
         RemotePlaybackService service=RemotePlaybackService.current;
@@ -316,6 +318,11 @@ public final class MainActivity extends Activity {
     }
     private void pauseWebTimers(){if(web!=null&&!timersPaused){web.pauseTimers();timersPaused=true;}}
     private void resumeWebTimers(){if(web!=null&&timersPaused){web.resumeTimers();timersPaused=false;}}
+    @Override protected void onNewIntent(Intent intent){
+        super.onNewIntent(intent);
+        setIntent(intent);
+        // Notification/launcher re-entry must not restart pairing or reload the WebView.
+    }
     @Override protected void onStart(){super.onStart();stopped=false;if(pairingPanel==null||connecting)resumeWebTimers();if(pairingPanel==null&&!connecting&&!errorShown&&!confirmedOrigin.isEmpty()){startRemoteSession();installNativeBridge();}if(web!=null&&pairingPanel==null)web.evaluateJavascript("if(typeof tick==='function')tick(true)",null);}
     @Override protected void onStop(){stopped=true;consumedVolumeKeys.clear();RemotePlaybackService service=RemotePlaybackService.current;if(service!=null)service.visible(false);if(!connecting)pauseWebTimers();super.onStop();}
     @Override protected void onPause(){super.onPause();if(web!=null)web.onPause();}

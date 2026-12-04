@@ -179,6 +179,14 @@ try:
     wait_node(lambda n:"MusicFlow test connected" in n.get("text",""))
     wait_heartbeat_after(count)
     print("Lifecycle: background heartbeats stopped, foreground resumed")
+    # Simulate the session Activity intent flags while returning from Home.
+    # This fixture does not exercise the actual SystemUI media tile.
+    shell("input","keyevent","KEYCODE_HOME")
+    shell("am","start","-W","-a","android.intent.action.MAIN","-f","0x24000000","-n",PKG+"/.MainActivity")
+    wait_node(lambda n:"MusicFlow test connected" in n.get("text",""))
+    assert not any(n.get("text")=="Подключение" or n.get("class")=="android.widget.EditText" for n in dump().iter("node")), "Saved player must not reopen setup"
+    screenshot("04b-notification-intent")
+    print("Reentry with session intent flags keeps connected player")
     launch(True)
     before=len(requests)
     enter("http://10.0.2.2:8765/")
