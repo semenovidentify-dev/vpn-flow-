@@ -50,4 +50,30 @@ replace('target/x86_64-linux-android/release/libghostlane_core.a',
         'target/aarch64-linux-android/release/libghostlane_core.a')
 replace('  # Every ABI is built with boring, and an ABI where that fails fails the\n  # build: a library without BoringSSL cannot join VK Calls or MTS Link.',
         '  # Preserve BoringSSL in the ARM64 core.')
+# actions/cache restores target before the source checkout exists.
+# Keep that ARM64 Cargo cache outside src while the pinned source is fetched.
+# Cargo still validates fingerprints against the fresh pinned source and patch.
+replace('    rm -rf "$src"\n    git init -q "$src"\n',
+'''    cached_target=""
+    if [ -d "$src/target" ]; then
+        cached_target="$(mktemp -d "$OUT/cargo-restore.XXXXXX")"
+        mv "$src/target" "$cached_target/target"
+    fi
+    rm -rf "$src"
+    git init -q "$src"
+''')
+replace('    git -C "$src" checkout -q FETCH_HEAD\nfi\n',
+'''    git -C "$src" checkout -q FETCH_HEAD
+    if [ -n "$cached_target" ]; then
+        mv "$cached_target/target" "$src/target"
+        rmdir "$cached_target"
+    fi
+fi
+''')
+# Never retain unused Android ABI target outputs when restoring legacy cache.
+replace('test "$(git -C "$src" rev-parse HEAD)" = "$GHOSTLANE_CORE_COMMIT"\n',
+'''test "$(git -C "$src" rev-parse HEAD)" = "$GHOSTLANE_CORE_COMMIT"
+rm -rf "$src/target/armv7-linux-androideabi" "$src/target/x86_64-linux-android"
+''')
+
 p.write_text(s)
