@@ -77,21 +77,23 @@ jobs:
         run: |
           set -euo pipefail
           candidate="$(sed -n 's/^native_candidate=//p' build/preview-request.txt)"
+          python3 ghostlane-ui/prepare_arm64_only.py upstream
           case "$candidate" in
             ""|stock)
-              echo "cache_suffix=" >> "$GITHUB_OUTPUT"
+              echo "cache_suffix=-arm64" >> "$GITHUB_OUTPUT"
               ;;
             vp8-single-datagram)
               patch="$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/vp8-single-datagram.patch"
               digest="$(sha256sum "$patch" | cut -d ' ' -f 1)"
               echo "VPNFLOW_NATIVE_PATCH=$patch" >> "$GITHUB_ENV"
               echo "VPNFLOW_NATIVE_PATCH_SHA256=$digest" >> "$GITHUB_ENV"
-              echo "cache_suffix=-vp8-$digest" >> "$GITHUB_OUTPUT"
+              echo "cache_suffix=-vp8-$digest-arm64" >> "$GITHUB_OUTPUT"
               python3 ghostlane-ui/prepare_native_candidate.py upstream
               bash -n upstream/scripts/build-ghostlane-core-android.sh
               ;;
             *) echo "Unsupported native candidate: $candidate" >&2; exit 1 ;;
           esac
+          bash -n upstream/scripts/build-ghostlane-core-android.sh
       - name: Restore native build cache
         uses: actions/cache@v4
         with:
@@ -100,6 +102,8 @@ jobs:
             ~/.cargo/git
             upstream/out/core/src/target
           key: core-android-${{ runner.os }}-${{ runner.arch }}-${{ env.UPSTREAM_COMMIT }}-ndk28${{ steps.native-plan.outputs.cache_suffix }}
+          restore-keys: |
+            core-android-${{ runner.os }}-${{ runner.arch }}-${{ env.UPSTREAM_COMMIT }}-ndk28
       - name: Restore finished native core
         id: finished-core
         uses: actions/cache/restore@v4
@@ -118,6 +122,8 @@ jobs:
           bash scripts/build-ghostlane-core-android.sh "$PWD/out/core"
           test -s out/core/jniLibs/arm64-v8a/libghostlane_core.so
           test -s out/core/report.txt
+          grep -Fx "VPNFLOW_ABIS arm64-v8a" out/core/report.txt
+          test "$(find out/core/jniLibs -mindepth 1 -maxdepth 1 -type d -printf '%f\n')" = "arm64-v8a"
           if [ -n "${VPNFLOW_NATIVE_PATCH_SHA256:-}" ]; then
             grep -Fx "VPNFLOW_PATCH_SHA256 $VPNFLOW_NATIVE_PATCH_SHA256" out/core/report.txt
             grep -Fx "VPNFLOW_VP8_TESTS PASS" out/core/report.txt
