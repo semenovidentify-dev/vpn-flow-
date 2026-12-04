@@ -1,0 +1,70 @@
+diff --git a/olc/olc-vp8channel/src/writer.rs b/olc/olc-vp8channel/src/writer.rs
+--- a/olc/olc-vp8channel/src/writer.rs
++++ b/olc/olc-vp8channel/src/writer.rs
+@@ -156,12 +156,21 @@
+         }
+         while let Some(frame) = t.datagram.pop_front() {
+             let sample = self.batch_datagram_sample_from(t.datagram, frame, t.params.batch_size);
+             self.idle_ticks = 0;
+             if !t.sink.write(&sample, false) {
++                // A route/size boundary may already have deferred another frame.
++                // Restore it before storing the refused sample, preserving order.
++                if let Some(next) = self.pending_datagram.take() {
++                    t.datagram.push_front(next);
++                }
+                 self.pending_datagram = Some(sample);
+                 return false;
+             }
++            // A deferred route belongs to the next tick, not a later batch.
++            if self.pending_datagram.is_some() {
++                break;
++            }
+         }
+         true
+     }
+ 
+@@ -372,3 +381,44 @@
++    #[test]
++    fn deferred_routes_are_not_overwritten_by_later_batches() {
++        let mut r = Rig::new();
++        let mut w = Writer::new(1_000_000_000 / 60);
++        let a = datagram_frame(&epoch_header(1, 2, 9), b"a").unwrap();
++        let b = datagram_frame(&epoch_header(1, 2, 10), b"b").unwrap();
++        let c = datagram_frame(&epoch_header(1, 2, 11), b"c").unwrap();
++        r.datagram.extend([a.clone(), b.clone(), c.clone()]);
++        r.tick(&mut w, 1);
++        assert_eq!(r.written.len(), 1);
++        assert_eq!(w.pending_datagram(), Some(b.as_slice()));
++        assert_eq!(r.datagram.front(), Some(&c));
++        r.tick(&mut w, 2);
++        assert_eq!(r.written.len(), 3);
++        assert_eq!(r.written[1].0, b);
++        assert_eq!(r.written[2].0, c);
++        assert!(w.pending_datagram().is_none());
++    }
++
++    #[test]
++    fn refused_batch_keeps_the_deferred_route_in_queue() {
++        let mut r = Rig::new();
++        let mut w = Writer::new(1_000_000_000 / 60);
++        let a = datagram_frame(&epoch_header(1, 2, 9), b"a").unwrap();
++        let b = datagram_frame(&epoch_header(1, 2, 10), b"b").unwrap();
++        let c = datagram_frame(&epoch_header(1, 2, 11), b"c").unwrap();
++        r.datagram.extend([a, b.clone(), c.clone()]);
++        r.refuse = 1;
++        r.tick(&mut w, 1);
++        assert!(r.written.is_empty());
++        assert_eq!(r.datagram.front(), Some(&b));
++        assert_eq!(r.datagram.len(), 2);
++        r.tick(&mut w, 2);
++        assert_eq!(r.written.len(), 2);
++        assert_eq!(w.pending_datagram(), Some(c.as_slice()));
++        r.tick(&mut w, 3);
++        assert_eq!(r.written.len(), 3);
++        assert_eq!(r.written[2].0, c);
++        assert!(w.pending_datagram().is_none());
++    }
++
+     #[test]
+     fn datagrams_to_one_peer_batch_and_other_routes_wait() {
+         // datagram_test.go:255, :281
