@@ -208,6 +208,11 @@ jobs:
           PY
           unzip -Z1 VPNFlow-theme-arm64.apk > entries.txt
           grep -Fx 'lib/arm64-v8a/libghostlane_core.so' entries.txt
+          # Packaging must preserve the exact reviewed native binary, not a stale or substituted .so.
+          built_core="$(sha256sum ../upstream/out/core/jniLibs/arm64-v8a/libghostlane_core.so | cut -d ' ' -f 1)"
+          packaged_core="$(unzip -p VPNFlow-theme-arm64.apk lib/arm64-v8a/libghostlane_core.so | sha256sum | cut -d ' ' -f 1)"
+          test "$built_core" = "$packaged_core"
+          printf 'Reviewed and packaged ARM64 core SHA256: %s\n' "$packaged_core" > packaged-core-sha256.txt
           sha256sum VPNFlow-theme-arm64.apk > SHA256SUMS.txt
       - name: Audit ARM64 native libraries and Android 16 KB compatibility
         run: |
