@@ -1,7 +1,7 @@
 name: VPNFlow Android interface preview
 on:
   push:
-    branches: [main, 'audit/lazy-settings']
+    branches: [main, 'audit/lazy-settings', 'audit/connect-timing']
     paths:
       - 'ghostlane-ui/**'
       - '.github/workflows/android-preview.yml'
@@ -154,7 +154,7 @@ jobs:
           cat native-audit.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: VPNFlow-theme-arm64
+          name: ${{ github.ref_name == 'audit/connect-timing' && 'VPNFlow-connect-timing-arm64' || 'VPNFlow-theme-arm64' }}
           path: dist/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
