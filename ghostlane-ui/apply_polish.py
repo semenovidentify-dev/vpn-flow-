@@ -1012,6 +1012,284 @@ import org.olcbox.app.ui.features.home.LocalFlowHomeVisible
     if len(sheet_targets) != 3:
         raise SystemExit("V24 sheet overlay targets missing: " + str(sheet_targets))
 
+    # V25: one in-window full-screen transition, following the finger.
+    v25_targets = set()
+    for entry in apply_theme.FILES:
+        rel, before, after = entry
+        if rel == "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenContent.kt":
+            after = replace_one(after, """        bottomBar = {
+            if (chrome.showAppSettingsButton) {
+                FlowSettingsSwipeZone(callbacks.onSettingsClick)
+            }
+        },""", """        bottomBar = {
+            if (chrome.showAppSettingsButton) {
+                // Keep V24 layout spacing without a separate gesture target.
+                Spacer(Modifier.fillMaxWidth().navigationBarsPadding().height(48.dp))
+            }
+        },""")
+            start = after.index("// A single bounded gesture target above Android's navigation area.")
+            end = after.index("/** Identical layout in every state, and timer reads isolated from the button. */", start)
+            after = after[:start] + after[end:]
+            for imp in ("androidx.compose.foundation.gestures.detectVerticalDragGestures",
+                        "androidx.compose.runtime.rememberUpdatedState",
+                        "androidx.compose.ui.input.pointer.pointerInput"):
+                after = replace_one(after, "import " + imp + "\n", "")
+            # Pixel feedback: shift the whole status/power group by 10 physical pixels.
+            after = replace_one(after,
+                "Modifier.fillMaxWidth().widthIn(max = 440.dp).padding(vertical = 20.dp),",
+                "Modifier.fillMaxWidth().widthIn(max = 440.dp).offset(y = with(LocalDensity.current) { (-10).toDp() }).padding(vertical = 20.dp),")
+        elif rel == "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidMainScreen.kt":
+            for imp in ("androidx.compose.foundation.layout.fillMaxWidth",
+                        "androidx.compose.foundation.layout.fillMaxHeight",
+                        "androidx.compose.foundation.layout.WindowInsets",
+                        "androidx.compose.foundation.shape.RoundedCornerShape",
+                        "androidx.compose.material3.ExperimentalMaterial3Api",
+                        "androidx.compose.material3.MaterialTheme",
+                        "androidx.compose.material3.ModalBottomSheet",
+                        "androidx.compose.material3.rememberModalBottomSheetState"):
+                after = replace_one(after, "import " + imp + "\n", "")
+            after = replace_one(after, "@OptIn(ExperimentalMaterial3Api::class)\n@Composable\nprivate fun AndroidMainScreenContent(",
+                "@Composable\nprivate fun AndroidMainScreenContent(")
+            after = replace_one(after, "import androidx.compose.ui.draw.blur\n",
+                """import androidx.compose.ui.draw.blur
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import kotlinx.coroutines.Job
+import kotlin.math.abs
+""")
+            after = replace_one(after, "    var isAppSettingsOpen by remember { mutableStateOf(false) }",
+                """    var isAppSettingsOpen by remember { mutableStateOf(false) }
+    var settingsMoving by remember { mutableStateOf(false) }
+    // Fraction hidden: 1 = below viewport, 0 = full-screen.
+    // Read on the layer, not in composition, for per-frame movement.
+    val settingsFraction = remember { mutableFloatStateOf(1f) }
+    var settingsMotionJob by remember { mutableStateOf<Job?>(null) }""")
+            after = replace_one(after, """    // Keep the dashboard behind the modal. Its timer and animation stop
+    // through LocalFlowHomeVisible. No offscreen blur allocation while closed.
+    Box(Modifier.fillMaxSize().then(if (isAppSettingsOpen) Modifier.blur(8.dp) else Modifier)) {
+    CompositionLocalProvider(LocalFlowHomeVisible provides !isAppSettingsOpen) {""",
+                """    fun settleSettings(open: Boolean) {
+        settingsMotionJob?.cancel()
+        settingsMoving = true
+        isAppSettingsOpen = true
+        settingsMotionJob = scope.launch {
+            val motion = Animatable(settingsFraction.floatValue)
+            motion.animateTo(
+                targetValue = if (open) 0f else 1f,
+                animationSpec = tween(240, easing = FastOutSlowInEasing)
+            ) { settingsFraction.floatValue = value }
+            settingsFraction.floatValue = if (open) 0f else 1f
+            if (!open) {
+                isAppSettingsOpen = false
+                applyPendingSplitTunnelRestart()
+            }
+            settingsMoving = false
+        }
+    }
+
+    val canPullSettings by rememberUpdatedState(
+        !isAppSettingsOpen && !settingsMoving && currentScreen is AppScreen.Home
+    )
+    val beginPull by rememberUpdatedState<() -> Unit>({
+        settingsMotionJob?.cancel()
+        appSettingsInitialRoute = AppSettingsInitialRoute.Hub
+        settingsFraction.floatValue = 1f
+        settingsMoving = true
+        isAppSettingsOpen = true
+    })
+    val finishPull by rememberUpdatedState<(Boolean) -> Unit>({ open -> settleSettings(open) })
+
+    Box(Modifier.fillMaxSize()) {
+    if (!isAppSettingsOpen || settingsMoving) {
+    Box(
+        Modifier.fillMaxSize()
+            .then(if (isAppSettingsOpen) Modifier.blur(8.dp).clearAndSetSemantics {} else Modifier)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val viewport = size.height.toFloat().coerceAtLeast(1f)
+                    if (!canPullSettings || down.position.y < viewport * 0.50f) return@awaitEachGesture
+                    var dragging = false
+                    var cancelled = false
+                    var dx = 0f
+                    var dy = 0f
+                    var velocityY = 0f
+                    val tracker = VelocityTracker()
+                    tracker.addPosition(down.uptimeMillis, down.position)
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                            if (change == null || event.changes.size != 1) {
+                                cancelled = true
+                                break
+                            }
+                            if (!change.pressed) {
+                                if (dragging) {
+                                    change.consume()
+                                    tracker.addPosition(change.uptimeMillis, change.position)
+                                    velocityY = tracker.calculateVelocity().y
+                                }
+                                break
+                            }
+                            if (change.isConsumed) {
+                                cancelled = true
+                                break
+                            }
+                            val delta = change.position - change.previousPosition
+                            dx += delta.x
+                            dy += delta.y
+                            if (!dragging) {
+                                if (abs(dx) > viewConfiguration.touchSlop && abs(dx) >= abs(dy)) break
+                                if (dy > viewConfiguration.touchSlop) break
+                                if (dy < -viewConfiguration.touchSlop && abs(dy) > abs(dx)) {
+                                    dragging = true
+                                    beginPull()
+                                }
+                            }
+                            if (dragging) {
+                                change.consume()
+                                tracker.addPosition(change.uptimeMillis, change.position)
+                                settingsFraction.floatValue = (1f + dy / viewport).coerceIn(0f, 1f)
+                            }
+                        }
+                    } finally {
+                        if (dragging) {
+                            val commit = !cancelled && (
+                                settingsFraction.floatValue <= 0.75f ||
+                                    (dy < -24.dp.toPx() && velocityY < -650.dp.toPx())
+                            )
+                            finishPull(commit)
+                        }
+                    }
+                }
+            }
+    ) {
+    CompositionLocalProvider(LocalFlowHomeVisible provides !isAppSettingsOpen) {""")
+            after = replace_one(after, "    )\n    }\n    }\n\n    shareSheetPayload?.let",
+                "    )\n    }\n    }\n    }\n\n    shareSheetPayload?.let")
+            # Programmatic entry points use the same finite transition.
+            for route in ("Hub", "SplitTunneling"):
+                after = replace_one(after,
+                    "            appSettingsInitialRoute = AppSettingsInitialRoute." + route + "\n            isAppSettingsOpen = true",
+                    "            appSettingsInitialRoute = AppSettingsInitialRoute." + route + "\n            settleSettings(true)")
+            after = replace_one(after, """    if (isAppSettingsOpen) {
+        val settingsSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        fun finishSettings() {
+            if (isAppSettingsOpen) {
+                isAppSettingsOpen = false
+                applyPendingSplitTunnelRestart()
+            }
+        }
+        // Observe settings only while their sheet is composed.""",
+                """    if (isAppSettingsOpen) {
+        // Compose settings once the gesture begins; remove dashboard once settled.
+        // Observe settings only while their screen is composed.""")
+            after = replace_one(after, """        ModalBottomSheet(
+            onDismissRequest = { finishSettings() },
+            sheetState = settingsSheetState,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            containerColor = MaterialTheme.colorScheme.background,
+            scrimColor = Color.Black.copy(alpha = 0.12f),
+            dragHandle = null,
+            contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
+        ) {
+        Box(Modifier.fillMaxWidth().fillMaxHeight(0.86f)) {""",
+                """        Box(Modifier.fillMaxSize().graphicsLayer {
+            translationY = size.height * settingsFraction.floatValue
+        }) {""")
+            after = replace_one(after, """            onDismiss = {
+                scope.launch {
+                    settingsSheetState.hide()
+                    if (!settingsSheetState.isVisible) finishSettings()
+                }
+            },""",
+                """            onDismiss = { if (!settingsMoving) settleSettings(false) },""")
+            # One Box for settings, one for the root; remove the former modal.
+            # Existing AppSettingsSheet owns BackHandler and subroute navigation.
+            after = replace_one(after, """                vpnManager.setSplitTunnelApps(list, packages)
+                markSplitTunnelChanged()
+            }
+        )
+        }
+        }
+    }""", """                vpnManager.setSplitTunnelApps(list, packages)
+                markSplitTunnelChanged()
+            }
+        )
+        }
+    }
+    }""")
+            # Remove now-unused color import from old modal.
+            after = replace_one(after, "import androidx.compose.ui.graphics.Color\n", "")
+        elif rel == "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt":
+            after = replace_one(after, """            Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+                Text(
+                    text = stringResource(Res.string.settings_title),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 52.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)) {
+                    Icon(PkIcons.ArrowBack, contentDescription = stringResource(Res.string.action_back))
+                }
+            }""",
+                """            // Same typography, color and vertical metrics as VPN Flow.
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).height(44.dp),
+                contentAlignment = Alignment.Center) {
+                Text(
+                    text = stringResource(Res.string.settings_title),
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium),
+                    color = Color(0xFF747474),
+                    maxLines = 1
+                )
+            }""")
+            after = replace_one(after, "                .navigationBarsPadding()\n",
+                "                .statusBarsPadding()\n                .navigationBarsPadding()\n")
+            # Title-only rows: no left icon, spacer or right chevron.
+            # Leave richer rows in subroutes unchanged.
+            row_start = after.index("private fun SettingsNavigationRow(")
+            row_end = after.index("\n@Composable", row_start)
+            row = after[row_start:row_end]
+            row = replace_one(row, """            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = LocalPkPalette.current.textDim,
+                modifier = Modifier.size(18.dp)
+            )
+
+            Spacer(Modifier.width(13.dp))""",
+                """            if (value.isNotBlank()) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = LocalPkPalette.current.textDim,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(13.dp))
+            }""")
+            row = replace_one(row, "            if (showChevron) {", "            if (showChevron && value.isNotBlank()) {")
+            after = after[:row_start] + row + after[row_end:]
+        else:
+            continue
+        entry[2] = after
+        v25_targets.add(rel)
+    if len(v25_targets) != 3:
+        raise SystemExit("V25 interactive settings overlay missing: " + str(v25_targets))
+
     apply_theme.main()
 
 if __name__ == "__main__":
