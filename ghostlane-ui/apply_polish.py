@@ -618,7 +618,8 @@ def main():
     for entry in apply_theme.FILES:
         rel, before, after = entry
         if rel == "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenModel.kt":
-            after = replace_one(after, "        startSubscriptionAutoRefresh()\n", "        if (!personalClient) startSubscriptionAutoRefresh()\n")
+            if "        if (!personalClient) startSubscriptionAutoRefresh()\n" not in after:
+                raise SystemExit("Personal subscription scheduler guard missing")
             after = replace_one(after, "                if (nowConnected && !wasConnected) {", "                if (!personalClient && nowConnected && !wasConnected) {")
             personal_targets.add(rel)
         elif rel == "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt":
