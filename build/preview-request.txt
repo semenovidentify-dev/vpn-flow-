@@ -1,7 +1,7 @@
-reviewed_revision=c82f2d0454e5550850fa35247e775a1ae6b57990
-batch=V24 RC user-approved V23 base; settings swipe handle modal and transient blur; centered gray brand and title-only rows; temporary test signer
+reviewed_revision=3f86be598ca6feaf8be1965febcedb8468df4065
+batch=V24 RC retry after Maven 429; invisible upward swipe zone only, no arrow or handle; temporary test signer
 version_name=24.0.0
-preflight=47381082150
+preflight=47382055724
 native_candidate=vp8-two-datagram
 native_tests=47349562803
 profile_lab=false
