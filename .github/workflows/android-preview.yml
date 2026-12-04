@@ -123,6 +123,13 @@ jobs:
           test -s out/core/jniLibs/arm64-v8a/libghostlane_core.so
           test -s out/core/report.txt
           grep -Fx "VPNFLOW_ABIS arm64-v8a" out/core/report.txt
+          # Preserve the exact exported FFI surface from verified V12, even on a cache hit.
+          # Rebaseline only after intentional, reviewed upstream/FFI changes.
+          nm="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          test -x "$nm"
+          export_digest="$("$nm" -D --defined-only out/core/jniLibs/arm64-v8a/libghostlane_core.so | awk '{print $NF}' | sed 's/@.*//' | LC_ALL=C sort -u | sha256sum | cut -d ' ' -f 1)"
+          test "$export_digest" = "4e17603a957b5a5e278969d962ea44891a7d1729745ecc4a90dcd3060e8822d2"
+          echo "ARM64 FFI exports match verified V12: $export_digest"
           test "$(find out/core/jniLibs -mindepth 1 -maxdepth 1 -type d -printf '%f\n')" = "arm64-v8a"
           if [ -n "${VPNFLOW_NATIVE_PATCH_SHA256:-}" ]; then
             grep -Fx "VPNFLOW_PATCH_SHA256 $VPNFLOW_NATIVE_PATCH_SHA256" out/core/report.txt
