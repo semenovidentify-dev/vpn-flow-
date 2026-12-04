@@ -811,6 +811,213 @@ def main():
     if len(design_targets) != 4:
         raise SystemExit("V23 design overlay targets missing: " + str(design_targets))
 
+    # V24: a discoverable gesture opens the existing lazy settings routes.
+    # Keep one short-lived blurred layer and let the platform sheet animate.
+    sheet_targets = set()
+    for entry in apply_theme.FILES:
+        rel, before, after = entry
+        if rel == "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenContent.kt":
+            after = replace_one(after, "import androidx.compose.foundation.Canvas\n",
+                "import androidx.compose.foundation.Canvas\nimport androidx.compose.foundation.gestures.detectVerticalDragGestures\nimport androidx.compose.foundation.layout.navigationBarsPadding\nimport androidx.compose.runtime.rememberUpdatedState\nimport androidx.compose.ui.input.pointer.pointerInput\n")
+            after = replace_one(after, "                HomeHeader(chrome, callbacks, showAdd = false)",
+                """                // Keep the approved dashboard geometry; only its chrome changes.
+                Box(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).height(44.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "VPN Flow",
+                        color = Color(0xFF747474),
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium),
+                        maxLines = 1,
+                        modifier = Modifier.clickable(onClick = callbacks.onBrandTap)
+                    )
+                }""")
+            start = after.index("private fun FlowHome(")
+            end = after.index("private fun FlowSessionStatus(", start)
+            home = after[start:end]
+            home = replace_one(home, "        snackbarHost = { SnackbarHost(snackbarHostState) },\n        topBar = {",
+                """        snackbarHost = { SnackbarHost(snackbarHostState) },
+        bottomBar = {
+            if (chrome.showAppSettingsButton) {
+                FlowSettingsHandle(callbacks.onSettingsClick)
+            }
+        },
+        topBar = {""")
+            after = after[:start] + home + after[end:]
+            after = replace_one(after, "/** Identical layout in every state, and timer reads isolated from the button. */",
+                """// A single bounded gesture target above Android's navigation area.
+@Composable
+private fun FlowSettingsHandle(onOpen: () -> Unit) {
+    val label = stringResource(Res.string.app_settings)
+    val latestOpen by rememberUpdatedState(onOpen)
+    Box(
+        Modifier.fillMaxWidth().navigationBarsPadding().height(48.dp)
+            .semantics { contentDescription = label }
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onOpen)
+            .pointerInput(Unit) {
+                val threshold = 24.dp.toPx()
+                var displacement = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { displacement = 0f },
+                    onDragCancel = { displacement = 0f },
+                    onDragEnd = {
+                        if (displacement <= -threshold) latestOpen()
+                        displacement = 0f
+                    }
+                ) { change, amount ->
+                    change.consume()
+                    displacement += amount
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(Modifier.size(width = 36.dp, height = 4.dp)
+            .background(Color(0xFFB7B7B7), RoundedCornerShape(2.dp)))
+    }
+}
+
+/** Identical layout in every state, and timer reads isolated from the button. */""")
+            # Pause the finite success sweep as well as the existing spinner when
+            # settings obscure the dashboard. No animated blur-radius state.
+            after = replace_one(after, "    LaunchedEffect(busy, active) {\n        val justConnected = previouslyBusy && !busy && active",
+                """    val homeVisible = LocalFlowHomeVisible.current
+    LaunchedEffect(busy, active, homeVisible) {
+        val justConnected = previouslyBusy && !busy && active && homeVisible""")
+            after = replace_one(after, "        } else if (!active || busy) {\n            successSweep.snapTo(1f)",
+                "        } else if (!active || busy || !homeVisible) {\n            successSweep.snapTo(1f)")
+        elif rel == "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidMainScreen.kt":
+            after = replace_one(after, "import androidx.compose.runtime.Composable\n",
+                """import androidx.compose.runtime.Composable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import org.olcbox.app.ui.features.home.LocalFlowHomeVisible
+""")
+            after = replace_one(after, "@Composable\nprivate fun AndroidMainScreenContent(",
+                "@OptIn(ExperimentalMaterial3Api::class)\n@Composable\nprivate fun AndroidMainScreenContent(")
+            after = replace_one(after, "    if (!isAppSettingsOpen) {\n    OlcboxAppContent(",
+                """    // Keep the dashboard behind the modal. Its timer and animation stop
+    // through LocalFlowHomeVisible. No offscreen blur allocation while closed.
+    Box(Modifier.fillMaxSize().then(if (isAppSettingsOpen) Modifier.blur(8.dp) else Modifier)) {
+    CompositionLocalProvider(LocalFlowHomeVisible provides !isAppSettingsOpen) {
+    OlcboxAppContent(""")
+            after = replace_one(after, "    )\n    }\n\n    shareSheetPayload?.let",
+                "    )\n    }\n    }\n\n    shareSheetPayload?.let")
+            after = replace_one(after, "    if (isAppSettingsOpen) {\n        // Observe settings only while their sheet is composed.",
+                """    if (isAppSettingsOpen) {
+        val settingsSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        fun finishSettings() {
+            if (isAppSettingsOpen) {
+                isAppSettingsOpen = false
+                applyPendingSplitTunnelRestart()
+            }
+        }
+        // Observe settings only while their sheet is composed.""")
+            after = replace_one(after, "        AppSettingsSheet(\n            initialRoute = appSettingsInitialRoute,",
+                """        ModalBottomSheet(
+            onDismissRequest = { finishSettings() },
+            sheetState = settingsSheetState,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            containerColor = MaterialTheme.colorScheme.background,
+            scrimColor = Color.Black.copy(alpha = 0.12f),
+            contentWindowInsets = { WindowInsets(0, 0, 0, 0) }
+        ) {
+        Box(Modifier.fillMaxWidth().fillMaxHeight(0.86f)) {
+        AppSettingsSheet(
+            initialRoute = appSettingsInitialRoute,""")
+            after = replace_one(after, """            onDismiss = {
+                isAppSettingsOpen = false
+                applyPendingSplitTunnelRestart()
+            },""",
+                """            onDismiss = {
+                scope.launch {
+                    settingsSheetState.hide()
+                    if (!settingsSheetState.isVisible) finishSettings()
+                }
+            },""")
+            after = replace_one(after, """                vpnManager.setSplitTunnelApps(list, packages)
+                markSplitTunnelChanged()
+            }
+        )
+    }""", """                vpnManager.setSplitTunnelApps(list, packages)
+                markSplitTunnelChanged()
+            }
+        )
+        }
+        }
+    }""")
+        elif rel == "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt":
+            after = replace_one(after,
+                "            PkScreenHeader(title = stringResource(Res.string.settings_title), subtitle = selectedMode.settingsSummary(), onBack = onBack)\n",
+                """            Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+                Text(
+                    text = stringResource(Res.string.settings_title),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 52.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)) {
+                    Icon(PkIcons.ArrowBack, contentDescription = stringResource(Res.string.action_back))
+                }
+            }
+""")
+            if "import multiplatform_app.sharedui.generated.resources.action_back\n" not in after:
+                after = replace_one(after, "import multiplatform_app.sharedui.generated.resources.action_cancel\n",
+                    "import multiplatform_app.sharedui.generated.resources.action_back\nimport multiplatform_app.sharedui.generated.resources.action_cancel\n")
+            after = replace_one(after, "                .statusBarsPadding()\n                .padding(top = 16.dp)\n", "")
+            for old in ("value = routingMode.localizedHubSummary(),",
+                        "value = splitTunnelSettings.settingsSummary(),",
+                        'value = "VPN Flow · v" + CurrentAppInfo.value.version.removePrefix("v"),',
+                        "value = stringResource(Res.string.flow_notifications_summary),"):
+                after = replace_one(after, old, 'value = "",')
+            # Only the four title-only rows change layout; other settings retain
+            # their explanatory summaries and all lockdown/restart warnings.
+            row_start = after.index("private fun SettingsNavigationRow(")
+            row_end = after.index("\n@Composable", row_start)
+            row = after[row_start:row_end]
+            row = replace_one(row, "                    text = title,\n                    color = MaterialTheme.colorScheme.onSurface,",
+                """                    text = title,
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = if (value.isBlank()) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text.style.TextAlign.Start,
+                    color = MaterialTheme.colorScheme.onSurface,""")
+            row = replace_one(row, """                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = value,
+                    style = pkMono(10, 0.5),
+                    color = LocalPkPalette.current.textDim,
+                    maxLines = 5,
+                    overflow = TextOverflow.Ellipsis
+                )""", """                if (value.isNotBlank()) {
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        text = value,
+                        style = pkMono(10, 0.5),
+                        color = LocalPkPalette.current.textDim,
+                        maxLines = 5,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }""")
+            after = after[:row_start] + row + after[row_end:]
+        else:
+            continue
+        entry[2] = after
+        sheet_targets.add(rel)
+    if len(sheet_targets) != 3:
+        raise SystemExit("V24 sheet overlay targets missing: " + str(sheet_targets))
+
     apply_theme.main()
 
 if __name__ == "__main__":
