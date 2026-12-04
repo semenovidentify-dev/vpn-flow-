@@ -1,7 +1,7 @@
-reviewed_revision=131265838aa7784d3f8aca9d97bc3c480f37075d
-batch=16; retain V12 patched core, ARM64-only, Android 17 memory fix, lifecycle and notification cleanup, bounded log snapshots, coalesced app scans and upstream capability cleanup
-version_name=16.0.0
-preflight=47335640249
+reviewed_revision=6721026630ad1e27ad2906b767ebb3de1a01ecbb
+batch=18; V16 cumulative optimization, direct rounded delete controls, remove obsolete edit chooser and localization, lifecycle-aware diagnostic UI, preserve V12 patched ARM64 core
+version_name=18.0.0
+preflight=47340088359
 native_candidate=vp8-single-datagram
 native_tests=47325294288
 profile_lab=true
