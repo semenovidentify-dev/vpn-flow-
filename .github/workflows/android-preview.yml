@@ -222,8 +222,11 @@ jobs:
             ! grep -Eq '^profile_(lab|capture)=true$' build/preview-request.txt
           fi
           if [[ "$temporary" == true ]]; then
-            test "$mode" = false && test "$publish" = false && test "$check" = false
-            ! grep -Eq '^profile_(lab|capture)=true$' build/preview-request.txt
+            [[ "$mode" == false && "$publish" == false && "$check" == false ]] || { echo "Temporary signer is test-only" >&2; exit 1; }
+            if grep -Eq '^profile_(lab|capture)=true$' build/preview-request.txt; then
+              echo "Temporary release and profiling modes are mutually exclusive" >&2
+              exit 1
+            fi
           fi
           echo "temporary=$temporary" >> "$GITHUB_OUTPUT"
           echo "enabled=$mode" >> "$GITHUB_OUTPUT"
