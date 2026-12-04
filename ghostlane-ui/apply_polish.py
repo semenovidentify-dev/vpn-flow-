@@ -727,6 +727,65 @@ def main():
             }
             if (hasReleaseKeystore) {""")
 
+    # V23 design finish: brand coral stays on large visual elements; text uses
+    # a contrast-safe accent, and the personal theme only loads its own fonts.
+    design_targets = set()
+    for entry in apply_theme.FILES:
+        rel, before, after = entry
+        if rel == "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/Color.kt":
+            after = replace_one(after, "internal val VpnFlowLightColorScheme = lightColorScheme(\n    primary = Color(0xFFFF563F),",
+                "internal val VpnFlowLightColorScheme = lightColorScheme(\n    primary = Color(0xFFC33B2B),")
+            after = replace_one(after, "    tertiary = Color(0xFFFF563F),", "    tertiary = Color(0xFFC33B2B),")
+        elif rel == "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/PkPalette.kt":
+            after = replace_one(after, "    link = Color(0xFFFF563F),", "    link = Color(0xFFC33B2B),")
+        elif rel == "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/Type.kt":
+            # The personal Android theme uses Plex Sans exclusively.
+            after = replace_one(after, "    val grotesk = FontFamily(", "    val grotesk = if (flow) FontFamily.Default else FontFamily(")
+            after = replace_one(after, "    val plexMono = FontFamily(", "    val plexMono = if (flow) FontFamily.Default else FontFamily(")
+        elif rel == "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/kit/PkChrome.kt":
+            after = replace_one(after, "                    text = pkTied(subtitle.uppercase()),\n                    style = pkMono(9, 1.3),",
+                "                    text = if (LocalVpnFlowDashboard.current) subtitle else pkTied(subtitle.uppercase()),\n                    style = if (LocalVpnFlowDashboard.current) MaterialTheme.typography.bodySmall else pkMono(9, 1.3),")
+            if "import org.olcbox.app.ui.theme.LocalVpnFlowDashboard\n" not in after:
+                after = replace_one(after, "import org.olcbox.app.ui.theme.LocalPkPalette\n",
+                    "import org.olcbox.app.ui.theme.LocalPkPalette\nimport org.olcbox.app.ui.theme.LocalVpnFlowDashboard\n")
+        elif rel == "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenContent.kt":
+            after = replace_one(after, "color = if (active) Color(0xFFFF563F) else Color(0xFF656565)",
+                "color = if (active) MaterialTheme.colorScheme.primary else Color(0xFF656565)")
+        elif rel == "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/components/AddConfigurationSheet.kt":
+            # Keep QR/file as recovery options; paste is the main action.
+            after = replace_one(after, "        if (canScanQr) {\n", """        if (LocalVpnFlowDashboard.current) {
+            PkSheetActionRow(
+                title = stringResource(Res.string.add_paste),
+                subtitle = stringResource(Res.string.add_paste_subtitle),
+                icon = PkIcons.Input,
+                accent = true,
+                onClick = onPasteLinkClick
+            )
+        }
+
+        if (canScanQr) {
+""")
+            after = replace_one(after, """        PkSheetActionRow(
+            title = stringResource(Res.string.add_paste),
+            subtitle = stringResource(Res.string.add_paste_subtitle),
+            icon = PkIcons.Input,
+            onClick = onPasteLinkClick
+        )""", """        if (!LocalVpnFlowDashboard.current) {
+            PkSheetActionRow(
+                title = stringResource(Res.string.add_paste),
+                subtitle = stringResource(Res.string.add_paste_subtitle),
+                icon = PkIcons.Input,
+                onClick = onPasteLinkClick
+            )
+        }""")
+            after = replace_one(after, "        if (showCustomLocation) {", "        if (showCustomLocation && !LocalVpnFlowDashboard.current) {")
+        else:
+            continue
+        entry[2] = after
+        design_targets.add(rel)
+    if len(design_targets) != 6:
+        raise SystemExit("V23 design overlay targets missing: " + str(design_targets))
+
     apply_theme.main()
 
 if __name__ == "__main__":
