@@ -467,6 +467,126 @@ def main():
     apply_theme.FILES.append(["sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnState.kt","package org.olcbox.app.vpn.service\n\nimport android.util.Log\nimport kotlinx.coroutines.flow.MutableSharedFlow\nimport kotlinx.coroutines.flow.MutableStateFlow\nimport kotlinx.coroutines.flow.asSharedFlow\nimport kotlinx.coroutines.flow.asStateFlow\nimport kotlinx.coroutines.flow.update\nimport org.olcbox.app.util.nowMillis\nimport org.olcbox.app.vpn.SystemVpnMode\nimport org.olcbox.app.vpn.TrafficCounters\nimport org.olcbox.app.vpn.VpnStatus\nimport org.olcbox.app.vpn.TunnelHold\nimport org.olcbox.app.log.LogScrubber\n\nobject OlcboxVpnState {\n    @Volatile var channelProxy: org.olcbox.app.data.repository.SubscriptionFetchProxy? = null\n    @Volatile var channelProbe: org.olcbox.app.net.ChannelLatency.Session? = null\n    @Volatile var activeLocation: org.olcbox.app.data.model.LocationConfig? = null\n\n    private val _logs = MutableStateFlow<List<String>>(emptyList())\n    val logs = _logs.asStateFlow()\n\n    private val _status = MutableStateFlow<VpnStatus>(VpnStatus.Disconnected)\n    val status = _status.asStateFlow()\n\n    /** Why the service holds its tunnel with nothing behind it (VpnManager.hold); null when it does not. */\n    private val _hold = MutableStateFlow<TunnelHold?>(null)\n    val hold = _hold.asStateFlow()\n\n    private val _isConnected = MutableStateFlow(false)\n    val isConnected = _isConnected.asStateFlow()\n\n    private val _connectedSince = MutableStateFlow<Long?>(null)\n    val connectedSince = _connectedSince.asStateFlow()\n\n    /**\n     * Reads the tunnel's own counters, there and then: set by the service for\n     * as long as it lives, because the counters are tun2socks's and only the\n     * service can ask it.\n     *\n     * A reader and not a value. The value was written when the service's\n     * watchdog happened to look, every fifteen seconds, and the screen draws a\n     * second of traffic from two readings a second apart.\n     */\n    @Volatile var trafficReader: (() -> TrafficCounters?)? = null\n\n    /**\n     * The session's counters as they stand now, or null: no session, no tunnel\n     * to count it (proxy mode), or a reading that failed. A session's counters\n     * belong to that session, so nothing is read once it is over.\n     */\n    fun readTraffic(): TrafficCounters? {\n        val status = _status.value\n        if (status !is VpnStatus.Connected && status !is VpnStatus.Reconnecting) return null\n        return trafficReader?.invoke()\n    }\n\n    /** Android's always-on state as the running service last read it; null when it has not. */\n    private val _systemVpnMode = MutableStateFlow<SystemVpnMode?>(null)\n    val systemVpnMode = _systemVpnMode.asStateFlow()\n\n    fun setSystemVpnMode(mode: SystemVpnMode?) {\n        _systemVpnMode.value = mode\n    }\n\n    /** What the service did on its own that the user should see once: see VpnManager.notices. */\n    private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 4)\n    val notices = _notices.asSharedFlow()\n\n    fun announce(message: String) {\n        _notices.tryEmit(message)\n    }\n\n    /**\n     * [hold] says why a [VpnStatus.Reconnecting] holds the tunnel with nothing\n     * behind it; any other status, or a reconnect that is one, has none. Set\n     * before the status, so that a reader of both never sees the hold's status\n     * without its reason.\n     */\n    fun setStatus(status: VpnStatus, hold: TunnelHold? = null) {\n        _hold.value = hold.takeIf { status is VpnStatus.Reconnecting }\n        _status.value = status\n        _isConnected.value = status is VpnStatus.Connected\n        _connectedSince.value = when (status) {\n            // Only the first Connected of a session stamps the clock; a\n            // reconnect passes through Reconnecting and back, and must not\n            // restart it.\n            VpnStatus.Connected -> _connectedSince.value ?: nowMillis()\n            VpnStatus.Reconnecting -> _connectedSince.value\n            else -> null\n        }\n    }\n\n    fun addLog(msg: String) {\n        // Scrubbed once, at the top: logcat and a captured bug report are exports too.\n        val safe = LogScrubber.default.scrub(msg)\n        Log.d(TAG, safe)\n        _logs.update { (it + safe).takeLast(MAX_LOG_ENTRIES) }\n    }\n\n    private const val MAX_LOG_ENTRIES = 1_000\n    private const val TAG = \"OlcboxVpnService\"\n}\n","package org.olcbox.app.vpn.service\n\nimport android.util.Log\nimport kotlinx.coroutines.flow.MutableSharedFlow\nimport kotlinx.coroutines.flow.MutableStateFlow\nimport kotlinx.coroutines.flow.asSharedFlow\nimport kotlinx.coroutines.flow.asStateFlow\nimport kotlinx.coroutines.flow.update\nimport org.olcbox.app.util.nowMillis\nimport org.olcbox.app.vpn.SystemVpnMode\nimport org.olcbox.app.vpn.TrafficCounters\nimport org.olcbox.app.vpn.VpnStatus\nimport org.olcbox.app.vpn.TunnelHold\nimport org.olcbox.app.log.LogScrubber\n\nobject OlcboxVpnState {\n    @Volatile var channelProxy: org.olcbox.app.data.repository.SubscriptionFetchProxy? = null\n    @Volatile var channelProbe: org.olcbox.app.net.ChannelLatency.Session? = null\n    @Volatile var activeLocation: org.olcbox.app.data.model.LocationConfig? = null\n\n    private val _logs = MutableStateFlow<List<String>>(emptyList())\n    val logs = _logs.asStateFlow()\n\n    private val _status = MutableStateFlow<VpnStatus>(VpnStatus.Disconnected)\n    val status = _status.asStateFlow()\n\n    /** Why the service holds its tunnel with nothing behind it (VpnManager.hold); null when it does not. */\n    private val _hold = MutableStateFlow<TunnelHold?>(null)\n    val hold = _hold.asStateFlow()\n\n    private val _isConnected = MutableStateFlow(false)\n    val isConnected = _isConnected.asStateFlow()\n\n    private val _connectedSince = MutableStateFlow<Long?>(null)\n    val connectedSince = _connectedSince.asStateFlow()\n\n    /**\n     * Reads the tunnel's own counters, there and then: set by the service for\n     * as long as it lives, because the counters are tun2socks's and only the\n     * service can ask it.\n     *\n     * A reader and not a value. The value was written when the service's\n     * watchdog happened to look, every fifteen seconds, and the screen draws a\n     * second of traffic from two readings a second apart.\n     */\n    @Volatile var trafficReader: (() -> TrafficCounters?)? = null\n\n    /**\n     * The session's counters as they stand now, or null: no session, no tunnel\n     * to count it (proxy mode), or a reading that failed. A session's counters\n     * belong to that session, so nothing is read once it is over.\n     */\n    fun readTraffic(): TrafficCounters? {\n        val status = _status.value\n        if (status !is VpnStatus.Connected && status !is VpnStatus.Reconnecting) return null\n        return trafficReader?.invoke()\n    }\n\n    /** Android's always-on state as the running service last read it; null when it has not. */\n    private val _systemVpnMode = MutableStateFlow<SystemVpnMode?>(null)\n    val systemVpnMode = _systemVpnMode.asStateFlow()\n\n    fun setSystemVpnMode(mode: SystemVpnMode?) {\n        _systemVpnMode.value = mode\n    }\n\n    /** What the service did on its own that the user should see once: see VpnManager.notices. */\n    private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 4)\n    val notices = _notices.asSharedFlow()\n\n    fun announce(message: String) {\n        _notices.tryEmit(message)\n    }\n\n    /**\n     * [hold] says why a [VpnStatus.Reconnecting] holds the tunnel with nothing\n     * behind it; any other status, or a reconnect that is one, has none. Set\n     * before the status, so that a reader of both never sees the hold's status\n     * without its reason.\n     */\n    fun setStatus(status: VpnStatus, hold: TunnelHold? = null) {\n        _hold.value = hold.takeIf { status is VpnStatus.Reconnecting }\n        _status.value = status\n        _isConnected.value = status is VpnStatus.Connected\n        _connectedSince.value = when (status) {\n            // Only the first Connected of a session stamps the clock; a\n            // reconnect passes through Reconnecting and back, and must not\n            // restart it.\n            VpnStatus.Connected -> _connectedSince.value ?: nowMillis()\n            VpnStatus.Reconnecting -> _connectedSince.value\n            else -> null\n        }\n    }\n\n    fun addLog(msg: String) {\n        // Scrubbed once, at the top: logcat and a captured bug report are exports too.\n        val safe = LogScrubber.default.scrub(msg)\n        Log.d(TAG, safe)\n        _logs.update { appendBoundedLog(it, safe, MAX_LOG_ENTRIES) }\n    }\n\n    private const val MAX_LOG_ENTRIES = 1_000\n    private const val TAG = \"OlcboxVpnService\"\n}\n"])
     apply_theme.NEW_FILES["sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/service/BoundedLogSnapshot.kt"] = "package org.olcbox.app.vpn.service\n\n/** One bounded, read-only snapshot per update; safe for StateFlow CAS retries. */\ninternal fun appendBoundedLog(previous: List<String>, line: String, limit: Int): List<String> {\n    require(limit > 0)\n    val retained = minOf(previous.size, limit - 1)\n    return buildList(retained + 1) {\n        for (index in previous.size - retained until previous.size) {\n            add(previous[index])\n        }\n        add(line)\n    }\n}\n"
     apply_theme.NEW_FILES["sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/service/BoundedLogSnapshotTest.kt"] = "package org.olcbox.app.vpn.service\n\nimport kotlin.test.Test\nimport kotlin.test.assertEquals\n\nclass BoundedLogSnapshotTest {\n    @Test\n    fun equivalentToPreviousImplementationAcrossCapacity() {\n        for (limit in listOf(1, 2, 10, 1000)) {\n            for (size in listOf(0, 1, limit - 1, limit, limit + 1)) {\n                val previous = List(size) { \"line-$it\" }\n                assertEquals((previous + \"new\").takeLast(limit), appendBoundedLog(previous, \"new\", limit))\n            }\n        }\n    }\n\n    @Test\n    fun snapshotRemainsUnchangedAfterFollowingUpdates() {\n        val first = appendBoundedLog(listOf(\"a\", \"b\"), \"c\", 2)\n        val second = appendBoundedLog(first, \"d\", 2)\n        assertEquals(listOf(\"b\", \"c\"), first)\n        assertEquals(listOf(\"c\", \"d\"), second)\n    }\n\n    @Test\n    fun repeatedEntriesArePreserved() {\n        assertEquals(listOf(\"same\", \"same\"), appendBoundedLog(listOf(\"same\"), \"same\", 2))\n    }\n}\n"
+    # V18 device feedback: one permission prompt, direct personal settings,
+    # and translucent glyph paint (no extra layers, shader or animation).
+    def replace_one(source, old, new):
+        if source.count(old) != 1:
+            raise SystemExit("V18 feedback anchor: " + old[:100])
+        return source.replace(old, new, 1)
+
+    feedback_targets = set()
+    for entry in apply_theme.FILES:
+        rel, before, after = entry
+        if rel == "androidApp/src/main/kotlin/org/olcbox/app/AppActivity.kt":
+            after = replace_one(after,
+                """        // Request notification permission for Android 13+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            requestPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }""",
+                """        // Ask at most once per installation; future changes are user initiated.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val preferences = getSharedPreferences("vpnflow_permissions", MODE_PRIVATE)
+            if (!preferences.getBoolean("notification_prompt_shown", false)) {
+                preferences.edit().putBoolean("notification_prompt_shown", true).apply()
+                if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+                    android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    requestPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+        }""")
+            feedback_targets.add(rel)
+        elif rel == "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt":
+            after = replace_one(after, "import multiplatform_app.sharedui.generated.resources.settings_title\n",
+                "import multiplatform_app.sharedui.generated.resources.settings_title\nimport multiplatform_app.sharedui.generated.resources.flow_notifications_title\nimport multiplatform_app.sharedui.generated.resources.flow_notifications_summary\nimport androidx.compose.material.icons.outlined.Notifications\n")
+            after = replace_one(after, "    var route by remember(initialRoute) { mutableStateOf(initialRoute.toRoute()) }",
+                """    // Keep subscription/update administration reachable when those features exist.
+    val directSettings = remember(initialRoute) {
+        initialRoute == AppSettingsInitialRoute.Hub && subscriptions.isEmpty() && !showUpdates
+    }
+    var route by remember(initialRoute) {
+        mutableStateOf(if (directSettings) AppSettingsRoute.ConnectionSettings else initialRoute.toRoute())
+    }""")
+            after = replace_one(after, "            is AppSettingsRoute.AppList -> AppSettingsRoute.SplitTunneling\n",
+                """            AppSettingsRoute.ConnectionSettings -> {
+                if (directSettings) closeSheet()
+                AppSettingsRoute.Hub
+            }
+
+            is AppSettingsRoute.AppList -> AppSettingsRoute.SplitTunneling
+""")
+            after = replace_one(after, "                    AppSettingsRoute.ConnectionSettings -> ConnectionSettingsContent(\n",
+                "                    AppSettingsRoute.ConnectionSettings -> ConnectionSettingsContent(\n                        directSettings = directSettings,\n")
+            after = replace_one(after,
+                "                        onBack = { route = AppSettingsRoute.Hub },\n                        routingMode = providerRoutingCard.modeInForce(routingSettings.mode),",
+                "                        onBack = { if (directSettings) closeSheet() else route = AppSettingsRoute.Hub },\n                        routingMode = providerRoutingCard.modeInForce(routingSettings.mode),")
+            after = replace_one(after, "private fun ConnectionSettingsContent(\n",
+                "private fun ConnectionSettingsContent(\n    directSettings: Boolean,\n")
+            after = replace_one(after,
+                """        SettingsDetailHeader(
+            title = stringResource(Res.string.connection_settings_title),
+            subtitle = selectedMode.settingsSummary(),
+            onBack = onBack
+        )""",
+                """        if (directSettings) {
+            PkScreenHeader(title = stringResource(Res.string.settings_title), onBack = onBack)
+        } else {
+            SettingsDetailHeader(
+                title = stringResource(Res.string.connection_settings_title),
+                subtitle = selectedMode.settingsSummary(),
+                onBack = onBack
+            )
+        }""")
+            after = replace_one(after, "text = pkVersionLine(CurrentAppInfo.value),",
+                'text = "VPN Flow · v" + CurrentAppInfo.value.version.removePrefix("v"),')
+            after = replace_one(after,
+                """                onClick = onSplitTunnelingClick
+            )""",
+                """                onClick = onSplitTunnelingClick
+            )
+            val notificationContext = LocalContext.current
+            SettingsNavigationRow(
+                title = stringResource(Res.string.flow_notifications_title),
+                value = stringResource(Res.string.flow_notifications_summary),
+                icon = Icons.Outlined.Notifications,
+                enabled = true,
+                onClick = {
+                    val intent = if (android.os.Build.VERSION.SDK_INT >= 26) {
+                        android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, notificationContext.packageName)
+                    } else {
+                        android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.parse("package:" + notificationContext.packageName))
+                    }
+                    notificationContext.startActivity(intent)
+                }
+            )
+            if (directSettings) {
+                Text(
+                    text = "VPN Flow · v" + CurrentAppInfo.value.version.removePrefix("v"),
+                    modifier = Modifier.fillMaxWidth(),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = LocalPkPalette.current.textMuted
+                )
+            }""")
+            feedback_targets.add(rel)
+        elif rel == "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenContent.kt":
+            after = replace_one(after, "drawArc(Color.White, -90f, 255f, false,",
+                "drawArc(Color.White.copy(alpha = 0.88f), -90f, 255f, false,")
+            after = replace_one(after,
+                "val glyph = if (lit) Color.White else if (enabled) orange else Color(0xFFAAAAAA)",
+                "val glyph = if (lit) Color.White.copy(alpha = 0.88f) else if (enabled) orange.copy(alpha = 0.90f) else Color(0xFFAAAAAA)")
+            feedback_targets.add(rel)
+        elif rel in ("sharedUI/src/commonMain/composeResources/values/strings.xml",
+                     "sharedUI/src/commonMain/composeResources/values-ru/strings.xml"):
+            labels = ("Уведомления", "Настройки Android") if "/values-ru/" in rel else ("Notifications", "Android settings")
+            after = replace_one(after, "</resources>",
+                '    <string name="flow_notifications_title">' + labels[0] + '</string>\n'
+                '    <string name="flow_notifications_summary">' + labels[1] + '</string>\n</resources>')
+            feedback_targets.add(rel)
+        entry[2] = after
+    if len(feedback_targets) != 5:
+        raise SystemExit("Missing V18 feedback overlay targets: " + str(feedback_targets))
     apply_theme.main()
 
 if __name__ == "__main__":
