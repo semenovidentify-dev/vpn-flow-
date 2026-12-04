@@ -700,17 +700,25 @@ def main():
         if entry[0] == "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt":
             after = entry[2]
             after = replace_one(after, "import androidx.compose.ui.platform.LocalContext\n",
-                "import androidx.compose.ui.platform.LocalContext\nimport androidx.compose.ui.platform.LocalUriHandler\n")
+                "import androidx.compose.ui.platform.LocalContext\nimport androidx.compose.ui.platform.LocalUriHandler\nimport multiplatform_app.sharedui.generated.resources.update_check_failed\n")
             after = replace_one(after, "            val notificationContext = LocalContext.current\n",
                 """            if (directSettings) {
                 val releaseBrowser = LocalUriHandler.current
+                val releaseContext = LocalContext.current
+                val releaseError = stringResource(Res.string.update_check_failed)
                 SettingsNavigationRow(
-                    title = stringResource(Res.string.update_settings),
+                    title = stringResource(Res.string.updates_title),
                     value = "VPN Flow · v" + CurrentAppInfo.value.version.removePrefix("v"),
                     icon = Icons.Outlined.Refresh,
                     enabled = true,
                     onClick = {
-                        releaseBrowser.openUri("https://github.com/semenovidentify-dev/vpn-flow-/releases/latest")
+                        try {
+                            releaseBrowser.openUri("https://github.com/semenovidentify-dev/vpn-flow-/releases/latest")
+                        } catch (_: IllegalArgumentException) {
+                            android.widget.Toast.makeText(releaseContext, releaseError, android.widget.Toast.LENGTH_SHORT).show()
+                        } catch (_: android.content.ActivityNotFoundException) {
+                            android.widget.Toast.makeText(releaseContext, releaseError, android.widget.Toast.LENGTH_SHORT).show()
+                        }
                     }
                 )
             }
@@ -745,6 +753,10 @@ def main():
         elif rel == "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenContent.kt":
             after = replace_one(after, "color = if (active) Color(0xFFFF563F) else Color(0xFF656565)",
                 "color = if (active) MaterialTheme.colorScheme.primary else Color(0xFF656565)")
+            after = replace_one(after, "import androidx.compose.ui.semantics.clearAndSetSemantics\n",
+                "import androidx.compose.ui.semantics.clearAndSetSemantics\nimport androidx.compose.ui.semantics.contentDescription\n")
+            after = replace_one(after, ".clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick),",
+                ".semantics { contentDescription = label }\n                .clickable(interactionSource = interaction, indication = null, enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick),")
             # The power icon already communicates connect/disconnect. Keep a
             # visible instruction only when a key must be added/selected, and
             # retain the action label for accessibility in every state.
