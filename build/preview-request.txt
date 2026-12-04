@@ -1,7 +1,7 @@
-reviewed_revision=413de6af42c3ef40e4990a4111a382b0c3658cd3
-batch=12; V11 settings, single olcRTC log write, tested native VP8 single datagram fast path
-version_name=12.0.0
-preflight=47325417811
-native_candidate=vp8-single-datagram
-native_tests=47325294288
+reviewed_revision=a1e0c2a761e6ae434afb13d69464a5225abd1b25
+batch=15; stability-first stock native baseline, Android 17 background budget fix, expiry lifecycle, ARM64-only native build and ABI guard, ART capture
+version_name=15.0.0
+preflight=47332601089
+native_candidate=stock
 profile_lab=true
+profile_capture=true
