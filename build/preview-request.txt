@@ -1,7 +1,7 @@
-reviewed_revision=3f86be598ca6feaf8be1965febcedb8468df4065
-batch=V24 RC retry after Maven 429; invisible upward swipe zone only, no arrow or handle; temporary test signer
-version_name=24.0.0
-preflight=47382055724
+reviewed_revision=153549ce1c7647b5c14f6d762162a01b0f71d961
+batch=V25 RC on field-tested V24; finger-tracked full-screen settings, unload hidden home, text-only menu, matching gray header, power group lifted 10px; temporary signer
+version_name=25.0.0
+preflight=47387344405
 native_candidate=vp8-two-datagram
 native_tests=47349562803
 profile_lab=false
