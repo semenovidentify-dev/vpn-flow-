@@ -1491,6 +1491,77 @@ internal fun FlowSettingsDetailHeader(title: String, onBack: () -> Unit) {
     apply_theme.NEW_FILES["sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/activities/SettingsMotionPolicy.kt"] = "package org.olcbox.app.ui.activities\n\n/** Density-independent release policy. Positive motion is toward the requested endpoint. */\ninternal object SettingsMotionPolicy {\n    fun shouldCommit(progress: Float, travelDp: Float, velocityDp: Float, cancelled: Boolean): Boolean {\n        if (cancelled || velocityDp < -450f) return false\n        return progress >= 0.12f || (travelDp >= 16f && velocityDp >= 450f)\n    }\n}\n"
     apply_theme.NEW_FILES["sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/activities/SettingsMotionPolicyTest.kt"] = "package org.olcbox.app.ui.activities\n\nimport kotlin.test.Test\nimport kotlin.test.assertFalse\nimport kotlin.test.assertTrue\n\nclass SettingsMotionPolicyTest {\n    @Test fun deliberateShortDragCompletes() {\n        assertTrue(SettingsMotionPolicy.shouldCommit(0.12f, 80f, 0f, false))\n    }\n    @Test fun incidentalDragReturns() {\n        assertFalse(SettingsMotionPolicy.shouldCommit(0.05f, 10f, 100f, false))\n    }\n    @Test fun fastShortSwipeCompletes() {\n        assertTrue(SettingsMotionPolicy.shouldCommit(0.04f, 20f, 600f, false))\n    }\n    @Test fun tinyFastMovementReturns() {\n        assertFalse(SettingsMotionPolicy.shouldCommit(0.01f, 8f, 700f, false))\n    }\n    @Test fun reverseFlingReturns() {\n        assertFalse(SettingsMotionPolicy.shouldCommit(0.4f, 150f, -700f, false))\n    }\n    @Test fun cancellationReturns() {\n        assertFalse(SettingsMotionPolicy.shouldCommit(0.8f, 300f, 1000f, true))\n    }\n}\n"
 
+    # V30: Pixel-inspired Material Symbols and calm tonal rows. Keep V29
+    # gesture, main power control, native core, colors and all routing behavior.
+    v30_targets = set()
+    for entry in apply_theme.FILES:
+        rel, before, after = entry
+        if rel == "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt":
+            after = replace_one(after, "import org.olcbox.app.ui.icons.PkIcons\n",
+                "import org.olcbox.app.ui.icons.PkIcons\nimport org.olcbox.app.ui.icons.FlowSymbols\n")
+            for title, old_icon, new_icon in (
+                ("settings_routing", "PkIcons.SwapVert", "FlowSymbols.Route"),
+                ("split_tunneling_title", "PkIcons.Apps", "FlowSymbols.Apps"),
+                ("flow_notifications_title", "Icons.Outlined.Notifications", "FlowSymbols.Notifications"),
+            ):
+                old = 'title = stringResource(Res.string.' + title + '),\n                value = "",\n                icon = ' + old_icon + ','
+                after = replace_one(after, old, old.replace(old_icon, new_icon))
+            start = after.index("private fun SettingsNavigationRow(")
+            end = after.index("\n@Composable", start)
+            row = after[start:end]
+            row = replace_one(row, """            if (value.isNotBlank()) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = LocalPkPalette.current.textDim,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(13.dp))
+            }""", """            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.42f),
+                modifier = Modifier.size(24.dp)
+            )
+            Spacer(Modifier.width(16.dp))""")
+            row = replace_one(row, "textAlign = if (value.isBlank()) androidx.compose.ui.text.style.TextAlign.Center else androidx.compose.ui.text.style.TextAlign.Start,",
+                "textAlign = androidx.compose.ui.text.style.TextAlign.Start,")
+            row = replace_one(row, "fontSize = 14.sp,\n                    fontWeight = FontWeight.Medium,",
+                "style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),")
+            row = replace_one(row, "style = pkMono(10, 0.5),", "style = MaterialTheme.typography.bodySmall,")
+            row = replace_one(row, "border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)", "border = null")
+            row = row.replace("RoundedCornerShape(16.dp)", "RoundedCornerShape(20.dp)")
+            row = replace_one(row, ".padding(horizontal = 14.dp, vertical = 12.dp)", ".padding(horizontal = 16.dp, vertical = 12.dp)")
+            row = replace_one(row, ".clickable(enabled = enabled, onClick = onClick)", ".clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)")
+            after = after[:start] + row + after[end:]
+        elif rel == "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/RoutingSettingsScreen.kt":
+            after = replace_one(after, "import org.olcbox.app.ui.icons.PkIcons\n",
+                "import org.olcbox.app.ui.icons.PkIcons\nimport org.olcbox.app.ui.icons.FlowSymbols\n")
+            after = replace_one(after, "Icon(PkIcons.ArrowBack, contentDescription = stringResource(Res.string.action_back),",
+                "Icon(FlowSymbols.Back, contentDescription = stringResource(Res.string.action_back),")
+            after = replace_one(after, "icon = PkIcons.SwapVert,\n                    title = stringResource(Res.string.routing_region),",
+                "icon = if (LocalVpnFlowDashboard.current) FlowSymbols.Route else PkIcons.SwapVert,\n                    title = stringResource(Res.string.routing_region),")
+        elif rel == "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenContent.kt":
+            start = after.index("private fun FlowHome(")
+            end = after.index("private fun FlowSessionStatus(", start)
+            home = after[start:end]
+            home = replace_one(home, "Icon(Icons.Outlined.Delete,",
+                "Icon(org.olcbox.app.ui.icons.FlowSymbols.Delete,")
+            after = after[:start] + home + after[end:]
+        elif rel == "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/components/AddConfigurationSheet.kt":
+            after = replace_one(after, """                icon = PkIcons.Input,
+                accent = true,
+                onClick = onPasteLinkClick""", """                icon = org.olcbox.app.ui.icons.FlowSymbols.Paste,
+                accent = true,
+                onClick = onPasteLinkClick""")
+        else:
+            continue
+        entry[2] = after
+        v30_targets.add(rel)
+    if len(v30_targets) != 4:
+        raise SystemExit("V30 Pixel design overlay targets missing: " + str(v30_targets))
+    apply_theme.NEW_FILES["sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/icons/FlowSymbols.kt"] = "// Copyright Google LLC. Material Symbols vector geometry, Apache License 2.0.\n// https://github.com/google/material-design-icons (symbols/web/*/materialsymbolsrounded)\n// Source blob identities:\n// route 11d13f64c6bc2ef7fe7b60c497136fa056bd7873\n// apps 4d49af34a6e315b9d925b89f6aac45d260fba9c7\n// notifications 59dfa315d7647a73674a33b97e6f31321002360a\n// delete 138395a039c682b7aa3801567163e051d7d3aaab\n// arrow_back c914644541680ca2e39aa782fa6562cc1049af38\n// content_paste eb829cf96cdbb54424f8fdea2eec0264f8e5d97b\npackage org.olcbox.app.ui.icons\n\nimport androidx.compose.ui.graphics.Color\nimport androidx.compose.ui.graphics.SolidColor\nimport androidx.compose.ui.graphics.vector.ImageVector\nimport androidx.compose.ui.graphics.vector.addPathNodes\nimport androidx.compose.ui.unit.dp\n\n/** Static, lazy 24dp vectors; no font, external icon dependency or per-frame allocation. */\ninternal object FlowSymbols {\n    private fun symbol(name: String, data: String, mirror: Boolean = false): ImageVector =\n        ImageVector.Builder(\n            name = name, defaultWidth = 24.dp, defaultHeight = 24.dp,\n            viewportWidth = 960f, viewportHeight = 960f, autoMirror = mirror\n        ).apply {\n            // Official SVG viewBox is 0 -960 960 960.\n            addGroup(translationY = 960f)\n            addPath(pathData = addPathNodes(data), fill = SolidColor(Color.Black))\n            clearGroup()\n        }.build()\n\n    val Route: ImageVector by lazy {\n        symbol(\"FlowRoute\", \"M360-120q-66 0-113-47t-47-113v-327q-35-13-57.5-43.5T120-720q0-50 35-85t85-35q50 0 85 35t35 85q0 39-22.5 69.5T280-607v327q0 33 23.5 56.5T360-200q33 0 56.5-23.5T440-280v-400q0-66 47-113t113-47q66 0 113 47t47 113v327q35 13 57.5 43.5T840-240q0 50-35 85t-85 35q-50 0-85-35t-35-85q0-39 22.5-70t57.5-43v-327q0-33-23.5-56.5T600-760q-33 0-56.5 23.5T520-680v400q0 66-47 113t-113 47ZM240-680q17 0 28.5-11.5T280-720q0-17-11.5-28.5T240-760q-17 0-28.5 11.5T200-720q0 17 11.5 28.5T240-680Zm480 480q17 0 28.5-11.5T760-240q0-17-11.5-28.5T720-280q-17 0-28.5 11.5T680-240q0 17 11.5 28.5T720-200ZM240-720Zm480 480Z\")\n    }\n\n    val Apps: ImageVector by lazy {\n        symbol(\"FlowApps\", \"M240-160q-33 0-56.5-23.5T160-240q0-33 23.5-56.5T240-320q33 0 56.5 23.5T320-240q0 33-23.5 56.5T240-160Zm240 0q-33 0-56.5-23.5T400-240q0-33 23.5-56.5T480-320q33 0 56.5 23.5T560-240q0 33-23.5 56.5T480-160Zm240 0q-33 0-56.5-23.5T640-240q0-33 23.5-56.5T720-320q33 0 56.5 23.5T800-240q0 33-23.5 56.5T720-160ZM240-400q-33 0-56.5-23.5T160-480q0-33 23.5-56.5T240-560q33 0 56.5 23.5T320-480q0 33-23.5 56.5T240-400Zm240 0q-33 0-56.5-23.5T400-480q0-33 23.5-56.5T480-560q33 0 56.5 23.5T560-480q0 33-23.5 56.5T480-400Zm240 0q-33 0-56.5-23.5T640-480q0-33 23.5-56.5T720-560q33 0 56.5 23.5T800-480q0 33-23.5 56.5T720-400ZM240-640q-33 0-56.5-23.5T160-720q0-33 23.5-56.5T240-800q33 0 56.5 23.5T320-720q0 33-23.5 56.5T240-640Zm240 0q-33 0-56.5-23.5T400-720q0-33 23.5-56.5T480-800q33 0 56.5 23.5T560-720q0 33-23.5 56.5T480-640Zm240 0q-33 0-56.5-23.5T640-720q0-33 23.5-56.5T720-800q33 0 56.5 23.5T800-720q0 33-23.5 56.5T720-640Z\")\n    }\n\n    val Notifications: ImageVector by lazy {\n        symbol(\"FlowNotifications\", \"M200-200q-17 0-28.5-11.5T160-240q0-17 11.5-28.5T200-280h40v-280q0-83 50-147.5T420-792v-28q0-25 17.5-42.5T480-880q25 0 42.5 17.5T540-820v28q80 20 130 84.5T720-560v280h40q17 0 28.5 11.5T800-240q0 17-11.5 28.5T760-200H200Zm280-300Zm0 420q-33 0-56.5-23.5T400-160h160q0 33-23.5 56.5T480-80ZM320-280h320v-280q0-66-47-113t-113-47q-66 0-113 47t-47 113v280Z\")\n    }\n\n    val Delete: ImageVector by lazy {\n        symbol(\"FlowDelete\", \"M280-120q-33 0-56.5-23.5T200-200v-520q-17 0-28.5-11.5T160-760q0-17 11.5-28.5T200-800h160q0-17 11.5-28.5T400-840h160q17 0 28.5 11.5T600-800h160q17 0 28.5 11.5T800-760q0 17-11.5 28.5T760-720v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520ZM400-280q17 0 28.5-11.5T440-320v-280q0-17-11.5-28.5T400-640q-17 0-28.5 11.5T360-600v280q0 17 11.5 28.5T400-280Zm160 0q17 0 28.5-11.5T600-320v-280q0-17-11.5-28.5T560-640q-17 0-28.5 11.5T520-600v280q0 17 11.5 28.5T560-280ZM280-720v520-520Z\")\n    }\n\n    val Back: ImageVector by lazy {\n        symbol(\"FlowBack\", \"m313-440 196 196q12 12 11.5 28T508-188q-12 11-28 11.5T452-188L188-452q-6-6-8.5-13t-2.5-15q0-8 2.5-15t8.5-13l264-264q11-11 27.5-11t28.5 11q12 12 12 28.5T508-715L313-520h447q17 0 28.5 11.5T800-480q0 17-11.5 28.5T760-440H313Z\", mirror = true)\n    }\n\n    val Paste: ImageVector by lazy {\n        symbol(\"FlowPaste\", \"M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h167q11-35 43-57.5t70-22.5q40 0 71.5 22.5T594-840h166q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Zm0-80h560v-560h-80v80q0 17-11.5 28.5T640-640H320q-17 0-28.5-11.5T280-680v-80h-80v560Zm280-560q17 0 28.5-11.5T520-800q0-17-11.5-28.5T480-840q-17 0-28.5 11.5T440-800q0 17 11.5 28.5T480-760Z\")\n    }\n}\n"
+
     apply_theme.main()
 
 if __name__ == "__main__":
