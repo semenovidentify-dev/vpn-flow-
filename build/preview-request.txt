@@ -1,8 +1,8 @@
-reviewed_revision=8f85200b2080fe112fe97e9e85fcf280e8280c5b
-batch=20; V19 phone validated, lower settings headers by 16dp, retain settings button/no blur, cumulative tested two-datagram capacity optimization, ARM64-only native rebuild
-version_name=20.0.0
-preflight=47349529228
+reviewed_revision=c2ef8a748669d7b0c02fe2c12dd006167d2abb91
+batch=21; V20 phone validated, personal single-key dashboard, remove Android list-refresh HTTP path, retain local recovery and import compatibility, rounded routing field, Russian copy and split settings simplification; preserve V20 ARM64 core
+version_name=21.0.0
+preflight=47354654633
 native_candidate=vp8-two-datagram
-native_tests=47348588817
-profile_lab=true
-profile_capture=true
+native_tests=47349562803
+profile_lab=false
+profile_capture=false
