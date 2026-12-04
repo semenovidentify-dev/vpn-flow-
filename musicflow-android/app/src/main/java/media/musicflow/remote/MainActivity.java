@@ -35,6 +35,8 @@ public final class MainActivity extends Activity {
     private android.widget.Button pairingButton;
     private EditText pairingAddress;
     private boolean connecting=false;
+    private boolean stopped=false;
+    private boolean timersPaused=false;
     private String loadingOrigin="", loadingKey="";
     private int loadingAttempt=-1;
     private String confirmedOrigin="", confirmedKey="";
@@ -105,6 +107,7 @@ public final class MainActivity extends Activity {
                     confirmedOrigin=loadingOrigin;confirmedKey=loadingKey;
                     prefs.edit().putString("origin",confirmedOrigin).putString("key",confirmedKey).apply();
                     connecting=false;
+                    if(stopped)pauseWebTimers();
                     web.setContentDescription(null);
                     if(pairing!=null&&pairing.isShowing())pairing.dismiss();
                     return;
@@ -243,6 +246,7 @@ public final class MainActivity extends Activity {
     }
     private void showRecovery(String message){
         connecting=false;
+        if(stopped)pauseWebTimers();
         if(web!=null)web.setContentDescription(null);
         if(pairing!=null&&pairing.isShowing()){pairingBusy(false,message);return;}
         if(isFinishing()||isDestroyed()||(recovery!=null&&recovery.isShowing()))return;
@@ -257,8 +261,12 @@ public final class MainActivity extends Activity {
         if(connecting){connectionAttempt++;connecting=false;web.stopLoading();showPairing(false);return;}
         web.evaluateJavascript("(function(){const l=document.getElementById('lyrics-panel'),q=document.getElementById('library-screen'),c=document.getElementById('connection');if(l&&!l.hidden){document.getElementById('lyrics-close').click();return true}if(c&&c.open){c.open=false;return true}if(q&&!q.hidden){document.getElementById('tab-player').click();return true}return false})()",result->{if(!isFinishing()&&!isDestroyed()&&!"true".equals(result))new AlertDialog.Builder(this).setItems(new String[]{"Подключение","Закрыть приложение"},(d,w)->{if(w==0)showPairing(false);else finish();}).show();});
     }
-    @Override protected void onPause(){super.onPause();web.onPause();}
+    private void pauseWebTimers(){if(web!=null&&!timersPaused){web.pauseTimers();timersPaused=true;}}
+    private void resumeWebTimers(){if(web!=null&&timersPaused){web.resumeTimers();timersPaused=false;}}
+    @Override protected void onStart(){super.onStart();stopped=false;resumeWebTimers();}
+    @Override protected void onStop(){stopped=true;if(!connecting)pauseWebTimers();super.onStop();}
+    @Override protected void onPause(){super.onPause();if(web!=null)web.onPause();}
     @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();}
-    @Override protected void onDestroy(){connectionAttempt++;handler.removeCallbacksAndMessages(null);network.shutdownNow();if(pairing!=null)pairing.dismiss();if(recovery!=null)recovery.dismiss();if(web!=null){web.stopLoading();web.destroy();web=null;}super.onDestroy();}
+    @Override protected void onDestroy(){connectionAttempt++;handler.removeCallbacksAndMessages(null);network.shutdownNow();if(pairing!=null)pairing.dismiss();if(recovery!=null)recovery.dismiss();if(web!=null){resumeWebTimers();web.stopLoading();web.destroy();web=null;}super.onDestroy();}
     private void toast(String text){Toast.makeText(this,text,Toast.LENGTH_SHORT).show();}
 }
