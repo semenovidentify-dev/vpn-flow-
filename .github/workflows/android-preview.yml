@@ -1,7 +1,7 @@
 name: VPNFlow Android interface preview
 on:
   push:
-    branches: [main, 'audit/lazy-settings']
+    branches: [main, 'audit/lazy-settings', 'audit/pixel-r8']
     paths:
       - 'ghostlane-ui/**'
       - '.github/workflows/android-preview.yml'
@@ -36,6 +36,28 @@ jobs:
           sort theme-files.txt | diff -u expected-ui-files.txt -
           git -C upstream diff --check
           python3 ghostlane-ui/apply_polish.py upstream
+      - name: Enable R8 only for isolated Pixel optimization experiment
+        if: github.ref_name == 'audit/pixel-r8'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("upstream/androidApp/build.gradle.kts")
+          source = p.read_text()
+          old = "            isMinifyEnabled = false\n            isShrinkResources = false"
+          new = """            isMinifyEnabled = true
+                      isShrinkResources = true
+                      proguardFiles(
+                          getDefaultProguardFile("proguard-android-optimize.txt"),
+                          "proguard-rules.pro"
+                      )"""
+          # Normalize indentation to match the pinned build script.
+          new = "\n".join("            " + line.strip() if i < 3 or i == 5 else "                " + line.strip() for i, line in enumerate(new.splitlines()))
+          if source.count(old) != 1:
+              raise SystemExit("Pinned Gradle debug block changed")
+          p.write_text(source.replace(old, new))
+          PY
+          git -C upstream diff --check
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -103,6 +125,11 @@ jobs:
           mkdir -p ../dist
           cp "$apk" ../dist/VPNFlow-theme-arm64.apk
           cp LICENSE THIRD_PARTY_NOTICES.md out/core/report.txt ../dist/
+          if [ "$GITHUB_REF_NAME" = 'audit/pixel-r8' ]; then
+            mapping=androidApp/build/outputs/mapping/playDebug/mapping.txt
+            test -s "$mapping"
+            cp "$mapping" ../dist/r8-mapping.txt
+          fi
           printf "app_commit=%s\nupstream_commit=%s\n" "$GITHUB_SHA" "$UPSTREAM_COMMIT" > ../dist/build-revisions.txt
       - name: Verify APK and separate package
         run: |
@@ -154,7 +181,7 @@ jobs:
           cat native-audit.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: VPNFlow-theme-arm64
+          name: ${{ github.ref_name == 'audit/pixel-r8' && 'VPNFlow-r8-experiment-arm64' || 'VPNFlow-theme-arm64' }}
           path: dist/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
