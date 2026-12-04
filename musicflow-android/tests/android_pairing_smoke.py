@@ -11,14 +11,17 @@ if(token){sessionStorage.setItem('mf-key',token);history.replaceState(null,'',lo
 async function api(path){const r=await fetch('/api/'+path,{headers:{Authorization:'Bearer '+token}});if(!r.ok)throw Error('HTTP '+r.status);return r.json()}
 api('status').then(()=>document.getElementById('ready').textContent='MusicFlow test connected').catch(()=>document.getElementById('ready').textContent='Connection failed');
 setInterval(()=>api('heartbeat').catch(()=>{}),500);
-let online=true,pendingAction='';
-let timeline={position:47,duration:180,track:'test',playing:true,at:0,seek:true};
+let online=true,pendingAction='',pending=null;
+let timeline={position:47,duration:180,track:'test',playing:true,at:Date.now(),seek:true};
+function drawTimeline(){}
+function command(action){pending='fixture';pendingAction=action;}
 function trackIdentity(t){return t?.id||'';}
 function updateTimeline(s){timeline={...timeline,track:trackIdentity(s.track),playing:s.playing,position:Number.isFinite(s.progress)?s.progress:timeline.position};}
-const checkTimeline=setInterval(()=>{if(!window.__mfPauseTimelineV1)return;clearInterval(checkTimeline);const sample=(progress,playing,id='test')=>updateTimeline({track:{id},progress,playing});
-sample(0,false);if(timeline.position!==47)throw Error('Pause jumped to zero');
-sample(0,false);if(timeline.position!==47)throw Error('Repeated pause zero');
-sample(48,true);if(timeline.position!==48)throw Error('Resume');
+const checkTimeline=setInterval(()=>{if(!window.__mfVisualV2)return;clearInterval(checkTimeline);const sample=(progress,playing,id='test')=>updateTimeline({track:{id},progress,playing});
+command('toggle');const frozen=timeline.position;sample(0,true);if(timeline.position!==frozen)throw Error('Stale playing zero');
+sample(0,false);pending=null;pendingAction='';if(timeline.position!==frozen)throw Error('Pause jumped to zero');
+sample(0,false);if(timeline.position!==frozen)throw Error('Repeated pause zero');
+command('toggle');pending=null;pendingAction='';sample(48,true);if(timeline.position!==48)throw Error('Resume');
 sample(0,false);pendingAction='seek';sample(0,false);pendingAction='';if(timeline.position!==0)throw Error('Explicit seek zero');
 sample(47,true);sample(0,false);sample(0,false,'next');if(timeline.position!==0)throw Error('Track change');
 document.getElementById('timeline-ready').textContent='Pause timeline verified';},100);
