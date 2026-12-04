@@ -1,7 +1,7 @@
-reviewed_revision=6721026630ad1e27ad2906b767ebb3de1a01ecbb
-batch=18; V16 cumulative optimization, direct rounded delete controls, remove obsolete edit chooser and localization, lifecycle-aware diagnostic UI, preserve V12 patched ARM64 core
-version_name=18.0.0
-preflight=47340088359
+reviewed_revision=d7c4aa1a5bd4c491b803be72fbaece3ba3f484ce
+batch=19; V18 field feedback, one notification prompt, direct personal settings, aligned header, notification settings entry, version cleanup, translucent glyphs; preserve tested V18 native core
+version_name=19.0.0
+preflight=47343851588
 native_candidate=vp8-single-datagram
 native_tests=47325294288
 profile_lab=true
