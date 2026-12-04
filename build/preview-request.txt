@@ -1,7 +1,7 @@
-reviewed_revision=dc5493961b8ed7b3b271941ff8bf9fd856ca3d30
-batch=V28 Energy Optimized RC; lazy HTTP measurement pool, V27 ordering fix plus tested full-queue allocation optimization, exact native source allowlist, temporary signer
-version_name=28.0.0
-preflight=47403454564
+reviewed_revision=8887326d348589e6ad10cb1ac21557c9e5770a10
+batch=V29 tester RC; responsive settings spring and release policy tests, lighter cached blur, unified routing and split headers, remove update row, owner-confirmed V28 native core
+version_name=29.0.0
+preflight=47409366869
 native_candidate=vp8-queue-optimized
 native_tests=47401966686
 profile_lab=false
