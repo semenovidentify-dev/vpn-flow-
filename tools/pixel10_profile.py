@@ -32,6 +32,14 @@ def memory(output):
 def native_heap_pss(output):
     return first_int(r"^\s*Native Heap:\s*([\d,]+)", output)
 
+def activity_objects(output):
+    # Android meminfo Objects table; counts are process-local, not task count.
+    return (
+        first_int(r"\bActivities:\s*([\d,]+)", output),
+        first_int(r"\bViewRootImpl:\s*([\d,]+)", output),
+        first_int(r"\bAppContexts:\s*([\d,]+)", output),
+    )
+
 def apk_digest(output):
     match = re.match(r"^([a-fA-F0-9]{64})\s+", output)
     return match.group(1).lower() if match else None
@@ -64,6 +72,9 @@ def self_test():
     assert memory("No process found") == (None, None)
     assert native_heap_pss("  Native Heap: 12,345\n") == 12345
     assert native_heap_pss(" Native Heap  987 654") is None
+    assert activity_objects("  Views: 100   ViewRootImpl: 2\n  AppContexts: 3   Activities: 1") == (1, 2, 3)
+    assert activity_objects("No process found") == (None, None, None)
+    assert activity_objects("  Activities: 0") == (0, None, None)
     assert apk_digest("a" * 64 + "  /data/app/base.apk\n") == "a" * 64
     assert apk_digest("permission denied") is None
     assert base_apk_path("package:/data/app/base.apk\npackage:/data/app/split.apk\n") == "/data/app/base.apk"
@@ -125,7 +136,8 @@ def main():
     fields = ["label", "sample", "elapsed_s", "model", "sdk", "abi",
               "build_id", "security_patch", "page_size", "package", "version_code", "revision",
               "verified_base_apk_sha256", "pss_kib", "rss_kib", "native_heap_pss_kib",
-              "cpu_percent_recent", "thermal_status", "graphics_pid", "frames_total", "janky_frames"]
+              "cpu_percent_recent", "thermal_status", "graphics_pid", "frames_total", "janky_frames",
+              "activity_objects", "view_root_objects", "app_context_objects"]
     start = time.monotonic()
     # Do not reset counters, change system settings, capture traffic or collect logs.
     # gfxinfo counters are cumulative; compare deltas only for matching nonempty graphics_pid and nondecreasing counters.
@@ -138,6 +150,7 @@ def main():
             mem = shell("dumpsys", "meminfo", package)
             pss, rss = memory(mem)
             native_pss = native_heap_pss(mem)
+            activities, roots, contexts = activity_objects(mem)
             recent_cpu = cpu(shell("dumpsys", "cpuinfo"), package)
             thermal = first_int(r"^\s*Thermal Status:\s*(\d+)", shell("dumpsys", "thermalservice"))
             gfx = shell("dumpsys", "gfxinfo", package)
@@ -146,7 +159,8 @@ def main():
             writer.writerow(dict(zip(fields, [
                 args.label, i + 1, round(time.monotonic() - start, 1),
                 model, sdk, abi, build_id, patch_level, page_size, package, version, args.revision,
-                installed_digest, pss, rss, native_pss, recent_cpu, thermal, pid, frames, jank
+                installed_digest, pss, rss, native_pss, recent_cpu, thermal, pid, frames, jank,
+                activities, roots, contexts
             ])))
             out.flush()
     print(f"Saved {args.out}; empty values mean unavailable, not zero.")
