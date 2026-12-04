@@ -29,6 +29,15 @@ def memory(output):
         pss = first_int(r"^\s*TOTAL\s+([\d,]+)\s+", output)
     return pss, rss
 
+def memory_pid(output, package):
+    # The first memory figures belong to the first process header. Do not
+    # label a secondary process as the app or compare across process restarts.
+    headers = re.findall(r"^\*\* MEMINFO in pid (\d+) \[([^\]]+)\] \*\*\s*$", output, re.MULTILINE)
+    if len(headers) != 1 or headers[0][1] != package:
+        return None
+    return int(headers[0][0])
+
+
 def native_heap_pss(output):
     return first_int(r"^\s*Native Heap:\s*([\d,]+)", output)
 
@@ -70,6 +79,11 @@ def self_test():
     assert memory(" TOTAL PSS: 12,345 TOTAL RSS: 23,456") == (12345, 23456)
     assert memory("  TOTAL  1234  5678") == (1234, None)
     assert memory("No process found") == (None, None)
+    assert memory_pid("** MEMINFO in pid 123 [" + PACKAGE + "] **\n", PACKAGE) == 123
+    assert memory_pid("** MEMINFO in pid 124 [" + PACKAGE + ":vpn] **\n", PACKAGE) is None
+    assert memory_pid("** MEMINFO in pid 123 [" + PACKAGE + "] **\n"
+                      "** MEMINFO in pid 124 [" + PACKAGE + ":vpn] **\n", PACKAGE) is None
+    assert memory_pid("No process found", PACKAGE) is None
     assert native_heap_pss("  Native Heap: 12,345\n") == 12345
     assert native_heap_pss(" Native Heap  987 654") is None
     assert activity_objects("  Views: 100   ViewRootImpl: 2\n  AppContexts: 3   Activities: 1") == (1, 2, 3)
@@ -135,11 +149,12 @@ def main():
             sys.exit("Installed APK hash does not match the requested candidate")
     fields = ["label", "sample", "elapsed_s", "model", "sdk", "abi",
               "build_id", "security_patch", "page_size", "package", "version_code", "revision",
-              "verified_base_apk_sha256", "pss_kib", "rss_kib", "native_heap_pss_kib",
+              "verified_base_apk_sha256", "memory_pid", "pss_kib", "rss_kib", "native_heap_pss_kib",
               "cpu_percent_recent", "thermal_status", "graphics_pid", "frames_total", "janky_frames",
               "activity_objects", "view_root_objects", "app_context_objects"]
     start = time.monotonic()
     # Do not reset counters, change system settings, capture traffic or collect logs.
+    # Compare memory/object counts only for a matching nonempty memory_pid.
     # gfxinfo counters are cumulative; compare deltas only for matching nonempty graphics_pid and nondecreasing counters.
     with args.out.open("x", newline="") as out:
         writer = csv.DictWriter(out, fieldnames=fields)
@@ -148,9 +163,10 @@ def main():
             if i:
                 time.sleep(max(0, start + i * args.interval - time.monotonic()))
             mem = shell("dumpsys", "meminfo", package)
-            pss, rss = memory(mem)
-            native_pss = native_heap_pss(mem)
-            activities, roots, contexts = activity_objects(mem)
+            mem_pid = memory_pid(mem, package)
+            pss, rss = memory(mem) if mem_pid is not None else (None, None)
+            native_pss = native_heap_pss(mem) if mem_pid is not None else None
+            activities, roots, contexts = activity_objects(mem) if mem_pid is not None else (None, None, None)
             recent_cpu = cpu(shell("dumpsys", "cpuinfo"), package)
             thermal = first_int(r"^\s*Thermal Status:\s*(\d+)", shell("dumpsys", "thermalservice"))
             gfx = shell("dumpsys", "gfxinfo", package)
@@ -159,7 +175,7 @@ def main():
             writer.writerow(dict(zip(fields, [
                 args.label, i + 1, round(time.monotonic() - start, 1),
                 model, sdk, abi, build_id, patch_level, page_size, package, version, args.revision,
-                installed_digest, pss, rss, native_pss, recent_cpu, thermal, pid, frames, jank,
+                installed_digest, mem_pid, pss, rss, native_pss, recent_cpu, thermal, pid, frames, jank,
                 activities, roots, contexts
             ])))
             out.flush()
