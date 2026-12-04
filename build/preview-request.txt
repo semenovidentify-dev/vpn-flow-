@@ -1,7 +1,7 @@
-reviewed_revision=cd0d7038a120903d1695b8f798d48d222489cd2d
-batch=21 retry; reviewed routing source allowlist; V20 phone validated, personal single-key dashboard, remove Android list-refresh HTTP path, retain local recovery and import compatibility, rounded routing field, Russian copy and split settings simplification; preserve V20 ARM64 core
-version_name=21.0.0
-preflight=47354924040
+reviewed_revision=c270107168cc262afe2cad98b2abddc153e75caa
+batch=22; V21 phone validated; stable stacked routing mode layout and concise copy, remove duplicate empty rule rows, lifecycle-owned screen models and shared application VPN manager; preserve verified ARM64 core
+version_name=22.0.0
+preflight=47360151164
 native_candidate=vp8-two-datagram
 native_tests=47349562803
 profile_lab=false
