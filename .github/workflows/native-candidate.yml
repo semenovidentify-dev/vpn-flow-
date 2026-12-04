@@ -1,0 +1,45 @@
+name: VPN Flow native candidate checks
+on:
+  push:
+    branches: ['audit/pixel-idle']
+    paths:
+      - 'ghostlane-ui/native-candidates/vp8-single-datagram.patch'
+      - '.github/workflows/native-candidate.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: vpnflow-native-candidate-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  vp8:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CORE_PIN: b51b37cbe3cb19332cae0e3a7e1c57b81fa19546
+      RUST_TOOLCHAIN: '1.96.0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch and verify exact core pin
+        run: |
+          set -euo pipefail
+          git init core
+          git -C core fetch --depth 1 https://github.com/ghostlane-project/xray-rust.git "$CORE_PIN"
+          git -C core checkout --detach FETCH_HEAD
+          test "$(git -C core rev-parse HEAD)" = "$CORE_PIN"
+      - name: Verify and apply single-datagram patch
+        run: |
+          set -euo pipefail
+          patch="$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/vp8-single-datagram.patch"
+          sha256sum "$patch"
+          git -C core apply --check "$patch"
+          git -C core apply "$patch"
+          test "$(git -C core diff --name-only)" = "olc/olc-vp8channel/src/writer.rs"
+          git -C core diff --check
+      - name: Install pinned Rust
+        run: rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+      - name: Test full VP8 crate
+        working-directory: core
+        run: cargo +"$RUST_TOOLCHAIN" test --locked -p olc-vp8channel
