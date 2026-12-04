@@ -111,16 +111,6 @@ jobs:
             *) echo "Unsupported native candidate: $candidate" >&2; exit 1 ;;
           esac
           bash -n upstream/scripts/build-ghostlane-core-android.sh
-      - name: Restore native build cache
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            upstream/out/core/src/target
-          key: core-android-${{ runner.os }}-${{ runner.arch }}-${{ env.UPSTREAM_COMMIT }}-ndk28${{ steps.native-plan.outputs.cache_suffix }}
-          restore-keys: |
-            core-android-${{ runner.os }}-${{ runner.arch }}-${{ env.UPSTREAM_COMMIT }}-ndk28
       - name: Restore finished native core
         id: finished-core
         uses: actions/cache/restore@v4
@@ -132,6 +122,52 @@ jobs:
             upstream/out/core/report.txt
             upstream/out/core/ghostlane-core-android.commit
           key: finished-core-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.UPSTREAM_COMMIT }}-ndk${{ env.ANDROID_NDK_VERSION }}${{ steps.native-plan.outputs.cache_suffix }}
+      - name: Check finished native cache identity before restoring Cargo cache
+        id: core-cache-check
+        env:
+          FINISHED_CORE_HIT: ${{ steps.finished-core.outputs.cache-hit }}
+        working-directory: upstream
+        run: |
+          set -euo pipefail
+          usable=false
+          if [[ "$FINISHED_CORE_HIT" == true ]]; then
+            . scripts/ghostlane-core-pin.sh
+            commit="$(bash scripts/ghostlane-core-resolve.sh "${GHOSTLANE_CORE_PIN_OVERRIDE:-}" | sed -n 's/^GHOSTLANE_CORE_COMMIT=//p')"
+            profile=shipped
+            if [[ "${GHOSTLANE_CORE_FAST:-0}" == 1 ]]; then profile=fast; fi
+            stamp="$commit $profile rust $GHOSTLANE_CORE_TOOLCHAIN ndk $ANDROID_NDK_VERSION $(git hash-object scripts/build-ghostlane-core-android.sh) $(git hash-object scripts/build-ghostlane-core-host.sh)"
+            if [[ -n "${VPNFLOW_NATIVE_PATCH_SHA256:-}" ]]; then stamp="$stamp vpnflow-patch $VPNFLOW_NATIVE_PATCH_SHA256"; fi
+            out=out/core
+            if [[ -s "$out/ghostlane-core-android.commit" && "$(cat "$out/ghostlane-core-android.commit")" == "$stamp" &&
+                  -s "$out/jniLibs/arm64-v8a/libghostlane_core.so" && -s "$out/symbols/arm64-v8a/libghostlane_core.so" &&
+                  -s "$out/report.txt" && -d "$out/kotlin" ]] &&
+               grep -Fxq 'VPNFLOW_ABIS arm64-v8a' "$out/report.txt" &&
+               [[ "$(find "$out/jniLibs" -mindepth 1 -maxdepth 1 -type d -printf '%f\n')" == arm64-v8a ]] &&
+               [[ -n "$(find "$out/kotlin" -name '*.kt' -print -quit)" ]]; then
+              usable=true
+              if [[ -n "${VPNFLOW_NATIVE_PATCH_SHA256:-}" ]] &&
+                 ! grep -Fxq "VPNFLOW_PATCH_SHA256 $VPNFLOW_NATIVE_PATCH_SHA256" "$out/report.txt"; then
+                usable=false
+              fi
+              if [[ -n "${VPNFLOW_NATIVE_PATCH_SHA256:-}" ]] && ! grep -Fxq 'VPNFLOW_VP8_TESTS PASS' "$out/report.txt"; then
+                usable=false
+              fi
+            fi
+          fi
+          echo "usable=$usable" >> "$GITHUB_OUTPUT"
+          echo "Finished core eligible for reuse: $usable"
+          # The normal builder and all existing verification gates still run.
+      - name: Restore native build cache
+        if: steps.core-cache-check.outputs.usable != 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            upstream/out/core/src/target
+          key: core-android-${{ runner.os }}-${{ runner.arch }}-${{ env.UPSTREAM_COMMIT }}-ndk28${{ steps.native-plan.outputs.cache_suffix }}
+          restore-keys: |
+            core-android-${{ runner.os }}-${{ runner.arch }}-${{ env.UPSTREAM_COMMIT }}-ndk28
       - name: Build verified pinned native core
         working-directory: upstream
         run: |
