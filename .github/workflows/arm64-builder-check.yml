@@ -35,7 +35,9 @@ jobs:
             bash -n "$builder"
             grep -Fx 'for quad in aarch64-linux-android:arm64-v8a:aarch64-linux-android:aarch64-linux-android; do' "$builder"
             grep -F 'target/aarch64-linux-android/release/libghostlane_core.a' "$builder"
-            ! grep -E 'armv7-linux-androideabi|x86_64-linux-android' "$builder"
+            # Legacy architecture names may appear only in cache cleanup.
+            if grep -E 'armv7-linux-androideabi|x86_64-linux-android' "$builder" | grep -vF 'rm -rf "$src/target/'; then exit 1; fi
+            grep -F 'mv "$src/target" "$cached_target/target"' "$builder"
             grep -F 'VPNFLOW_ABIS arm64-v8a' "$builder"
             grep -F -- '--boring-proof' "$builder"
             grep -F '16384' "$builder"
