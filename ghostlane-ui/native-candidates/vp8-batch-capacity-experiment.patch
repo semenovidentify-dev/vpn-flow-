@@ -1,0 +1,55 @@
+diff --git a/olc/olc-vp8channel/src/writer.rs b/olc/olc-vp8channel/src/writer.rs
+--- a/olc/olc-vp8channel/src/writer.rs
++++ b/olc/olc-vp8channel/src/writer.rs
+@@ -177,7 +177,21 @@
+         if first.len() <= EPOCH_HDR_LEN || batch_size <= 1 || src.is_empty() {
+             return first;
+         }
+-        let mut sample = Vec::with_capacity(MAX_PAYLOAD_SIZE);
++        // Size the allocation from the bounded, immutable queue prefix.
++        // The actual drain below still owns all ordering/backpressure decisions.
++        let mut capacity = first.len().saturating_add(DATAGRAM_BATCH_MAGIC.len() + 2)
++            .min(MAX_PAYLOAD_SIZE);
++        for frame in src.iter().take(batch_size - 1) {
++            if !same_epoch_header(&first, frame) {
++                break;
++            }
++            let next = capacity.saturating_add(2 + frame.len() - EPOCH_HDR_LEN);
++            if next > MAX_PAYLOAD_SIZE {
++                break;
++            }
++            capacity = next;
++        }
++        let mut sample = Vec::with_capacity(capacity);
+         sample.extend_from_slice(&first[..EPOCH_HDR_LEN]);
+         sample.extend_from_slice(&DATAGRAM_BATCH_MAGIC);
+         append_batch_packet(&mut sample, &first[EPOCH_HDR_LEN..]);
+@@ -385,3 +399,28 @@
++    #[test]
++    fn small_datagram_batch_does_not_reserve_maximum_sample() {
++        let mut w = Writer::new(1_000_000_000 / 60);
++        let h = epoch_header(1, 2, 9);
++        let mut q = VecDeque::from([datagram_frame(&h, b"b").unwrap()]);
++        let sample = w.batch_datagram_sample_from(&mut q, datagram_frame(&h, b"a").unwrap(), 64);
++        assert_eq!(split_datagram_batch_payload(&sample[EPOCH_HDR_LEN..]).unwrap(),
++            [&b"OLUDa"[..], &b"OLUDb"[..]]);
++        assert!(sample.capacity() < MAX_PAYLOAD_SIZE);
++        assert!(q.is_empty());
++        assert!(w.pending_datagram().is_none());
++    }
++
++    #[test]
++    fn oversized_next_datagram_still_waits() {
++        let mut w = Writer::new(1_000_000_000 / 60);
++        let h = epoch_header(1, 2, 9);
++        let large = datagram_frame(&h, &vec![7; MAX_PAYLOAD_SIZE - EPOCH_HDR_LEN - 4]).unwrap();
++        let mut q = VecDeque::from([large.clone()]);
++        let sample = w.batch_datagram_sample_from(&mut q, datagram_frame(&h, b"a").unwrap(), 64);
++        assert_eq!(split_datagram_batch_payload(&sample[EPOCH_HDR_LEN..]).unwrap(), [&b"OLUDa"[..]]);
++        assert_eq!(w.pending_datagram(), Some(large.as_slice()));
++        assert!(q.is_empty());
++    }
++
+     #[test]
+     fn datagrams_to_one_peer_batch_and_other_routes_wait() {
+         // datagram_test.go:255, :281
