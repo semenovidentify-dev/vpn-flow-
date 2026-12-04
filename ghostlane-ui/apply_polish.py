@@ -1373,6 +1373,55 @@ import kotlin.math.abs
     if v27_service_targets != 1:
         raise SystemExit("V27 service foreground target missing")
 
+    # V28 preparation: keep the connection-scoped measurement identity but
+    # create its HTTP pool only when a caller actually asks for a sample.
+    # A closed holder cannot recreate its pool after migration or stop.
+    v28_probe_targets = set()
+    for entry in apply_theme.FILES:
+        rel, before, after = entry
+        if rel == "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt":
+            after = replace_one(after,
+                "OlcboxVpnState.channelProbe = org.olcbox.app.net.ChannelLatency.Session(OlcboxVpnState.channelProxy)",
+                "OlcboxVpnState.channelProbe = LazyChannelProbe(OlcboxVpnState.channelProxy)")
+        elif rel == "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnState.kt":
+            after = replace_one(after,
+                "@Volatile var channelProbe: org.olcbox.app.net.ChannelLatency.Session? = null",
+                "@Volatile internal var channelProbe: LazyChannelProbe? = null")
+            after = replace_one(after, "object OlcboxVpnState {", """// The holder is cheap and retains per-connection identity even before its
+// first measurement. Closing and first creation are serialized; network
+// requests and client.close() never run while holding the monitor.
+internal class LazyChannelProbe(
+    private val proxy: org.olcbox.app.data.repository.SubscriptionFetchProxy?
+) {
+    private val lock = Any()
+    private var closed = false
+    private var session: org.olcbox.app.net.ChannelLatency.Session? = null
+
+    suspend fun measure(): Long? {
+        val active = synchronized(lock) {
+            if (closed) null else session
+                ?: org.olcbox.app.net.ChannelLatency.Session(proxy).also { session = it }
+        } ?: return null
+        return active.measure()
+    }
+
+    fun close() {
+        val retired = synchronized(lock) {
+            closed = true
+            session.also { session = null }
+        }
+        retired?.close()
+    }
+}
+
+object OlcboxVpnState {""")
+        else:
+            continue
+        entry[2] = after
+        v28_probe_targets.add(rel)
+    if len(v28_probe_targets) != 2:
+        raise SystemExit("V28 lazy channel probe targets missing")
+
     apply_theme.main()
 
 if __name__ == "__main__":
