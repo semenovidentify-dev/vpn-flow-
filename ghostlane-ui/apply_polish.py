@@ -508,8 +508,10 @@ def main():
     }""")
             after = replace_one(after, "            is AppSettingsRoute.AppList -> AppSettingsRoute.SplitTunneling\n",
                 """            AppSettingsRoute.ConnectionSettings -> {
-                if (directSettings) closeSheet()
-                AppSettingsRoute.Hub
+                if (directSettings) {
+                    closeSheet()
+                    AppSettingsRoute.ConnectionSettings
+                } else AppSettingsRoute.Hub
             }
 
             is AppSettingsRoute.AppList -> AppSettingsRoute.SplitTunneling
