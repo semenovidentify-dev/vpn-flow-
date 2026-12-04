@@ -550,6 +550,11 @@ def main():
             after = replace_one(after,
                 "            PkScreenHeader(title = stringResource(Res.string.settings_title), onBack = onBack)\n",
                 "            PkScreenHeader(title = stringResource(Res.string.settings_title), subtitle = selectedMode.settingsSummary(), onBack = onBack)\n")
+            # V19 phone feedback: lower the shared settings header without
+            # introducing a second layout, gesture detector or blur layer.
+            after = replace_one(after,
+                "                .statusBarsPadding()\n",
+                "                .statusBarsPadding()\n                .padding(top = 16.dp)\n")
             after = replace_one(after, "text = pkVersionLine(CurrentAppInfo.value),",
                 'text = "VPN Flow · v" + CurrentAppInfo.value.version.removePrefix("v"),')
             after = replace_one(after,
