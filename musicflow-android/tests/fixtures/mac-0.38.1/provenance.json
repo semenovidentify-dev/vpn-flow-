@@ -1,0 +1,22 @@
+{
+  "source": "MusicFlow-0.38.1-Mac-Apple-Silicon.zip, verified embedded web assets",
+  "binary_sha256": "e68cf4f30101eaff35bfbf24798b54ddc762f0963cf104779b8e8d1ec52dfb27",
+  "files": [
+    {
+      "name": "remote.js",
+      "sha256": "1d70390368323db747f619c3f84463b47f7b56eb060dcb18895df2b831a44a26"
+    },
+    {
+      "name": "remote.css",
+      "sha256": "386b07ea9b0b1c7a77e12273fce06e4a1f256e8127a285b11c5a348a24b5d1f1"
+    },
+    {
+      "name": "remote.html",
+      "sha256": "d39e50f53507c295734f2f9ed6677cde4fa6de1d0bdd300f02bbb771de3c1358"
+    },
+    {
+      "name": "optics-map.png",
+      "sha256": "77feab170f4da62a2c55a76c07312c2715fd1466d627ea8c20f2cc64a740d45f"
+    }
+  ]
+}

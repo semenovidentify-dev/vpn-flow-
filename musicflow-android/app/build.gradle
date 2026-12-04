@@ -7,8 +7,17 @@ android {
         applicationId 'media.musicflow.remote'
         minSdk 31
         targetSdk 37
-        versionCode 15
-        versionName '0.1.14-alpha'
+        versionCode 16
+        versionName '0.1.15-alpha'
+    }
+    buildTypes {
+        // CI certificates are temporary. Install this test APK beside an older
+        // differently signed build; never require deleting the user's pairing.
+        candidate {
+            initWith debug
+            applicationIdSuffix '.candidate'
+            versionNameSuffix '-candidate'
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

@@ -1,4 +1,4 @@
-# MusicFlow Android 0.1.8-alpha
+# MusicFlow Android 0.1.15-alpha
 
 Lightweight remote control for the MusicFlow Mac companion. Audio continues to play on the Mac. The app combines the existing server-hosted UI with Android's native `MediaSession`, `PlaybackState` and remote `VolumeProvider`; there is no local audio engine, native library, Kotlin runtime, analytics or cloud backend.
 
@@ -17,10 +17,14 @@ The 0.38 Mac server has no state-push endpoint. A bounded native refresh is need
 JDK 17, Gradle 9.5.0, AGP 9.3.3, SDK `platforms;android-37.0`, Build Tools 36.0.0. Minimum Android API 31. From the repository root:
 
 ```sh
-gradle -p musicflow-android :app:assembleDebug :app:assembleRelease :app:lintDebug --no-daemon
+gradle -p musicflow-android :app:assembleDebug :app:assembleCandidate :app:assembleRelease :app:lintCandidate --no-daemon
 ```
 
-The release APK is unsigned until a signing key is supplied. CI debug APKs use a temporary debug certificate. The standalone tested APK uses a separate local test certificate, so updating an older APK with another certificate requires uninstalling the old MusicFlow and pairing again. No signing key is committed.
+The release APK is unsigned until a signing key is supplied. CI debug APKs use a temporary debug certificate. The recommended test artifact is `app-candidate.apk`: **MusicFlow Test**, package `media.musicflow.remote.candidate`. It installs beside the original MusicFlow, preserving its pairing and avoiding the different-certificate update problem. Pair the test app separately. It is a debuggable alpha, not a production release. No signing key is committed. WebView inspection is enabled only in debuggable builds.
+
+Android's artwork adapter now shares in-flight neighbor requests and decoded cached images, retains the last decoded cover, rejects stale results, and defers new work while a cover touch is held. The ambient layer is a cached 64px canvas raster with the original blur/saturation, avoiding PNG/base64/Blob encoding and a second image decode. The cache remains bounded at six covers; queue thumbnails retain their separate 50-entry limit. Original gesture handlers and playback commands remain the source of truth.
+
+`tests/fixtures/mac-0.38.1/` contains the exact packaged Mac web assets, with hashes in `provenance.json`. `real_ui_browser.cjs` compares Work web behavior, pinned Android 0.1.14 overlays and current overlays on these assets. `android_real_ui.cjs` drives the actual APK with touch gestures, verifies native session/lifecycle behavior, and captures the full player, queue, lyrics and system player. Only the backend tracks and artwork are synthetic. See [test instructions](tests/README.md). CI retains pairing diagnostics separately from full-interface screenshots.
 
 Endpoint validation, connection probing and volume batching have plain Java tests under `tests/`. The CI pairing test retains Android 16 compatibility coverage. A separate local API 37 ARM64 emulator run verified permission denial/grant, wrong keys, state forwarding, system controls, screen-off volume, reconnect and zero background WebView requests. This is not a physical Pixel 10 battery, temperature or GPU benchmark.
 

@@ -95,7 +95,7 @@ public final class MainActivity extends Activity {
         s.setAllowContentAccess(false); s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         s.setJavaScriptCanOpenWindowsAutomatically(false); s.setSupportMultipleWindows(false);
         s.setBuiltInZoomControls(false); s.setDisplayZoomControls(false);
-        WebView.setWebContentsDebuggingEnabled(false);
+        WebView.setWebContentsDebuggingEnabled((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE)!=0);
         android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
         web.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView view,WebResourceRequest r){
@@ -119,6 +119,7 @@ public final class MainActivity extends Activity {
                 applyWebLayout(view);
                 view.evaluateJavascript(NativePlayerScript.CONTROL_LAYOUT,null);
                 view.evaluateJavascript(NativePlayerScript.VISUAL_GUARD,null);
+                view.evaluateJavascript(NativePlayerScript.ARTWORK_PIPELINE,null);
                 if(errorShown||!connecting||loadingAttempt!=connectionAttempt)return;
                 view.evaluateJavascript("(function(){const s=document.getElementById('edit-connection');if(s)s.onclick=function(){location.href='musicflow://settings';};const a=document.getElementById('lyrics-link');if(a)a.removeAttribute('target');if(typeof api==='function'){window.__mfProbe='pending';api('status').then(()=>window.__mfProbe='ok').catch(()=>window.__mfProbe='failed');}else window.__mfProbe='missing';})()",null);
                 verifyWebView(loadingAttempt,0);

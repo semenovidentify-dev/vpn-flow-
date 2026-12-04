@@ -1,5 +1,84 @@
 # MusicFlow development checkpoint — 2026-12-04
 
+## Current checkpoint: Android 0.1.15-alpha
+
+Continued from the supplied Work handoff. Starting branch HEAD was
+`afa70c93e8959a9bb934fa859bc3607e64b08333` (0.1.14); its existing CI #50,
+run `47352781672`, was confirmed successful and was not rerun. Work baseline is
+the available 0.1.7 APK (versionCode 8) and the actual packaged Mac 0.38.1 web UI.
+Only `musicflow-android/` and its own `musicflow-android.yml` workflow changed.
+Installed Mac, Chrome, main, VPN Flow and Music Ducker were not changed.
+
+### Findings and change
+
+- Both the Work web code and 0.1.14 could fetch the same neighbor twice: an
+  in-flight adjacent prefetch plus a current-cover request. The 0.1.14 80ms
+  timeout did not deduplicate slower responses. A second object URL/decode was
+  also created when promoting an already cached neighbor to the main cover.
+- The new Android adapter shares one in-flight request per source, reuses the
+  decoded image/URL, ignores stale completions, holds the last decoded cover,
+  and defers new cover/thumbnail work while a cover pointer is held. Original
+  swipe handlers still choose exactly one playback command. Cache limits remain
+  six covers and fifty queue thumbnails; normal polling intervals are unchanged.
+- Ambient rendering retains the same 64px blur/saturation and crop but caches
+  the raster directly in a canvas. It removes PNG/base64/Blob conversion and
+  the second image decode; the previous rendered backdrop remains until ready.
+- Actual Android 17 WebView verification confirms the two-row design, 84px
+  primary, 64px skip buttons, 48px secondary targets, zero primary border and
+  backdrop filter. Skip glyph color is explicitly 72% white. Real full-UI
+  screenshot tests replace the use of pairing-fixture images as design proof.
+  These checks do not prove why the user's earlier install looked different.
+
+### Verification and limits
+
+The exact packaged HTML/CSS/JS/optics bytes are checked into
+`tests/fixtures/mac-0.38.1/` with SHA-256 provenance, without the Mac binary or
+private data. The test server supplies synthetic tracks and landscape covers.
+`real_ui_browser.cjs` compares Work web behavior, pinned 0.1.14 overlays and the
+new adapter on those same bytes. In one controlled run with a 900ms delayed
+neighbor, gesture-start to settled cover was 1425 / 1444 / 991ms respectively;
+requests for the target were 2 / 2 / 1. Warm reverse swipes made zero target
+requests in all three (672 / 674 / 687ms). Median frame interval was ~16.7ms,
+with no >25ms frames in that run. These are desktop Chromium observations,
+including gesture/test settling time, not Pixel FPS or a statistical benchmark.
+Held/cancelled touch, delayed stale responses, pause/explicit seek zero, lyrics,
+visible queue thumbnails, bounded caches and five viewport sizes pass.
+
+Local Gradle candidate/release compilation and candidate Lint pass, as do the
+Endpoint, ConnectionProbe, VolumeRequest and MediaPositionGuard Java suites.
+The actual APK passes 14 checks on an isolated API 37 ARM64 emulator: complete
+UI and design geometry; touch next/previous and single previous tap; pause
+position/seek/lyrics; queue images; native remote session; hardware and screen-off
+volume; system MediaController play/pause/previous; and reentry preserving the
+same WebView/process. A 17-second background window made zero WebView requests
+and one native status request. Reentry uses the session Activity intent flags,
+not a claim of physically tapping the SystemUI tile. No JS or Android crash was
+observed. Screenshots are actual 1080x2400 emulator captures.
+
+The existing CI now builds once and reuses the APK for API 36 pairing and full-UI
+tests; browser comparisons use the same packaged assets. Full-interface PNGs
+and pairing diagnostics are separate artifacts. Check the workflow result for
+the checkpoint commit; local results alone do not establish CI success. Do not
+dispatch another build while the push-triggered run is active.
+
+Physical Pixel 10/Tensor smoothness, battery and thermal measurements remain
+unverified. The controlled comparison does not reproduce every subjective swipe
+regression reported on the phone. Complete Go sources are still unavailable;
+none are reconstructed or claimed, and no desktop installation is replaced.
+
+### Installable test artifact
+
+VersionCode 16 / `0.1.15-alpha-candidate`, label **MusicFlow Test**, package
+`media.musicflow.remote.candidate`. This debuggable, test-signed APK installs
+alongside the existing MusicFlow, preserving its pairing and avoiding the
+different-certificate update problem. Pair the test app separately. The locally
+verified APK SHA-256 is
+`69db0111b4ff2ef1112d859f6d824318ebb24bdd5703f4681b969c456950ccef`.
+Its signature verifies (v2); it is not a production release. The standard
+release build remains unsigned. No certificate/private key is committed.
+
+## Previous checkpoints
+
 User device: Pixel 10 / Android 17 / Tensor. Base Mac release is 0.38; do not install the 0.39 source patch. Do not modify VPN Flow or Music Ducker.
 
 The user supplied `MusicFlow.zip`, containing a complete Apple Silicon 0.38 app, identical to the installed runtime. It does not contain Go sources. Its embedded web UI and extension assets were recovered and checked against the Go embed descriptor hashes. Mac 0.38.1 is explicitly a resource update of that verified binary, locally ad-hoc signed, not a Go rebuild or notarized release. Full Go sources remain needed for future server changes. The installed Mac app was not replaced.
