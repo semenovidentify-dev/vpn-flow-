@@ -207,6 +207,9 @@ jobs:
           mode="$(sed -n 's/^release_signing=//p' build/preview-request.txt)"
           publish="$(sed -n 's/^publish_release=//p' build/preview-request.txt)"
           check="$(sed -n 's/^release_check=//p' build/preview-request.txt)"
+          temporary="$(sed -n 's/^release_temporary=//p' build/preview-request.txt)"
+          temporary="${temporary:-false}"
+          [[ "$temporary" == true || "$temporary" == false ]]
           mode="${mode:-false}"
           publish="${publish:-false}"
           check="${check:-false}"
@@ -218,6 +221,11 @@ jobs:
             test "$mode" = false && test "$publish" = false
             ! grep -Eq '^profile_(lab|capture)=true$' build/preview-request.txt
           fi
+          if [[ "$temporary" == true ]]; then
+            test "$mode" = false && test "$publish" = false && test "$check" = false
+            ! grep -Eq '^profile_(lab|capture)=true$' build/preview-request.txt
+          fi
+          echo "temporary=$temporary" >> "$GITHUB_OUTPUT"
           echo "enabled=$mode" >> "$GITHUB_OUTPUT"
           echo "publish=$publish" >> "$GITHUB_OUTPUT"
           echo "check=$check" >> "$GITHUB_OUTPUT"
@@ -236,7 +244,7 @@ jobs:
           test "$version_code" -le 2100000000
           args=(-Polcbox.version="$version_name" -Polcbox.versionCode="$version_code" -Polcbox.labSuffix=.vpnflowtheme -Polcbox.android.abiFilters=arm64-v8a -PghostlaneCoreDir="$PWD/out/core")
           mkdir -p ../dist
-          if grep -Eq '^release_(signing|check)=true$' ../build/preview-request.txt; then
+          if grep -Eq '^release_(signing|check|temporary)=true$' ../build/preview-request.txt; then
             ./gradlew --no-daemon "${args[@]}" -Pvpnflow.personalRelease=true :sharedUI:jvmTest :androidApp:assemblePlayRelease --stacktrace
             apk="$(find androidApp/build/outputs/apk/play/release -maxdepth 1 -name '*.apk' -print -quit)"
             test -n "$apk" && test -s "$apk"
@@ -276,6 +284,25 @@ jobs:
           grep -Fx "Signer #1 certificate SHA-256 digest: $VPNFLOW_SIGNING_CERT_SHA256" "$keydir/cert.txt"
           grep -Fx "Number of signers: 1" "$keydir/cert.txt"
           rm -f dist/VPNFlow-unsigned.apk
+      - name: Sign release APK with disposable test certificate
+        if: steps.personal-signing.outputs.temporary == 'true'
+        run: |
+          set -euo pipefail
+          umask 077
+          keydir="$(mktemp -d)"
+          trap 'rm -rf "$keydir"; unset TEMP_SIGNING_PASSWORD' EXIT
+          export TEMP_SIGNING_PASSWORD="$(openssl rand -hex 32)"
+          echo "::add-mask::$TEMP_SIGNING_PASSWORD"
+          keytool -genkeypair -storetype PKCS12 -keystore "$keydir/test.p12" -storepass:env TEMP_SIGNING_PASSWORD -keypass:env TEMP_SIGNING_PASSWORD -alias vpnflow-test -keyalg RSA -keysize 3072 -validity 365 -dname "CN=VPN Flow Temporary Test"
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          align="$ANDROID_HOME/build-tools/36.0.0/zipalign"
+          "$align" -f -P 16 4 dist/VPNFlow-unsigned.apk "$keydir/aligned.apk"
+          "$signer" sign --ks "$keydir/test.p12" --ks-key-alias vpnflow-test --ks-pass env:TEMP_SIGNING_PASSWORD --key-pass env:TEMP_SIGNING_PASSWORD --out dist/VPNFlow-theme-arm64.apk "$keydir/aligned.apk"
+          "$signer" verify --verbose --print-certs dist/VPNFlow-theme-arm64.apk | tee dist/signature.txt
+          grep -Fx 'Number of signers: 1' dist/signature.txt
+          grep -F 'CN=VPN Flow Temporary Test' dist/signature.txt
+          printf '%s\n' 'TEMPORARY TEST SIGNER: installation/update may require uninstall; not a production release. The disposable private key is destroyed.' > dist/signing-mode.txt
+          rm -f dist/VPNFlow-unsigned.apk
       - name: Prepare unsigned validation APK (never uploaded)
         if: steps.personal-signing.outputs.check == 'true'
         run: |
@@ -283,7 +310,7 @@ jobs:
           mv dist/VPNFlow-unsigned.apk dist/VPNFlow-theme-arm64.apk
           printf '%s\n' 'UNSIGNED VALIDATION ONLY. Not an installable release.' > dist/signature.txt
       - name: Test packaging of actual personal release APK
-        if: steps.personal-signing.outputs.enabled == 'true' || steps.personal-signing.outputs.check == 'true'
+        if: steps.personal-signing.outputs.enabled == 'true' || steps.personal-signing.outputs.check == 'true' || steps.personal-signing.outputs.temporary == 'true'
         working-directory: upstream
         run: |
           set -euo pipefail
@@ -310,7 +337,7 @@ jobs:
           [[ "$version_name" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           grep -F "versionName='$version_name'" badging.txt
           grep -F "application-label:'VPN Flow'" badging.txt
-          if grep -Eq '^release_(signing|check)=true$' ../build/preview-request.txt; then
+          if grep -Eq '^release_(signing|check|temporary)=true$' ../build/preview-request.txt; then
             if grep -F 'application-debuggable' badging.txt; then exit 1; fi
             if grep -F 'CN=Android Debug' signature.txt; then exit 1; fi
           fi
@@ -377,14 +404,21 @@ jobs:
               print("Embedded baseline profile:", "present" if "assets/dexopt/baseline.prof" in apk.namelist() else "absent")
           PY
           cat native-audit.txt
-          if grep -Eq '^release_(signing|check)=true$' ../build/preview-request.txt; then
+          if grep -Eq '^release_(signing|check|temporary)=true$' ../build/preview-request.txt; then
             grep -Fx 'ZIP alignment: PASS' native-audit.txt
             if grep -F '16KB=FAIL' native-audit.txt; then exit 1; fi
           fi
       - uses: actions/upload-artifact@v4
-        if: steps.personal-signing.outputs.check != 'true'
+        if: steps.personal-signing.outputs.check != 'true' && steps.personal-signing.outputs.temporary != 'true'
         with:
           name: VPNFlow-pixel-arm64
+          path: dist/
+          if-no-files-found: error
+      - name: Upload temporary signed release candidate
+        if: steps.personal-signing.outputs.temporary == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: VPNFlow-V23-temporary-test-arm64
           path: dist/
           if-no-files-found: error
       - name: Upload unsigned release validation reports only
