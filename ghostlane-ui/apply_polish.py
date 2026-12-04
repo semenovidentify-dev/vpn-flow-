@@ -1562,6 +1562,78 @@ internal fun FlowSettingsDetailHeader(title: String, onBack: () -> Unit) {
         raise SystemExit("V30 Pixel design overlay targets missing: " + str(v30_targets))
     apply_theme.NEW_FILES["sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/icons/FlowSymbols.kt"] = "// Copyright Google LLC. Material Symbols vector geometry, Apache License 2.0.\n// https://github.com/google/material-design-icons (symbols/web/*/materialsymbolsrounded)\n// Source blob identities:\n// route 11d13f64c6bc2ef7fe7b60c497136fa056bd7873\n// apps 4d49af34a6e315b9d925b89f6aac45d260fba9c7\n// notifications 59dfa315d7647a73674a33b97e6f31321002360a\n// delete 138395a039c682b7aa3801567163e051d7d3aaab\n// arrow_back c914644541680ca2e39aa782fa6562cc1049af38\n// content_paste eb829cf96cdbb54424f8fdea2eec0264f8e5d97b\npackage org.olcbox.app.ui.icons\n\nimport androidx.compose.ui.graphics.Color\nimport androidx.compose.ui.graphics.SolidColor\nimport androidx.compose.ui.graphics.vector.ImageVector\nimport androidx.compose.ui.graphics.vector.addPathNodes\nimport androidx.compose.ui.unit.dp\n\n/** Static, lazy 24dp vectors; no font, external icon dependency or per-frame allocation. */\ninternal object FlowSymbols {\n    private fun symbol(name: String, data: String, mirror: Boolean = false): ImageVector =\n        ImageVector.Builder(\n            name = name, defaultWidth = 24.dp, defaultHeight = 24.dp,\n            viewportWidth = 960f, viewportHeight = 960f, autoMirror = mirror\n        ).apply {\n            // Official SVG viewBox is 0 -960 960 960.\n            addGroup(translationY = 960f)\n            addPath(pathData = addPathNodes(data), fill = SolidColor(Color.Black))\n            clearGroup()\n        }.build()\n\n    val Route: ImageVector by lazy {\n        symbol(\"FlowRoute\", \"M360-120q-66 0-113-47t-47-113v-327q-35-13-57.5-43.5T120-720q0-50 35-85t85-35q50 0 85 35t35 85q0 39-22.5 69.5T280-607v327q0 33 23.5 56.5T360-200q33 0 56.5-23.5T440-280v-400q0-66 47-113t113-47q66 0 113 47t47 113v327q35 13 57.5 43.5T840-240q0 50-35 85t-85 35q-50 0-85-35t-35-85q0-39 22.5-70t57.5-43v-327q0-33-23.5-56.5T600-760q-33 0-56.5 23.5T520-680v400q0 66-47 113t-113 47ZM240-680q17 0 28.5-11.5T280-720q0-17-11.5-28.5T240-760q-17 0-28.5 11.5T200-720q0 17 11.5 28.5T240-680Zm480 480q17 0 28.5-11.5T760-240q0-17-11.5-28.5T720-280q-17 0-28.5 11.5T680-240q0 17 11.5 28.5T720-200ZM240-720Zm480 480Z\")\n    }\n\n    val Apps: ImageVector by lazy {\n        symbol(\"FlowApps\", \"M240-160q-33 0-56.5-23.5T160-240q0-33 23.5-56.5T240-320q33 0 56.5 23.5T320-240q0 33-23.5 56.5T240-160Zm240 0q-33 0-56.5-23.5T400-240q0-33 23.5-56.5T480-320q33 0 56.5 23.5T560-240q0 33-23.5 56.5T480-160Zm240 0q-33 0-56.5-23.5T640-240q0-33 23.5-56.5T720-320q33 0 56.5 23.5T800-240q0 33-23.5 56.5T720-160ZM240-400q-33 0-56.5-23.5T160-480q0-33 23.5-56.5T240-560q33 0 56.5 23.5T320-480q0 33-23.5 56.5T240-400Zm240 0q-33 0-56.5-23.5T400-480q0-33 23.5-56.5T480-560q33 0 56.5 23.5T560-480q0 33-23.5 56.5T480-400Zm240 0q-33 0-56.5-23.5T640-480q0-33 23.5-56.5T720-560q33 0 56.5 23.5T800-480q0 33-23.5 56.5T720-400ZM240-640q-33 0-56.5-23.5T160-720q0-33 23.5-56.5T240-800q33 0 56.5 23.5T320-720q0 33-23.5 56.5T240-640Zm240 0q-33 0-56.5-23.5T400-720q0-33 23.5-56.5T480-800q33 0 56.5 23.5T560-720q0 33-23.5 56.5T480-640Zm240 0q-33 0-56.5-23.5T640-720q0-33 23.5-56.5T720-800q33 0 56.5 23.5T800-720q0 33-23.5 56.5T720-640Z\")\n    }\n\n    val Notifications: ImageVector by lazy {\n        symbol(\"FlowNotifications\", \"M200-200q-17 0-28.5-11.5T160-240q0-17 11.5-28.5T200-280h40v-280q0-83 50-147.5T420-792v-28q0-25 17.5-42.5T480-880q25 0 42.5 17.5T540-820v28q80 20 130 84.5T720-560v280h40q17 0 28.5 11.5T800-240q0 17-11.5 28.5T760-200H200Zm280-300Zm0 420q-33 0-56.5-23.5T400-160h160q0 33-23.5 56.5T480-80ZM320-280h320v-280q0-66-47-113t-113-47q-66 0-113 47t-47 113v280Z\")\n    }\n\n    val Delete: ImageVector by lazy {\n        symbol(\"FlowDelete\", \"M280-120q-33 0-56.5-23.5T200-200v-520q-17 0-28.5-11.5T160-760q0-17 11.5-28.5T200-800h160q0-17 11.5-28.5T400-840h160q17 0 28.5 11.5T600-800h160q17 0 28.5 11.5T800-760q0 17-11.5 28.5T760-720v520q0 33-23.5 56.5T680-120H280Zm400-600H280v520h400v-520ZM400-280q17 0 28.5-11.5T440-320v-280q0-17-11.5-28.5T400-640q-17 0-28.5 11.5T360-600v280q0 17 11.5 28.5T400-280Zm160 0q17 0 28.5-11.5T600-320v-280q0-17-11.5-28.5T560-640q-17 0-28.5 11.5T520-600v280q0 17 11.5 28.5T560-280ZM280-720v520-520Z\")\n    }\n\n    val Back: ImageVector by lazy {\n        symbol(\"FlowBack\", \"m313-440 196 196q12 12 11.5 28T508-188q-12 11-28 11.5T452-188L188-452q-6-6-8.5-13t-2.5-15q0-8 2.5-15t8.5-13l264-264q11-11 27.5-11t28.5 11q12 12 12 28.5T508-715L313-520h447q17 0 28.5 11.5T800-480q0 17-11.5 28.5T760-440H313Z\", mirror = true)\n    }\n\n    val Paste: ImageVector by lazy {\n        symbol(\"FlowPaste\", \"M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h167q11-35 43-57.5t70-22.5q40 0 71.5 22.5T594-840h166q33 0 56.5 23.5T840-760v560q0 33-23.5 56.5T760-120H200Zm0-80h560v-560h-80v80q0 17-11.5 28.5T640-640H320q-17 0-28.5-11.5T280-680v-80h-80v560Zm280-560q17 0 28.5-11.5T520-800q0-17-11.5-28.5T480-840q-17 0-28.5 11.5T440-800q0 17 11.5 28.5T480-760Z\")\n    }\n}\n"
 
+    # V31: Android system Material You experiment, no transport changes.
+    v31_targets = set()
+    for entry in apply_theme.FILES:
+        rel, before, after = entry
+        if rel.endswith("/ui/theme/Theme.android.kt"):
+            after = "package org.olcbox.app.ui.theme\n\nimport android.os.Build\nimport androidx.compose.foundation.isSystemInDarkTheme\nimport androidx.compose.material3.MaterialTheme\nimport androidx.compose.material3.ProvideTextStyle\nimport androidx.compose.material3.Typography\nimport androidx.compose.material3.dynamicDarkColorScheme\nimport androidx.compose.material3.dynamicLightColorScheme\nimport androidx.compose.runtime.Composable\nimport androidx.compose.runtime.CompositionLocalProvider\nimport androidx.compose.runtime.mutableStateOf\nimport androidx.compose.runtime.remember\nimport androidx.compose.ui.platform.LocalConfiguration\nimport androidx.compose.ui.platform.LocalContext\n\n@Composable\nactual fun AppTheme(\n    useDynamicColor: Boolean,\n    content: @Composable () -> Unit\n) {\n    // V31 experimental Android build: always follow system appearance.\n    val dark = isSystemInDarkTheme()\n    val context = LocalContext.current\n    val configuration = LocalConfiguration.current\n    val scheme = remember(context, configuration, dark) {\n        when {\n            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && dark -> dynamicDarkColorScheme(context)\n            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> dynamicLightColorScheme(context)\n            dark -> OlcboxDarkColorScheme\n            else -> VpnFlowLightColorScheme\n        }\n    }\n    val darkState = remember(dark) { mutableStateOf(dark) }\n    val palette = remember(scheme) { flowSystemPalette(scheme) }\n    val typography = remember { Typography() }\n    CompositionLocalProvider(\n        LocalThemeIsDark provides darkState,\n        LocalVpnFlowDashboard provides true,\n        LocalPkPalette provides palette\n    ) {\n        MaterialTheme(colorScheme = scheme, typography = typography) {\n            ProvideTextStyle(MaterialTheme.typography.bodyMedium, content)\n        }\n    }\n}\n"
+        elif rel.endswith("/ui/features/home/HomeScreenContent.kt"):
+            start = after.index("private fun FlowHome(")
+            end = after.index("private fun FlowSessionStatus(", start)
+            home = after[start:end]
+            home = replace_one(home, "    val dashboardBackground = remember {", "    val scheme = MaterialTheme.colorScheme\n    val dashboardBackground = remember(scheme) {")
+            for old, new in (
+                ("Color(0xFFFFF1EB)", "scheme.primaryContainer.copy(alpha = 0.40f)"),
+                ("Color.White", "scheme.surface"),
+                ("Color(0xFF282828)", "scheme.onSurface"),
+                ("Color(0xFF656565)", "scheme.onSurfaceVariant"),
+                ("Color(0xFF747474)", "scheme.onSurfaceVariant"),
+                ("Color(0xFF777777)", "scheme.onSurfaceVariant"),
+                ("Color(0xFFFF563F)", "scheme.primary"),
+                ("Color(0xFFFAFAFA)", "scheme.surfaceContainerLow"),
+                ("Color(0xFFEAEAEA)", "scheme.outlineVariant"),
+                ("Color(0xFFFFF0EB)", "scheme.primaryContainer"),
+                ("Color(0xFFFFC9BC)", "scheme.outlineVariant"),
+            ):
+                home = home.replace(old, new)
+            after = after[:start] + home + after[end:]
+            start = after.index("private fun FlowSessionStatus(")
+            end = after.index("private fun FlowConnectingGlyph(", start)
+            status = after[start:end].replace("Color(0xFF656565)", "MaterialTheme.colorScheme.onSurfaceVariant").replace("Color(0xFF282828)", "MaterialTheme.colorScheme.onSurface")
+            after = after[:start] + status + after[end:]
+            start = after.index("private fun FlowConnectingGlyph(")
+            end = after.index("private fun FlowPowerButton(", start)
+            glyph = after[start:end]
+            glyph = replace_one(glyph, "    val transition =", "    val glyphColor = MaterialTheme.colorScheme.onPrimary\n    val transition =")
+            glyph = glyph.replace("drawArc(Color.White", "drawArc(glyphColor")
+            after = after[:start] + glyph + after[end:]
+            start = after.index("private fun FlowPowerButton(")
+            end = after.index("internal fun headStaysPinned(", start)
+            power = after[start:end]
+            power = replace_one(power, "val orange = Color(0xFFFF563F)", "val scheme = MaterialTheme.colorScheme\n    val orange = scheme.primary")
+            for old, new in (
+                ("Color(0xFFFFAF91)", "scheme.primary"),
+                ("Color(0xFFFFA48C)", "scheme.primary"),
+                ("Color(0xFFDB3926)", "scheme.primary"),
+                ("Color(0xFFE13D2B)", "scheme.primary"),
+                ("Color(0xFFF8F8FA)", "scheme.surfaceContainerLow"),
+                ("Color(0xFFFAFAFA)", "scheme.surfaceContainerLow"),
+                ("Color(0xFFE4E2E6)", "scheme.surfaceContainerHigh"),
+                ("Color(0xFFECECEC)", "scheme.surfaceContainerHigh"),
+                ("Color(0xFFE5E5E5)", "scheme.outlineVariant"),
+                ("Color(0xFFAAAAAA)", "scheme.onSurfaceVariant.copy(alpha = 0.38f)"),
+                ("Color(0xFFFF563F)", "orange"),
+                ("else Color.White", "else scheme.surface"),
+                ("if (lit) Color.White", "if (lit) scheme.onPrimary"),
+            ):
+                power = power.replace(old, new)
+            after = after[:start] + power + after[end:]
+        elif rel.endswith("/ui/activities/AndroidAppSettingsSheets.kt") or rel.endswith("/ui/components/RoutingSettingsScreen.kt"):
+            after = after.replace("Color(0xFF747474)", "MaterialTheme.colorScheme.onSurfaceVariant")
+        elif rel.endswith("/ui/features/home/components/AddConfigurationSheet.kt"):
+            after = after.replace("Color(0xFFFF8A70), Color(0xFFFF563F), Color(0xFFDE4532)", "palette.accent, palette.accent, palette.accent")
+            after = after.replace("Color(0xFFFAFAFA)", "MaterialTheme.colorScheme.surfaceContainerLow").replace("Color(0xFFEAEAEA)", "MaterialTheme.colorScheme.outlineVariant")
+        else:
+            continue
+        entry[2] = after
+        v31_targets.add(rel)
+    if len(v31_targets) != 5:
+        raise SystemExit("V31 system theme targets missing: " + str(v31_targets))
+    apply_theme.NEW_FILES["sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/FlowSystemPalette.kt"] = "package org.olcbox.app.ui.theme\n\nimport androidx.compose.material3.ColorScheme\n\n/** Bridge older UI tokens to the same system Material roles; no background observers. */\ninternal fun flowSystemPalette(s: ColorScheme): PkPalette = PkPalette(\n    accent = s.primary, accentSoft = s.primary.copy(alpha = 0.12f),\n    accent2 = s.tertiary, accent2Soft = s.tertiary.copy(alpha = 0.12f),\n    success = s.primary, successSoft = s.primary.copy(alpha = 0.12f),\n    warning = s.tertiary, danger = s.error,\n    textDim = s.onSurfaceVariant, textMuted = s.onSurfaceVariant,\n    gridLine = s.outlineVariant.copy(alpha = 0.16f), tonBlue = s.secondary,\n    seatFree = s.surfaceContainerHighest, seatOther = s.outline,\n    link = s.primary, hairline = s.outlineVariant\n)\n"
+    apply_theme.NEW_FILES["sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/theme/FlowSystemPaletteTest.kt"] = "package org.olcbox.app.ui.theme\n\nimport androidx.compose.material3.lightColorScheme\nimport androidx.compose.material3.darkColorScheme\nimport androidx.compose.ui.graphics.Color\nimport kotlin.test.Test\nimport kotlin.test.assertEquals\n\nclass FlowSystemPaletteTest {\n    @Test fun followsLightAndDarkRoles() {\n        for (scheme in listOf(\n            lightColorScheme(primary = Color(0xFF245A92), onSurfaceVariant = Color(0xFF414D5A)),\n            darkColorScheme(primary = Color(0xFFB2D3FF), onSurfaceVariant = Color(0xFFC5CED9))\n        )) {\n            val p = flowSystemPalette(scheme)\n            assertEquals(scheme.primary, p.accent)\n            assertEquals(scheme.primary, p.link)\n            assertEquals(scheme.primary.copy(alpha = 0.12f), p.accentSoft)\n            assertEquals(scheme.onSurfaceVariant, p.textDim)\n            assertEquals(scheme.onSurfaceVariant, p.textMuted)\n            assertEquals(scheme.error, p.danger)\n            assertEquals(scheme.outlineVariant, p.hairline)\n        }\n    }\n}\n"
+
+
     apply_theme.main()
 
 if __name__ == "__main__":
