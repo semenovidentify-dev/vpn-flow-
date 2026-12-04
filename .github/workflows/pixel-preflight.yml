@@ -41,6 +41,31 @@ jobs:
           git -C upstream diff --binary > second.diff
           cmp first.diff second.diff
           git -C upstream diff --stat
+      - name: Guard against duplicated Kotlin Volatile annotations
+        run: |
+          python3 - <<'PY'
+          import re
+          import subprocess
+          from pathlib import Path
+
+          # V23 previously failed after an overlay removed a field but left
+          # its annotation attached to the following already annotated field.
+          duplicate = re.compile(r"(?m)^[ \t]*@Volatile[ \t]*\n(?:[ \t]*\n)*[ \t]*@Volatile\b")
+          assert duplicate.search("@Volatile\n    @Volatile\n    private var value = 0")
+          assert not duplicate.search("@Volatile\n    private var a = 0\n    @Volatile\n    private var b = 0")
+          changed = subprocess.check_output(["git", "-C", "upstream", "diff", "--name-only", "-z"]).decode().split("\0")
+          files = [Path("upstream") / name for name in changed if name.endswith(".kt")]
+          failures = []
+          for path in files:
+              if not path.is_file():
+                  continue
+              source = path.read_text()
+              for match in duplicate.finditer(source):
+                  failures.append(f"{path}:{source.count(chr(10), 0, match.start()) + 1}")
+          if failures:
+              raise SystemExit("Duplicated @Volatile annotations: " + ", ".join(failures))
+          print(f"Checked {len(files)} modified Kotlin files for duplicated @Volatile annotations")
+          PY
       - name: Check newly added resource translations
         run: |
           python3 - <<'PY'
