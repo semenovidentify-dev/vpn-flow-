@@ -1,7 +1,7 @@
-reviewed_revision=153549ce1c7647b5c14f6d762162a01b0f71d961
-batch=V25 RC on field-tested V24; finger-tracked full-screen settings, unload hidden home, text-only menu, matching gray header, power group lifted 10px; temporary signer
-version_name=25.0.0
-preflight=47387344405
+reviewed_revision=b5651ba44cb2ec25c5498f753edc6f2433a64d39
+batch=V26 RC on field-tested V25; root bidirectional interactive settings drag, over-slop tracking, cached progressive blur, touch shield; temporary signer
+version_name=26.0.0
+preflight=47392168293
 native_candidate=vp8-two-datagram
 native_tests=47349562803
 profile_lab=false
