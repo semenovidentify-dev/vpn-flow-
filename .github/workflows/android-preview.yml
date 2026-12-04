@@ -15,6 +15,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 150
+    outputs:
+      publish: ${{ steps.personal-signing.outputs.publish }}
     env:
       UPSTREAM_COMMIT: '9bde5e4c023a96cabc04d43f3a111f9c5d7b433c'
       ANDROID_NDK_VERSION: '28.2.13676358'
@@ -401,3 +403,37 @@ jobs:
             upstream/sharedUI/build/test-results/
             upstream/androidApp/build/test-results/
           if-no-files-found: ignore
+
+  publish-personal-release:
+    needs: build
+    if: needs.build.outputs.publish == 'true' && github.ref == 'refs/heads/audit/pixel-idle'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: VPNFlow-pixel-arm64
+          path: release-dist
+      - name: Publish reviewed personal APK without replacing an existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VPNFLOW_SIGNING_CERT_SHA256: ${{ vars.VPNFLOW_SIGNING_CERT_SHA256 }}
+        working-directory: release-dist
+        run: |
+          set -euo pipefail
+          [[ "$VPNFLOW_SIGNING_CERT_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          grep -Fx "Signer #1 certificate SHA-256 digest: $VPNFLOW_SIGNING_CERT_SHA256" signature.txt
+          grep -Fx 'Number of signers: 1' signature.txt
+          if grep -F 'application-debuggable' badging.txt; then exit 1; fi
+          grep -Fx 'ZIP alignment: PASS' native-audit.txt
+          if grep -F '16KB=FAIL' native-audit.txt; then exit 1; fi
+          sha256sum --check SHA256SUMS.txt
+          version="$(sed -n "s/.*versionName='\([^']*\)'.*/\1/p" badging.txt | head -n 1)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          tag="v$version"
+          mv VPNFlow-theme-arm64.apk VPNFlow-android-arm64.apk
+          sha256sum VPNFlow-android-arm64.apk > SHA256SUMS.txt
+          gh release create "$tag" VPNFlow-android-arm64.apk SHA256SUMS.txt LICENSE THIRD_PARTY_NOTICES.md \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "VPN Flow $tag" \
+            --notes "Personal ARM64 release; verified APK signature, native ABI and build tests. Android will verify the signature before installation." --latest
