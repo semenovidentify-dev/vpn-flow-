@@ -1,7 +1,7 @@
-reviewed_revision=6de5cf8f542723214a6d15b6670c0b96e2686b4f
-batch=V23 RC retry unsigned release validation after duplicate Volatile fix; no APK delivery or publication
+reviewed_revision=1b73cebb08b30c299e11c90a009e72fcb717c19d
+batch=V23 RC retry unsigned release validation; Kotlin/R8 passed; use actual release APK for host packaging test; no publication
 version_name=23.0.0
-preflight=47368845670
+preflight=47370979770
 native_candidate=vp8-two-datagram
 native_tests=47349562803
 profile_lab=false
