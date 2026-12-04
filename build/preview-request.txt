@@ -1,7 +1,7 @@
-reviewed_revision=fe1166da323fe87b968eff0a1d5c03b85849bca0
-batch=V23 installable temporary test signer explicitly requested by owner; optimized non-debug release; no public publication
-version_name=23.0.0
-preflight=47377351176
+reviewed_revision=c82f2d0454e5550850fa35247e775a1ae6b57990
+batch=V24 RC user-approved V23 base; settings swipe handle modal and transient blur; centered gray brand and title-only rows; temporary test signer
+version_name=24.0.0
+preflight=47381082150
 native_candidate=vp8-two-datagram
 native_tests=47349562803
 profile_lab=false
