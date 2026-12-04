@@ -1,11 +1,12 @@
-reviewed_revision=1b73cebb08b30c299e11c90a009e72fcb717c19d
-batch=V23 RC retry unsigned release validation; Kotlin/R8 passed; use actual release APK for host packaging test; no publication
+reviewed_revision=fe1166da323fe87b968eff0a1d5c03b85849bca0
+batch=V23 installable temporary test signer explicitly requested by owner; optimized non-debug release; no public publication
 version_name=23.0.0
-preflight=47370979770
+preflight=47377351176
 native_candidate=vp8-two-datagram
 native_tests=47349562803
 profile_lab=false
 profile_capture=false
 release_signing=false
 publish_release=false
-release_check=true
+release_check=false
+release_temporary=true
