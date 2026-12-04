@@ -1,16 +1,12 @@
 name: VPNFlow Android interface preview
 on:
-  push:
-    branches: [main, 'audit/lazy-settings', 'audit/quick-tile', 'audit/pixel-combined', 'audit/pixel-idle']
-    paths:
-      - 'ghostlane-ui/**'
-      - '.github/workflows/android-preview.yml'
+  # Full APK builds are dispatched after a coherent batch passes preflight.
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: vpnflow-theme-preview-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -36,8 +32,7 @@ jobs:
           sort theme-files.txt | diff -u expected-ui-files.txt -
           git -C upstream diff --check
           python3 ghostlane-ui/apply_polish.py upstream
-      - name: Enable R8 only for isolated Pixel optimization experiment
-        if: github.ref_name == 'audit/pixel-combined' || github.ref_name == 'audit/pixel-idle'
+      - name: Enable R8 for consolidated preview
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -125,11 +120,9 @@ jobs:
           mkdir -p ../dist
           cp "$apk" ../dist/VPNFlow-theme-arm64.apk
           cp LICENSE THIRD_PARTY_NOTICES.md out/core/report.txt ../dist/
-          if [ "$GITHUB_REF_NAME" = 'audit/pixel-combined' ] || [ "$GITHUB_REF_NAME" = 'audit/pixel-idle' ]; then
-            mapping=androidApp/build/outputs/mapping/playDebug/mapping.txt
-            test -s "$mapping"
-            cp "$mapping" ../dist/r8-mapping.txt
-          fi
+          mapping=androidApp/build/outputs/mapping/playDebug/mapping.txt
+          test -s "$mapping"
+          cp "$mapping" ../dist/r8-mapping.txt
           printf "app_commit=%s\nupstream_commit=%s\n" "$GITHUB_SHA" "$UPSTREAM_COMMIT" > ../dist/build-revisions.txt
       - name: Verify APK and separate package
         run: |
@@ -199,7 +192,7 @@ jobs:
           cat native-audit.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: VPNFlow-pixel-idle-arm64
+          name: VPNFlow-pixel-arm64
           path: dist/
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
