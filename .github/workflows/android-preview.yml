@@ -84,8 +84,8 @@ jobs:
             stock)
               echo "cache_suffix=-arm64" >> "$GITHUB_OUTPUT"
               ;;
-            vp8-single-datagram)
-              patch="$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/vp8-single-datagram.patch"
+            vp8-single-datagram|vp8-two-datagram)
+              patch="$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/$candidate.patch"
               digest="$(sha256sum "$patch" | cut -d ' ' -f 1)"
               echo "VPNFLOW_NATIVE_PATCH=$patch" >> "$GITHUB_ENV"
               echo "VPNFLOW_NATIVE_PATCH_SHA256=$digest" >> "$GITHUB_ENV"
