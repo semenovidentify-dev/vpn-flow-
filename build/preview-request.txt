@@ -1,7 +1,7 @@
-reviewed_revision=8887326d348589e6ad10cb1ac21557c9e5770a10
-batch=V29 tester RC; responsive settings spring and release policy tests, lighter cached blur, unified routing and split headers, remove update row, owner-confirmed V28 native core
-version_name=29.0.0
-preflight=47409366869
+reviewed_revision=6e761743d3cc3f7ee89e429005ee8aa1bc562001
+batch=V30 Pixel design polish RC; six official rounded Material Symbols, clearer tonal settings rows, preserve V29 motion and power button, same V28 native core
+version_name=30.0.0
+preflight=47412809511
 native_candidate=vp8-queue-optimized
 native_tests=47401966686
 profile_lab=false
