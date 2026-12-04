@@ -43,7 +43,11 @@ async function shot(name){const {stdout}=await execFile(adbPath,[...adbPrefix,'e
   const pid=(await shell('pidof',pkg)).trim();
   await wait(async()=>(await shell('cat','/proc/net/unix')).includes('webview_devtools_remote_'+pid),'WebView debugger not ready');
   forward=(await adb('forward','tcp:0','localabstract:webview_devtools_remote_'+pid)).trim();
-  browser=await chromium.connectOverCDP('http://127.0.0.1:'+forward);page=browser.contexts()[0].pages()[0];assert(page);
+  // Save a diagnostic even if the embedded WebView inspector cannot attach.
+  await shot('00-android-player-before-inspector');
+  // WebView does not implement Browser.setDownloadBehavior. Playwright >=1.60
+  // can attach without applying desktop context defaults (workflow pins 1.65.2).
+  browser=await chromium.connectOverCDP('http://127.0.0.1:'+forward,{noDefaults:true});page=browser.contexts()[0].pages()[0];assert(page);
   const errors=[];page.on('pageerror',e=>errors.push(String(e)));
   await page.waitForFunction(()=>window.__mfArtworkV3&&document.getElementById('cover').naturalWidth===400&&!document.getElementById('mf-native-ambient').hidden);
   assert.equal(await page.locator('#player-screen svg').count()>5,true);pass('API '+sdk+': full packaged Mac UI, artwork and raster ambient loaded in APK');

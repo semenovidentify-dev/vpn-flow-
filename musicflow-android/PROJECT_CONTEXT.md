@@ -1,5 +1,12 @@
 # MusicFlow development checkpoint — 2026-12-04
 
+## 2026-12-04 — physical Pixel feedback and Mac resource investigation
+- User reports Android 0.1.15 candidate still shows the old one-row design, pause resets timeline, selecting queue tracks can show the previous artwork or visible loading; swipes not clearly improved; native shade controls appear better. These are user observations, not emulator measurements.
+- `remote.js` 0.38.1 accepts numeric `progress=0` unconditionally in its original `updateTimeline`; `renderLibrary` replaces its entire list when track identity changes. Those are source-level candidates for the reported pause/queue issues, not proof of the actual adapter/server response. The actual Mac adapter and Go sources remain unavailable here. Never hide a legitimate seek(0) or claim the server is fixed without tracing live status/ack.
+- CI #51 build, Lint, endpoint/browser comparison and pairing smoke passed; full-UI Android check failed attaching Playwright to API 36 WebView on `Browser.setDownloadBehavior` (unsupported browser context management). Set `noDefaults:true` on the existing pinned Playwright 1.65.2, and save a pre-inspector diagnostic screenshot. New CI pending.
+- Added `mac-resource-patch/prepare-layout.cjs`: verifies the original CSS SHA-256 against the packaged 0.38.1 provenance and produces a separate candidate stylesheet, scoped to native-app. This moves the approved two-row CSS into the same-origin resource instead of depending on an inline style tag; tests exercise strict style CSP without injection in Chromium. Actual live Mac CSP is not confirmed. This is a source resource candidate, NOT a repackaged/signed Mac app and not a Go rebuild. Do not overwrite installed app. No new polling, playback or adapter changes in this checkpoint.
+- Original Mac archives are not in the chat handoff ZIP. They were located in the previous local Work workspace `~/Documents/ChatGPT/ContexFlov/musicflow/dist/`; need the verified Mac/source-and-tests archive or access to that workspace to package safely. No user archive or private key was committed. Next: validate CI and inspect real Mac status/cover responses and adapter, then package the confirmed resource patch and test against live installation; no physical-device claim.
+
 ## Current checkpoint: Android 0.1.15-alpha
 
 Continued from the supplied Work handoff. Starting branch HEAD was

@@ -69,5 +69,28 @@ async function summary(page){return page.evaluate(()=>{const a=window.__audit;a.
    }
    await context.close();
   }
+  // Independent Mac resource candidate: same-origin CSS, no injected style tag,
+  // strict style-src. It models the observed old-design symptom without assuming
+  // the live Mac CSP or claiming that the installed Mac binary has changed.
+  if(process.env.MF_ASSERT_FIXED==='1'){
+   const strict=createServer({staticMacLayout:true,strictStyle:true});
+   await new Promise(ok=>strict.server.listen(0,'127.0.0.1',ok));
+   const context=await browser.newContext({viewport:{width:412,height:915},deviceScaleFactor:1,hasTouch:true,isMobile:true});
+   try{
+    const page=await context.newPage();
+    const response=await page.goto('http://127.0.0.1:'+strict.server.address().port+'/?native=1#'+KEY);
+    assert(response&&!response.headers()['content-security-policy'].includes('unsafe-inline'));
+    await page.evaluate(layout); // emulate native insets, not layout stylesheet injection
+    await page.waitForFunction(()=>displayedArtKey===currentTrack.cover&&!!displayedArtKey);
+    assert.equal(await page.locator('#mf-native-controls').count(),0);
+    for(const [w,h] of [[412,915],[360,640]]){
+     await page.setViewportSize({width:w,height:h});
+     const geometry=await page.evaluate(()=>{const r=e=>{const x=e.getBoundingClientRect();return {x:x.x,y:x.y,w:x.width,bottom:x.bottom};};const p=document.querySelector('.buttons .primary');return {p:r(p),repeat:r(document.getElementById('repeat')),lyrics:r(document.getElementById('lyrics')),border:getComputedStyle(p).borderTopWidth,grid:getComputedStyle(document.querySelector('.buttons')).display};});
+     assert.equal(geometry.grid,'grid');assert.equal(geometry.border,'0px');assert(geometry.repeat.y>=geometry.p.bottom&&geometry.lyrics.y>=geometry.p.bottom);assert(geometry.repeat.w>=48&&geometry.lyrics.w>=48);assert(Math.abs(geometry.p.x+geometry.p.w/2-(geometry.repeat.x+geometry.repeat.w/2+geometry.lyrics.x+geometry.lyrics.w/2)/2)<1);
+     await page.screenshot({path:path.join(out,'mac-static-layout-'+w+'x'+h+'.png')});
+    }
+    report.macStaticLayout={strictStyleCsp:true,injectedStyle:false,viewports:[[412,915],[360,640]],result:'passed (synthetic server with verified Mac assets)'};
+   }finally{await context.close();await new Promise(ok=>strict.server.close(ok));}
+  }
  }finally{fs.writeFileSync(path.join(out,'browser-comparison.json'),JSON.stringify(report,null,2)+'\n');await browser.close();await new Promise(ok=>fixture.server.close(ok));}
 })().catch(e=>{console.error(e);process.exitCode=1;});

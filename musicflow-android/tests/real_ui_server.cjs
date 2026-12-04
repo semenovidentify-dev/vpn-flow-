@@ -2,13 +2,13 @@
 const http = require('node:http'), fs = require('node:fs'), path = require('node:path');
 const KEY = '0123456789abcdef0123456789abcdef';
 const names = ['Тёплый горизонт', 'Синяя тишина', 'Последний свет', 'Лесной маршрут', 'Солнечный берег', 'Ночная волна'];
-function createServer() {
+function createServer(options={}) {
   const tracks = Array.from({length: 30}, (_, i) => ({id: String(100+i), title: names[i%6], artist: 'MusicFlow · тестовая коллекция', cover: 'https://avatars.yandex.net/get-music-content/test-'+i+'/400x400', selectable: true}));
   const state = {index: 8, playing: true, progress: 47, volume: 50, repeat: 'none', online: true, result: {}, delay: 0, delays: {}, missing: false, requests: [], commands: []};
   function snapshot() { return {online: state.online, ack_wait: true, pending: 0, result: state.result, state: {track: state.missing ? {} : tracks[state.index], playing: state.playing, progress: state.progress, duration: 180, volume: state.volume, repeat: state.repeat, capabilities: {seek: true, queue: true}, playlist: {source: 'queue', items: tracks}, lyrics: 'Город засыпает в тёплом свете\nТихий ритм останется со мной\nМы идём навстречу новому рассвету\nСквозь огни над сонною рекой', lyricsActive: Math.min(3, Math.floor(state.progress/40))}}; }
   const server = http.createServer(async (req, res) => {
     const u = new URL(req.url, 'http://127.0.0.1');
-    const send = (status, data, type='application/json') => {res.writeHead(status, {'Content-Type': type, 'Cache-Control':'no-store', 'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'"});res.end(data);};
+    const send = (status, data, type='application/json') => {res.writeHead(status, {'Content-Type': type, 'Cache-Control':'no-store', 'Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'"+(options.strictStyle?"":" 'unsafe-inline'")+"; img-src 'self' blob:; connect-src 'self'"});res.end(data);};
     const body = async () => {let text='';for await (const part of req) text+=part;return JSON.parse(text||'{}');};
     if(u.pathname==='/__test__/state') {if(req.method==='POST')Object.assign(state,await body());send(200,JSON.stringify(state));return;}
     if(u.pathname.startsWith('/api/')) {
@@ -40,7 +40,9 @@ function createServer() {
     const name=u.pathname==='/'?'remote.html':u.pathname.slice(1);
     if(!['remote.html','remote.js','remote.css','optics-map.png'].includes(name)){send(404,'{}');return;}
     const types={'.html':'text/html; charset=utf-8','.js':'application/javascript','.css':'text/css','.png':'image/png'};
-    send(200,fs.readFileSync(path.join(__dirname,'fixtures/mac-0.38.1',name)),types[path.extname(name)]);
+    let asset=fs.readFileSync(path.join(__dirname,'fixtures/mac-0.38.1',name));
+    if(name==='remote.css'&&options.staticMacLayout)asset=require('../mac-resource-patch/prepare-layout.cjs').makeMacCss(asset);
+    send(200,asset,types[path.extname(name)]);
   });
   return {server,state,tracks,snapshot};
 }
