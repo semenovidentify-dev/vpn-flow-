@@ -1,7 +1,7 @@
-reviewed_revision=8543c0cf4f6e9ee4211c6c08d8cac591ee595336
-batch=V31 experimental Android system Material You dynamic light/dark palette, default typography, themed main screen and splash, palette mapping tests; V30 gestures and V28 native core preserved
-version_name=31.0.0
-preflight=47421546278
+reviewed_revision=e6c606c8adf2487ab6ebd2945e16cbd5b48a22b2
+batch=V32 System Material3 controls: power button, settings navigation/switches, routing and split choices, app list, import and disclosure; 11 additional official rounded symbols; V31 dynamic colors and V29 gesture retained; same native candidate
+version_name=32.0.0
+preflight=47426161836
 native_candidate=vp8-queue-optimized
 native_tests=47401966686
 profile_lab=false
