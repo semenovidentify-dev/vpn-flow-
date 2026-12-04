@@ -149,6 +149,19 @@ jobs:
             upstream/out/core/ghostlane-core-android.commit
           key: ${{ steps.finished-core.outputs.cache-primary-key }}
       - uses: gradle/actions/setup-gradle@v4
+      - name: Select personal signing mode
+        id: personal-signing
+        run: |
+          set -euo pipefail
+          mode="$(sed -n 's/^release_signing=//p' build/preview-request.txt)"
+          publish="$(sed -n 's/^publish_release=//p' build/preview-request.txt)"
+          mode="${mode:-false}"
+          publish="${publish:-false}"
+          [[ "$mode" == true || "$mode" == false ]]
+          [[ "$publish" == true || "$publish" == false ]]
+          if [[ "$publish" == true ]]; then test "$mode" = true; fi
+          echo "enabled=$mode" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
       - name: Compile preview and run tests
         working-directory: upstream
         run: |
@@ -162,17 +175,57 @@ jobs:
           [[ "$version_name" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           test "$version_code" -gt 100514
           test "$version_code" -le 2100000000
-          ./gradlew --no-daemon -Polcbox.version="$version_name" -Polcbox.versionCode="$version_code" -Polcbox.labSuffix=.vpnflowtheme -Polcbox.android.abiFilters=arm64-v8a -PghostlaneCoreDir="$PWD/out/core" :sharedUI:jvmTest :androidApp:assemblePlayDebug --stacktrace
-          apk="$(find androidApp/build/outputs/apk/play/debug -maxdepth 1 -name '*.apk' -print -quit)"
-          test -n "$apk" && test -s "$apk"
-          ./gradlew --no-daemon -Polcbox.version="$version_name" -Polcbox.versionCode="$version_code" -Polcbox.labSuffix=.vpnflowtheme -Polcbox.android.abiFilters=arm64-v8a -PghostlaneCoreDir="$PWD/out/core" -Pghostlane.apk="$PWD/$apk" :androidApp:testPlayDebugUnitTest --stacktrace
+          args=(-Polcbox.version="$version_name" -Polcbox.versionCode="$version_code" -Polcbox.labSuffix=.vpnflowtheme -Polcbox.android.abiFilters=arm64-v8a -PghostlaneCoreDir="$PWD/out/core")
           mkdir -p ../dist
-          cp "$apk" ../dist/VPNFlow-theme-arm64.apk
+          if grep -qx 'release_signing=true' ../build/preview-request.txt; then
+            ./gradlew --no-daemon "${args[@]}" -Pvpnflow.personalRelease=true :sharedUI:jvmTest :androidApp:assemblePlayRelease --stacktrace
+            apk="$(find androidApp/build/outputs/apk/play/release -maxdepth 1 -name '*.apk' -print -quit)"
+            test -n "$apk" && test -s "$apk"
+            cp "$apk" ../dist/VPNFlow-unsigned.apk
+            mapping=androidApp/build/outputs/mapping/playRelease/mapping.txt
+          else
+            ./gradlew --no-daemon "${args[@]}" :sharedUI:jvmTest :androidApp:assemblePlayDebug --stacktrace
+            apk="$(find androidApp/build/outputs/apk/play/debug -maxdepth 1 -name '*.apk' -print -quit)"
+            test -n "$apk" && test -s "$apk"
+            ./gradlew --no-daemon "${args[@]}" -Pghostlane.apk="$PWD/$apk" :androidApp:testPlayDebugUnitTest --stacktrace
+            cp "$apk" ../dist/VPNFlow-theme-arm64.apk
+            mapping=androidApp/build/outputs/mapping/playDebug/mapping.txt
+          fi
           cp LICENSE THIRD_PARTY_NOTICES.md out/core/report.txt ../dist/
-          mapping=androidApp/build/outputs/mapping/playDebug/mapping.txt
           test -s "$mapping"
           cp "$mapping" ../dist/r8-mapping.txt
           printf "app_commit=%s\nupstream_commit=%s\n" "$GITHUB_SHA" "$UPSTREAM_COMMIT" > ../dist/build-revisions.txt
+      - name: Sign personal release with pinned private certificate
+        if: steps.personal-signing.outputs.enabled == 'true'
+        env:
+          VPNFLOW_SIGNING_KEYSTORE_B64: ${{ secrets.VPNFLOW_SIGNING_KEYSTORE_B64 }}
+          VPNFLOW_SIGNING_PASSWORD: ${{ secrets.VPNFLOW_SIGNING_PASSWORD }}
+          VPNFLOW_SIGNING_CERT_SHA256: ${{ vars.VPNFLOW_SIGNING_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$VPNFLOW_SIGNING_KEYSTORE_B64" && test -n "$VPNFLOW_SIGNING_PASSWORD"
+          [[ "$VPNFLOW_SIGNING_CERT_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          keydir="$(mktemp -d)"
+          trap 'rm -rf "$keydir"' EXIT
+          printf '%s' "$VPNFLOW_SIGNING_KEYSTORE_B64" | base64 --decode > "$keydir/vpnflow.p12"
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          align="$ANDROID_HOME/build-tools/36.0.0/zipalign"
+          "$align" -f -P 16 4 dist/VPNFlow-unsigned.apk "$keydir/aligned.apk"
+          "$signer" sign --ks "$keydir/vpnflow.p12" --ks-key-alias vpnflow --ks-pass env:VPNFLOW_SIGNING_PASSWORD --key-pass env:VPNFLOW_SIGNING_PASSWORD --out dist/VPNFlow-theme-arm64.apk "$keydir/aligned.apk"
+          "$signer" verify --verbose --print-certs dist/VPNFlow-theme-arm64.apk > "$keydir/cert.txt"
+          grep -Fx "Signer #1 certificate SHA-256 digest: $VPNFLOW_SIGNING_CERT_SHA256" "$keydir/cert.txt"
+          grep -Fx "Number of signers: 1" "$keydir/cert.txt"
+          rm -f dist/VPNFlow-unsigned.apk
+      - name: Test signed personal release
+        if: steps.personal-signing.outputs.enabled == 'true'
+        working-directory: upstream
+        run: |
+          set -euo pipefail
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+          version_name="$(sed -n 's/^version_name=//p' ../build/preview-request.txt)"
+          ./gradlew --no-daemon -Polcbox.version="$version_name" -Polcbox.versionCode="$((100514 + GITHUB_RUN_NUMBER))" -Polcbox.labSuffix=.vpnflowtheme -Pvpnflow.personalRelease=true -Polcbox.android.abiFilters=arm64-v8a -PghostlaneCoreDir="$PWD/out/core" -Pghostlane.apk="$PWD/../dist/VPNFlow-theme-arm64.apk" :androidApp:testPlayReleaseUnitTest --stacktrace
       - name: Verify APK and separate package
         run: |
           set -euo pipefail
@@ -186,6 +239,10 @@ jobs:
           [[ "$version_name" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           grep -F "versionName='$version_name'" badging.txt
           grep -F "application-label:'VPN Flow'" badging.txt
+          if grep -qx 'release_signing=true' ../build/preview-request.txt; then
+            if grep -F 'application-debuggable' badging.txt; then exit 1; fi
+            if grep -F 'CN=Android Debug' signature.txt; then exit 1; fi
+          fi
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump resources VPNFlow-theme-arm64.apk > resources.txt
           grep -F "drawable/vpnflow_launcher" resources.txt
           grep -F "drawable/vpnflow_qs_tile" resources.txt
@@ -249,6 +306,10 @@ jobs:
               print("Embedded baseline profile:", "present" if "assets/dexopt/baseline.prof" in apk.namelist() else "absent")
           PY
           cat native-audit.txt
+          if grep -qx 'release_signing=true' ../build/preview-request.txt; then
+            grep -Fx 'ZIP alignment: PASS' native-audit.txt
+            if grep -F '16KB=FAIL' native-audit.txt; then exit 1; fi
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: VPNFlow-pixel-arm64
