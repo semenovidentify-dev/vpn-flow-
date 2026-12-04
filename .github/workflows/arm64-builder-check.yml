@@ -1,0 +1,44 @@
+name: VPN Flow ARM64 builder checks
+on:
+  push:
+    branches: ['audit/pixel-idle']
+    paths:
+      - 'ghostlane-ui/prepare_arm64_only.py'
+      - 'ghostlane-ui/prepare_native_candidate.py'
+      - '.github/workflows/arm64-builder-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch exact upstream and check both builder paths
+        run: |
+          set -euo pipefail
+          pin=9bde5e4c023a96cabc04d43f3a111f9c5d7b433c
+          git init upstream
+          git -C upstream fetch --depth 1 https://github.com/ghostlane-project/ghostlane.git "$pin"
+          git -C upstream checkout --detach FETCH_HEAD
+          test "$(git -C upstream rev-parse HEAD)" = "$pin"
+          builder=upstream/scripts/build-ghostlane-core-android.sh
+          for candidate in stock patched; do
+            git -C upstream restore scripts/build-ghostlane-core-android.sh
+            python3 ghostlane-ui/prepare_arm64_only.py upstream
+            if [ "$candidate" = patched ]; then
+              python3 ghostlane-ui/prepare_native_candidate.py upstream
+              grep -F 'VPNFLOW_VP8_TESTS PASS' "$builder"
+            fi
+            bash -n "$builder"
+            grep -Fx 'for quad in aarch64-linux-android:arm64-v8a:aarch64-linux-android:aarch64-linux-android; do' "$builder"
+            grep -F 'target/aarch64-linux-android/release/libghostlane_core.a' "$builder"
+            ! grep -E 'armv7-linux-androideabi|x86_64-linux-android' "$builder"
+            grep -F 'VPNFLOW_ABIS arm64-v8a' "$builder"
+            grep -F -- '--boring-proof' "$builder"
+            grep -F '16384' "$builder"
+            grep -F 'IMPORTS $abi' "$builder"
+            git -C upstream diff --check
+          done
