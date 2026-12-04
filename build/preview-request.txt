@@ -1,8 +1,8 @@
-reviewed_revision=c4ef40e59bd154ec4b8ddfe7d2d7450e41f86f8d
-batch=19 retry; complete all four notification translations; V18 field feedback, one notification prompt, direct personal settings, aligned header, notification settings entry, version cleanup, translucent glyphs; preserve tested V18 native core
-version_name=19.0.0
-preflight=47345742605
-native_candidate=vp8-single-datagram
-native_tests=47325294288
+reviewed_revision=8f85200b2080fe112fe97e9e85fcf280e8280c5b
+batch=20; V19 phone validated, lower settings headers by 16dp, retain settings button/no blur, cumulative tested two-datagram capacity optimization, ARM64-only native rebuild
+version_name=20.0.0
+preflight=47349529228
+native_candidate=vp8-two-datagram
+native_tests=47348588817
 profile_lab=true
 profile_capture=true
