@@ -117,10 +117,13 @@ jobs:
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
           export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
           chmod +x gradlew
-          ./gradlew --no-daemon -Polcbox.version=1.0.514 -Polcbox.versionCode=100514 -Polcbox.labSuffix=.vpnflowtheme -Polcbox.android.abiFilters=arm64-v8a -PghostlaneCoreDir="$PWD/out/core" :sharedUI:jvmTest :androidApp:assemblePlayDebug --stacktrace
+          version_code=$((100514 + GITHUB_RUN_NUMBER))
+          test "$version_code" -gt 100514
+          test "$version_code" -le 2100000000
+          ./gradlew --no-daemon -Polcbox.version=1.0.514 -Polcbox.versionCode="$version_code" -Polcbox.labSuffix=.vpnflowtheme -Polcbox.android.abiFilters=arm64-v8a -PghostlaneCoreDir="$PWD/out/core" :sharedUI:jvmTest :androidApp:assemblePlayDebug --stacktrace
           apk="$(find androidApp/build/outputs/apk/play/debug -maxdepth 1 -name '*.apk' -print -quit)"
           test -n "$apk" && test -s "$apk"
-          ./gradlew --no-daemon -Polcbox.version=1.0.514 -Polcbox.versionCode=100514 -Polcbox.labSuffix=.vpnflowtheme -Polcbox.android.abiFilters=arm64-v8a -PghostlaneCoreDir="$PWD/out/core" -Pghostlane.apk="$PWD/$apk" :androidApp:testPlayDebugUnitTest --stacktrace
+          ./gradlew --no-daemon -Polcbox.version=1.0.514 -Polcbox.versionCode="$version_code" -Polcbox.labSuffix=.vpnflowtheme -Polcbox.android.abiFilters=arm64-v8a -PghostlaneCoreDir="$PWD/out/core" -Pghostlane.apk="$PWD/$apk" :androidApp:testPlayDebugUnitTest --stacktrace
           mkdir -p ../dist
           cp "$apk" ../dist/VPNFlow-theme-arm64.apk
           cp LICENSE THIRD_PARTY_NOTICES.md out/core/report.txt ../dist/
@@ -135,6 +138,7 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs VPNFlow-theme-arm64.apk | tee signature.txt
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging VPNFlow-theme-arm64.apk > badging.txt
           grep -F "package: name='org.proofkit.app.vpnflowtheme'" badging.txt
+          grep -F "versionCode='$((100514 + GITHUB_RUN_NUMBER))'" badging.txt
           grep -F "application-label:'VPN Flow'" badging.txt
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump resources VPNFlow-theme-arm64.apk > resources.txt
           grep -F "drawable/vpnflow_launcher" resources.txt
