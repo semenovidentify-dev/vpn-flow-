@@ -25,7 +25,7 @@ command('toggle');pending=null;pendingAction='';sample(48,true);if(timeline.posi
 sample(0,false);pendingAction='seek';sample(0,false);pendingAction='';if(timeline.position!==0)throw Error('Explicit seek zero');
 sample(47,true);sample(0,false);sample(0,false,'next');if(timeline.position!==0)throw Error('Track change');
 document.getElementById('timeline-ready').textContent='Pause timeline verified';},100);
-const layoutCheck=setInterval(()=>{const h=document.documentElement,b=document.querySelector('#player-screen .buttons');if(h.style.getPropertyValue('--shell-top')&&h.style.getPropertyValue('--shell-width')&&b&&b.style.getPropertyValue('margin').includes('auto')&&getComputedStyle(document.querySelector('.volume')).display==='none'){document.getElementById('layout-ready').textContent='Native layout verified';clearInterval(layoutCheck);}},100);"""
+const layoutCheck=setInterval(()=>{const h=document.documentElement,b=document.querySelector('#player-screen .buttons');if(h.style.getPropertyValue('--shell-top')&&h.style.getPropertyValue('--shell-width')&&b&&b.style.getPropertyValue('margin').includes('auto')&&getComputedStyle(document.querySelector('.volume')).display==='none'&&document.getElementById('mf-native-controls')&&getComputedStyle(b).display==='grid'&&(()=>{const r=id=>document.getElementById(id).getBoundingClientRect(),p=b.querySelector('.primary').getBoundingClientRect(),a=r('repeat'),l=r('lyrics');return a.top>=p.bottom&&l.top>=p.bottom&&a.width>=47.5&&l.width>=47.5&&Math.abs((a.x+a.width/2+l.x+l.width/2)/2-(p.x+p.width/2))<2&&getComputedStyle(b.querySelector('.primary')).borderTopWidth==='0px';})()){document.getElementById('layout-ready').textContent='Native layout verified';clearInterval(layoutCheck);}},100);"""
 class Server(http.server.BaseHTTPRequestHandler):
     def log_message(self,*a): pass
     def do_GET(self):
@@ -42,7 +42,7 @@ class Server(http.server.BaseHTTPRequestHandler):
             self.wfile.write(json.dumps({"online":False,"state":{}}).encode()); return
         if path=="/":
             self.send_response(200);self.send_header("Content-Type","text/html; charset=utf-8");self.end_headers()
-            self.wfile.write(b'<html><head><meta name="viewport" content="width=device-width"></head><body><h1 id="ready">Connecting</h1><section id="player-screen"><div class="buttons"><button>Test controls</button></div><div class="volume"><input type="range" id="volume" aria-label="Volume fixture"></div></section><p id="layout-ready"></p><p id="timeline-ready"></p><script src="/remote.js"></script></body></html>');return
+            self.wfile.write(b'<html><head><meta name="viewport" content="width=device-width"></head><body><h1 id="ready">Connecting</h1><section id="player-screen"><div class="buttons"><button id="repeat">Repeat</button><button data-action="previous">Previous</button><button class="primary" data-action="toggle">Play</button><button data-action="next">Next</button><button id="lyrics">Lyrics</button></div><div class="volume"><input type="range" id="volume" aria-label="Volume fixture"></div></section><p id="layout-ready"></p><p id="timeline-ready"></p><script src="/remote.js"></script></body></html>');return
         if path=="/remote.js":
             self.send_response(200);self.send_header("Content-Type","application/javascript");self.end_headers();self.wfile.write(SCRIPT.encode());return
         self.send_error(404)

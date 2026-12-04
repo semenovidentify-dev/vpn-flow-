@@ -3,6 +3,30 @@ package media.musicflow.remote;
 /** Android-only presentation guards for the paired Mac web interface. No new playback commands. */
 final class NativePlayerScript {
     private NativePlayerScript(){}
+    // Static CSS only; no animated optical filters or new DOM event handlers.
+    static final String CONTROL_LAYOUT = """
+(function(){
+ if(document.getElementById('mf-native-controls'))return;
+ const style=document.createElement('style');style.id='mf-native-controls';
+ style.textContent=`
+html #player-screen .buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) repeat(2,minmax(48px,1fr)) repeat(2,minmax(0,1fr));grid-template-rows:auto 48px;grid-auto-flow:row;gap:clamp(8px,2dvh,20px) 0;align-content:center;align-items:center;justify-items:center;min-height:0;flex-shrink:0;padding:0!important;margin:auto 0!important}
+html #player-screen .buttons [data-action=previous]{grid-area:1/1/2/3}
+html #player-screen .buttons .primary{grid-area:1/3/2/5;width:84px;height:84px;border-radius:50%;border:0;background:radial-gradient(ellipse at 29% 14%,#fff5ed40,transparent 58%),linear-gradient(150deg,#ff926bb3,#ff563f80 65%,#df523c70);box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;color:#fff}
+html #player-screen .buttons .primary::before,html #player-screen .buttons .primary::after{display:none}
+html #player-screen .buttons [data-action=next]{grid-area:1/5/2/7}
+html #player-screen .buttons #repeat{grid-area:2/3/3/4}
+html #player-screen .buttons #lyrics{grid-area:2/4/3/5}
+html #player-screen .buttons #repeat,html #player-screen .buttons #lyrics{width:48px;height:48px;justify-content:center;align-items:center;color:#ffffffc9}
+html #player-screen .buttons #repeat.active{color:#ffb19c}
+html #player-screen .buttons [data-action=previous],html #player-screen .buttons [data-action=next]{width:64px;height:64px}
+html #player-screen .buttons [data-action=previous] svg,html #player-screen .buttons [data-action=next] svg{width:46px;height:46px;filter:none}
+html #player-screen .buttons .primary svg{width:48px;height:48px;filter:none}
+@media(max-height:780px){html #player-screen .buttons .primary{width:72px;height:72px}html #player-screen .buttons{row-gap:8px}html #player-screen .buttons .primary svg{width:42px;height:42px}}
+@media(max-height:690px){html #player-screen .buttons .primary{width:64px;height:64px}html #player-screen .buttons [data-action=previous],html #player-screen .buttons [data-action=next]{width:48px;height:48px}html #player-screen .buttons [data-action=previous] svg,html #player-screen .buttons [data-action=next] svg{width:36px;height:36px}html #player-screen .buttons{row-gap:4px}}
+`;
+ document.head.appendChild(style);
+})();
+""";
     static final String VISUAL_GUARD = """
 (function(){
  if(window.__mfVisualV2||typeof updateTimeline!=='function'||typeof command!=='function')return;
