@@ -65,3 +65,13 @@ jobs:
       - name: Benchmark candidate in release mode
         working-directory: core
         run: cargo +"$RUST_TOOLCHAIN" test --release --locked -p olc-vp8channel --test vpnflow_batch_bench -- --ignored --nocapture
+      - name: Restore baseline for repeat measurement
+        run: |
+          set -euo pipefail
+          patch="$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/vp8-batch-capacity-experiment.patch"
+          git -C core apply --reverse --check "$patch"
+          git -C core apply --reverse "$patch"
+          git -C core diff --check
+      - name: Repeat baseline in release mode
+        working-directory: core
+        run: cargo +"$RUST_TOOLCHAIN" test --release --locked -p olc-vp8channel --test vpnflow_batch_bench -- --ignored --nocapture
