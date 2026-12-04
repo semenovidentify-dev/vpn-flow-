@@ -58,13 +58,14 @@ def main():
     parser.add_argument("--label", choices=["idle", "connected-idle", "connected-load", "ui", "screen-off"])
     parser.add_argument("--samples", type=int, default=6)
     parser.add_argument("--interval", type=int, default=30)
+    parser.add_argument("--revision", help="Git commit of the installed APK")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     if args.self_test:
         self_test()
         return
-    if not args.label or not args.out or args.samples < 1 or args.interval < 15:
-        parser.error("Provide --label and --out; samples >= 1, interval >= 15 seconds")
+    if not args.label or not args.out or not args.revision or not re.fullmatch(r"[a-f0-9]{7,40}", args.revision) or args.samples < 1 or args.interval < 15:
+        parser.error("Provide --label, --revision (Git SHA) and --out; samples >= 1, interval >= 15 seconds")
     model = shell("getprop", "ro.product.model").strip()
     sdk = shell("getprop", "ro.build.version.sdk").strip()
     abi = shell("getprop", "ro.product.cpu.abi").strip()
@@ -76,7 +77,7 @@ def main():
     if version is None:
         sys.exit("VPN Flow package not found")
     fields = ["label", "sample", "elapsed_s", "model", "sdk", "abi",
-              "page_size", "version_code", "pss_kib", "rss_kib",
+              "page_size", "version_code", "revision", "pss_kib", "rss_kib",
               "cpu_percent_recent", "thermal_status", "frames_total", "janky_frames"]
     start = time.monotonic()
     # Do not reset counters, change system settings, capture traffic or collect logs.
@@ -93,7 +94,7 @@ def main():
             frames, jank = frame_counts(shell("dumpsys", "gfxinfo", PACKAGE))
             writer.writerow(dict(zip(fields, [
                 args.label, i + 1, round(time.monotonic() - start, 1),
-                model, sdk, abi, page_size, version, pss, rss, recent_cpu,
+                model, sdk, abi, page_size, version, args.revision, pss, rss, recent_cpu,
                 thermal, frames, jank
             ])))
             out.flush()
