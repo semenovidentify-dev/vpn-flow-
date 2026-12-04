@@ -63,7 +63,7 @@ def launch(clear=False,grant=True):
     shell("am","force-stop",PKG)
     if clear:
         shell("pm","clear",PKG)
-        if grant:shell("pm","grant",PKG,"android.permission.ACCESS_LOCAL_NETWORK")
+        if grant and SDK>=37:shell("pm","grant",PKG,"android.permission.ACCESS_LOCAL_NETWORK")
     shell("am","start","-W","-n",PKG+"/.MainActivity")
 def wait_requests(before,count=2,timeout=20):
     end=time.monotonic()+timeout
@@ -81,28 +81,32 @@ def wait_saved(timeout=15):
         except (subprocess.SubprocessError,ET.ParseError):pass
         time.sleep(.3)
     raise AssertionError("Pairing preferences not saved after WebView authorization")
+SDK=int(shell("getprop","ro.build.version.sdk").strip())
 server=http.server.ThreadingHTTPServer(("0.0.0.0",8765),Server)
 threading.Thread(target=server.serve_forever,daemon=True).start()
 try:
-    launch(True,grant=False)
-    before=len(requests)
-    enter("http://10.0.2.2:8765/#"+KEY)
-    tap(wait_node(lambda n:n.get("text","").lower()=="подключить"))
-    screenshot("00-permission-request") if permission_button(False) is not None else None
-    tap(permission_button(False))
-    wait_node(lambda n:"Доступ к локальной сети" in n.get("text",""))
-    assert len(requests)==before, "Denied permission must prevent network access"
-    screenshot("00-permission-denied")
-    print("Android 17: permission request and denial verified",flush=True)
-    launch(True,grant=False)
-    before=len(requests)
-    enter("http://10.0.2.2:8765/#"+KEY)
-    tap(wait_node(lambda n:n.get("text","").lower()=="подключить"))
-    tap(permission_button(True))
-    wait_node(lambda n:"MusicFlow test connected" in n.get("text",""))
-    wait_requests(before)
-    wait_saved()
-    print("Android 17: granting local network permission allows pairing",flush=True)
+    if SDK>=37:
+        launch(True,grant=False)
+        before=len(requests)
+        enter("http://10.0.2.2:8765/#"+KEY)
+        tap(wait_node(lambda n:n.get("text","").lower()=="подключить"))
+        screenshot("00-permission-request") if permission_button(False) is not None else None
+        tap(permission_button(False))
+        wait_node(lambda n:"Доступ к локальной сети" in n.get("text",""))
+        assert len(requests)==before, "Denied permission must prevent network access"
+        screenshot("00-permission-denied")
+        print("Android 17: permission request and denial verified",flush=True)
+        launch(True,grant=False)
+        before=len(requests)
+        enter("http://10.0.2.2:8765/#"+KEY)
+        tap(wait_node(lambda n:n.get("text","").lower()=="подключить"))
+        tap(permission_button(True))
+        wait_node(lambda n:"MusicFlow test connected" in n.get("text",""))
+        wait_requests(before)
+        wait_saved()
+        print("Android 17: granting local network permission allows pairing",flush=True)
+    else:
+        print('API 36: Android 17 permission scenarios not applicable',flush=True)
     launch(True)
     wait_node(lambda n:n.get("text")=="Подключение")
     screenshot("01-pairing")
