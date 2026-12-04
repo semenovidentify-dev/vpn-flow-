@@ -26,6 +26,7 @@ public final class RemotePlaybackService extends Service {
     static RemotePlaybackService current;
     private static final String CHANNEL="musicflow_remote";
     private static final int NOTICE=38;
+    private static final String DISMISS="dismiss";
     private final Handler main=new Handler(Looper.getMainLooper());
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final ArrayDeque<Action> actions=new ArrayDeque<>();
@@ -67,6 +68,7 @@ public final class RemotePlaybackService extends Service {
             @Override public void onSkipToNext(){enqueue("next",null);}
             @Override public void onSeekTo(long ms){if(state!=null&&state.seek)enqueue("seek",Math.max(0,Math.min(ms,state.durationMs))/1000.0);}
             @Override public void onStop(){enqueue("stop",null);}
+            @Override public void onCustomAction(String action,android.os.Bundle extras){if(DISMISS.equals(action))dismissRemote();}
         },main);
         volume=new VolumeProvider(VolumeProvider.VOLUME_CONTROL_ABSOLUTE,100,0){
             @Override public void onAdjustVolume(int direction){main.post(()->adjustVolume(direction));}
@@ -78,7 +80,7 @@ public final class RemotePlaybackService extends Service {
     @Override public int onStartCommand(Intent intent,int flags,int startId){
         if(intent==null){stopSelf();return START_NOT_STICKY;}
         String action=intent.getAction();
-        if("dismiss".equals(action)){stopSelf();return START_NOT_STICKY;}
+        if(DISMISS.equals(action)){dismissRemote();return START_NOT_STICKY;}
         if("connect".equals(action)){
             String o=intent.getStringExtra("origin"),k=intent.getStringExtra("key");
             try{
@@ -98,6 +100,14 @@ public final class RemotePlaybackService extends Service {
         }else if(client!=null&&action!=null){enqueue(action,null);}
         else stopSelf();
         return START_NOT_STICKY;
+    }
+    // Closing the controller is not a playback command. Release the remote
+    // volume route without pausing Yandex Music on the Mac.
+    private void dismissRemote(){
+        if(destroyed)return;
+        controlsEnabled=false;session.setActive(false);
+        main.removeCallbacks(refreshTask);main.removeCallbacks(drainTask);
+        actions.clear();volumeRequest.clear();stopSelf();
     }
     boolean matches(String o,String k){return !destroyed&&origin.equals(o)&&key.equals(k);}
     boolean canControl(){return !destroyed&&controlsEnabled&&error.isEmpty()&&state!=null&&state.online&&state.playbackKnown&&SystemClock.elapsedRealtime()-lastStateAt<90000;}
@@ -235,6 +245,7 @@ public final class RemotePlaybackService extends Service {
         PlaybackState.Builder p=new PlaybackState.Builder().setActions(connected?actions:0)
             .setState(!connected?PlaybackState.STATE_ERROR:state.playing?PlaybackState.STATE_PLAYING:PlaybackState.STATE_PAUSED,
                 connected?publishedPosition:PlaybackState.PLAYBACK_POSITION_UNKNOWN,connected&&state.playing?1f:0f,lastStateAt);
+        if(connected&&controlsEnabled)p.addCustomAction(new PlaybackState.CustomAction.Builder(DISMISS,"Закрыть пульт",android.R.drawable.ic_menu_close_clear_cancel).build());
         if(!connected)p.setErrorMessage(error.isEmpty()?"Chrome не подключён":error);
         session.setPlaybackState(p.build());session.setActive(connected&&controlsEnabled);
         String notice=new org.json.JSONArray().put(metadataKey).put(error).put(connected&&state.playing).toString();
@@ -248,11 +259,12 @@ public final class RemotePlaybackService extends Service {
         Notification.Builder builder=new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_notification_music)
             .setContentTitle(state==null||state.title.isEmpty()?"MusicFlow":state.title)
             .setContentText(!error.isEmpty()?error:state==null?"Подключение к Mac…":state.artist+" · На Mac")
-            .setContentIntent(session.getController().getSessionActivity()).setDeleteIntent(intent("dismiss"))
+            .setContentIntent(session.getController().getSessionActivity()).setDeleteIntent(intent(DISMISS))
             .setOnlyAlertOnce(true).setShowWhen(false).setVisibility(Notification.VISIBILITY_PUBLIC)
             .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_previous,"Предыдущий",intent("previous")).build())
             .addAction(new Notification.Action.Builder(playing?android.R.drawable.ic_media_pause:android.R.drawable.ic_media_play,playing?"Пауза":"Воспроизвести",intent(playing?"pause":"play")).build())
             .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_next,"Следующий",intent("next")).build())
+            .addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel,"Закрыть пульт",intent(DISMISS)).build())
             .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0,1,2));
         if(albumArt!=null)builder.setLargeIcon(albumArt);
         return builder.build();

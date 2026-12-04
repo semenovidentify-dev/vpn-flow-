@@ -326,7 +326,7 @@ public final class MainActivity extends Activity {
         // Notification/launcher re-entry must not restart pairing or reload the WebView.
     }
     @Override protected void onStart(){super.onStart();stopped=false;if(pairingPanel==null||connecting)resumeWebTimers();if(pairingPanel==null&&!connecting&&!errorShown&&!confirmedOrigin.isEmpty()){startRemoteSession();installNativeBridge();}if(web!=null&&pairingPanel==null)web.evaluateJavascript("window.__mfResumeAt=Date.now();if(typeof tick==='function'&&typeof refreshing!=='undefined'&&!refreshing&&typeof timeline!=='undefined'&&Date.now()-timeline.at>1000)tick(true)",null);}
-    @Override protected void onStop(){stopped=true;consumedVolumeKeys.clear();RemotePlaybackService service=RemotePlaybackService.current;if(service!=null)service.visible(false);if(!connecting)pauseWebTimers();super.onStop();}
+    @Override protected void onStop(){stopped=true;consumedVolumeKeys.clear();RemotePlaybackService service=RemotePlaybackService.current;if(isFinishing()&&!isChangingConfigurations()){stopService(new Intent(this,RemotePlaybackService.class));}else if(service!=null)service.visible(false);if(!connecting)pauseWebTimers();super.onStop();}
     @Override protected void onPause(){super.onPause();if(web!=null)web.onPause();}
     @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();updatePowerMode();}
     @Override protected void onDestroy(){connectionAttempt++;closeNativeBridge();handler.removeCallbacksAndMessages(null);network.shutdownNow();if(power!=null&&thermalListener!=null)power.removeThermalStatusListener(thermalListener);unregisterReceiver(powerReceiver);if(web!=null){resumeWebTimers();web.stopLoading();web.destroy();web=null;}super.onDestroy();}

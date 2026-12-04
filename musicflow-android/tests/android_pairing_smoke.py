@@ -6,6 +6,8 @@ WRONG="f"*32
 PKG="media.musicflow.remote"
 requests=[]
 heartbeats=[]
+playback_active=False
+commands=[]
 SCRIPT="""const token=location.hash.slice(1)||sessionStorage.getItem('mf-key')||'';
 if(token){sessionStorage.setItem('mf-key',token);history.replaceState(null,'',location.pathname)}
 async function api(path){const r=await fetch('/api/'+path,{headers:{Authorization:'Bearer '+token}});if(!r.ok)throw Error('HTTP '+r.status);return r.json()}
@@ -28,6 +30,9 @@ document.getElementById('timeline-ready').textContent='Pause timeline verified';
 const layoutCheck=setInterval(()=>{const h=document.documentElement,b=document.querySelector('#player-screen .buttons');if(h.style.getPropertyValue('--shell-top')&&h.style.getPropertyValue('--shell-width')&&b&&b.style.getPropertyValue('margin').includes('auto')&&getComputedStyle(document.querySelector('.volume')).display==='none'&&document.getElementById('mf-native-controls')&&getComputedStyle(b).display==='grid'&&(()=>{const r=id=>document.getElementById(id).getBoundingClientRect(),p=b.querySelector('.primary').getBoundingClientRect(),a=r('repeat'),l=r('lyrics');return a.top>=p.bottom&&l.top>=p.bottom&&a.width>=47.5&&l.width>=47.5&&Math.abs((a.x+a.width/2+l.x+l.width/2)/2-(p.x+p.width/2))<2&&getComputedStyle(b.querySelector('.primary')).borderTopWidth==='0px';})()){document.getElementById('layout-ready').textContent='Native layout verified';clearInterval(layoutCheck);}},100);"""
 class Server(http.server.BaseHTTPRequestHandler):
     def log_message(self,*a): pass
+    def do_POST(self):
+        commands.append(self.path)
+        self.send_error(404)
     def do_GET(self):
         path=self.path.split('?')[0]
         if path=="/api/heartbeat":
@@ -39,7 +44,7 @@ class Server(http.server.BaseHTTPRequestHandler):
             ok=self.headers.get("Authorization")=="Bearer "+KEY
             requests.append(200 if ok else 401)
             self.send_response(200 if ok else 401); self.send_header("Content-Type","application/json"); self.send_header("Cache-Control","no-store"); self.end_headers()
-            self.wfile.write(json.dumps({"online":False,"state":{}}).encode()); return
+            self.wfile.write(json.dumps({"online":playback_active,"state":{"playing":True,"track":{"id":"fixture","title":"Remote test"},"duration":180,"progress":47,"volume":50} if playback_active else {}}).encode()); return
         if path=="/":
             self.send_response(200);self.send_header("Content-Type","text/html; charset=utf-8");self.end_headers()
             self.wfile.write(b'<html><head><meta name="viewport" content="width=device-width"></head><body><h1 id="ready">Connecting</h1><section id="player-screen"><div class="buttons"><button id="repeat">Repeat</button><button data-action="previous">Previous</button><button class="primary" data-action="toggle">Play</button><button data-action="next">Next</button><button id="lyrics">Lyrics</button></div><div class="volume"><input type="range" id="volume" aria-label="Volume fixture"></div></section><p id="layout-ready"></p><p id="timeline-ready"></p><script src="/remote.js"></script></body></html>');return
@@ -187,6 +192,34 @@ try:
     assert not any(n.get("text")=="Подключение" or n.get("class")=="android.widget.EditText" for n in dump().iter("node")), "Saved player must not reopen setup"
     screenshot("04b-notification-intent")
     print("Reentry with session intent flags keeps connected player")
+    # Independent lifecycle test uses an actually active remote route, before
+    # the separate full-UI swipe test. Home retains it; finishing the task via
+    # Back releases the route without issuing a Mac playback command.
+    playback_active=True
+    launch()
+    wait_node(lambda n:"MusicFlow test connected" in n.get("text",""))
+    def session_present():
+        listing=shell("cmd","media_session","list-sessions")
+        return PKG in listing and "MusicFlow remote" in listing
+    def wait_condition(check,description,timeout=20):
+        end=time.monotonic()+timeout
+        while time.monotonic()<end:
+            if check():return
+            time.sleep(.25)
+        raise AssertionError(description)
+    wait_condition(session_present,"Active remote media session missing")
+    shell("input","keyevent","KEYCODE_HOME")
+    time.sleep(2)
+    assert session_present(),"Home should retain remote playback controls"
+    shell("am","start","-W","-n",PKG+"/.MainActivity")
+    wait_node(lambda n:"MusicFlow test connected" in n.get("text",""))
+    count=len(commands)
+    shell("input","keyevent","KEYCODE_BACK")
+    wait_condition(lambda:not session_present(),"Explicit close should release remote media session")
+    wait_condition(lambda:"RemotePlaybackService" not in shell("dumpsys","activity","services",PKG),"Explicit close should stop remote service")
+    assert len(commands)==count,"Closing controller must not send playback commands"
+    print("Explicit close: remote session/service released; no playback command; Home retained controls")
+    playback_active=False
     launch(True)
     before=len(requests)
     enter("http://10.0.2.2:8765/")
