@@ -117,6 +117,41 @@ jobs:
           unzip -Z1 VPNFlow-theme-arm64.apk > entries.txt
           grep -Fx 'lib/arm64-v8a/libghostlane_core.so' entries.txt
           sha256sum VPNFlow-theme-arm64.apk > SHA256SUMS.txt
+      - name: Audit ARM64 native libraries and Android 16 KB compatibility
+        run: |
+          set -euo pipefail
+          cd dist
+          apk=VPNFlow-theme-arm64.apk
+          if "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 "$apk" > zipalign-16k.txt 2>&1; then
+            echo "ZIP alignment: PASS" > native-audit.txt
+          else
+            echo "ZIP alignment: FAIL (investigate before production release)" > native-audit.txt
+            echo "::warning::APK does not pass 16 KB ZIP alignment check"
+          fi
+          python3 - "$apk" <<'PY' >> native-audit.txt
+          import hashlib, struct, sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              libs = sorted(n for n in apk.namelist() if n.startswith("lib/") and n.endswith(".so"))
+              if not libs or any(not n.startswith("lib/arm64-v8a/") for n in libs):
+                  raise SystemExit("Unexpected native ABI inventory")
+              for name in libs:
+                  data = apk.read(name)
+                  if data[:6] != b"\x7fELF\x02\x01" or struct.unpack_from("<H", data, 18)[0] != 183:
+                      raise SystemExit("Expected AArch64 ELF: " + name)
+                  phoff = struct.unpack_from("<Q", data, 32)[0]
+                  entsize, count = struct.unpack_from("<HH", data, 54)
+                  alignments = []
+                  for i in range(count):
+                      off = phoff + i * entsize
+                      if struct.unpack_from("<I", data, off)[0] == 1:
+                          alignments.append(struct.unpack_from("<Q", data, off + 48)[0])
+                  ok = bool(alignments) and all(a >= 16384 for a in alignments)
+                  print(f"{name}: {len(data)} bytes; SHA256={hashlib.sha256(data).hexdigest()}; PT_LOAD align={alignments}; 16KB={'PASS' if ok else 'FAIL'}")
+                  if not ok:
+                      print(f"::warning::{name} does not pass 16 KB ELF segment alignment")
+              print("Embedded baseline profile:", "present" if "assets/dexopt/baseline.prof" in apk.namelist() else "absent")
+          PY
+          cat native-audit.txt
       - uses: actions/upload-artifact@v4
         with:
           name: VPNFlow-theme-arm64
