@@ -14,6 +14,18 @@ public class EndpointTest {
         for(String invalid:new String[]{"","192.168.0.3","http://192.168.0.3:8765/","http://192.168.0.3:8765/#bad","http://8.8.8.8/#"+key,"http://192.168.0.3/#"+key+"#extra","http://192.168.0.3/?key="+key}){
             try{Endpoint.parseLink(invalid);throw new AssertionError("accepted invalid link");}catch(IllegalArgumentException expected){}
         }
+        String cover="https://avatars.yandex.net/get-music-content/1234/abc.a.123-2/200x200";
+        var image=java.util.Map.of("Accept","image/avif,image/webp,image/*,*/*;q=0.8");
+        if(!Endpoint.isPublicCover(cover,"GET",false,image))throw new AssertionError("public cover");
+        if(!Endpoint.isPublicCover(cover.replace("avatars.yandex.net","avatars.mds.yandex.net"),"GET",false,java.util.Map.of("Sec-Fetch-Dest","image")))throw new AssertionError("CDN alias");
+        for(String invalid:new String[]{cover.replace("https:","http:"),cover.replace("avatars.yandex.net","avatars.yandex.net.evil.test"),cover.replace("avatars.yandex.net","avatars.yandex.net@evil.test"),cover.replace("avatars.yandex.net","avatars.yandex.net:444"),cover+"?key=secret",cover+"#secret",cover.replace("abc.a.123-2","%2e%2e"),cover.replace("/get-music-content/","/get-other-content/")}){
+            if(Endpoint.isPublicCover(invalid,"GET",false,image))throw new AssertionError("Unexpected external resource: "+invalid);
+        }
+        if(Endpoint.isPublicCover(cover,"POST",false,image)||Endpoint.isPublicCover(cover,"GET",true,image)||
+           Endpoint.isPublicCover(cover,"GET",false,java.util.Map.of("Accept","text/html"))||
+           Endpoint.isPublicCover(cover,"GET",false,java.util.Map.of("Accept","image/png","Sec-Fetch-Dest","script"))||
+           Endpoint.isPublicCover(cover,"GET",false,java.util.Map.of("Accept","image/png","Authorization","Bearer secret"))||
+           Endpoint.isPublicCover(cover,"GET",false,java.util.Map.of("Accept","image/png","Cookie","secret=x")))throw new AssertionError("cover request isolation");
         System.out.println("Endpoint tests passed");
     }
 }
