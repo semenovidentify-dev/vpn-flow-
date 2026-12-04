@@ -1346,6 +1346,33 @@ import kotlin.math.abs
     if len(v25_targets) != 3:
         raise SystemExit("V25 interactive settings overlay missing: " + str(v25_targets))
 
+    # V27: enter foreground before the potentially blocking persisted fallback.
+    # This personal Android build always returns TUN from loadStartOptions.
+    # No changes to the generation, saved options or restart ordering.
+    v27_service_targets = 0
+    for entry in apply_theme.FILES:
+        if entry[0] != "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt":
+            continue
+        after = entry[2]
+        after = replace_one(after, """        val bySystem = startIntent.action == SERVICE_INTERFACE
+        val options = loadStartOptions(startIntent)""", """        val bySystem = startIntent.action == SERVICE_INTERFACE
+        // Honor Android's foreground deadline even if persisted settings are slow.
+        startForeground("Protecting your connection")
+        val options = loadStartOptions(startIntent)""")
+        after = replace_one(after, """        startForeground(
+            if (connectionMode == AndroidConnectionMode.Proxy) {
+                "Starting proxy..."
+            } else {
+                "Protecting your connection"
+            }
+        )
+        startTunnel(isMigration = false, isRestart = isRestart)""",
+            """        startTunnel(isMigration = false, isRestart = isRestart)""")
+        entry[2] = after
+        v27_service_targets += 1
+    if v27_service_targets != 1:
+        raise SystemExit("V27 service foreground target missing")
+
     apply_theme.main()
 
 if __name__ == "__main__":
