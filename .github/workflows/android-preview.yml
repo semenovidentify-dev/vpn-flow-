@@ -24,6 +24,19 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Check release signing readiness before expensive build
+        env:
+          VPNFLOW_SIGNING_KEYSTORE_B64: ${{ secrets.VPNFLOW_SIGNING_KEYSTORE_B64 }}
+          VPNFLOW_SIGNING_PASSWORD: ${{ secrets.VPNFLOW_SIGNING_PASSWORD }}
+          VPNFLOW_SIGNING_CERT_SHA256: ${{ vars.VPNFLOW_SIGNING_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          if grep -qx 'release_signing=true' build/preview-request.txt; then
+            if [[ -z "$VPNFLOW_SIGNING_KEYSTORE_B64" || -z "$VPNFLOW_SIGNING_PASSWORD" || ! "$VPNFLOW_SIGNING_CERT_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+              echo "::error::Configure the owner-local signing key, both Actions secrets and certificate pin before requesting a signed APK."
+              exit 1
+            fi
+          fi
       - name: Fetch and verify upstream
         run: |
           set -euo pipefail
