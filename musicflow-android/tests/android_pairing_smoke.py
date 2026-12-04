@@ -11,6 +11,17 @@ if(token){sessionStorage.setItem('mf-key',token);history.replaceState(null,'',lo
 async function api(path){const r=await fetch('/api/'+path,{headers:{Authorization:'Bearer '+token}});if(!r.ok)throw Error('HTTP '+r.status);return r.json()}
 api('status').then(()=>document.getElementById('ready').textContent='MusicFlow test connected').catch(()=>document.getElementById('ready').textContent='Connection failed');
 setInterval(()=>api('heartbeat').catch(()=>{}),500);
+let online=true,pendingAction='';
+let timeline={position:47,duration:180,track:'test',playing:true,at:0,seek:true};
+function trackIdentity(t){return t?.id||'';}
+function updateTimeline(s){timeline={...timeline,track:trackIdentity(s.track),playing:s.playing,position:Number.isFinite(s.progress)?s.progress:timeline.position};}
+const checkTimeline=setInterval(()=>{if(!window.__mfPauseTimelineV1)return;clearInterval(checkTimeline);const sample=(progress,playing,id='test')=>updateTimeline({track:{id},progress,playing});
+sample(0,false);if(timeline.position!==47)throw Error('Pause jumped to zero');
+sample(0,false);if(timeline.position!==47)throw Error('Repeated pause zero');
+sample(48,true);if(timeline.position!==48)throw Error('Resume');
+sample(0,false);pendingAction='seek';sample(0,false);pendingAction='';if(timeline.position!==0)throw Error('Explicit seek zero');
+sample(47,true);sample(0,false);sample(0,false,'next');if(timeline.position!==0)throw Error('Track change');
+document.getElementById('timeline-ready').textContent='Pause timeline verified';},100);
 const layoutCheck=setInterval(()=>{const h=document.documentElement,b=document.querySelector('#player-screen .buttons');if(h.style.getPropertyValue('--shell-top')&&h.style.getPropertyValue('--shell-width')&&b&&b.style.getPropertyValue('margin').includes('auto')&&getComputedStyle(document.querySelector('.volume')).display==='none'){document.getElementById('layout-ready').textContent='Native layout verified';clearInterval(layoutCheck);}},100);"""
 class Server(http.server.BaseHTTPRequestHandler):
     def log_message(self,*a): pass
@@ -28,7 +39,7 @@ class Server(http.server.BaseHTTPRequestHandler):
             self.wfile.write(json.dumps({"online":False,"state":{}}).encode()); return
         if path=="/":
             self.send_response(200);self.send_header("Content-Type","text/html; charset=utf-8");self.end_headers()
-            self.wfile.write(b'<html><head><meta name="viewport" content="width=device-width"></head><body><h1 id="ready">Connecting</h1><section id="player-screen"><div class="buttons"><button>Test controls</button></div><div class="volume"><input type="range" id="volume" aria-label="Volume fixture"></div></section><p id="layout-ready"></p><script src="/remote.js"></script></body></html>');return
+            self.wfile.write(b'<html><head><meta name="viewport" content="width=device-width"></head><body><h1 id="ready">Connecting</h1><section id="player-screen"><div class="buttons"><button>Test controls</button></div><div class="volume"><input type="range" id="volume" aria-label="Volume fixture"></div></section><p id="layout-ready"></p><p id="timeline-ready"></p><script src="/remote.js"></script></body></html>');return
         if path=="/remote.js":
             self.send_response(200);self.send_header("Content-Type","application/javascript");self.end_headers();self.wfile.write(SCRIPT.encode());return
         self.send_error(404)
@@ -140,6 +151,7 @@ try:
     wait_saved()
     assert not any(n.get("content-desc")=="Volume fixture" or n.get("class")=="android.widget.SeekBar" for n in dump().iter("node")), "Android WebView volume control must be hidden"
     wait_node(lambda n:"Native layout verified" in n.get("text",""))
+    wait_node(lambda n:"Pause timeline verified" in n.get("text",""))
     screenshot("03-connected-fixture")
     before=len(requests)
     launch()

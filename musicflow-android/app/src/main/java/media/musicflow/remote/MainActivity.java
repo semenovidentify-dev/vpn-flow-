@@ -117,6 +117,7 @@ public final class MainActivity extends Activity {
             @Override public void onPageFinished(WebView view,String url){
                 if(!Endpoint.sameOrigin(origin,url))return;
                 applyWebLayout(view);
+                view.evaluateJavascript(NativePlayerScript.PAUSE_TIMELINE,null);
                 if(errorShown||!connecting||loadingAttempt!=connectionAttempt)return;
                 view.evaluateJavascript("(function(){const s=document.getElementById('edit-connection');if(s)s.onclick=function(){location.href='musicflow://settings';};const a=document.getElementById('lyrics-link');if(a)a.removeAttribute('target');if(typeof api==='function'){window.__mfProbe='pending';api('status').then(()=>window.__mfProbe='ok').catch(()=>window.__mfProbe='failed');}else window.__mfProbe='missing';})()",null);
                 verifyWebView(loadingAttempt,0);
@@ -139,7 +140,7 @@ public final class MainActivity extends Activity {
         int top=logicalPx(insetTop),bottom=logicalPx(insetBottom);
         int gutter=Math.max(22,logicalPx(Math.max(insetLeft,insetRight))+8);
         int contentBottom=Math.max(20,logicalPx(Math.max(insetBottom,imeBottom))+12);
-        view.evaluateJavascript("(function(){const h=document.documentElement;h.style.setProperty('--shell-top','"+Math.max(16,top+16)+"px');h.style.setProperty('--bottom-space','"+contentBottom+"px');h.style.setProperty('--shell-gutter','"+gutter+"px');h.style.setProperty('--shell-width','min(460px,max(200px,calc(100dvh - "+(342+top+bottom)+"px)))');const v=document.getElementById('volume');if(v){v.oninput=null;v.onchange=null;v.tabIndex=-1;const box=v.closest('.volume');if(box){box.style.setProperty('display','none','important');box.setAttribute('aria-hidden','true');}}const b=document.querySelector('#player-screen .buttons');if(b)b.style.setProperty('margin','clamp(12px,2.4dvh,24px) 0 auto','important');})()",null);
+        view.evaluateJavascript("(function(){const h=document.documentElement;h.style.setProperty('--shell-top','"+Math.max(16,top+16)+"px');h.style.setProperty('--bottom-space','"+contentBottom+"px');h.style.setProperty('--shell-gutter','"+gutter+"px');h.style.setProperty('--shell-width','min(460px,max(200px,calc(100dvh - "+(342+top+bottom)+"px)))');const v=document.getElementById('volume');if(v){v.oninput=null;v.onchange=null;v.tabIndex=-1;const box=v.closest('.volume');if(box){box.style.setProperty('display','none','important');box.setAttribute('aria-hidden','true');}}const b=document.querySelector('#player-screen .buttons');if(b){b.style.setProperty('margin','auto 0','important');b.style.setProperty('padding-bottom','clamp(0px,calc((100dvh - 700px)*.20),44px)','important');}})()",null);
     }
     private void verifyWebView(int attempt,int round){
         handler.postDelayed(()->{
