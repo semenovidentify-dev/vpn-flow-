@@ -1099,8 +1099,8 @@ import kotlin.math.abs
                     targetValue = target,
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMedium,
-                        visibilityThreshold = 0.001f
+                        stiffness = 1600f,
+                        visibilityThreshold = 0.005f
                     ),
                     initialVelocity = velocity
                 ) { settingsFraction.floatValue = value }
@@ -1131,7 +1131,7 @@ import kotlin.math.abs
     // Cache small blur-radius steps rather than allocating an effect on every frame.
     val blurDensity = androidx.compose.ui.platform.LocalDensity.current
     val blurSteps = remember(blurDensity) {
-        List<RenderEffect?>(9) { step ->
+        List<RenderEffect?>(5) { step ->
             if (step == 0) null else {
                 val radius = with(blurDensity) { step.dp.toPx() }
                 BlurEffect(radius, radius)
@@ -1213,9 +1213,11 @@ import kotlin.math.abs
             } finally {
                 if (dragging) {
                     val progress = if (opening) 1f - fraction else fraction
-                    val commit = !cancelled && (
-                        progress >= 0.25f ||
-                            (dy * direction > 24.dp.toPx() && velocityY * direction > 650.dp.toPx())
+                    val commit = SettingsMotionPolicy.shouldCommit(
+                        progress = progress,
+                        travelDp = (dy * direction) / 1.dp.toPx(),
+                        velocityDp = (velocityY * direction) / 1.dp.toPx(),
+                        cancelled = cancelled
                     )
                     finishPull(if (commit) opening else !opening, if (cancelled) 0f else velocityY / viewport)
                 }
@@ -1226,7 +1228,7 @@ import kotlin.math.abs
     Box(
         Modifier.fillMaxSize()
             .then(if (isAppSettingsOpen) Modifier.graphicsLayer {
-                val step = ((1f - settingsFraction.floatValue) * 8f + 0.5f).toInt().coerceIn(0, 8)
+                val step = ((1f - settingsFraction.floatValue) * 4f + 0.5f).toInt().coerceIn(0, 4)
                 renderEffect = blurSteps[step]
                 clip = true
             }.clearAndSetSemantics {} else Modifier)
@@ -1270,7 +1272,7 @@ import kotlin.math.abs
                     if (!settingsSheetState.isVisible) finishSettings()
                 }
             },""",
-                """            onDismiss = { if (!settingsMoving) settleSettings(false) },""")
+                """            onDismiss = { settleSettings(false) },""")
             # One Box for settings, one for the root; remove the former modal.
             # Existing AppSettingsSheet owns BackHandler and subroute navigation.
             after = replace_one(after, """                vpnManager.setSplitTunnelApps(list, packages)
@@ -1421,6 +1423,73 @@ object OlcboxVpnState {""")
         v28_probe_targets.add(rel)
     if len(v28_probe_targets) != 2:
         raise SystemExit("V28 lazy channel probe targets missing")
+
+    # V29: consistent settings detail chrome and no release-browser row.
+    v29_targets = set()
+    for entry in apply_theme.FILES:
+        rel, before, after = entry
+        if rel == "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt":
+            release_start = after.index("            if (directSettings) {\n                val releaseBrowser =")
+            release_end = after.index("            val notificationContext = LocalContext.current\n", release_start)
+            after = after[:release_start] + after[release_end:]
+            after = replace_one(after, "import androidx.compose.ui.platform.LocalUriHandler\n", "")
+            # Keep all functional rows and warnings, only replace redundant header subtitle.
+            after = replace_one(after, """        SettingsDetailHeader(
+            title = stringResource(Res.string.split_tunneling_title),
+            subtitle = settings.mode.statusTitle(settings),
+            onBack = onBack
+        )
+
+        Spacer(Modifier.height(18.dp))""", """        org.olcbox.app.ui.components.FlowSettingsDetailHeader(
+            title = stringResource(Res.string.split_tunneling_title),
+            onBack = onBack
+        )
+
+        Spacer(Modifier.height(24.dp))""")
+        elif rel == "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/RoutingSettingsScreen.kt":
+            after = replace_one(after, "import androidx.compose.foundation.layout.Column\n",
+                "import androidx.compose.foundation.layout.Column\nimport androidx.compose.foundation.layout.Box\nimport multiplatform_app.sharedui.generated.resources.action_back\nimport org.olcbox.app.ui.theme.LocalVpnFlowDashboard\n")
+            after = replace_one(after, """        PkScreenHeader(title = stringResource(Res.string.settings_routing), subtitle = stringResource(Res.string.routing_region_subtitle), onBack = onBack)
+        Spacer(Modifier.height(20.dp))""", """        if (LocalVpnFlowDashboard.current) {
+            FlowSettingsDetailHeader(title = stringResource(Res.string.settings_routing), onBack = onBack)
+            Spacer(Modifier.height(24.dp))
+        } else {
+            PkScreenHeader(title = stringResource(Res.string.settings_routing), subtitle = stringResource(Res.string.routing_region_subtitle), onBack = onBack)
+            Spacer(Modifier.height(20.dp))
+        }""")
+            after = replace_one(after, "/** The one routing editor used by Android, desktop and Apple clients. */",
+                """/** Shared VPN Flow detail header; identical type metrics to the settings hub. */
+@Composable
+internal fun FlowSettingsDetailHeader(title: String, onBack: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().padding(vertical = 8.dp).height(48.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = title,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 44.dp),
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium),
+            color = Color(0xFF747474),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)) {
+            Icon(PkIcons.ArrowBack, contentDescription = stringResource(Res.string.action_back),
+                tint = Color(0xFF747474), modifier = Modifier.size(22.dp))
+        }
+    }
+}
+
+/** The one routing editor used by Android, desktop and Apple clients. */""")
+        else:
+            continue
+        entry[2] = after
+        v29_targets.add(rel)
+    if len(v29_targets) != 2:
+        raise SystemExit("V29 settings chrome targets missing: " + str(v29_targets))
+    apply_theme.NEW_FILES["sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/activities/SettingsMotionPolicy.kt"] = "package org.olcbox.app.ui.activities\n\n/** Density-independent release policy. Positive motion is toward the requested endpoint. */\ninternal object SettingsMotionPolicy {\n    fun shouldCommit(progress: Float, travelDp: Float, velocityDp: Float, cancelled: Boolean): Boolean {\n        if (cancelled || velocityDp < -450f) return false\n        return progress >= 0.12f || (travelDp >= 16f && velocityDp >= 450f)\n    }\n}\n"
+    apply_theme.NEW_FILES["sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/activities/SettingsMotionPolicyTest.kt"] = "package org.olcbox.app.ui.activities\n\nimport kotlin.test.Test\nimport kotlin.test.assertFalse\nimport kotlin.test.assertTrue\n\nclass SettingsMotionPolicyTest {\n    @Test fun deliberateShortDragCompletes() {\n        assertTrue(SettingsMotionPolicy.shouldCommit(0.12f, 80f, 0f, false))\n    }\n    @Test fun incidentalDragReturns() {\n        assertFalse(SettingsMotionPolicy.shouldCommit(0.05f, 10f, 100f, false))\n    }\n    @Test fun fastShortSwipeCompletes() {\n        assertTrue(SettingsMotionPolicy.shouldCommit(0.04f, 20f, 600f, false))\n    }\n    @Test fun tinyFastMovementReturns() {\n        assertFalse(SettingsMotionPolicy.shouldCommit(0.01f, 8f, 700f, false))\n    }\n    @Test fun reverseFlingReturns() {\n        assertFalse(SettingsMotionPolicy.shouldCommit(0.4f, 150f, -700f, false))\n    }\n    @Test fun cancellationReturns() {\n        assertFalse(SettingsMotionPolicy.shouldCommit(0.8f, 300f, 1000f, true))\n    }\n}\n"
 
     apply_theme.main()
 
