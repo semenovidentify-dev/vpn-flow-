@@ -538,6 +538,18 @@ def main():
                 onBack = onBack
             )
         }""")
+            # The root used an extra 16dp top inset while routing and split
+            # tunnelling use none. Align their common header origins.
+            after = replace_one(after,
+                """            .padding(top = 16.dp, bottom = 32.dp)
+    ) {
+        if (directSettings) {""",
+                """            .padding(bottom = 32.dp)
+    ) {
+        if (directSettings) {""")
+            after = replace_one(after,
+                "            PkScreenHeader(title = stringResource(Res.string.settings_title), onBack = onBack)\n",
+                "            PkScreenHeader(title = stringResource(Res.string.settings_title), subtitle = selectedMode.settingsSummary(), onBack = onBack)\n")
             after = replace_one(after, "text = pkVersionLine(CurrentAppInfo.value),",
                 'text = "VPN Flow · v" + CurrentAppInfo.value.version.removePrefix("v"),')
             after = replace_one(after,
