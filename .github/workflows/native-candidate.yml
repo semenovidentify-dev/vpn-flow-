@@ -4,6 +4,7 @@ on:
     branches: ['audit/pixel-idle']
     paths:
       - 'ghostlane-ui/native-candidates/vp8-single-datagram.patch'
+      - 'ghostlane-ui/native-candidates/vp8-two-datagram.patch'
       - 'ghostlane-ui/native-candidates/vp8-batch-capacity-experiment.patch'
       - 'ghostlane-ui/native-candidates/vp8-batch-bench.rs'
       - '.github/workflows/native-candidate.yml'
@@ -58,6 +59,16 @@ jobs:
           git -C core apply --check "$patch"
           git -C core apply "$patch"
           test "$(git -C core diff --name-only)" = "olc/olc-vp8channel/src/writer.rs"
+          git -C core diff --check
+      - name: Verify combined Android candidate equals tested sequential patches
+        run: |
+          set -euo pipefail
+          expected="$(sha256sum core/olc/olc-vp8channel/src/writer.rs | cut -d ' ' -f 1)"
+          git -C core checkout -- olc/olc-vp8channel/src/writer.rs
+          patch="$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/vp8-two-datagram.patch"
+          git -C core apply --check "$patch"
+          git -C core apply "$patch"
+          test "$(sha256sum core/olc/olc-vp8channel/src/writer.rs | cut -d ' ' -f 1)" = "$expected"
           git -C core diff --check
       - name: Test experimental VP8 crate
         working-directory: core
