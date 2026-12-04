@@ -1051,8 +1051,9 @@ import org.olcbox.app.ui.features.home.LocalFlowHomeVisible
             after = replace_one(after, "@OptIn(ExperimentalMaterial3Api::class)\n@Composable\nprivate fun AndroidMainScreenContent(",
                 "@Composable\nprivate fun AndroidMainScreenContent(")
             after = replace_one(after, "import androidx.compose.ui.draw.blur\n",
-                """import androidx.compose.ui.draw.blur
-import androidx.compose.animation.core.Animatable
+                """import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -1089,7 +1090,7 @@ import kotlin.math.abs
             val motion = Animatable(settingsFraction.floatValue)
             motion.animateTo(
                 targetValue = target,
-                animationSpec = tween((140 + remaining * 120).toInt(), easing = FastOutSlowInEasing)
+                animationSpec = tween((90 + remaining * 150).toInt(), easing = FastOutSlowInEasing)
             ) { settingsFraction.floatValue = value }
             settingsFraction.floatValue = if (open) 0f else 1f
             if (!open) {
@@ -1100,86 +1101,121 @@ import kotlin.math.abs
         }
     }
 
-    val canPullSettings by rememberUpdatedState(
+    // V26: a single stable pointer target outside both moving screens.
+    val canOpenSettings by rememberUpdatedState(
         !isAppSettingsOpen && !settingsMoving && currentScreen is AppScreen.Home
     )
-    val beginPull by rememberUpdatedState<() -> Unit>({
+    val canCloseSettings by rememberUpdatedState(isAppSettingsOpen && !settingsMoving)
+    val motionInProgress by rememberUpdatedState(settingsMoving)
+    val beginPull by rememberUpdatedState<(Boolean) -> Unit>({ opening ->
         settingsMotionJob?.cancel()
-        appSettingsInitialRoute = AppSettingsInitialRoute.Hub
-        settingsFraction.floatValue = 1f
+        if (opening) appSettingsInitialRoute = AppSettingsInitialRoute.Hub
+        settingsFraction.floatValue = if (opening) 1f else 0f
         settingsMoving = true
         isAppSettingsOpen = true
     })
     val finishPull by rememberUpdatedState<(Boolean) -> Unit>({ open -> settleSettings(open) })
+    // Cache small blur-radius steps rather than allocating an effect on every frame.
+    val blurDensity = androidx.compose.ui.platform.LocalDensity.current
+    val blurSteps = remember(blurDensity) {
+        List<RenderEffect?>(9) { step ->
+            if (step == 0) null else {
+                val radius = with(blurDensity) { step.dp.toPx() }
+                BlurEffect(radius, radius)
+            }
+        }
+    }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (motionInProgress) {
+                // A new touch must not activate either screen during a settle.
+                down.consume()
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    event.changes.forEach { it.consume() }
+                } while (event.changes.any { it.pressed })
+                return@awaitEachGesture
+            }
+            val opening = canOpenSettings
+            if (!opening && !canCloseSettings) return@awaitEachGesture
+            val viewport = size.height.toFloat().coerceAtLeast(1f)
+            val direction = if (opening) -1f else 1f
+            // Header always permits a downward close; elsewhere a scrollable child
+            // may consume the drag first, preserving settings list scrolling.
+            val priority = opening || down.position.y <= 112.dp.toPx()
+            var dragging = false
+            var cancelled = false
+            var dx = 0f
+            var dy = 0f
+            var velocityY = 0f
+            var fraction = if (opening) 1f else 0f
+            val slop = viewConfiguration.touchSlop
+            val tracker = VelocityTracker()
+            tracker.addPosition(down.uptimeMillis, down.position)
+            try {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val change = event.changes.firstOrNull { it.id == down.id }
+                    if (change == null || event.changes.size != 1 || change.isConsumed) {
+                        cancelled = true
+                        break
+                    }
+                    if (!change.pressed) {
+                        if (dragging) {
+                            change.consume()
+                            tracker.addPosition(change.uptimeMillis, change.position)
+                            velocityY = tracker.calculateVelocity().y
+                        }
+                        break
+                    }
+                    val delta = change.position - change.previousPosition
+                    dx += delta.x
+                    dy += delta.y
+                    if (!dragging) {
+                        if (abs(dx) > slop && abs(dx) >= abs(dy)) break
+                        if (dy * direction < -slop) break
+                        if (!priority) {
+                            val main = awaitPointerEvent(PointerEventPass.Main)
+                            if (main.changes.any { it.isConsumed }) break
+                        }
+                        if (dy * direction <= slop || abs(dy) <= abs(dx)) continue
+                        dragging = true
+                        beginPull(opening)
+                        // Only the movement beyond slop is applied on the first frame.
+                        fraction = (fraction + (dy - direction * slop) / viewport).coerceIn(0f, 1f)
+                    } else {
+                        // Incremental clamping allows immediate reversal at either edge.
+                        fraction = (fraction + delta.y / viewport).coerceIn(0f, 1f)
+                    }
+                    change.consume()
+                    tracker.addPosition(change.uptimeMillis, change.position)
+                    settingsFraction.floatValue = fraction
+                }
+            } catch (e: CancellationException) {
+                cancelled = true
+                throw e
+            } finally {
+                if (dragging) {
+                    val progress = if (opening) 1f - fraction else fraction
+                    val commit = !cancelled && (
+                        progress >= 0.25f ||
+                            (dy * direction > 24.dp.toPx() && velocityY * direction > 650.dp.toPx())
+                    )
+                    finishPull(if (commit) opening else !opening)
+                }
+            }
+        }
+    }) {
     if (!isAppSettingsOpen || settingsMoving) {
     Box(
         Modifier.fillMaxSize()
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    val viewport = size.height.toFloat().coerceAtLeast(1f)
-                    if (!canPullSettings || down.position.y < viewport * 0.50f) return@awaitEachGesture
-                    var dragging = false
-                    var cancelled = false
-                    var dx = 0f
-                    var dy = 0f
-                    var velocityY = 0f
-                    val tracker = VelocityTracker()
-                    tracker.addPosition(down.uptimeMillis, down.position)
-                    try {
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Initial)
-                            val change = event.changes.firstOrNull { it.id == down.id }
-                            if (change == null || event.changes.size != 1) {
-                                cancelled = true
-                                break
-                            }
-                            if (!change.pressed) {
-                                if (dragging) {
-                                    change.consume()
-                                    tracker.addPosition(change.uptimeMillis, change.position)
-                                    velocityY = tracker.calculateVelocity().y
-                                }
-                                break
-                            }
-                            if (change.isConsumed) {
-                                cancelled = true
-                                break
-                            }
-                            val delta = change.position - change.previousPosition
-                            dx += delta.x
-                            dy += delta.y
-                            if (!dragging) {
-                                if (abs(dx) > viewConfiguration.touchSlop && abs(dx) >= abs(dy)) break
-                                if (dy > viewConfiguration.touchSlop) break
-                                if (dy < -viewConfiguration.touchSlop && abs(dy) > abs(dx)) {
-                                    dragging = true
-                                    beginPull()
-                                }
-                            }
-                            if (dragging) {
-                                change.consume()
-                                tracker.addPosition(change.uptimeMillis, change.position)
-                                settingsFraction.floatValue = (1f + dy / viewport).coerceIn(0f, 1f)
-                            }
-                        }
-                    } catch (e: CancellationException) {
-                        cancelled = true
-                        throw e
-                    } finally {
-                        if (dragging) {
-                            val commit = !cancelled && (
-                                settingsFraction.floatValue <= 0.75f ||
-                                    (dy < -24.dp.toPx() && velocityY < -650.dp.toPx())
-                            )
-                            finishPull(commit)
-                        }
-                    }
-                }
-            }
-            .then(if (isAppSettingsOpen) Modifier.blur(8.dp).clearAndSetSemantics {} else Modifier)
+            .then(if (isAppSettingsOpen) Modifier.graphicsLayer {
+                val step = ((1f - settingsFraction.floatValue) * 8f + 0.5f).toInt().coerceIn(0, 8)
+                renderEffect = blurSteps[step]
+                clip = true
+            }.clearAndSetSemantics {} else Modifier)
     ) {
     CompositionLocalProvider(LocalFlowHomeVisible provides !isAppSettingsOpen) {""")
             after = replace_one(after, "    )\n    }\n    }\n\n    shareSheetPayload?.let",
