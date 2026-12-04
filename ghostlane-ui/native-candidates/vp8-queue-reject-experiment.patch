@@ -1,0 +1,92 @@
+diff --git a/olc/olc-vp8channel/src/channel.rs b/olc/olc-vp8channel/src/channel.rs
+--- a/olc/olc-vp8channel/src/channel.rs
++++ b/olc/olc-vp8channel/src/channel.rs
+@@ -28,7 +28,7 @@
+ use crate::log::{debug, info};
+ use crate::vp9;
+ use crate::wire::{
+-    binding_token, datagram_frame, epoch_header, format_peer_id, parse_epoch_header, parse_peer_id,
++    binding_token, datagram_frame, datagram_payload_fits, epoch_header, format_peer_id, parse_epoch_header, parse_peer_id,
+     random_epoch, split_datagram_batch_payload, split_datagram_payload, split_kcp_payload,
+     EpochHeader, TooLarge, CONTROL_EPOCH_FLAG, EPOCH_HDR_LEN, MAX_PAYLOAD_SIZE,
+ };
+@@ -424,11 +424,17 @@
+         if self.closed {
+             return Err(DatagramError::Closed);
+         }
+-        let hdr = epoch_header(self.token, self.local_epoch, self.peer_epoch);
+-        let frame = datagram_frame(&hdr, data).map_err(|TooLarge| DatagramError::TooLarge)?;
++        // A full queue cannot accept a frame. Preserve the existing TooLarge
++        // precedence without allocating and copying a discarded payload.
+         if self.datagram.len() >= DATAGRAM_QUEUE {
+-            return Err(DatagramError::QueueFull);
++            return Err(if datagram_payload_fits(data.len()) {
++                DatagramError::QueueFull
++            } else {
++                DatagramError::TooLarge
++            });
+         }
++        let hdr = epoch_header(self.token, self.local_epoch, self.peer_epoch);
++        let frame = datagram_frame(&hdr, data).map_err(|TooLarge| DatagramError::TooLarge)?;
+         self.datagram.push_back(frame);
+         Ok(())
+     }
+@@ -711,3 +717,38 @@
+         }
+     }
+ }
++
++#[cfg(test)]
++mod vpnflow_queue_tests {
++    use super::*;
++    use crate::wire::DATAGRAM_MAGIC;
++
++    #[test]
++    fn full_datagram_queue_keeps_error_precedence_and_existing_frames() {
++        let now = Instant::now();
++        let cfg = Config {
++            channel_id: "queue-test".into(),
++            room_url: "https://example.invalid/room".into(),
++            options: Options::with_defaults(30, 64),
++            constrained: true,
++            carrier: Carrier::Vp8,
++        };
++        let mut ch = Channel::new(&cfg, now);
++        let limit = MAX_PAYLOAD_SIZE - EPOCH_HDR_LEN - DATAGRAM_MAGIC.len();
++        let max = vec![1u8; limit];
++        let oversized = vec![2u8; limit + 1];
++        assert_eq!(ch.send_datagram(&oversized), Err(DatagramError::TooLarge));
++        assert_eq!(ch.send_datagram(&max), Ok(()));
++        assert_eq!(ch.datagram.front().unwrap().len(), MAX_PAYLOAD_SIZE);
++        assert_eq!(&ch.datagram.front().unwrap()[EPOCH_HDR_LEN + DATAGRAM_MAGIC.len()..], max.as_slice());
++        ch.datagram.resize_with(DATAGRAM_QUEUE, Vec::new);
++        let first = ch.datagram.front().unwrap().as_ptr();
++        assert_eq!(ch.send_datagram(b"valid"), Err(DatagramError::QueueFull));
++        assert_eq!(ch.send_datagram(&max), Err(DatagramError::QueueFull));
++        assert_eq!(ch.send_datagram(&oversized), Err(DatagramError::TooLarge));
++        assert_eq!(ch.datagram.len(), DATAGRAM_QUEUE);
++        assert_eq!(ch.datagram.front().unwrap().as_ptr(), first);
++        ch.close(now);
++        assert_eq!(ch.send_datagram(&oversized), Err(DatagramError::Closed));
++    }
++}
+diff --git a/olc/olc-vp8channel/src/wire.rs b/olc/olc-vp8channel/src/wire.rs
+--- a/olc/olc-vp8channel/src/wire.rs
++++ b/olc/olc-vp8channel/src/wire.rs
+@@ -166,10 +166,15 @@
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ pub struct TooLarge;
+ 
++/// Check the same wire size limit without allocating a frame.
++pub(crate) fn datagram_payload_fits(data_len: usize) -> bool {
++    data_len <= MAX_PAYLOAD_SIZE - EPOCH_HDR_LEN - DATAGRAM_MAGIC.len()
++}
++
+ /// `enqueueDatagram`'s frame (`datagram.go:52-71`): `header ‖ OLUD ‖ data`,
+ /// refused when `len + 36 + 4 > 60 KiB`.
+ pub fn datagram_frame(hdr: &EpochHeader, data: &[u8]) -> Result<Vec<u8>, TooLarge> {
+-    if data.len() + EPOCH_HDR_LEN + DATAGRAM_MAGIC.len() > MAX_PAYLOAD_SIZE {
++    if !datagram_payload_fits(data.len()) {
+         return Err(TooLarge);
+     }
+     let mut frame = Vec::with_capacity(EPOCH_HDR_LEN + DATAGRAM_MAGIC.len() + data.len());
