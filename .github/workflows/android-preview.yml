@@ -1,6 +1,10 @@
 name: VPNFlow Android interface preview
 on:
-  # Full APK builds are dispatched after a coherent batch passes preflight.
+  # Build only when a reviewed batch explicitly requests a new APK.
+  push:
+    branches: ['audit/pixel-idle']
+    paths:
+      - 'build/preview-request.txt'
   workflow_dispatch:
 permissions:
   contents: read
