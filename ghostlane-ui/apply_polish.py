@@ -727,18 +727,12 @@ def main():
             }
             if (hasReleaseKeystore) {""")
 
-    # V23 design finish: brand coral stays on large visual elements; text uses
-    # a contrast-safe accent, and the personal theme only loads its own fonts.
+    # V23 design finish: preserve the single brand coral #FF563F everywhere.
+    # Use neutral text for readability; the personal theme loads only its own fonts.
     design_targets = set()
     for entry in apply_theme.FILES:
         rel, before, after = entry
-        if rel == "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/Color.kt":
-            after = replace_one(after, "internal val VpnFlowLightColorScheme = lightColorScheme(\n    primary = Color(0xFFFF563F),",
-                "internal val VpnFlowLightColorScheme = lightColorScheme(\n    primary = Color(0xFFC33B2B),")
-            after = replace_one(after, "    tertiary = Color(0xFFFF563F),", "    tertiary = Color(0xFFC33B2B),")
-        elif rel == "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/PkPalette.kt":
-            after = replace_one(after, "    link = Color(0xFFFF563F),", "    link = Color(0xFFC33B2B),")
-        elif rel == "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/Type.kt":
+        if rel == "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/Type.kt":
             # The personal Android theme uses Plex Sans exclusively.
             after = replace_one(after, "    val grotesk = FontFamily(", "    val grotesk = if (flow) FontFamily.Default else FontFamily(")
             after = replace_one(after, "    val plexMono = FontFamily(", "    val plexMono = if (flow) FontFamily.Default else FontFamily(")
@@ -783,7 +777,7 @@ def main():
             continue
         entry[2] = after
         design_targets.add(rel)
-    if len(design_targets) != 6:
+    if len(design_targets) != 4:
         raise SystemExit("V23 design overlay targets missing: " + str(design_targets))
 
     apply_theme.main()
