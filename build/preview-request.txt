@@ -1,5 +1,7 @@
-reviewed_revision=8d95d06bfb9fb7f19db4967d21d6b45e8c79d328
-batch=11-retry; preserve provider routing regression with supported Android modes
-version_name=11.0.0
-preflight=47323858499
+reviewed_revision=413de6af42c3ef40e4990a4111a382b0c3658cd3
+batch=12; V11 settings, single olcRTC log write, tested native VP8 single datagram fast path
+version_name=12.0.0
+preflight=47325417811
+native_candidate=vp8-single-datagram
+native_tests=47325294288
 profile_lab=true
