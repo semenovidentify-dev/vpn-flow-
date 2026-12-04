@@ -21,20 +21,21 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.13'
+          gradle-version: '9.5.0'
           cache-read-only: false
       - name: Endpoint tests
         run: |
           mkdir -p /tmp/musicflow-tests
-          javac -d /tmp/musicflow-tests musicflow-android/app/src/main/java/media/musicflow/remote/Endpoint.java musicflow-android/app/src/main/java/media/musicflow/remote/ConnectionProbe.java musicflow-android/tests/EndpointTest.java musicflow-android/tests/ConnectionProbeTest.java
+          javac -d /tmp/musicflow-tests musicflow-android/app/src/main/java/media/musicflow/remote/Endpoint.java musicflow-android/app/src/main/java/media/musicflow/remote/ConnectionProbe.java musicflow-android/tests/EndpointTest.java musicflow-android/tests/ConnectionProbeTest.java musicflow-android/app/src/main/java/media/musicflow/remote/VolumeRequest.java musicflow-android/tests/VolumeRequestTest.java
           java -cp /tmp/musicflow-tests media.musicflow.remote.EndpointTest
           java -cp /tmp/musicflow-tests media.musicflow.remote.ConnectionProbeTest
+          java -cp /tmp/musicflow-tests media.musicflow.remote.VolumeRequestTest
       - name: Build and lint
         run: |
           export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0"
-          gradle -p musicflow-android :app:assembleDebug :app:lintDebug --no-daemon --offline || gradle -p musicflow-android :app:assembleDebug :app:lintDebug --no-daemon
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;36.0.0"
+          gradle -p musicflow-android :app:assembleDebug :app:lintDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: MusicFlow-Android-debug
@@ -58,6 +59,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
+          # Retain API 36 compatibility coverage; API 37 controls are also verified locally.
           api-level: 36
           arch: x86_64
           target: google_apis
@@ -70,3 +72,4 @@ jobs:
           path: musicflow-screenshots/*.png
           if-no-files-found: warn
           retention-days: 7
+

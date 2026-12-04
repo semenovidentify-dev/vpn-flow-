@@ -37,6 +37,13 @@ public final class MainActivity extends Activity {
     private boolean connecting=false;
     private boolean stopped=false;
     private boolean timersPaused=false;
+    private android.webkit.WebMessagePort nativePort;
+    private final java.util.Set<Integer> consumedVolumeKeys=new java.util.HashSet<>();
+    private android.os.PowerManager power;
+    private android.os.PowerManager.OnThermalStatusChangedListener thermalListener;
+    private final android.content.BroadcastReceiver powerReceiver=new android.content.BroadcastReceiver(){
+        @Override public void onReceive(android.content.Context context,Intent intent){updatePowerMode();}
+    };
     private String loadingOrigin="", loadingKey="";
     private int loadingAttempt=-1;
     private String confirmedOrigin="", confirmedKey="";
@@ -47,6 +54,11 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
         prefs=getSharedPreferences("connection", MODE_PRIVATE);
+        power=getSystemService(android.os.PowerManager.class);
+        thermalListener=status->runOnUiThread(this::updatePowerMode);
+        power.addThermalStatusListener(thermalListener);
+        android.content.IntentFilter powerFilter=new android.content.IntentFilter(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
+        if(Build.VERSION.SDK_INT>=33)registerReceiver(powerReceiver,powerFilter,RECEIVER_NOT_EXPORTED);else registerReceiver(powerReceiver,powerFilter);
         web=new WebView(this);
         web.setBackgroundColor(Color.rgb(22,19,21));
         getWindow().setStatusBarColor(Color.TRANSPARENT);
@@ -108,6 +120,7 @@ public final class MainActivity extends Activity {
                     confirmedOrigin=loadingOrigin;confirmedKey=loadingKey;
                     prefs.edit().putString("origin",confirmedOrigin).putString("key",confirmedKey).apply();
                     connecting=false;
+                    if(!stopped){startRemoteSession();installNativeBridge();updatePowerMode();}
                     if(stopped)pauseWebTimers();
                     web.setContentDescription(null);
                     if(pairing!=null&&pairing.isShowing())pairing.dismiss();
@@ -123,6 +136,9 @@ public final class MainActivity extends Activity {
         return Build.VERSION.SDK_INT<37||checkSelfPermission(LAN)==PackageManager.PERMISSION_GRANTED;
     }
     private void connect(){
+        RemotePlaybackService service=RemotePlaybackService.current;
+        if(service!=null&&!service.matches(origin,key))stopService(new Intent(this,RemotePlaybackService.class));
+        closeNativeBridge();
         if(!hasLanPermission()){
             pairingBusy(true,"Разреши доступ к локальной сети…");
             requestPermissions(new String[]{LAN},REQUEST_LAN);
@@ -200,6 +216,8 @@ public final class MainActivity extends Activity {
     private void showPairing(boolean required){
         if(isFinishing()||isDestroyed()||(pairing!=null&&pairing.isShowing()))return;
         connectionAttempt++;connecting=false;
+        consumedVolumeKeys.clear();
+        setRemoteControls(false);
         LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(24),dp(28),dp(24),dp(20));
         content.setBackground(glass(0xff34282d,0xff19171e,0x30ffffff,28));
@@ -216,6 +234,7 @@ public final class MainActivity extends Activity {
         android.widget.Button cancel=action(required?"Закрыть":"Отмена",false);add(content,cancel,8);
         android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.setFillViewport(false);scroll.addView(content);
         pairing=new AlertDialog.Builder(this).setView(scroll).create();
+        pairing.setOnDismissListener(d->setRemoteControls(true));
         pairing.setOnCancelListener(d->cancelPairing(required));
         cancel.setOnClickListener(v->{pairing.dismiss();cancelPairing(required);});
         pairingButton.setOnClickListener(v->{
@@ -251,8 +270,10 @@ public final class MainActivity extends Activity {
         if(web!=null)web.setContentDescription(null);
         if(pairing!=null&&pairing.isShowing()){pairingBusy(false,message);return;}
         if(isFinishing()||isDestroyed()||(recovery!=null&&recovery.isShowing()))return;
+        setRemoteControls(false);
         recovery=new AlertDialog.Builder(this).setTitle("Не удалось подключиться").setMessage(message)
             .setPositiveButton("Повторить",(d,w)->connect()).setNeutralButton("Подключение",(d,w)->showPairing(false)).setNegativeButton("Закрыть",null).show();
+        recovery.setOnDismissListener(d->setRemoteControls(pairing==null||!pairing.isShowing()));
     }
     // Android 12 legacy callback only; API 33+ uses the registered OnBackInvokedCallback.
     @android.annotation.SuppressLint("GestureBackNavigation")
@@ -264,10 +285,58 @@ public final class MainActivity extends Activity {
     }
     private void pauseWebTimers(){if(web!=null&&!timersPaused){web.pauseTimers();timersPaused=true;}}
     private void resumeWebTimers(){if(web!=null&&timersPaused){web.resumeTimers();timersPaused=false;}}
-    @Override protected void onStart(){super.onStart();stopped=false;resumeWebTimers();}
-    @Override protected void onStop(){stopped=true;if(!connecting)pauseWebTimers();super.onStop();}
+    @Override protected void onStart(){super.onStart();stopped=false;resumeWebTimers();if(!connecting&&!errorShown&&!confirmedOrigin.isEmpty()){startRemoteSession();installNativeBridge();}if(web!=null)web.evaluateJavascript("if(typeof tick==='function')tick(true)",null);}
+    @Override protected void onStop(){stopped=true;consumedVolumeKeys.clear();RemotePlaybackService service=RemotePlaybackService.current;if(service!=null)service.visible(false);if(!connecting)pauseWebTimers();super.onStop();}
     @Override protected void onPause(){super.onPause();if(web!=null)web.onPause();}
-    @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();}
-    @Override protected void onDestroy(){connectionAttempt++;handler.removeCallbacksAndMessages(null);network.shutdownNow();if(pairing!=null)pairing.dismiss();if(recovery!=null)recovery.dismiss();if(web!=null){resumeWebTimers();web.stopLoading();web.destroy();web=null;}super.onDestroy();}
+    @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();updatePowerMode();}
+    @Override protected void onDestroy(){connectionAttempt++;closeNativeBridge();handler.removeCallbacksAndMessages(null);network.shutdownNow();if(power!=null&&thermalListener!=null)power.removeThermalStatusListener(thermalListener);unregisterReceiver(powerReceiver);if(pairing!=null)pairing.dismiss();if(recovery!=null)recovery.dismiss();if(web!=null){resumeWebTimers();web.stopLoading();web.destroy();web=null;}super.onDestroy();}
+    private void updatePowerMode(){
+        if(web==null||power==null||stopped)return;
+        boolean conserve=power.isPowerSaveMode()||power.getCurrentThermalStatus()>=android.os.PowerManager.THERMAL_STATUS_MODERATE;
+        web.evaluateJavascript("document.documentElement.classList.toggle('native-conserve',"+conserve+")",null);
+    }
+    private void setRemoteControls(boolean enabled){RemotePlaybackService service=RemotePlaybackService.current;if(service!=null)service.controlsEnabled(enabled);}
+    private void startRemoteSession(){
+        if(stopped||connecting||errorShown||!hasLanPermission()||confirmedOrigin.isEmpty()||!Endpoint.validKey(confirmedKey))return;
+        try{
+            RemotePlaybackService service=RemotePlaybackService.current;
+            if(service!=null&&service.matches(confirmedOrigin,confirmedKey)){service.visible(true);return;}
+            startForegroundService(new Intent(this,RemotePlaybackService.class).setAction("connect").putExtra("origin",confirmedOrigin).putExtra("key",confirmedKey));
+        }catch(RuntimeException e){toast("Системный плеер недоступен. Пульт продолжает работать.");}
+    }
+    private void closeNativeBridge(){if(nativePort!=null){nativePort.close();nativePort=null;}}
+    private void installNativeBridge(){
+        if(web==null||stopped||connecting||nativePort!=null||!Endpoint.sameOrigin(confirmedOrigin,web.getUrl()))return;
+        final String expectedOrigin=confirmedOrigin,expectedKey=confirmedKey;
+        final int attempt=connectionAttempt;
+        // A transferred port is scoped to the paired origin; no all-frame JavascriptInterface.
+        web.evaluateJavascript("(function(){if(window.__mfNativePort)window.__mfNativePort.close();window.addEventListener('message',function receive(e){if(e.data!=='musicflow-native-v1'||!e.ports[0])return;window.removeEventListener('message',receive);const p=e.ports[0];window.__mfNativePort=p;if(!window.__mfOriginalApi&&typeof api==='function'){window.__mfOriginalApi=api;window.api=async function(path,body){const d=await window.__mfOriginalApi(path,body);if(/^status(?:\\?|$)/.test(path)&&window.__mfNativePort){try{window.__mfNativePort.postMessage(JSON.stringify(d));}catch(_){}}return d;};}if(typeof tick==='function')tick(true);});})()",ignored->{
+            if(web==null||stopped||attempt!=connectionAttempt||!Endpoint.sameOrigin(expectedOrigin,web.getUrl()))return;
+            android.webkit.WebMessagePort[] ports=web.createWebMessageChannel();nativePort=ports[0];
+            nativePort.setWebMessageCallback(new android.webkit.WebMessagePort.WebMessageCallback(){
+                @Override public void onMessage(android.webkit.WebMessagePort port,android.webkit.WebMessage message){
+                    if(stopped||connecting||attempt!=connectionAttempt||web==null||!Endpoint.sameOrigin(expectedOrigin,web.getUrl()))return;
+                    String data=message.getData();if(data==null||data.length()>262144)return;
+                    RemotePlaybackService service=RemotePlaybackService.current;
+                    if(service!=null)try{service.snapshot(expectedOrigin,expectedKey,new org.json.JSONObject(data));}catch(org.json.JSONException ignored){}
+                }
+            });
+            web.postWebMessage(new android.webkit.WebMessage("musicflow-native-v1",new android.webkit.WebMessagePort[]{ports[1]}),android.net.Uri.parse(expectedOrigin));
+        });
+    }
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event){
+        int code=event.getKeyCode();
+        if(code!=android.view.KeyEvent.KEYCODE_VOLUME_UP&&code!=android.view.KeyEvent.KEYCODE_VOLUME_DOWN)return super.dispatchKeyEvent(event);
+        if(event.getAction()==android.view.KeyEvent.ACTION_UP&&consumedVolumeKeys.remove(code))return true;
+        RemotePlaybackService service=RemotePlaybackService.current;
+        if(event.getAction()==android.view.KeyEvent.ACTION_DOWN&&!stopped&&!connecting&&!errorShown
+            &&(pairing==null||!pairing.isShowing())&&(recovery==null||!recovery.isShowing())
+            &&!(getCurrentFocus() instanceof EditText)&&service!=null&&service.matches(confirmedOrigin,confirmedKey)
+            &&service.adjustVolume(code==android.view.KeyEvent.KEYCODE_VOLUME_UP?android.media.AudioManager.ADJUST_RAISE:android.media.AudioManager.ADJUST_LOWER)){
+            consumedVolumeKeys.add(code);return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
     private void toast(String text){Toast.makeText(this,text,Toast.LENGTH_SHORT).show();}
 }
+
