@@ -28,7 +28,16 @@ test "$GHOSTLANE_CORE_COMMIT" = "b51b37cbe3cb19332cae0e3a7e1c57b81fa19546"
 git -C "$src" diff --quiet
 git -C "$src" apply --check "$VPNFLOW_NATIVE_PATCH"
 git -C "$src" apply "$VPNFLOW_NATIVE_PATCH"
-test "$(git -C "$src" diff --name-only)" = "olc/olc-vp8channel/src/writer.rs"
+case "$(basename "$VPNFLOW_NATIVE_PATCH")" in
+    vp8-queue-optimized.patch)
+        expected_native_files="$(printf '%s\\n' olc/olc-vp8channel/src/channel.rs olc/olc-vp8channel/src/wire.rs olc/olc-vp8channel/src/writer.rs)"
+        ;;
+    vp8-single-datagram.patch|vp8-two-datagram.patch|vp8-pending-order.patch)
+        expected_native_files="olc/olc-vp8channel/src/writer.rs"
+        ;;
+    *) echo "Unsupported native patch identity" >&2; exit 1 ;;
+esac
+test "$(git -C "$src" diff --name-only)" = "$expected_native_files"
 git -C "$src" diff --check
 ''')
 replace('say "PIN $GHOSTLANE_CORE_COMMIT ($profile, Rust $GHOSTLANE_CORE_TOOLCHAIN, NDK $ANDROID_NDK_VERSION, API $api, features: boring)"\n',
