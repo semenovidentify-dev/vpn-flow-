@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 PACKAGE = "org.proofkit.app.vpnflowtheme"
+TARGETS = {"normal": PACKAGE, "lab": "org.proofkit.app.vpnflowprofile"}
 
 def shell(*args):
     return subprocess.run(
@@ -40,9 +41,9 @@ def base_apk_path(output):
              if line.startswith("package:") and line.endswith("/base.apk")]
     return paths[0] if len(paths) == 1 else None
 
-def cpu(output):
+def cpu(output, package=PACKAGE):
     values = re.findall(
-        r"^\s*([\d.]+)%\s+\d+/" + re.escape(PACKAGE)
+        r"^\s*([\d.]+)%\s+\d+/" + re.escape(package)
         + r"(?::[^\s:]+)?:", output, re.MULTILINE
     )
     return round(sum(map(float, values)), 2) if values else None
@@ -52,6 +53,10 @@ def frame_counts(output):
         first_int(r"^\s*Total frames rendered:\s*(\d+)", output),
         first_int(r"^\s*Janky frames:\s*(\d+)", output),
     )
+
+def graphics_pid(output, package):
+    return first_int(r"^\*\* Graphics info for pid (\d+) \[" + re.escape(package) + r"\] \*\*\s*$", output)
+
 
 def self_test():
     assert memory(" TOTAL PSS: 12,345 TOTAL RSS: 23,456") == (12345, 23456)
@@ -69,12 +74,19 @@ def self_test():
     assert cpu("  0% 123/" + PACKAGE + ": 0% user") == 0
     assert cpu("unavailable") is None
     assert frame_counts("Total frames rendered: 120\nJanky frames: 4 (3%)") == (120, 4)
+    lab = TARGETS["lab"]
+    assert cpu("  3% 123/" + lab + ": 3% user", lab) == 3
+    assert cpu("  3% 123/" + PACKAGE + ": 3% user", lab) is None
+    assert graphics_pid("** Graphics info for pid 123 [" + lab + "] **\n", lab) == 123
+    assert graphics_pid("** Graphics info for pid 123 [" + PACKAGE + "] **\n", lab) is None
+    assert graphics_pid("No process found", lab) is None
     print("Parser self-test passed")
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--label", choices=["idle", "connected-idle", "connected-load", "ui", "screen-off"])
+    parser.add_argument("--target", choices=TARGETS, default="normal", help="Normal VPN Flow or isolated profiling Lab")
     parser.add_argument("--samples", type=int, default=6)
     parser.add_argument("--interval", type=int, default=30)
     parser.add_argument("--revision", help="Git commit of the installed APK")
@@ -92,7 +104,8 @@ def main():
     page_size = shell("getconf", "PAGE_SIZE").strip()
     if model != "Pixel 10" or sdk != "37" or abi != "arm64-v8a":
         sys.exit(f"Expected Pixel 10 / API 37 / ARM64, found {model} / {sdk} / {abi}")
-    package_info = shell("dumpsys", "package", PACKAGE)
+    package = TARGETS[args.target]
+    package_info = shell("dumpsys", "package", package)
     version = first_int(r"\bversionCode=(\d+)", package_info)
     if version is None:
         sys.exit("VPN Flow package not found")
@@ -103,35 +116,37 @@ def main():
         parser.error("--expected-apk-sha256 must be 64 hexadecimal characters")
     installed_digest = None
     if expected:
-        base = base_apk_path(shell("pm", "path", PACKAGE))
+        base = base_apk_path(shell("pm", "path", package))
         if not base:
             sys.exit("Unable to identify a unique installed base APK")
         installed_digest = apk_digest(shell("sha256sum", shlex.quote(base)))
         if installed_digest != expected.lower():
             sys.exit("Installed APK hash does not match the requested candidate")
     fields = ["label", "sample", "elapsed_s", "model", "sdk", "abi",
-              "build_id", "security_patch", "page_size", "version_code", "revision",
+              "build_id", "security_patch", "page_size", "package", "version_code", "revision",
               "verified_base_apk_sha256", "pss_kib", "rss_kib", "native_heap_pss_kib",
-              "cpu_percent_recent", "thermal_status", "frames_total", "janky_frames"]
+              "cpu_percent_recent", "thermal_status", "graphics_pid", "frames_total", "janky_frames"]
     start = time.monotonic()
     # Do not reset counters, change system settings, capture traffic or collect logs.
-    # gfxinfo counters are cumulative; compare deltas only within the same process.
+    # gfxinfo counters are cumulative; compare deltas only for matching nonempty graphics_pid and nondecreasing counters.
     with args.out.open("x", newline="") as out:
         writer = csv.DictWriter(out, fieldnames=fields)
         writer.writeheader()
         for i in range(args.samples):
             if i:
                 time.sleep(max(0, start + i * args.interval - time.monotonic()))
-            mem = shell("dumpsys", "meminfo", PACKAGE)
+            mem = shell("dumpsys", "meminfo", package)
             pss, rss = memory(mem)
             native_pss = native_heap_pss(mem)
-            recent_cpu = cpu(shell("dumpsys", "cpuinfo"))
+            recent_cpu = cpu(shell("dumpsys", "cpuinfo"), package)
             thermal = first_int(r"^\s*Thermal Status:\s*(\d+)", shell("dumpsys", "thermalservice"))
-            frames, jank = frame_counts(shell("dumpsys", "gfxinfo", PACKAGE))
+            gfx = shell("dumpsys", "gfxinfo", package)
+            pid = graphics_pid(gfx, package)
+            frames, jank = frame_counts(gfx)
             writer.writerow(dict(zip(fields, [
                 args.label, i + 1, round(time.monotonic() - start, 1),
-                model, sdk, abi, build_id, patch_level, page_size, version, args.revision,
-                installed_digest, pss, rss, native_pss, recent_cpu, thermal, frames, jank
+                model, sdk, abi, build_id, patch_level, page_size, package, version, args.revision,
+                installed_digest, pss, rss, native_pss, recent_cpu, thermal, pid, frames, jank
             ])))
             out.flush()
     print(f"Saved {args.out}; empty values mean unavailable, not zero.")
