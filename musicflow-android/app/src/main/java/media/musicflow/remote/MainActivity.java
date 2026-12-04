@@ -79,6 +79,7 @@ public final class MainActivity extends Activity {
             @Override public WebResourceResponse shouldInterceptRequest(WebView view,WebResourceRequest r){
                 String u=r.getUrl().toString();
                 if(Endpoint.sameOrigin(origin,u)||u.startsWith("blob:"))return null;
+                if(Endpoint.isPublicCover(u,r.getMethod(),r.isForMainFrame(),r.getRequestHeaders()))return null;
                 return new WebResourceResponse("text/plain","UTF-8",403,"Blocked",java.util.Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
             }
             @Override public void onPageFinished(WebView view,String url){
