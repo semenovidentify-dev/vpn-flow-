@@ -1,8 +1,11 @@
-reviewed_revision=c270107168cc262afe2cad98b2abddc153e75caa
-batch=22; V21 phone validated; stable stacked routing mode layout and concise copy, remove duplicate empty rule rows, lifecycle-owned screen models and shared application VPN manager; preserve verified ARM64 core
-version_name=22.0.0
-preflight=47360151164
+reviewed_revision=bd286e7225313042e9caa105027757e8d219ea39
+batch=23 RC unsigned release validation only; V21 remains phone-validated fallback; no delivery or publication; validate release R8, Kotlin, ARM64 and 16KB before permanent signing
+version_name=23.0.0
+preflight=47367740955
 native_candidate=vp8-two-datagram
 native_tests=47349562803
 profile_lab=false
 profile_capture=false
+release_signing=false
+publish_release=false
+release_check=true
