@@ -8,6 +8,8 @@ final class NativePlayerScript {
  if(window.__mfVisualV2||typeof updateTimeline!=='function'||typeof command!=='function')return;
  window.__mfVisualV2=true;
  const baseTimeline=updateTimeline,baseCommand=command;
+ const resuming=()=>Number.isFinite(window.__mfResumeAt)&&Date.now()-window.__mfResumeAt<2500;
+ if(typeof setText==='function'){const originalText=setText;setText=function(id,value){if(resuming()&&typeof artObject!=='undefined'&&artObject&&((id==='title'&&value==='Яндекс Музыка')||(id==='artist'&&value==='Выбери любимый трек')))return;return originalText(id,value);};}
  let hold=null;
  const validTrack=t=>t&&(t.id||(t.title&&t.artist))?trackIdentity(t):'';
  const resetAction=a=>['seek','previous','next','select_track'].includes(a);
@@ -23,6 +25,7 @@ final class NativePlayerScript {
  };
  updateTimeline=function(s){
   const key=validTrack(s.track),same=online&&!!key&&key===timeline.track,now=Date.now();
+  if(resuming()&&!key&&timeline.track&&Number.isFinite(timeline.position))return;
   if(!online||resetAction(pendingAction)||(key&&hold&&key!==hold.key))hold=null;
   if(!hold&&same&&timeline.playing&&s.playing===false){const p=positionNow();if(p>0.2)hold={key,p,until:now+10000,confirmed:false};}
   if(hold&&online&&!resetAction(pendingAction)&&(key===hold.key||(!key&&!s.track?.title))){
@@ -43,14 +46,15 @@ final class NativePlayerScript {
  if(typeof artwork!=='function'||typeof ambientArtwork!=='function')return;
  const baseArtwork=artwork,baseAmbient=ambientArtwork;
  // Keep the last decoded artwork visible while the next cover is prepared. Reuse an
- // already running neighbor request for at most 180ms; never increase concurrency.
+ // already running neighbor request for at most 80ms; never increase concurrency.
  let wanted='',sequence=0;
  artwork=function(src){
   src=typeof src==='string'?src:'';
+  if(!src&&resuming()&&artObject&&displayedArtKey)return;
   if(src===wanted&&(src===artKey||prefetchJobs.has(src))){maybeFinishCover();return;}
   wanted=src;const rev=++sequence;
   const run=()=>{if(rev!==sequence)return;const old=artObject,job=baseArtwork(src);if(src&&old&&artObject===old&&displayedArtKey){$('cover').hidden=false;Promise.resolve(job).then(()=>{if(wanted===src&&artKey===src&&displayedArtKey!==src&&!coverHandoff)$('cover').hidden=true;});}return job;};
-  if(src&&src!==artKey&&prefetchJobs.has(src))return Promise.race([prefetchJobs.get(src),new Promise(resolve=>setTimeout(resolve,180))]).then(run,run);
+  if(src&&src!==artKey&&prefetchJobs.has(src))return Promise.race([prefetchJobs.get(src),new Promise(resolve=>setTimeout(resolve,80))]).then(run,run);
   return run();
  };
  // Rasterize once, then swap only after the new low-resolution bitmap is decoded.
@@ -62,7 +66,10 @@ final class NativePlayerScript {
    const canvas=document.createElement('canvas');canvas.width=canvas.height=64;
    const ctx=canvas.getContext('2d');if(!ctx||!('filter' in ctx)){if(!ambientObject)baseAmbient(img,fallback);return;}
    ctx.filter='blur(3px) saturate(1.62)';ctx.drawImage(img,-10,-10,84,84);
-   canvas.toBlob(async blob=>{
+   const data=canvas.toDataURL('image/png');
+   const bytes=Uint8Array.from(atob(data.slice(data.indexOf(',')+1)),x=>x.charCodeAt(0));
+   const blob=new Blob([bytes],{type:'image/png'});
+   (async()=>{
     if(rev!==ambientRevision||cover!==artObject||!cover)return;
     if(!blob){if(!ambientObject)baseAmbient(img,fallback);return;}
     const url=URL.createObjectURL(blob),probe=new Image();probe.src=url;
@@ -71,7 +78,7 @@ final class NativePlayerScript {
     const el=$('ambient-cover'),old=ambientObject;
     ambientObject=url;el.classList.add('preblurred');el.src=url;el.hidden=false;
     if(old)URL.revokeObjectURL(old);
-   },'image/png');
+   })();
   }catch{if(!ambientObject)baseAmbient(img,fallback);}
  };
 })();

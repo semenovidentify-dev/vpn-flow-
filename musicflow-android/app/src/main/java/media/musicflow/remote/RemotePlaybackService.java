@@ -42,7 +42,9 @@ public final class RemotePlaybackService extends Service {
     private RemoteState state;
     private String origin="",key="",error="",metadataKey="",notificationKey="";
     private boolean busy,foregroundUi,destroyed,notificationStarted,controlsEnabled=true;
-    private int generation,failures;
+    private int generation,failures,settleChecks;
+    private long publishedPosition=PlaybackState.PLAYBACK_POSITION_UNKNOWN;
+    private final MediaPositionGuard positionGuard=new MediaPositionGuard();
     private long lastStateAt,pausedAt,lastUiAt;
     private final Runnable refreshTask=()->refresh(false);
     private final Runnable drainTask=this::drain;
@@ -86,6 +88,7 @@ public final class RemotePlaybackService extends Service {
                     generation++;if(client!=null)client.close();client=new RemoteClient(o,k);origin=o;key=k;
                     actions.clear();volumeRequest.clear();state=null;busy=false;failures=0;
                     metadataKey="";notificationKey="";lastUiAt=0;pausedAt=0;
+                    settleChecks=0;positionGuard.reset();publishedPosition=PlaybackState.PLAYBACK_POSITION_UNKNOWN;
                     artworkKey="";artworkFailed="";albumArt=null;artworkRevision++;
                 }
             }catch(RuntimeException e){stopSelf();return START_NOT_STICKY;}
@@ -100,7 +103,7 @@ public final class RemotePlaybackService extends Service {
     boolean canControl(){return !destroyed&&controlsEnabled&&error.isEmpty()&&state!=null&&state.online&&state.playbackKnown&&SystemClock.elapsedRealtime()-lastStateAt<90000;}
     void controlsEnabled(boolean enabled){controlsEnabled=enabled;publish();}
     boolean canAdjustVolume(){return canControl()&&state.volume>=0;}
-    void visible(boolean visible){foregroundUi=visible;if(visible){refresh(true);}else scheduleRefresh();}
+    void visible(boolean visible){foregroundUi=visible;if(visible&&(state==null||SystemClock.elapsedRealtime()-lastStateAt>=4000)){refresh(true);}else scheduleRefresh();}
     void snapshot(String o,String k,JSONObject reply){
         if(!matches(o,k)||busy)return;
         lastUiAt=SystemClock.elapsedRealtime();accept(reply);scheduleRefresh();
@@ -147,7 +150,9 @@ public final class RemotePlaybackService extends Service {
                 JSONObject after=connection.command(name,value);
                 main.post(()->{
                     if(destroyed||epoch!=generation)return;
-                    busy=false;accept(after);
+                    busy=false;
+                    if("next".equals(command.name)||"previous".equals(command.name)||"seek".equals(command.name))settleChecks=2;
+                    accept(after,"seek".equals(command.name));
                     if("stop".equals(command.name)){stopSelf();return;}
                     drain();scheduleRefresh();
                 });
@@ -158,8 +163,9 @@ public final class RemotePlaybackService extends Service {
         main.removeCallbacks(refreshTask);
         if(destroyed||client==null||busy)return;
         long now=SystemClock.elapsedRealtime();
-        if(!force&&foregroundUi&&now-lastUiAt<4000){scheduleRefresh();return;}
+        if(!force&&settleChecks==0&&foregroundUi&&now-lastUiAt<4000){scheduleRefresh();return;}
         if(!foregroundUi&&state!=null&&!state.playing&&pausedAt>0&&now-pausedAt>300000){stopSelf();return;}
+        if(settleChecks>0)settleChecks--;
         final int epoch=generation;final RemoteClient connection=client;busy=true;
         worker.execute(()->{try{
             JSONObject reply=connection.status();
@@ -173,13 +179,21 @@ public final class RemotePlaybackService extends Service {
         android.os.PowerManager power=getSystemService(android.os.PowerManager.class);
         boolean conserve=power.isPowerSaveMode()||power.getCurrentThermalStatus()>=android.os.PowerManager.THERMAL_STATUS_MODERATE;
         long delay=failures>0?Math.min(60000,15000L<<Math.min(failures-1,2)):state!=null&&state.playing?(conserve?30000:15000):60000;
+        if(failures==0&&settleChecks>0)delay=settleChecks==2?350:900;
         main.postDelayed(refreshTask,delay);
     }
-    private void accept(JSONObject reply){
+    private void accept(JSONObject reply){accept(reply,false);}
+    private void accept(JSONObject reply,boolean explicitSeek){
         RemoteState next=new RemoteState(reply);
         long now=SystemClock.elapsedRealtime();
         if(next.online&&next.playing)pausedAt=0;else if(pausedAt==0)pausedAt=now;
         state=next;lastStateAt=now;failures=next.online?0:failures+1;error=next.online?"":"Chrome не подключён";
+        if(!next.online||!next.playbackKnown){positionGuard.reset();publishedPosition=PlaybackState.PLAYBACK_POSITION_UNKNOWN;settleChecks=0;}
+        else{
+            String identity=!next.id.isEmpty()?next.id:next.title.isEmpty()?"":next.title+"|"+next.artist;
+            publishedPosition=positionGuard.accept(identity,next.durationMs,next.positionMs,next.playing,explicitSeek,now);
+            if(positionGuard.startedHold())settleChecks=Math.max(settleChecks,2);
+        }
         if(next.volume>=0&&!volumeRequest.pending()&&volume.getCurrentVolume()!=next.volume)volume.setCurrentVolume(next.volume);
         String cover=next.online&&next.playbackKnown&&Endpoint.validArtworkKey(next.cover)?next.cover:"";
         if(!cover.equals(artworkKey)){
@@ -220,7 +234,7 @@ public final class RemotePlaybackService extends Service {
         if(connected&&state.seek)actions|=PlaybackState.ACTION_SEEK_TO;
         PlaybackState.Builder p=new PlaybackState.Builder().setActions(connected?actions:0)
             .setState(!connected?PlaybackState.STATE_ERROR:state.playing?PlaybackState.STATE_PLAYING:PlaybackState.STATE_PAUSED,
-                state==null?PlaybackState.PLAYBACK_POSITION_UNKNOWN:state.positionMs,connected&&state.playing?1f:0f,lastStateAt);
+                connected?publishedPosition:PlaybackState.PLAYBACK_POSITION_UNKNOWN,connected&&state.playing?1f:0f,lastStateAt);
         if(!connected)p.setErrorMessage(error.isEmpty()?"Chrome не подключён":error);
         session.setPlaybackState(p.build());session.setActive(connected&&controlsEnabled);
         String notice=new org.json.JSONArray().put(metadataKey).put(error).put(connected&&state.playing).toString();

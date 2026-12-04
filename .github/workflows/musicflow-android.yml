@@ -26,10 +26,11 @@ jobs:
       - name: Endpoint tests
         run: |
           mkdir -p /tmp/musicflow-tests
-          javac -d /tmp/musicflow-tests musicflow-android/app/src/main/java/media/musicflow/remote/Endpoint.java musicflow-android/app/src/main/java/media/musicflow/remote/ConnectionProbe.java musicflow-android/tests/EndpointTest.java musicflow-android/tests/ConnectionProbeTest.java musicflow-android/app/src/main/java/media/musicflow/remote/VolumeRequest.java musicflow-android/tests/VolumeRequestTest.java
+          javac -d /tmp/musicflow-tests musicflow-android/app/src/main/java/media/musicflow/remote/Endpoint.java musicflow-android/app/src/main/java/media/musicflow/remote/ConnectionProbe.java musicflow-android/tests/EndpointTest.java musicflow-android/tests/ConnectionProbeTest.java musicflow-android/app/src/main/java/media/musicflow/remote/VolumeRequest.java musicflow-android/tests/VolumeRequestTest.java musicflow-android/app/src/main/java/media/musicflow/remote/MediaPositionGuard.java musicflow-android/tests/MediaPositionGuardTest.java
           java -cp /tmp/musicflow-tests media.musicflow.remote.EndpointTest
           java -cp /tmp/musicflow-tests media.musicflow.remote.ConnectionProbeTest
           java -cp /tmp/musicflow-tests media.musicflow.remote.VolumeRequestTest
+          java -cp /tmp/musicflow-tests media.musicflow.remote.MediaPositionGuardTest
       - name: Build and lint
         run: |
           export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
