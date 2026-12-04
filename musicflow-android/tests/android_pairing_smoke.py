@@ -10,7 +10,8 @@ SCRIPT="""const token=location.hash.slice(1)||sessionStorage.getItem('mf-key')||
 if(token){sessionStorage.setItem('mf-key',token);history.replaceState(null,'',location.pathname)}
 async function api(path){const r=await fetch('/api/'+path,{headers:{Authorization:'Bearer '+token}});if(!r.ok)throw Error('HTTP '+r.status);return r.json()}
 api('status').then(()=>document.getElementById('ready').textContent='MusicFlow test connected').catch(()=>document.getElementById('ready').textContent='Connection failed');
-setInterval(()=>api('heartbeat').catch(()=>{}),500);"""
+setInterval(()=>api('heartbeat').catch(()=>{}),500);
+const layoutCheck=setInterval(()=>{const h=document.documentElement,b=document.querySelector('#player-screen .buttons');if(h.style.getPropertyValue('--shell-top')&&h.style.getPropertyValue('--shell-width')&&b&&b.style.getPropertyValue('margin').includes('auto')&&getComputedStyle(document.querySelector('.volume')).display==='none'){document.getElementById('layout-ready').textContent='Native layout verified';clearInterval(layoutCheck);}},100);"""
 class Server(http.server.BaseHTTPRequestHandler):
     def log_message(self,*a): pass
     def do_GET(self):
@@ -27,7 +28,7 @@ class Server(http.server.BaseHTTPRequestHandler):
             self.wfile.write(json.dumps({"online":False,"state":{}}).encode()); return
         if path=="/":
             self.send_response(200);self.send_header("Content-Type","text/html; charset=utf-8");self.end_headers()
-            self.wfile.write(b'<html><head><meta name="viewport" content="width=device-width"></head><body><h1 id="ready">Connecting</h1><div class="volume"><input type="range" id="volume" aria-label="Volume fixture"></div><script src="/remote.js"></script></body></html>');return
+            self.wfile.write(b'<html><head><meta name="viewport" content="width=device-width"></head><body><h1 id="ready">Connecting</h1><section id="player-screen"><div class="buttons"><button>Test controls</button></div><div class="volume"><input type="range" id="volume" aria-label="Volume fixture"></div></section><p id="layout-ready"></p><script src="/remote.js"></script></body></html>');return
         if path=="/remote.js":
             self.send_response(200);self.send_header("Content-Type","application/javascript");self.end_headers();self.wfile.write(SCRIPT.encode());return
         self.send_error(404)
@@ -101,6 +102,7 @@ try:
         tap(permission_button(False))
         wait_node(lambda n:"Доступ к локальной сети" in n.get("text",""))
         assert len(requests)==before, "Denied permission must prevent network access"
+        assert not any(n.get("text")=="Настройки доступа" for n in dump().iter("node")), "No extra settings button"
         screenshot("00-permission-denied")
         print("Android 17: permission request and denial verified",flush=True)
         launch(True,grant=False)
@@ -117,7 +119,11 @@ try:
     launch(True)
     wait_node(lambda n:n.get("text")=="Подключение")
     assert not any(n.get("text") in ("Отмена","Закрыть") for n in dump().iter("node")), "Pairing must not cancel to an empty player"
+    assert not any("Скопируй ссылку" in n.get("text","") or n.get("text")=="Настройки доступа" for n in dump().iter("node")), "Minimal pairing form"
     screenshot("01-pairing")
+    tap(wait_node(lambda n:n.get("class")=="android.widget.EditText"))
+    time.sleep(.5)
+    screenshot("01b-pairing-focused")
     enter("http://10.0.2.2:8765/#"+WRONG)
     tap(wait_node(lambda n:n.get("text","").lower()=="подключить"))
     wait_node(lambda n:"401" in n.get("text",""))
@@ -133,6 +139,7 @@ try:
     print("Valid link: native HTTP and WebView both authorized")
     wait_saved()
     assert not any(n.get("content-desc")=="Volume fixture" or n.get("class")=="android.widget.SeekBar" for n in dump().iter("node")), "Android WebView volume control must be hidden"
+    wait_node(lambda n:"Native layout verified" in n.get("text",""))
     screenshot("03-connected-fixture")
     before=len(requests)
     launch()

@@ -1,0 +1,11 @@
+<resources>
+    <style name="Theme.MusicFlow" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">@color/musicflow_orange</item>
+        <item name="android:windowBackground">#161315</item>
+        <item name="android:windowSplashScreenBackground">#161315</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

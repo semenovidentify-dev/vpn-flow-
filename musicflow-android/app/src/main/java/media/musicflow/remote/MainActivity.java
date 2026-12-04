@@ -31,7 +31,7 @@ public final class MainActivity extends Activity {
     private boolean errorShown=false;
     private android.widget.FrameLayout root;
     private android.widget.ScrollView pairingPanel;
-    private android.widget.Button permissionButton;
+    private int insetTop,insetBottom,insetLeft,insetRight,imeBottom;
     private TextView pairingStatus;
     private android.widget.Button pairingButton;
     private EditText pairingAddress;
@@ -60,21 +60,36 @@ public final class MainActivity extends Activity {
         power.addThermalStatusListener(thermalListener);
         android.content.IntentFilter powerFilter=new android.content.IntentFilter(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
         if(Build.VERSION.SDK_INT>=33)registerReceiver(powerReceiver,powerFilter,RECEIVER_NOT_EXPORTED);else registerReceiver(powerReceiver,powerFilter);
-        web=new WebView(this);
-        web.setBackgroundColor(Color.rgb(22,19,21));
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
+        getWindow().setStatusBarContrastEnforced(false);
+        getWindow().setNavigationBarContrastEnforced(false);
         getWindow().getDecorView().setSystemUiVisibility(0);
         getWindow().setDecorFitsSystemWindows(false);
         root=new android.widget.FrameLayout(this);
         root.setBackgroundColor(Color.rgb(22,19,21));
         root.setOnApplyWindowInsetsListener((v,insets)->{
             android.graphics.Insets i=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
-            v.setPadding(i.left,i.top,i.right,Math.max(i.bottom,insets.getInsets(WindowInsets.Type.ime()).bottom));return insets;
+            int ime=insets.getInsets(WindowInsets.Type.ime()).bottom;
+            boolean changed=insetLeft!=i.left||insetTop!=i.top||insetRight!=i.right||insetBottom!=i.bottom||imeBottom!=ime;
+            insetLeft=i.left;insetTop=i.top;insetRight=i.right;insetBottom=i.bottom;imeBottom=ime;
+            applyPairingInsets();
+            if(changed)applyWebLayout(web);
+            return insets;
         });
-        root.addView(web,new android.widget.FrameLayout.LayoutParams(-1,-1));
         setContentView(root);
         getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,this::back);
+        try{origin=Endpoint.normalize(prefs.getString("origin",""));key=prefs.getString("key","");}catch(Exception e){origin="";}
+        if(origin.isEmpty()||!Endpoint.validKey(key))showPairing(true);else {confirmedOrigin=origin;confirmedKey=key;connect();}
+    }
+    // Do not initialize Chromium on the first, unpaired launch. The native screen can draw immediately.
+    private void initWeb(){
+        if(web!=null)return;
+        web=new WebView(this);
+        web.setBackgroundColor(Color.rgb(22,19,21));
+        if(pairingPanel!=null)web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        root.addView(web,0,new android.widget.FrameLayout.LayoutParams(-1,-1));
         WebSettings s=web.getSettings();
         s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setAllowFileAccess(false);
         s.setAllowContentAccess(false); s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
@@ -101,7 +116,7 @@ public final class MainActivity extends Activity {
             }
             @Override public void onPageFinished(WebView view,String url){
                 if(!Endpoint.sameOrigin(origin,url))return;
-                view.evaluateJavascript("(function(){const v=document.getElementById('volume');if(v){v.oninput=null;v.onchange=null;v.tabIndex=-1;const box=v.closest('.volume');if(box){box.style.setProperty('display','none','important');box.setAttribute('aria-hidden','true');}}})()",null);
+                applyWebLayout(view);
                 if(errorShown||!connecting||loadingAttempt!=connectionAttempt)return;
                 view.evaluateJavascript("(function(){const s=document.getElementById('edit-connection');if(s)s.onclick=function(){location.href='musicflow://settings';};const a=document.getElementById('lyrics-link');if(a)a.removeAttribute('target');if(typeof api==='function'){window.__mfProbe='pending';api('status').then(()=>window.__mfProbe='ok').catch(()=>window.__mfProbe='failed');}else window.__mfProbe='missing';})()",null);
                 verifyWebView(loadingAttempt,0);
@@ -113,9 +128,18 @@ public final class MainActivity extends Activity {
                 if(r.isForMainFrame()&&!errorShown&&Endpoint.sameOrigin(origin,r.getUrl().toString())){errorShown=true;runOnUiThread(()->showRecovery("Не удалось открыть плеер. Проверь Wi-Fi и VPN."));}
             }
         });
-        if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,this::back);
-        try{origin=Endpoint.normalize(prefs.getString("origin",""));key=prefs.getString("key","");}catch(Exception e){origin="";}
-        if(origin.isEmpty()||!Endpoint.validKey(key))showPairing(true);else {confirmedOrigin=origin;confirmedKey=key;connect();}
+    }
+    private int logicalPx(int value){return Math.round(value/getResources().getDisplayMetrics().density);}
+    private void applyPairingInsets(){
+        if(pairingPanel!=null)pairingPanel.setPadding(insetLeft,insetTop,insetRight,Math.max(insetBottom,imeBottom));
+    }
+    // Full-bleed WebView for the ambient artwork. Only controls receive safe-area padding.
+    private void applyWebLayout(WebView view){
+        if(view==null||!Endpoint.sameOrigin(origin,view.getUrl()))return;
+        int top=logicalPx(insetTop),bottom=logicalPx(insetBottom);
+        int gutter=Math.max(22,logicalPx(Math.max(insetLeft,insetRight))+8);
+        int contentBottom=Math.max(20,logicalPx(Math.max(insetBottom,imeBottom))+12);
+        view.evaluateJavascript("(function(){const h=document.documentElement;h.style.setProperty('--shell-top','"+Math.max(16,top+16)+"px');h.style.setProperty('--bottom-space','"+contentBottom+"px');h.style.setProperty('--shell-gutter','"+gutter+"px');h.style.setProperty('--shell-width','min(460px,max(200px,calc(100dvh - "+(342+top+bottom)+"px)))');const v=document.getElementById('volume');if(v){v.oninput=null;v.onchange=null;v.tabIndex=-1;const box=v.closest('.volume');if(box){box.style.setProperty('display','none','important');box.setAttribute('aria-hidden','true');}}const b=document.querySelector('#player-screen .buttons');if(b)b.style.setProperty('margin','clamp(12px,2.4dvh,24px) 0 auto','important');})()",null);
     }
     private void verifyWebView(int attempt,int round){
         handler.postDelayed(()->{
@@ -132,11 +156,11 @@ public final class MainActivity extends Activity {
                     web.setContentDescription(null);
                     return;
                 }
-                if(round<8&&"\"pending\"".equals(value)){verifyWebView(attempt,round+1);return;}
+                if(round<18&&"\"pending\"".equals(value)){verifyWebView(attempt,round+1);return;}
                 errorShown=true;
                 showRecovery("Mac принял код, но веб-пульт не запустился. Проверь версию MusicFlow и Android System WebView.");
             });
-        },500);
+        },round==0?0:250);
     }
     private boolean hasLanPermission(){
         return Build.VERSION.SDK_INT<37||checkSelfPermission(LAN)==PackageManager.PERMISSION_GRANTED;
@@ -158,13 +182,15 @@ public final class MainActivity extends Activity {
         final int attempt=++connectionAttempt;
         errorShown=false;connecting=true;
         pairingBusy(true,"Проверяем подключение к Mac…");
-        web.setContentDescription("Подключение к Mac");
+        if(web!=null)web.setContentDescription("Подключение к Mac");
         network.execute(()->{
             ConnectionProbe.Result result=ConnectionProbe.check(target,secret);
             runOnUiThread(()->{
                 if(isFinishing()||isDestroyed()||attempt!=connectionAttempt)return;
                 if(!result.ok){showRecovery(!hasLanPermission()?"Нет разрешения на доступ к локальной сети. Проверь «Устройства поблизости».":result.message);return;}
                 pairingBusy(true,"Открываем плеер…");
+                try{initWeb();}catch(RuntimeException e){showRecovery("Не удалось запустить Android System WebView.");return;}
+                web.setContentDescription("Подключение к Mac");
                 loadingOrigin=target;loadingKey=secret;loadingAttempt=attempt;
                 handler.postDelayed(()->{
                     if(!isFinishing()&&!isDestroyed()&&connecting&&attempt==connectionAttempt){
@@ -180,7 +206,6 @@ public final class MainActivity extends Activity {
         if(r==REQUEST_LAN){
             if(grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED){connect();return;}
             showRecovery("Доступ к локальной сети не предоставлен. Разреши его в настройках MusicFlow.");
-            if(permissionButton!=null)permissionButton.setVisibility(View.VISIBLE);
         }
     }
     private android.graphics.drawable.GradientDrawable glass(int top,int bottom,int stroke,int radius){
@@ -197,9 +222,12 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(top);parent.addView(child,p);
     }
     private EditText field(String hint,int kind){
-        EditText e=new EditText(this);e.setSingleLine(true);e.setTextSize(15);
-        e.setInputType(kind);e.setTextColor(0xfff8f6f7);e.setHint(hint);e.setHintTextColor(0xffaaa2a8);
-        e.setTypeface(android.graphics.Typeface.DEFAULT);e.setPadding(dp(16),dp(14),dp(16),dp(14));
+        EditText e=new EditText(this);e.setTextSize(15);
+        e.setInputType(kind);e.setSingleLine(true);e.setTextColor(0xfff8f6f7);e.setHint(hint);e.setHintTextColor(0xffaaa2a8);
+        e.setTypeface(android.graphics.Typeface.DEFAULT);e.setGravity(android.view.Gravity.CENTER_VERTICAL|android.view.Gravity.START);
+        e.setIncludeFontPadding(false);e.setPadding(dp(16),0,dp(16),0);
+        android.graphics.drawable.GradientDrawable caret=new android.graphics.drawable.GradientDrawable();
+        caret.setColor(0xffff563f);caret.setSize(dp(2),dp(22));e.setTextCursorDrawable(caret);e.setHighlightColor(0x55ff563f);
         e.setBackground(glass(0x38ffffff,0x12ffffff,0x24ffffff,15));
         e.setMinHeight(dp(52));e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         e.setSaveEnabled(false);return e;
@@ -217,13 +245,13 @@ public final class MainActivity extends Activity {
         pairingButton.setEnabled(!busy);pairingButton.setAlpha(busy?.65f:1f);
         pairingAddress.setEnabled(!busy);
         pairingStatus.setText(message);pairingStatus.setTextColor(busy?0xffc9c0c5:0xffff9b88);
-        if(permissionButton!=null)permissionButton.setVisibility(!busy&&!hasLanPermission()?View.VISIBLE:View.GONE);
+        pairingStatus.setVisibility(message.isEmpty()?View.GONE:View.VISIBLE);
     }
     private void showPairing(boolean required){
         if(isFinishing()||isDestroyed()||pairingPanel!=null)return;
         connectionAttempt++;connecting=false;consumedVolumeKeys.clear();setRemoteControls(false);closeNativeBridge();
         openPairingPanel();pauseWebTimers();
-        pairingBusy(false,required?"":"Вставь новую ссылку или повтори текущее подключение.");
+        pairingBusy(false,"");
     }
     private void openPairingPanel(){
         if(pairingPanel!=null)return;
@@ -232,18 +260,14 @@ public final class MainActivity extends Activity {
         content.setBackground(glass(0xff34282d,0xff19171e,0,0));
         TextView brand=label("MusicFlow",13,0xffff8874,true);add(content,brand,0);
         add(content,label("Подключение",26,0xfff7f4f5,true),12);
-        TextView caption=label("Скопируй ссылку на пульт из MusicFlow на Mac и вставь сюда. Подключение сохранится автоматически.",15,0xffc1b8bf,false);
-        caption.setLineSpacing(dp(3),1f);add(content,caption,10);
-        add(content,label("Ссылка на пульт",13,0xffc1b8bf,false),20);
-        pairingAddress=field("http://…",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        pairingAddress.setContentDescription("Ссылка на пульт");add(content,pairingAddress,8);
-        pairingStatus=label("",13,0xffff9b88,false);pairingStatus.setMinHeight(dp(22));add(content,pairingStatus,12);
+         pairingAddress=field("http://…",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        pairingAddress.setContentDescription("Ссылка на пульт");add(content,pairingAddress,24);
+        pairingStatus=label("",13,0xffff9b88,false);pairingStatus.setMinHeight(dp(22));add(content,pairingStatus,12);pairingStatus.setVisibility(View.GONE);
         pairingButton=action("Подключить",true);add(content,pairingButton,8);
-        permissionButton=action("Настройки доступа",false);add(content,permissionButton,8);permissionButton.setVisibility(View.GONE);
-        permissionButton.setOnClickListener(v->startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName()))));
         pairingPanel=new android.widget.ScrollView(this);pairingPanel.setFillViewport(true);pairingPanel.setBackgroundColor(0xff19171e);pairingPanel.setClickable(true);pairingPanel.addView(content);
         root.addView(pairingPanel,new android.widget.FrameLayout.LayoutParams(-1,-1));
-        web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        applyPairingInsets();root.requestApplyInsets();
+        if(web!=null)web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         pairingButton.setOnClickListener(v->{
             if(connecting)return;
             try{
@@ -261,14 +285,15 @@ public final class MainActivity extends Activity {
     }
     private void closePairingPanel(){
         if(pairingPanel==null)return;
-        root.removeView(pairingPanel);pairingPanel=null;pairingAddress=null;pairingStatus=null;pairingButton=null;permissionButton=null;
-        web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        root.removeView(pairingPanel);pairingPanel=null;pairingAddress=null;pairingStatus=null;pairingButton=null;
+        if(web!=null)web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
         setRemoteControls(true);
     }
     private void showRecovery(String message){
         if(isFinishing()||isDestroyed())return;
-        connectionAttempt++;connecting=false;errorShown=true;closeNativeBridge();web.stopLoading();pauseWebTimers();
-        web.setContentDescription(null);setRemoteControls(false);
+        connectionAttempt++;connecting=false;errorShown=true;closeNativeBridge();
+        if(web!=null){web.stopLoading();web.setContentDescription(null);}
+        pauseWebTimers();setRemoteControls(false);
         stopService(new Intent(this,RemotePlaybackService.class));
         openPairingPanel();pairingBusy(false,message);pairingButton.setText("Подключить");
     }
@@ -276,15 +301,16 @@ public final class MainActivity extends Activity {
     @android.annotation.SuppressLint("GestureBackNavigation")
     @Override public void onBackPressed(){if(Build.VERSION.SDK_INT<33)back();}
     private void back(){
-        if(isFinishing()||isDestroyed()||web==null)return;
+        if(isFinishing()||isDestroyed())return;
         if(pairingPanel!=null){
             if(connecting)return;
-            if(!errorShown&&!confirmedOrigin.isEmpty()&&Endpoint.sameOrigin(confirmedOrigin,web.getUrl())){
+            if(web!=null&&!errorShown&&!confirmedOrigin.isEmpty()&&Endpoint.sameOrigin(confirmedOrigin,web.getUrl())){
                 closePairingPanel();resumeWebTimers();startRemoteSession();installNativeBridge();
                 web.evaluateJavascript("if(typeof tick==='function')tick(true)",null);
             }else finish();
             return;
         }
+        if(web==null){finish();return;}
         web.evaluateJavascript("(function(){const l=document.getElementById('lyrics-panel'),q=document.getElementById('library-screen'),c=document.getElementById('connection');if(l&&!l.hidden){document.getElementById('lyrics-close').click();return true}if(c&&c.open){c.open=false;return true}if(q&&!q.hidden){document.getElementById('tab-player').click();return true}return false})()",result->{if(!isFinishing()&&!isDestroyed()&&!"true".equals(result))finish();});
     }
     private void pauseWebTimers(){if(web!=null&&!timersPaused){web.pauseTimers();timersPaused=true;}}
