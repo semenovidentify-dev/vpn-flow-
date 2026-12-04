@@ -1,6 +1,5 @@
 package media.musicflow.remote;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -30,7 +29,9 @@ public final class MainActivity extends Activity {
     private volatile String origin="";
     private String key="";
     private boolean errorShown=false;
-    private AlertDialog pairing, recovery;
+    private android.widget.FrameLayout root;
+    private android.widget.ScrollView pairingPanel;
+    private android.widget.Button permissionButton;
     private TextView pairingStatus;
     private android.widget.Button pairingButton;
     private EditText pairingAddress;
@@ -65,11 +66,15 @@ public final class MainActivity extends Activity {
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
         getWindow().getDecorView().setSystemUiVisibility(0);
         getWindow().setDecorFitsSystemWindows(false);
-        web.setOnApplyWindowInsetsListener((v,insets)->{
+        root=new android.widget.FrameLayout(this);
+        root.setBackgroundColor(Color.rgb(22,19,21));
+        root.setOnApplyWindowInsetsListener((v,insets)->{
             android.graphics.Insets i=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());
-            v.setPadding(i.left,i.top,i.right,i.bottom);return insets;
+            v.setPadding(i.left,i.top,i.right,Math.max(i.bottom,insets.getInsets(WindowInsets.Type.ime()).bottom));return insets;
         });
-        setContentView(web);
+        root.addView(web,new android.widget.FrameLayout.LayoutParams(-1,-1));
+        setContentView(root);
+        getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         WebSettings s=web.getSettings();
         s.setJavaScriptEnabled(true); s.setDomStorageEnabled(true); s.setAllowFileAccess(false);
         s.setAllowContentAccess(false); s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
@@ -96,15 +101,16 @@ public final class MainActivity extends Activity {
             }
             @Override public void onPageFinished(WebView view,String url){
                 if(!Endpoint.sameOrigin(origin,url))return;
+                view.evaluateJavascript("(function(){const v=document.getElementById('volume');if(v){v.oninput=null;v.onchange=null;v.tabIndex=-1;const box=v.closest('.volume');if(box){box.style.setProperty('display','none','important');box.setAttribute('aria-hidden','true');}}})()",null);
                 if(errorShown||!connecting||loadingAttempt!=connectionAttempt)return;
                 view.evaluateJavascript("(function(){const s=document.getElementById('edit-connection');if(s)s.onclick=function(){location.href='musicflow://settings';};const a=document.getElementById('lyrics-link');if(a)a.removeAttribute('target');if(typeof api==='function'){window.__mfProbe='pending';api('status').then(()=>window.__mfProbe='ok').catch(()=>window.__mfProbe='failed');}else window.__mfProbe='missing';})()",null);
                 verifyWebView(loadingAttempt,0);
             }
             @Override public void onReceivedHttpError(WebView v,WebResourceRequest r,WebResourceResponse e){
-                if(r.isForMainFrame()&&!errorShown){errorShown=true;runOnUiThread(()->showRecovery("WebView: HTTP "+e.getStatusCode()));}
+                if(r.isForMainFrame()&&!errorShown&&Endpoint.sameOrigin(origin,r.getUrl().toString())){errorShown=true;runOnUiThread(()->showRecovery("Mac ответил HTTP "+e.getStatusCode()+". Попробуй снова."));}
             }
             @Override public void onReceivedError(WebView v,WebResourceRequest r,WebResourceError e){
-                if(r.isForMainFrame()&&!errorShown){errorShown=true;runOnUiThread(()->showRecovery("WebView: ошибка "+e.getErrorCode()+". Проверь Wi-Fi и VPN."));}
+                if(r.isForMainFrame()&&!errorShown&&Endpoint.sameOrigin(origin,r.getUrl().toString())){errorShown=true;runOnUiThread(()->showRecovery("Не удалось открыть плеер. Проверь Wi-Fi и VPN."));}
             }
         });
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,this::back);
@@ -120,10 +126,10 @@ public final class MainActivity extends Activity {
                     confirmedOrigin=loadingOrigin;confirmedKey=loadingKey;
                     prefs.edit().putString("origin",confirmedOrigin).putString("key",confirmedKey).apply();
                     connecting=false;
+                    closePairingPanel();
                     if(!stopped){startRemoteSession();installNativeBridge();updatePowerMode();}
                     if(stopped)pauseWebTimers();
                     web.setContentDescription(null);
-                    if(pairing!=null&&pairing.isShowing())pairing.dismiss();
                     return;
                 }
                 if(round<8&&"\"pending\"".equals(value)){verifyWebView(attempt,round+1);return;}
@@ -136,6 +142,10 @@ public final class MainActivity extends Activity {
         return Build.VERSION.SDK_INT<37||checkSelfPermission(LAN)==PackageManager.PERMISSION_GRANTED;
     }
     private void connect(){
+        if(isFinishing()||isDestroyed())return;
+        openPairingPanel();setRemoteControls(false);
+        if(!stopped)resumeWebTimers();
+        connecting=true;
         RemotePlaybackService service=RemotePlaybackService.current;
         if(service!=null&&!service.matches(origin,key))stopService(new Intent(this,RemotePlaybackService.class));
         closeNativeBridge();
@@ -169,13 +179,8 @@ public final class MainActivity extends Activity {
         super.onRequestPermissionsResult(r,p,grants);
         if(r==REQUEST_LAN){
             if(grants.length>0&&grants[0]==PackageManager.PERMISSION_GRANTED){connect();return;}
-            connecting=false;
-            pairingBusy(false,"Нет доступа к локальной сети. Разреши «Устройства поблизости» в настройках MusicFlow.");
-            if(isFinishing()||isDestroyed())return;
-            new AlertDialog.Builder(this).setTitle("Доступ к локальной сети")
-                .setMessage("MusicFlow нужен доступ к Mac в домашней сети. Разреши доступ в настройках приложения и повтори подключение.")
-                .setPositiveButton("Настройки",(d,w)->startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName()))))
-                .setNegativeButton("Отмена",null).show();
+            showRecovery("Доступ к локальной сети не предоставлен. Разреши его в настройках MusicFlow.");
+            if(permissionButton!=null)permissionButton.setVisibility(View.VISIBLE);
         }
     }
     private android.graphics.drawable.GradientDrawable glass(int top,int bottom,int stroke,int radius){
@@ -208,88 +213,87 @@ public final class MainActivity extends Activity {
         return b;
     }
     private void pairingBusy(boolean busy,String message){
-        if(pairing==null||!pairing.isShowing())return;
+        if(pairingPanel==null)return;
         pairingButton.setEnabled(!busy);pairingButton.setAlpha(busy?.65f:1f);
         pairingAddress.setEnabled(!busy);
         pairingStatus.setText(message);pairingStatus.setTextColor(busy?0xffc9c0c5:0xffff9b88);
+        if(permissionButton!=null)permissionButton.setVisibility(!busy&&!hasLanPermission()?View.VISIBLE:View.GONE);
     }
     private void showPairing(boolean required){
-        if(isFinishing()||isDestroyed()||(pairing!=null&&pairing.isShowing()))return;
-        connectionAttempt++;connecting=false;
-        consumedVolumeKeys.clear();
-        setRemoteControls(false);
+        if(isFinishing()||isDestroyed()||pairingPanel!=null)return;
+        connectionAttempt++;connecting=false;consumedVolumeKeys.clear();setRemoteControls(false);closeNativeBridge();
+        openPairingPanel();pauseWebTimers();
+        pairingBusy(false,required?"":"Вставь новую ссылку или повтори текущее подключение.");
+    }
+    private void openPairingPanel(){
+        if(pairingPanel!=null)return;
         LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(24),dp(28),dp(24),dp(20));
-        content.setBackground(glass(0xff34282d,0xff19171e,0x30ffffff,28));
+        content.setPadding(dp(24),dp(40),dp(24),dp(24));
+        content.setBackground(glass(0xff34282d,0xff19171e,0,0));
         TextView brand=label("MusicFlow",13,0xffff8874,true);add(content,brand,0);
         add(content,label("Подключение",26,0xfff7f4f5,true),12);
         TextView caption=label("Скопируй ссылку на пульт из MusicFlow на Mac и вставь сюда. Подключение сохранится автоматически.",15,0xffc1b8bf,false);
         caption.setLineSpacing(dp(3),1f);add(content,caption,10);
         add(content,label("Ссылка на пульт",13,0xffc1b8bf,false),20);
         pairingAddress=field("http://…",InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        pairingAddress.setContentDescription("Ссылка на пульт");
-        add(content,pairingAddress,8);
+        pairingAddress.setContentDescription("Ссылка на пульт");add(content,pairingAddress,8);
         pairingStatus=label("",13,0xffff9b88,false);pairingStatus.setMinHeight(dp(22));add(content,pairingStatus,12);
         pairingButton=action("Подключить",true);add(content,pairingButton,8);
-        android.widget.Button cancel=action(required?"Закрыть":"Отмена",false);add(content,cancel,8);
-        android.widget.ScrollView scroll=new android.widget.ScrollView(this);scroll.setFillViewport(false);scroll.addView(content);
-        pairing=new AlertDialog.Builder(this).setView(scroll).create();
-        pairing.setOnDismissListener(d->setRemoteControls(true));
-        pairing.setOnCancelListener(d->cancelPairing(required));
-        cancel.setOnClickListener(v->{pairing.dismiss();cancelPairing(required);});
+        permissionButton=action("Настройки доступа",false);add(content,permissionButton,8);permissionButton.setVisibility(View.GONE);
+        permissionButton.setOnClickListener(v->startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+getPackageName()))));
+        pairingPanel=new android.widget.ScrollView(this);pairingPanel.setFillViewport(true);pairingPanel.setBackgroundColor(0xff19171e);pairingPanel.setClickable(true);pairingPanel.addView(content);
+        root.addView(pairingPanel,new android.widget.FrameLayout.LayoutParams(-1,-1));
+        web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         pairingButton.setOnClickListener(v->{
             if(connecting)return;
             try{
-                Endpoint.Pairing input=Endpoint.parseLink(pairingAddress.getText().toString());
-                origin=input.origin;key=input.key;
+                String input=pairingAddress.getText().toString().trim();
+                if(!input.isEmpty()||origin.isEmpty()||!Endpoint.validKey(key)){
+                    Endpoint.Pairing parsed=Endpoint.parseLink(input);
+                    origin=parsed.origin;key=parsed.key;
+                }
                 ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(pairingAddress.getWindowToken(),0);
                 connect();
             }catch(IllegalArgumentException e){pairingBusy(false,e.getMessage());}
             catch(Exception e){pairingBusy(false,"Проверь ссылку на пульт");}
         });
-        pairing.show();
-        android.view.Window w=pairing.getWindow();
-        if(w!=null){w.setBackgroundDrawableResource(android.R.color.transparent);w.setLayout(Math.min(dp(420),getResources().getDisplayMetrics().widthPixels-dp(32)),-2);w.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN|android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);}
         content.setFocusableInTouchMode(true);content.requestFocus();
     }
-    private void cancelPairing(boolean required){
-        boolean changed=!origin.equals(confirmedOrigin)||!key.equals(confirmedKey)||connecting;
-        connectionAttempt++;connecting=false;
-        if(required){web.stopLoading();finish();return;}
-        if(!confirmedOrigin.isEmpty()&&Endpoint.validKey(confirmedKey)){
-            origin=confirmedOrigin;key=confirmedKey;
-            if(changed){web.stopLoading();connect();}
-        }else finish();
-    }
-    private void showRecovery(){
-        showRecovery("Проверь Wi-Fi, VPN и запущенный MusicFlow на Mac.");
+    private void closePairingPanel(){
+        if(pairingPanel==null)return;
+        root.removeView(pairingPanel);pairingPanel=null;pairingAddress=null;pairingStatus=null;pairingButton=null;permissionButton=null;
+        web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        setRemoteControls(true);
     }
     private void showRecovery(String message){
-        connecting=false;
-        if(stopped)pauseWebTimers();
-        if(web!=null)web.setContentDescription(null);
-        if(pairing!=null&&pairing.isShowing()){pairingBusy(false,message);return;}
-        if(isFinishing()||isDestroyed()||(recovery!=null&&recovery.isShowing()))return;
-        setRemoteControls(false);
-        recovery=new AlertDialog.Builder(this).setTitle("Не удалось подключиться").setMessage(message)
-            .setPositiveButton("Повторить",(d,w)->connect()).setNeutralButton("Подключение",(d,w)->showPairing(false)).setNegativeButton("Закрыть",null).show();
-        recovery.setOnDismissListener(d->setRemoteControls(pairing==null||!pairing.isShowing()));
+        if(isFinishing()||isDestroyed())return;
+        connectionAttempt++;connecting=false;errorShown=true;closeNativeBridge();web.stopLoading();pauseWebTimers();
+        web.setContentDescription(null);setRemoteControls(false);
+        stopService(new Intent(this,RemotePlaybackService.class));
+        openPairingPanel();pairingBusy(false,message);pairingButton.setText("Подключить");
     }
     // Android 12 legacy callback only; API 33+ uses the registered OnBackInvokedCallback.
     @android.annotation.SuppressLint("GestureBackNavigation")
     @Override public void onBackPressed(){if(Build.VERSION.SDK_INT<33)back();}
     private void back(){
         if(isFinishing()||isDestroyed()||web==null)return;
-        if(connecting){connectionAttempt++;connecting=false;web.stopLoading();showPairing(false);return;}
-        web.evaluateJavascript("(function(){const l=document.getElementById('lyrics-panel'),q=document.getElementById('library-screen'),c=document.getElementById('connection');if(l&&!l.hidden){document.getElementById('lyrics-close').click();return true}if(c&&c.open){c.open=false;return true}if(q&&!q.hidden){document.getElementById('tab-player').click();return true}return false})()",result->{if(!isFinishing()&&!isDestroyed()&&!"true".equals(result))new AlertDialog.Builder(this).setItems(new String[]{"Подключение","Закрыть приложение"},(d,w)->{if(w==0)showPairing(false);else finish();}).show();});
+        if(pairingPanel!=null){
+            if(connecting)return;
+            if(!errorShown&&!confirmedOrigin.isEmpty()&&Endpoint.sameOrigin(confirmedOrigin,web.getUrl())){
+                closePairingPanel();resumeWebTimers();startRemoteSession();installNativeBridge();
+                web.evaluateJavascript("if(typeof tick==='function')tick(true)",null);
+            }else finish();
+            return;
+        }
+        web.evaluateJavascript("(function(){const l=document.getElementById('lyrics-panel'),q=document.getElementById('library-screen'),c=document.getElementById('connection');if(l&&!l.hidden){document.getElementById('lyrics-close').click();return true}if(c&&c.open){c.open=false;return true}if(q&&!q.hidden){document.getElementById('tab-player').click();return true}return false})()",result->{if(!isFinishing()&&!isDestroyed()&&!"true".equals(result))finish();});
     }
     private void pauseWebTimers(){if(web!=null&&!timersPaused){web.pauseTimers();timersPaused=true;}}
     private void resumeWebTimers(){if(web!=null&&timersPaused){web.resumeTimers();timersPaused=false;}}
-    @Override protected void onStart(){super.onStart();stopped=false;resumeWebTimers();if(!connecting&&!errorShown&&!confirmedOrigin.isEmpty()){startRemoteSession();installNativeBridge();}if(web!=null)web.evaluateJavascript("if(typeof tick==='function')tick(true)",null);}
+    @Override protected void onStart(){super.onStart();stopped=false;if(pairingPanel==null||connecting)resumeWebTimers();if(pairingPanel==null&&!connecting&&!errorShown&&!confirmedOrigin.isEmpty()){startRemoteSession();installNativeBridge();}if(web!=null&&pairingPanel==null)web.evaluateJavascript("if(typeof tick==='function')tick(true)",null);}
     @Override protected void onStop(){stopped=true;consumedVolumeKeys.clear();RemotePlaybackService service=RemotePlaybackService.current;if(service!=null)service.visible(false);if(!connecting)pauseWebTimers();super.onStop();}
     @Override protected void onPause(){super.onPause();if(web!=null)web.onPause();}
     @Override protected void onResume(){super.onResume();if(web!=null)web.onResume();updatePowerMode();}
-    @Override protected void onDestroy(){connectionAttempt++;closeNativeBridge();handler.removeCallbacksAndMessages(null);network.shutdownNow();if(power!=null&&thermalListener!=null)power.removeThermalStatusListener(thermalListener);unregisterReceiver(powerReceiver);if(pairing!=null)pairing.dismiss();if(recovery!=null)recovery.dismiss();if(web!=null){resumeWebTimers();web.stopLoading();web.destroy();web=null;}super.onDestroy();}
+    @Override protected void onDestroy(){connectionAttempt++;closeNativeBridge();handler.removeCallbacksAndMessages(null);network.shutdownNow();if(power!=null&&thermalListener!=null)power.removeThermalStatusListener(thermalListener);unregisterReceiver(powerReceiver);if(web!=null){resumeWebTimers();web.stopLoading();web.destroy();web=null;}super.onDestroy();}
     private void updatePowerMode(){
         if(web==null||power==null||stopped)return;
         boolean conserve=power.isPowerSaveMode()||power.getCurrentThermalStatus()>=android.os.PowerManager.THERMAL_STATUS_MODERATE;
@@ -297,7 +301,7 @@ public final class MainActivity extends Activity {
     }
     private void setRemoteControls(boolean enabled){RemotePlaybackService service=RemotePlaybackService.current;if(service!=null)service.controlsEnabled(enabled);}
     private void startRemoteSession(){
-        if(stopped||connecting||errorShown||!hasLanPermission()||confirmedOrigin.isEmpty()||!Endpoint.validKey(confirmedKey))return;
+        if(stopped||connecting||errorShown||pairingPanel!=null||!hasLanPermission()||confirmedOrigin.isEmpty()||!Endpoint.validKey(confirmedKey))return;
         try{
             RemotePlaybackService service=RemotePlaybackService.current;
             if(service!=null&&service.matches(confirmedOrigin,confirmedKey)){service.visible(true);return;}
@@ -330,9 +334,9 @@ public final class MainActivity extends Activity {
         if(event.getAction()==android.view.KeyEvent.ACTION_UP&&consumedVolumeKeys.remove(code))return true;
         RemotePlaybackService service=RemotePlaybackService.current;
         if(event.getAction()==android.view.KeyEvent.ACTION_DOWN&&!stopped&&!connecting&&!errorShown
-            &&(pairing==null||!pairing.isShowing())&&(recovery==null||!recovery.isShowing())
+            &&pairingPanel==null
             &&!(getCurrentFocus() instanceof EditText)&&service!=null&&service.matches(confirmedOrigin,confirmedKey)
-            &&service.adjustVolume(code==android.view.KeyEvent.KEYCODE_VOLUME_UP?android.media.AudioManager.ADJUST_RAISE:android.media.AudioManager.ADJUST_LOWER)){
+            &&service.adjustVolumeWithUi(code==android.view.KeyEvent.KEYCODE_VOLUME_UP?android.media.AudioManager.ADJUST_RAISE:android.media.AudioManager.ADJUST_LOWER)){
             consumedVolumeKeys.add(code);return true;
         }
         return super.dispatchKeyEvent(event);

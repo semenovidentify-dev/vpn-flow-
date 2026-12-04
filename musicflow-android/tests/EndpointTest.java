@@ -26,6 +26,11 @@ public class EndpointTest {
            Endpoint.isPublicCover(cover,"GET",false,java.util.Map.of("Accept","image/png","Sec-Fetch-Dest","script"))||
            Endpoint.isPublicCover(cover,"GET",false,java.util.Map.of("Accept","image/png","Authorization","Bearer secret"))||
            Endpoint.isPublicCover(cover,"GET",false,java.util.Map.of("Accept","image/png","Cookie","secret=x")))throw new AssertionError("cover request isolation");
+        String third=cover.replace("avatars.yandex.net","music-avatars.music.yandex.net");
+        if(!Endpoint.isPublicCover(third,"GET",false,image))throw new AssertionError("Music CDN");
+        if(!Endpoint.artworkUrl(third).endsWith("/400x400")||!Endpoint.artworkUrl(third).contains("music-avatars.music.yandex.net"))throw new AssertionError("native artwork size");
+        if(!Endpoint.validArtworkKey("browser:0000001234"))throw new AssertionError("browser cover");
+        for(String invalid:new String[]{"",third+"?key=secret",third.replace("https:","http:"),third.replace("music-avatars.music.yandex.net","evil.test"),third+"#secret","browser:1234"})if(Endpoint.validArtworkKey(invalid)||!Endpoint.artworkUrl(invalid).isEmpty())throw new AssertionError("unsafe artwork URL");
         System.out.println("Endpoint tests passed");
     }
 }

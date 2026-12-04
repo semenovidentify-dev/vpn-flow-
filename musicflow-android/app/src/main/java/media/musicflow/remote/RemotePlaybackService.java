@@ -31,6 +31,12 @@ public final class RemotePlaybackService extends Service {
     private final ArrayDeque<Action> actions=new ArrayDeque<>();
     private final VolumeRequest volumeRequest=new VolumeRequest();
     private MediaSession session;
+    private final ArtworkLoader artwork=new ArtworkLoader();
+    private android.graphics.Bitmap albumArt;
+    private String artworkKey="",artworkFailed="";
+    private long artworkRetryAt;
+    private boolean artworkBusy;
+    private int artworkRevision;
     private VolumeProvider volume;
     private RemoteClient client;
     private RemoteState state;
@@ -80,6 +86,7 @@ public final class RemotePlaybackService extends Service {
                     generation++;if(client!=null)client.close();client=new RemoteClient(o,k);origin=o;key=k;
                     actions.clear();volumeRequest.clear();state=null;busy=false;failures=0;
                     metadataKey="";notificationKey="";lastUiAt=0;pausedAt=0;
+                    artworkKey="";artworkFailed="";albumArt=null;artworkRevision++;
                 }
             }catch(RuntimeException e){stopSelf();return START_NOT_STICKY;}
             foregroundUi=true;error="";
@@ -97,6 +104,12 @@ public final class RemotePlaybackService extends Service {
     void snapshot(String o,String k,JSONObject reply){
         if(!matches(o,k)||busy)return;
         lastUiAt=SystemClock.elapsedRealtime();accept(reply);scheduleRefresh();
+    }
+    boolean adjustVolumeWithUi(int direction){
+        if(!canAdjustVolume()||!session.isActive()||(direction!=AudioManager.ADJUST_RAISE&&direction!=AudioManager.ADJUST_LOWER))return false;
+        // The existing VolumeProvider receives the command; Android owns the volume UI.
+        try{session.getController().adjustVolume(direction,AudioManager.FLAG_SHOW_UI);return true;}
+        catch(RuntimeException e){return adjustVolume(direction);}
     }
     boolean adjustVolume(int direction){
         if(!canAdjustVolume()||(direction!=AudioManager.ADJUST_RAISE&&direction!=AudioManager.ADJUST_LOWER))return false;
@@ -168,15 +181,37 @@ public final class RemotePlaybackService extends Service {
         if(next.online&&next.playing)pausedAt=0;else if(pausedAt==0)pausedAt=now;
         state=next;lastStateAt=now;failures=next.online?0:failures+1;error=next.online?"":"Chrome не подключён";
         if(next.volume>=0&&!volumeRequest.pending()&&volume.getCurrentVolume()!=next.volume)volume.setCurrentVolume(next.volume);
-        String identity=new org.json.JSONArray().put(next.title).put(next.artist).put(next.durationMs).toString();
-        if(!identity.equals(metadataKey)){
-            metadataKey=identity;
-            MediaMetadata.Builder metadata=new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,next.title.isEmpty()?"MusicFlow":next.title)
-                .putString(MediaMetadata.METADATA_KEY_ARTIST,next.artist).putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE,"На Mac");
-            if(next.durationMs>0)metadata.putLong(MediaMetadata.METADATA_KEY_DURATION,next.durationMs);
-            session.setMetadata(metadata.build());
+        String cover=next.online&&next.playbackKnown&&Endpoint.validArtworkKey(next.cover)?next.cover:"";
+        if(!cover.equals(artworkKey)){
+            artworkKey=cover;albumArt=artwork.cached(origin,cover);artworkFailed="";artworkRevision++;
         }
+        updateMetadata();
+        requestArtwork();
         publish();
+    }
+    private void updateMetadata(){
+        if(state==null)return;
+        String identity=new org.json.JSONArray().put(state.id).put(state.title).put(state.artist).put(state.durationMs).put(artworkKey).put(artworkRevision).toString();
+        if(identity.equals(metadataKey))return;
+        metadataKey=identity;
+        MediaMetadata.Builder metadata=new MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE,state.title.isEmpty()?"MusicFlow":state.title)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST,state.artist).putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE,"На Mac");
+        if(state.durationMs>0)metadata.putLong(MediaMetadata.METADATA_KEY_DURATION,state.durationMs);
+        if(albumArt!=null)metadata.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART,albumArt);
+        session.setMetadata(metadata.build());
+    }
+    private void requestArtwork(){
+        if(destroyed||artworkBusy||artworkKey.isEmpty()||albumArt!=null||!error.isEmpty())return;
+        if(artworkKey.equals(artworkFailed)&&SystemClock.elapsedRealtime()<artworkRetryAt)return;
+        final String wanted=artworkKey;final int epoch=generation;artworkBusy=true;
+        artwork.load(origin,key,wanted,bitmap->main.post(()->{
+            artworkBusy=false;if(destroyed)return;
+            if(epoch==generation&&wanted.equals(artworkKey)){
+                if(bitmap!=null){albumArt=bitmap;artworkRevision++;updateMetadata();publish();}
+                else{artworkFailed=wanted;artworkRetryAt=SystemClock.elapsedRealtime()+15000;}
+            }
+            requestArtwork();
+        }));
     }
     private void failure(Exception e){failures++;error=e.getMessage()==null?"Нет связи с Mac":e.getMessage();publish();}
     private void publish(){
@@ -196,7 +231,7 @@ public final class RemotePlaybackService extends Service {
     private PendingIntent intent(String action){return PendingIntent.getService(this,action.hashCode(),new Intent(this,RemotePlaybackService.class).setAction(action),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);}
     private Notification notification(){
         boolean playing=state!=null&&state.playing;
-        return new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_notification_music)
+        Notification.Builder builder=new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.ic_notification_music)
             .setContentTitle(state==null||state.title.isEmpty()?"MusicFlow":state.title)
             .setContentText(!error.isEmpty()?error:state==null?"Подключение к Mac…":state.artist+" · На Mac")
             .setContentIntent(session.getController().getSessionActivity()).setDeleteIntent(intent("dismiss"))
@@ -204,12 +239,14 @@ public final class RemotePlaybackService extends Service {
             .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_previous,"Предыдущий",intent("previous")).build())
             .addAction(new Notification.Action.Builder(playing?android.R.drawable.ic_media_pause:android.R.drawable.ic_media_play,playing?"Пауза":"Воспроизвести",intent(playing?"pause":"play")).build())
             .addAction(new Notification.Action.Builder(android.R.drawable.ic_media_next,"Следующий",intent("next")).build())
-            .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0,1,2)).build();
+            .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(0,1,2));
+        if(albumArt!=null)builder.setLargeIcon(albumArt);
+        return builder.build();
     }
     @Override public IBinder onBind(Intent intent){return null;}
     @Override public void onDestroy(){
         destroyed=true;generation++;main.removeCallbacksAndMessages(null);actions.clear();volumeRequest.clear();
-        if(client!=null)client.close();worker.shutdownNow();session.setActive(false);session.release();
+        if(client!=null)client.close();worker.shutdownNow();artwork.close();session.setActive(false);session.release();
         stopForeground(STOP_FOREGROUND_REMOVE);if(current==this)current=null;super.onDestroy();
     }
 }

@@ -27,7 +27,7 @@ class Server(http.server.BaseHTTPRequestHandler):
             self.wfile.write(json.dumps({"online":False,"state":{}}).encode()); return
         if path=="/":
             self.send_response(200);self.send_header("Content-Type","text/html; charset=utf-8");self.end_headers()
-            self.wfile.write(b'<html><head><meta name="viewport" content="width=device-width"></head><body><h1 id="ready">Connecting</h1><script src="/remote.js"></script></body></html>');return
+            self.wfile.write(b'<html><head><meta name="viewport" content="width=device-width"></head><body><h1 id="ready">Connecting</h1><div class="volume"><input type="range" id="volume" aria-label="Volume fixture"></div><script src="/remote.js"></script></body></html>');return
         if path=="/remote.js":
             self.send_response(200);self.send_header("Content-Type","application/javascript");self.end_headers();self.wfile.write(SCRIPT.encode());return
         self.send_error(404)
@@ -116,6 +116,7 @@ try:
         print('API 36: Android 17 permission scenarios not applicable',flush=True)
     launch(True)
     wait_node(lambda n:n.get("text")=="Подключение")
+    assert not any(n.get("text") in ("Отмена","Закрыть") for n in dump().iter("node")), "Pairing must not cancel to an empty player"
     screenshot("01-pairing")
     enter("http://10.0.2.2:8765/#"+WRONG)
     tap(wait_node(lambda n:n.get("text","").lower()=="подключить"))
@@ -131,6 +132,7 @@ try:
     wait_requests(before)
     print("Valid link: native HTTP and WebView both authorized")
     wait_saved()
+    assert not any(n.get("content-desc")=="Volume fixture" or n.get("class")=="android.widget.SeekBar" for n in dump().iter("node")), "Android WebView volume control must be hidden"
     screenshot("03-connected-fixture")
     before=len(requests)
     launch()

@@ -59,6 +59,14 @@ final class Endpoint {
             return "image".equals(dest)||(dest.isEmpty()&&accept.toLowerCase(java.util.Locale.ROOT).contains("image/"));
         }catch(RuntimeException e){return false;}
     }
+    // The adapter uses canonical 400x400 CDN URLs. Never rewrite an untrusted source.
+    static String artworkUrl(String source){
+        if(source==null||!isPublicCover(source,"GET",false,java.util.Map.of("Accept","image/*")))return "";
+        return source.substring(0,source.lastIndexOf('/')+1)+"400x400";
+    }
+    static boolean validArtworkKey(String source){
+        return source!=null&&(!artworkUrl(source).isEmpty()||source.matches("browser:[0-9]{10}"));
+    }
     static boolean sameOrigin(String origin,String url) {
         try {
             URI a=URI.create(origin), b=URI.create(url);

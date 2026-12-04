@@ -1,11 +1,11 @@
-# MusicFlow Android 0.1.7-alpha
+# MusicFlow Android 0.1.8-alpha
 
 Lightweight remote control for the MusicFlow Mac companion. Audio continues to play on the Mac. The app combines the existing server-hosted UI with Android's native `MediaSession`, `PlaybackState` and remote `VolumeProvider`; there is no local audio engine, native library, Kotlin runtime, analytics or cloud backend.
 
 ## Behavior
 
-- Hardware volume keys change the verified Mac volume in 5-point steps. Repeated keys are combined and resolved against fresh server state. Pairing/settings and disconnected states return keys to the phone.
-- The system media card supports previous, play/pause, next and seeking. Previous sends one `previous` command; positions are converted from server seconds to Android milliseconds.
+- Hardware volume keys request the Android remote-volume UI and change verified Mac volume in 5-point steps. The Android-only embedded volume control is hidden and its input handlers are disabled; the Mac web UI remains compatible. Repeated keys are combined and resolved against fresh server state. Pairing/settings and disconnected states return keys to the phone.
+- The system media card supports previous, play/pause, next and seeking. Current artwork is decoded on an independent worker, cached in up to 2 MiB of RAM, and supplied to the system MediaSession. Android controls the system card design. Pairing and connection failures use one in-app screen. Previous sends one `previous` command; positions are converted from server seconds to Android milliseconds.
 - The visible WebView forwards existing status responses through an origin-scoped `WebMessagePort`. There is no second foreground polling loop.
 - `onStop` pauses WebView JavaScript timers. The native foreground service checks state every 15 seconds while playing, 30 seconds in power-save/thermal-conservation mode and 60 seconds while paused. It stops after five paused minutes in the background, or three failed background updates. No wake lock, periodic job or boot receiver is used. Network commands trigger immediate confirmation.
 - Android 17 (target API 37) requests local-network access before either native or WebView requests. Pairing data stays in app-private storage and is excluded from backup/device transfer. HTTP remains unencrypted: use the paired trusted network.
