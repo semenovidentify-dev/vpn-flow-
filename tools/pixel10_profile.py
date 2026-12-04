@@ -3,6 +3,7 @@
 import argparse
 import csv
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -27,6 +28,18 @@ def memory(output):
         pss = first_int(r"^\s*TOTAL\s+([\d,]+)\s+", output)
     return pss, rss
 
+def native_heap_pss(output):
+    return first_int(r"^\s*Native Heap:\s*([\d,]+)", output)
+
+def apk_digest(output):
+    match = re.match(r"^([a-fA-F0-9]{64})\s+", output)
+    return match.group(1).lower() if match else None
+
+def base_apk_path(output):
+    paths = [line.removeprefix("package:") for line in output.splitlines()
+             if line.startswith("package:") and line.endswith("/base.apk")]
+    return paths[0] if len(paths) == 1 else None
+
 def cpu(output):
     values = re.findall(
         r"^\s*([\d.]+)%\s+\d+/" + re.escape(PACKAGE)
@@ -44,6 +57,12 @@ def self_test():
     assert memory(" TOTAL PSS: 12,345 TOTAL RSS: 23,456") == (12345, 23456)
     assert memory("  TOTAL  1234  5678") == (1234, None)
     assert memory("No process found") == (None, None)
+    assert native_heap_pss("  Native Heap: 12,345\n") == 12345
+    assert native_heap_pss(" Native Heap  987 654") is None
+    assert apk_digest("a" * 64 + "  /data/app/base.apk\n") == "a" * 64
+    assert apk_digest("permission denied") is None
+    assert base_apk_path("package:/data/app/base.apk\npackage:/data/app/split.apk\n") == "/data/app/base.apk"
+    assert base_apk_path("package:/data/app/split.apk") is None
     assert cpu("  12.5% 123/" + PACKAGE + ": 8% user\n"
                "  2% 124/" + PACKAGE + ":vpn: 2% user\n"
                "  99% 111/" + PACKAGE + "other: 99% user") == 14.5
@@ -59,6 +78,7 @@ def main():
     parser.add_argument("--samples", type=int, default=6)
     parser.add_argument("--interval", type=int, default=30)
     parser.add_argument("--revision", help="Git commit of the installed APK")
+    parser.add_argument("--expected-apk-sha256", help="Require the installed base APK to match this SHA-256")
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
     if args.self_test:
@@ -76,8 +96,22 @@ def main():
     version = first_int(r"\bversionCode=(\d+)", package_info)
     if version is None:
         sys.exit("VPN Flow package not found")
+    build_id = shell("getprop", "ro.build.id").strip()
+    patch_level = shell("getprop", "ro.build.version.security_patch").strip()
+    expected = args.expected_apk_sha256
+    if expected and not re.fullmatch(r"[a-fA-F0-9]{64}", expected):
+        parser.error("--expected-apk-sha256 must be 64 hexadecimal characters")
+    installed_digest = None
+    if expected:
+        base = base_apk_path(shell("pm", "path", PACKAGE))
+        if not base:
+            sys.exit("Unable to identify a unique installed base APK")
+        installed_digest = apk_digest(shell("sha256sum", shlex.quote(base)))
+        if installed_digest != expected.lower():
+            sys.exit("Installed APK hash does not match the requested candidate")
     fields = ["label", "sample", "elapsed_s", "model", "sdk", "abi",
-              "page_size", "version_code", "revision", "pss_kib", "rss_kib",
+              "build_id", "security_patch", "page_size", "version_code", "revision",
+              "verified_base_apk_sha256", "pss_kib", "rss_kib", "native_heap_pss_kib",
               "cpu_percent_recent", "thermal_status", "frames_total", "janky_frames"]
     start = time.monotonic()
     # Do not reset counters, change system settings, capture traffic or collect logs.
@@ -88,14 +122,16 @@ def main():
         for i in range(args.samples):
             if i:
                 time.sleep(max(0, start + i * args.interval - time.monotonic()))
-            pss, rss = memory(shell("dumpsys", "meminfo", PACKAGE))
+            mem = shell("dumpsys", "meminfo", PACKAGE)
+            pss, rss = memory(mem)
+            native_pss = native_heap_pss(mem)
             recent_cpu = cpu(shell("dumpsys", "cpuinfo"))
             thermal = first_int(r"^\s*Thermal Status:\s*(\d+)", shell("dumpsys", "thermalservice"))
             frames, jank = frame_counts(shell("dumpsys", "gfxinfo", PACKAGE))
             writer.writerow(dict(zip(fields, [
                 args.label, i + 1, round(time.monotonic() - start, 1),
-                model, sdk, abi, page_size, version, args.revision, pss, rss, recent_cpu,
-                thermal, frames, jank
+                model, sdk, abi, build_id, patch_level, page_size, version, args.revision,
+                installed_digest, pss, rss, native_pss, recent_cpu, thermal, frames, jank
             ])))
             out.flush()
     print(f"Saved {args.out}; empty values mean unavailable, not zero.")
