@@ -745,6 +745,25 @@ def main():
         elif rel == "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenContent.kt":
             after = replace_one(after, "color = if (active) Color(0xFFFF563F) else Color(0xFF656565)",
                 "color = if (active) MaterialTheme.colorScheme.primary else Color(0xFF656565)")
+            # The power icon already communicates connect/disconnect. Keep a
+            # visible instruction only when a key must be added/selected, and
+            # retain the action label for accessibility in every state.
+            after = replace_one(after, """                    Spacer(Modifier.height(20.dp))
+                    Text(
+                        text = label.replaceFirstChar { it.titlecase() },
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
+                        color = Color(0xFF282828),
+                        textAlign = TextAlign.Center
+                    )""", """                    if (empty || choose) {
+                        Spacer(Modifier.height(20.dp))
+                        Text(
+                            text = label.replaceFirstChar { it.titlecase() },
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
+                            color = Color(0xFF282828),
+                            textAlign = TextAlign.Center
+                        )
+                    }""")
+
         elif rel == "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/components/AddConfigurationSheet.kt":
             # Keep QR/file as recovery options; paste is the main action.
             after = replace_one(after, "        if (canScanQr) {\n", """        if (LocalVpnFlowDashboard.current) {
