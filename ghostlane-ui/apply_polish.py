@@ -1065,6 +1065,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import kotlin.math.abs
 """)
             after = replace_one(after, "    var isAppSettingsOpen by remember { mutableStateOf(false) }",
@@ -1083,10 +1084,12 @@ import kotlin.math.abs
         settingsMoving = true
         isAppSettingsOpen = true
         settingsMotionJob = scope.launch {
+            val target = if (open) 0f else 1f
+            val remaining = abs(target - settingsFraction.floatValue)
             val motion = Animatable(settingsFraction.floatValue)
             motion.animateTo(
-                targetValue = if (open) 0f else 1f,
-                animationSpec = tween(240, easing = FastOutSlowInEasing)
+                targetValue = target,
+                animationSpec = tween((140 + remaining * 120).toInt(), easing = FastOutSlowInEasing)
             ) { settingsFraction.floatValue = value }
             settingsFraction.floatValue = if (open) 0f else 1f
             if (!open) {
@@ -1113,7 +1116,6 @@ import kotlin.math.abs
     if (!isAppSettingsOpen || settingsMoving) {
     Box(
         Modifier.fillMaxSize()
-            .then(if (isAppSettingsOpen) Modifier.blur(8.dp).clearAndSetSemantics {} else Modifier)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -1163,6 +1165,9 @@ import kotlin.math.abs
                                 settingsFraction.floatValue = (1f + dy / viewport).coerceIn(0f, 1f)
                             }
                         }
+                    } catch (e: CancellationException) {
+                        cancelled = true
+                        throw e
                     } finally {
                         if (dragging) {
                             val commit = !cancelled && (
@@ -1174,6 +1179,7 @@ import kotlin.math.abs
                     }
                 }
             }
+            .then(if (isAppSettingsOpen) Modifier.blur(8.dp).clearAndSetSemantics {} else Modifier)
     ) {
     CompositionLocalProvider(LocalFlowHomeVisible provides !isAppSettingsOpen) {""")
             after = replace_one(after, "    )\n    }\n    }\n\n    shareSheetPayload?.let",
