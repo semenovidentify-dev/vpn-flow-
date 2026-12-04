@@ -453,6 +453,11 @@ def main():
                 after = after.replace(old, new, 1)
             if "showServers" in after or "Res.string.flow_change" in after or "Icons.Outlined.Check" in after:
                 raise SystemExit("Obsolete personal server chooser remains")
+        if rel == "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreen.kt":
+            for old, new in [["import androidx.compose.runtime.collectAsState\n","import androidx.compose.runtime.collectAsState\nimport androidx.compose.runtime.produceState\n"],["        val logs by viewModel.logs.collectAsState()","        // Diagnostic rendering follows the visible lifecycle; the service keeps collecting logs.\n        val logs by produceState(viewModel.logs.value, viewModel, lifecycle) {\n            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {\n                viewModel.logs.collect { value = it }\n            }\n        }"]]:
+                if after.count(old) != 1:
+                    raise SystemExit("Unexpected lifecycle diagnostics anchor: " + old[:80])
+                after = after.replace(old, new, 1)
         entry[2] = after
         seen.add(rel)
     if seen != set(PATCHES):
