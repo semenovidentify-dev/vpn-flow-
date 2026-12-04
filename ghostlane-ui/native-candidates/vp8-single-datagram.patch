@@ -1,0 +1,32 @@
+diff --git a/olc/olc-vp8channel/src/writer.rs b/olc/olc-vp8channel/src/writer.rs
+--- a/olc/olc-vp8channel/src/writer.rs
++++ b/olc/olc-vp8channel/src/writer.rs
+@@ -174,7 +174,7 @@
+         first: Vec<u8>,
+         batch_size: usize,
+     ) -> Vec<u8> {
+-        if first.len() <= EPOCH_HDR_LEN || batch_size <= 1 {
++        if first.len() <= EPOCH_HDR_LEN || batch_size <= 1 || src.is_empty() {
+             return first;
+         }
+         let mut sample = Vec::with_capacity(MAX_PAYLOAD_SIZE);
+@@ -369,6 +369,19 @@
+         assert_eq!(&r.written[2].0[36..40], b"OLKB");
+     }
+ 
++    #[test]
++    fn a_single_datagram_keeps_its_original_buffer() {
++        let mut w = Writer::new(1_000_000_000 / 60);
++        let mut q = VecDeque::new();
++        let frame = datagram_frame(&epoch_header(1, 2, 9), b"solo").unwrap();
++        let ptr = frame.as_ptr();
++        let sample = w.batch_datagram_sample_from(&mut q, frame, 64);
++        assert_eq!(sample.as_ptr(), ptr);
++        assert_eq!(&sample[EPOCH_HDR_LEN..], b"OLUDsolo");
++        assert!(q.is_empty());
++        assert!(w.pending_datagram().is_none());
++    }
++
+     #[test]
+     fn datagrams_to_one_peer_batch_and_other_routes_wait() {
+         // datagram_test.go:255, :281
