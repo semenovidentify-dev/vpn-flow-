@@ -246,15 +246,19 @@ jobs:
           set -euo pipefail
           mv dist/VPNFlow-unsigned.apk dist/VPNFlow-theme-arm64.apk
           printf '%s\n' 'UNSIGNED VALIDATION ONLY. Not an installable release.' > dist/signature.txt
-      - name: Test personal release variant
+      - name: Test packaging of actual personal release APK
         if: steps.personal-signing.outputs.enabled == 'true' || steps.personal-signing.outputs.check == 'true'
         working-directory: upstream
         run: |
           set -euo pipefail
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
           export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+          # AGP exposes the debug host-test task, not testPlayReleaseUnitTest.
+          # CorePackagingTest opens the exact APK supplied via ghostlane.apk;
+          # its assertions are independent of the variant hosting the JVM test.
           version_name="$(sed -n 's/^version_name=//p' ../build/preview-request.txt)"
-          ./gradlew --no-daemon -Polcbox.version="$version_name" -Polcbox.versionCode="$((100514 + GITHUB_RUN_NUMBER))" -Polcbox.labSuffix=.vpnflowtheme -Pvpnflow.personalRelease=true -Polcbox.android.abiFilters=arm64-v8a -PghostlaneCoreDir="$PWD/out/core" -Pghostlane.apk="$PWD/../dist/VPNFlow-theme-arm64.apk" :androidApp:testPlayReleaseUnitTest --stacktrace
+          test -s ../dist/VPNFlow-theme-arm64.apk
+          ./gradlew --no-daemon -Polcbox.version="$version_name" -Polcbox.versionCode="$((100514 + GITHUB_RUN_NUMBER))" -Polcbox.labSuffix=.vpnflowtheme -Pvpnflow.personalRelease=true -Polcbox.android.abiFilters=arm64-v8a -PghostlaneCoreDir="$PWD/out/core" -Pghostlane.apk="$PWD/../dist/VPNFlow-theme-arm64.apk" :androidApp:testPlayDebugUnitTest --stacktrace
       - name: Verify APK and separate package
         run: |
           set -euo pipefail
