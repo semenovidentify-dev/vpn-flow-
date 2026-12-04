@@ -4,6 +4,7 @@ on:
     branches: ['audit/pixel-idle']
     paths:
       - 'ghostlane-ui/native-candidates/vp8-single-datagram.patch'
+      - 'ghostlane-ui/native-candidates/vp8-batch-capacity-experiment.patch'
       - '.github/workflows/native-candidate.yml'
   workflow_dispatch:
 permissions:
@@ -41,5 +42,17 @@ jobs:
       - name: Install pinned Rust
         run: rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
       - name: Test full VP8 crate
+        working-directory: core
+        run: cargo +"$RUST_TOOLCHAIN" test --locked -p olc-vp8channel
+      - name: Verify experimental batch capacity patch on top of tested baseline
+        run: |
+          set -euo pipefail
+          patch="$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/vp8-batch-capacity-experiment.patch"
+          sha256sum "$patch"
+          git -C core apply --check "$patch"
+          git -C core apply "$patch"
+          test "$(git -C core diff --name-only)" = "olc/olc-vp8channel/src/writer.rs"
+          git -C core diff --check
+      - name: Test experimental VP8 crate
         working-directory: core
         run: cargo +"$RUST_TOOLCHAIN" test --locked -p olc-vp8channel
