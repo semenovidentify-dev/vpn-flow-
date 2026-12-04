@@ -1,0 +1,50 @@
+name: VPN Flow ART capture checks
+on:
+  push:
+    branches: ['audit/pixel-idle']
+    paths:
+      - 'tools/pixel10_art_capture.sh'
+      - '.github/workflows/art-capture-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capture-helper:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Syntax and guarded package operations
+        run: |
+          set -euo pipefail
+          bash -n tools/pixel10_art_capture.sh
+          mkdir -p mock-bin
+          export MOCK_LOG="$PWD/adb-calls.txt"
+          cat > mock-bin/adb <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          printf '%s\n' "$*" >> "$MOCK_LOG"
+          case "$*" in
+            "get-state") echo device ;;
+            "shell getprop ro.build.version.sdk") echo 37 ;;
+            "shell getprop ro.product.model") echo "Mock Pixel 10" ;;
+            "shell pm path org.proofkit.app.vpnflowcapture") echo "package:/mock/base.apk" ;;
+            *"action.SKIP_FILE"*) echo "Broadcast completed: result=10" ;;
+            *"action.SAVE_PROFILE"*) echo "Broadcast completed: result=12" ;;
+            "shell cmd package compile -f -m verify org.proofkit.app.vpnflowcapture") echo Success ;;
+            "shell pidof org.proofkit.app.vpnflowcapture") echo 123 ;;
+            "shell dumpsys package org.proofkit.app.vpnflowcapture") echo "versionName=12.0.0-pixel-capture" ;;
+            "shell am force-stop org.proofkit.app.vpnflowcapture"|"shell pm art clear-app-profiles org.proofkit.app.vpnflowcapture"|"shell pm dump-profiles --dump-classes-and-methods org.proofkit.app.vpnflowcapture") ;;
+            "pull /data/misc/profman/org.proofkit.app.vpnflowcapture-primary.prof.txt "*) printf 'HS Lmock/Test;\n' | sed 's/ //' > "$3" ;;
+            *) echo "Unexpected command: $*" >&2; exit 1 ;;
+          esac
+          SH
+          chmod +x mock-bin/adb
+          export PATH="$PWD/mock-bin:$PATH"
+          bash tools/pixel10_art_capture.sh prepare
+          bash tools/pixel10_art_capture.sh collect mock-out
+          test -s mock-out/baseline-prof.txt
+          if bash tools/pixel10_art_capture.sh collect mock-out; then exit 1; fi
+          if bash tools/pixel10_art_capture.sh prepare org.proofkit.app.vpnflowtheme; then exit 1; fi
+          ! grep -F 'org.proofkit.app.vpnflowtheme' "$MOCK_LOG"
