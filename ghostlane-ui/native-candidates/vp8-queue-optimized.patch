@@ -1,0 +1,221 @@
+diff --git a/olc/olc-vp8channel/src/writer.rs b/olc/olc-vp8channel/src/writer.rs
+--- a/olc/olc-vp8channel/src/writer.rs
++++ b/olc/olc-vp8channel/src/writer.rs
+@@ -158,9 +158,18 @@
+             let sample = self.batch_datagram_sample_from(t.datagram, frame, t.params.batch_size);
+             self.idle_ticks = 0;
+             if !t.sink.write(&sample, false) {
++                // A route/size boundary may already have deferred another frame.
++                // Restore it before storing the refused sample, preserving order.
++                if let Some(next) = self.pending_datagram.take() {
++                    t.datagram.push_front(next);
++                }
+                 self.pending_datagram = Some(sample);
+                 return false;
+             }
++            // A deferred route belongs to the next tick, not a later batch.
++            if self.pending_datagram.is_some() {
++                break;
++            }
+         }
+         true
+     }
+@@ -174,10 +183,18 @@
+         first: Vec<u8>,
+         batch_size: usize,
+     ) -> Vec<u8> {
+-        if first.len() <= EPOCH_HDR_LEN || batch_size <= 1 {
++        if first.len() <= EPOCH_HDR_LEN || batch_size <= 1 || src.is_empty() {
+             return first;
+         }
+-        let mut sample = Vec::with_capacity(MAX_PAYLOAD_SIZE);
++        // Only size the common two-frame case; avoid scanning large queues.
++        let capacity = if src.len() == 1 {
++            let next_len = src.front().map_or(0, |frame| frame.len().saturating_sub(EPOCH_HDR_LEN));
++            first.len().saturating_add(DATAGRAM_BATCH_MAGIC.len() + 4)
++                .saturating_add(next_len).min(MAX_PAYLOAD_SIZE)
++        } else {
++            MAX_PAYLOAD_SIZE
++        };
++        let mut sample = Vec::with_capacity(capacity);
+         sample.extend_from_slice(&first[..EPOCH_HDR_LEN]);
+         sample.extend_from_slice(&DATAGRAM_BATCH_MAGIC);
+         append_batch_packet(&mut sample, &first[EPOCH_HDR_LEN..]);
+@@ -370,6 +387,85 @@
+     }
+ 
+     #[test]
++    fn a_single_datagram_keeps_its_original_buffer() {
++        let mut w = Writer::new(1_000_000_000 / 60);
++        let mut q = VecDeque::new();
++        let frame = datagram_frame(&epoch_header(1, 2, 9), b"solo").unwrap();
++        let ptr = frame.as_ptr();
++        let sample = w.batch_datagram_sample_from(&mut q, frame, 64);
++        assert_eq!(sample.as_ptr(), ptr);
++        assert_eq!(&sample[EPOCH_HDR_LEN..], b"OLUDsolo");
++        assert!(q.is_empty());
++        assert!(w.pending_datagram().is_none());
++    }
++
++    #[test]
++    fn small_datagram_batch_does_not_reserve_maximum_sample() {
++        let mut w = Writer::new(1_000_000_000 / 60);
++        let h = epoch_header(1, 2, 9);
++        let mut q = VecDeque::from([datagram_frame(&h, b"b").unwrap()]);
++        let sample = w.batch_datagram_sample_from(&mut q, datagram_frame(&h, b"a").unwrap(), 64);
++        assert_eq!(split_datagram_batch_payload(&sample[EPOCH_HDR_LEN..]).unwrap(),
++            [&b"OLUDa"[..], &b"OLUDb"[..]]);
++        assert!(sample.capacity() < MAX_PAYLOAD_SIZE);
++        assert!(q.is_empty());
++        assert!(w.pending_datagram().is_none());
++    }
++
++    #[test]
++    fn oversized_next_datagram_still_waits() {
++        let mut w = Writer::new(1_000_000_000 / 60);
++        let h = epoch_header(1, 2, 9);
++        let large = datagram_frame(&h, &vec![7; MAX_PAYLOAD_SIZE - EPOCH_HDR_LEN - 4]).unwrap();
++        let mut q = VecDeque::from([large.clone()]);
++        let sample = w.batch_datagram_sample_from(&mut q, datagram_frame(&h, b"a").unwrap(), 64);
++        assert_eq!(split_datagram_batch_payload(&sample[EPOCH_HDR_LEN..]).unwrap(), [&b"OLUDa"[..]]);
++        assert_eq!(w.pending_datagram(), Some(large.as_slice()));
++        assert!(q.is_empty());
++    }
++
++    #[test]
++    fn deferred_routes_are_not_overwritten_by_later_batches() {
++        let mut r = Rig::new();
++        let mut w = Writer::new(1_000_000_000 / 60);
++        let a = datagram_frame(&epoch_header(1, 2, 9), b"a").unwrap();
++        let b = datagram_frame(&epoch_header(1, 2, 10), b"b").unwrap();
++        let c = datagram_frame(&epoch_header(1, 2, 11), b"c").unwrap();
++        r.datagram.extend([a.clone(), b.clone(), c.clone()]);
++        r.tick(&mut w, 1);
++        assert_eq!(r.written.len(), 1);
++        assert_eq!(w.pending_datagram(), Some(b.as_slice()));
++        assert_eq!(r.datagram.front(), Some(&c));
++        r.tick(&mut w, 2);
++        assert_eq!(r.written.len(), 3);
++        assert_eq!(r.written[1].0, b);
++        assert_eq!(r.written[2].0, c);
++        assert!(w.pending_datagram().is_none());
++    }
++
++    #[test]
++    fn refused_batch_keeps_the_deferred_route_in_queue() {
++        let mut r = Rig::new();
++        let mut w = Writer::new(1_000_000_000 / 60);
++        let a = datagram_frame(&epoch_header(1, 2, 9), b"a").unwrap();
++        let b = datagram_frame(&epoch_header(1, 2, 10), b"b").unwrap();
++        let c = datagram_frame(&epoch_header(1, 2, 11), b"c").unwrap();
++        r.datagram.extend([a, b.clone(), c.clone()]);
++        r.refuse = 1;
++        r.tick(&mut w, 1);
++        assert!(r.written.is_empty());
++        assert_eq!(r.datagram.front(), Some(&b));
++        assert_eq!(r.datagram.len(), 2);
++        r.tick(&mut w, 2);
++        assert_eq!(r.written.len(), 2);
++        assert_eq!(w.pending_datagram(), Some(c.as_slice()));
++        r.tick(&mut w, 3);
++        assert_eq!(r.written.len(), 3);
++        assert_eq!(r.written[2].0, c);
++        assert!(w.pending_datagram().is_none());
++    }
++
++    #[test]
+     fn datagrams_to_one_peer_batch_and_other_routes_wait() {
+         // datagram_test.go:255, :281
+         let mut w = Writer::new(1_000_000_000 / 60);
+diff --git a/olc/olc-vp8channel/src/channel.rs b/olc/olc-vp8channel/src/channel.rs
+--- a/olc/olc-vp8channel/src/channel.rs
++++ b/olc/olc-vp8channel/src/channel.rs
+@@ -28,7 +28,7 @@
+ use crate::log::{debug, info};
+ use crate::vp9;
+ use crate::wire::{
+-    binding_token, datagram_frame, epoch_header, format_peer_id, parse_epoch_header, parse_peer_id,
++    binding_token, datagram_frame, datagram_payload_fits, epoch_header, format_peer_id, parse_epoch_header, parse_peer_id,
+     random_epoch, split_datagram_batch_payload, split_datagram_payload, split_kcp_payload,
+     EpochHeader, TooLarge, CONTROL_EPOCH_FLAG, EPOCH_HDR_LEN, MAX_PAYLOAD_SIZE,
+ };
+@@ -424,11 +424,17 @@
+         if self.closed {
+             return Err(DatagramError::Closed);
+         }
+-        let hdr = epoch_header(self.token, self.local_epoch, self.peer_epoch);
+-        let frame = datagram_frame(&hdr, data).map_err(|TooLarge| DatagramError::TooLarge)?;
++        // A full queue cannot accept a frame. Preserve the existing TooLarge
++        // precedence without allocating and copying a discarded payload.
+         if self.datagram.len() >= DATAGRAM_QUEUE {
+-            return Err(DatagramError::QueueFull);
++            return Err(if datagram_payload_fits(data.len()) {
++                DatagramError::QueueFull
++            } else {
++                DatagramError::TooLarge
++            });
+         }
++        let hdr = epoch_header(self.token, self.local_epoch, self.peer_epoch);
++        let frame = datagram_frame(&hdr, data).map_err(|TooLarge| DatagramError::TooLarge)?;
+         self.datagram.push_back(frame);
+         Ok(())
+     }
+@@ -711,3 +717,38 @@
+         }
+     }
+ }
++
++#[cfg(test)]
++mod vpnflow_queue_tests {
++    use super::*;
++    use crate::wire::DATAGRAM_MAGIC;
++
++    #[test]
++    fn full_datagram_queue_keeps_error_precedence_and_existing_frames() {
++        let now = Instant::now();
++        let cfg = Config {
++            channel_id: "queue-test".into(),
++            room_url: "https://example.invalid/room".into(),
++            options: Options::with_defaults(30, 64),
++            constrained: true,
++            carrier: Carrier::Vp8,
++        };
++        let mut ch = Channel::new(&cfg, now);
++        let limit = MAX_PAYLOAD_SIZE - EPOCH_HDR_LEN - DATAGRAM_MAGIC.len();
++        let max = vec![1u8; limit];
++        let oversized = vec![2u8; limit + 1];
++        assert_eq!(ch.send_datagram(&oversized), Err(DatagramError::TooLarge));
++        assert_eq!(ch.send_datagram(&max), Ok(()));
++        assert_eq!(ch.datagram.front().unwrap().len(), MAX_PAYLOAD_SIZE);
++        assert_eq!(&ch.datagram.front().unwrap()[EPOCH_HDR_LEN + DATAGRAM_MAGIC.len()..], max.as_slice());
++        ch.datagram.resize_with(DATAGRAM_QUEUE, Vec::new);
++        let first = ch.datagram.front().unwrap().as_ptr();
++        assert_eq!(ch.send_datagram(b"valid"), Err(DatagramError::QueueFull));
++        assert_eq!(ch.send_datagram(&max), Err(DatagramError::QueueFull));
++        assert_eq!(ch.send_datagram(&oversized), Err(DatagramError::TooLarge));
++        assert_eq!(ch.datagram.len(), DATAGRAM_QUEUE);
++        assert_eq!(ch.datagram.front().unwrap().as_ptr(), first);
++        ch.close(now);
++        assert_eq!(ch.send_datagram(&oversized), Err(DatagramError::Closed));
++    }
++}
+diff --git a/olc/olc-vp8channel/src/wire.rs b/olc/olc-vp8channel/src/wire.rs
+--- a/olc/olc-vp8channel/src/wire.rs
++++ b/olc/olc-vp8channel/src/wire.rs
+@@ -166,10 +166,15 @@
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ pub struct TooLarge;
+ 
++/// Check the same wire size limit without allocating a frame.
++pub(crate) fn datagram_payload_fits(data_len: usize) -> bool {
++    data_len <= MAX_PAYLOAD_SIZE - EPOCH_HDR_LEN - DATAGRAM_MAGIC.len()
++}
++
+ /// `enqueueDatagram`'s frame (`datagram.go:52-71`): `header ‖ OLUD ‖ data`,
+ /// refused when `len + 36 + 4 > 60 KiB`.
+ pub fn datagram_frame(hdr: &EpochHeader, data: &[u8]) -> Result<Vec<u8>, TooLarge> {
+-    if data.len() + EPOCH_HDR_LEN + DATAGRAM_MAGIC.len() > MAX_PAYLOAD_SIZE {
++    if !datagram_payload_fits(data.len()) {
+         return Err(TooLarge);
+     }
+     let mut frame = Vec::with_capacity(EPOCH_HDR_LEN + DATAGRAM_MAGIC.len() + data.len());
