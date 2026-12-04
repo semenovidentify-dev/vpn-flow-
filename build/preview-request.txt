@@ -1,5 +1,5 @@
-reviewed_revision=59700b21617fd01c00a48c95e0414848f73002a2
-batch=11; personal TUN-only settings, routing cleanup, own version, legacy mode fallback
+reviewed_revision=8d95d06bfb9fb7f19db4967d21d6b45e8c79d328
+batch=11-retry; preserve provider routing regression with supported Android modes
 version_name=11.0.0
-preflight=47322446655
+preflight=47323858499
 profile_lab=true
