@@ -1054,8 +1054,8 @@ import org.olcbox.app.ui.features.home.LocalFlowHomeVisible
                 """import androidx.compose.animation.core.Animatable
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.RenderEffect
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.mutableFloatStateOf
@@ -1080,18 +1080,31 @@ import kotlin.math.abs
     // through LocalFlowHomeVisible. No offscreen blur allocation while closed.
     Box(Modifier.fillMaxSize().then(if (isAppSettingsOpen) Modifier.blur(8.dp) else Modifier)) {
     CompositionLocalProvider(LocalFlowHomeVisible provides !isAppSettingsOpen) {""",
-                """    fun settleSettings(open: Boolean) {
+                """    fun settleSettings(open: Boolean, releaseVelocity: Float = 0f) {
         settingsMotionJob?.cancel()
         settingsMoving = true
         isAppSettingsOpen = true
         settingsMotionJob = scope.launch {
             val target = if (open) 0f else 1f
-            val remaining = abs(target - settingsFraction.floatValue)
-            val motion = Animatable(settingsFraction.floatValue)
-            motion.animateTo(
-                targetValue = target,
-                animationSpec = tween((90 + remaining * 150).toInt(), easing = FastOutSlowInEasing)
-            ) { settingsFraction.floatValue = value }
+            val start = settingsFraction.floatValue
+            // A completed or cancelled zero-distance gesture needs no frame loop.
+            if (abs(target - start) > 0.001f) {
+                val motion = Animatable(start)
+                motion.updateBounds(lowerBound = 0f, upperBound = 1f)
+                // Fractions/second, not pixels/second; only carry momentum toward
+                // the chosen endpoint, with a bound to avoid abrupt overshoot.
+                val velocity = if ((target - start) * releaseVelocity > 0f)
+                    releaseVelocity.coerceIn(-4f, 4f) else 0f
+                motion.animateTo(
+                    targetValue = target,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMedium,
+                        visibilityThreshold = 0.001f
+                    ),
+                    initialVelocity = velocity
+                ) { settingsFraction.floatValue = value }
+            }
             settingsFraction.floatValue = if (open) 0f else 1f
             if (!open) {
                 isAppSettingsOpen = false
@@ -1114,7 +1127,7 @@ import kotlin.math.abs
         settingsMoving = true
         isAppSettingsOpen = true
     })
-    val finishPull by rememberUpdatedState<(Boolean) -> Unit>({ open -> settleSettings(open) })
+    val finishPull by rememberUpdatedState<(Boolean, Float) -> Unit>({ open, velocity -> settleSettings(open, velocity) })
     // Cache small blur-radius steps rather than allocating an effect on every frame.
     val blurDensity = androidx.compose.ui.platform.LocalDensity.current
     val blurSteps = remember(blurDensity) {
@@ -1170,6 +1183,8 @@ import kotlin.math.abs
                         }
                         break
                     }
+                    // Include pre-slop samples so a short, fast swipe has useful velocity data.
+                    tracker.addPosition(change.uptimeMillis, change.position)
                     val delta = change.position - change.previousPosition
                     dx += delta.x
                     dy += delta.y
@@ -1190,7 +1205,6 @@ import kotlin.math.abs
                         fraction = (fraction + delta.y / viewport).coerceIn(0f, 1f)
                     }
                     change.consume()
-                    tracker.addPosition(change.uptimeMillis, change.position)
                     settingsFraction.floatValue = fraction
                 }
             } catch (e: CancellationException) {
@@ -1203,7 +1217,7 @@ import kotlin.math.abs
                         progress >= 0.25f ||
                             (dy * direction > 24.dp.toPx() && velocityY * direction > 650.dp.toPx())
                     )
-                    finishPull(if (commit) opening else !opening)
+                    finishPull(if (commit) opening else !opening, if (cancelled) 0f else velocityY / viewport)
                 }
             }
         }
