@@ -1,3 +1,3 @@
-reviewed_revision=ca779c8820e60ffe24196937e53c45a519162188
-batch=isolate per-watchdog stall state; reset regressed counters; five unit tests
-preflight=47308939626
+reviewed_revision=7b83331256f0dc3b82832b7335cf34fe510797f6
+batch=watchdog IO; monotonic recovery clocks; skip diagnostic greeting; best-effort diagnostics; generation-tagged recovery
+preflight=47310272225
