@@ -592,14 +592,21 @@ def main():
                 "val glyph = if (lit) Color.White.copy(alpha = 0.88f) else if (enabled) orange.copy(alpha = 0.90f) else Color(0xFFAAAAAA)")
             feedback_targets.add(rel)
         elif rel in ("sharedUI/src/commonMain/composeResources/values/strings.xml",
-                     "sharedUI/src/commonMain/composeResources/values-ru/strings.xml"):
-            labels = ("Уведомления", "Настройки Android") if "/values-ru/" in rel else ("Notifications", "Android settings")
+                     "sharedUI/src/commonMain/composeResources/values-ru/strings.xml",
+                     "sharedUI/src/commonMain/composeResources/values-zh/strings.xml",
+                     "sharedUI/src/commonMain/composeResources/values-fa/strings.xml"):
+            labels = {
+                "values": ("Notifications", "Android settings"),
+                "values-ru": ("Уведомления", "Настройки Android"),
+                "values-zh": ("通知", "Android 设置"),
+                "values-fa": ("اعلان‌ها", "تنظیمات اندروید"),
+            }[rel.split("/")[-2]]
             after = replace_one(after, "</resources>",
                 '    <string name="flow_notifications_title">' + labels[0] + '</string>\n'
                 '    <string name="flow_notifications_summary">' + labels[1] + '</string>\n</resources>')
             feedback_targets.add(rel)
         entry[2] = after
-    if len(feedback_targets) != 5:
+    if len(feedback_targets) != 7:
         raise SystemExit("Missing V18 feedback overlay targets: " + str(feedback_targets))
     apply_theme.main()
 
