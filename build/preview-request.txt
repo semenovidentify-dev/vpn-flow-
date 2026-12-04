@@ -1,4 +1,5 @@
-reviewed_revision=24cabec635f59d9f1142daf90236e19e56b0547f
-batch=10-lab-retry; fix isolated manifest label merge; normal APK V10 already delivered
-preflight=47318763868
+reviewed_revision=59700b21617fd01c00a48c95e0414848f73002a2
+batch=11; personal TUN-only settings, routing cleanup, own version, legacy mode fallback
+version_name=11.0.0
+preflight=47322446655
 profile_lab=true
