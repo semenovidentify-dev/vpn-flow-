@@ -1,3 +1,3 @@
-reviewed_revision=7b83331256f0dc3b82832b7335cf34fe510797f6
-batch=watchdog IO; monotonic recovery clocks; skip diagnostic greeting; best-effort diagnostics; generation-tagged recovery
-preflight=47310272225
+reviewed_revision=ba304f00d8f343635c60c179f2670bb87c7a22b1
+batch=8; lifecycle-aware Android screen collectors; monotonic preview version code
+preflight=47313635195
