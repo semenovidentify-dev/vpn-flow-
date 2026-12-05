@@ -23,8 +23,9 @@ func(a *App) handleConnection(w http.ResponseWriter,r *http.Request){
  var q struct{Action string `json:"action"`;Token string `json:"token"`;Chat string `json:"chat"`}
  if e:=decodeBoundedJSON(http.MaxBytesReader(w,r.Body,8192),8192,&q);e!=nil{output(w,400,map[string]string{"error":"Некорректный запрос"});return}
  if !a.connectionMu.TryLock(){output(w,409,map[string]string{"error":"Настройка подключения уже выполняется"});return};defer a.connectionMu.Unlock()
+ if a.monitorSnapshot().Running{output(w,409,map[string]string{"error":"Сначала останови поиск"});return}
  vault:=a.vault(); account:=key(a.dir)
- if q.Action=="forget"{if a.monitorSnapshot().Running{output(w,409,map[string]string{"error":"Сначала останови поиск"});return};if e:=vault.Delete(account);e!=nil{output(w,500,map[string]string{"error":"Не удалось удалить подключение из Связки ключей"});return};output(w,200,map[string]bool{"ok":true});return}
+ if q.Action=="forget"{if e:=vault.Delete(account);e!=nil{output(w,500,map[string]string{"error":"Не удалось удалить подключение из Связки ключей"});return};output(w,200,map[string]bool{"ok":true});return}
  var c savedConnection
  switch q.Action{
  case "save":c=savedConnection{strings.TrimSpace(q.Token),strings.TrimSpace(q.Chat)}
