@@ -1,0 +1,24 @@
+[
+  {
+    "id": "sample-1",
+    "message": "Нужен дизайнер для сайта на Tilda. Отклики в личные сообщения.",
+    "message_link": "https://example.invalid/1"
+  },
+  {
+    "id": "sample-2",
+    "message": "Нужен дизайнер для сайта на Tilda. Отклики в личные сообщения!",
+    "message_link": "https://example.invalid/2"
+  },
+  {
+    "id": "sample-3",
+    "message": "Ищу работу дизайнером. Портфолио по запросу."
+  },
+  {
+    "id": "sample-4",
+    "message": "Нужно купить молоко"
+  },
+  {
+    "id": "sample-5",
+    "message": "Ищу дизайнера для логотипа. Укажите стоимость."
+  }
+]

@@ -1,7 +1,2 @@
-# VPNFlow — Ghostlane UI edition
-
-Independent Android UI preview based on Ghostlane v1.0.514 (upstream commit `9bde5e4c023a96cabc04d43f3a111f9c5d7b433c`).
-
-Scope: light coral UI, no changes to transport, VPN core, routing, or server configuration. The preview uses a separate Android application ID suffix to coexist with the official app. No private VPN profiles or credentials are included.
-
-Upstream: https://github.com/ghostlane-project/ghostlane (MIT; upstream notices retained in builds). APKs are unverified until the build and device checks pass.
+# Sales Flow
+Isolated macOS branch; do not merge into VPN Flow main. Public source contains no personal account, live data or credentials. Go local dashboard, Shikari REST adapter, synthetic demo, draft-only flow. No user-side Python or Go required for compiled app. The CI uses a native ARM64 macOS runner, generates the coral icon, signs the full bundle ad hoc, verifies the extracted ZIP, and runs a LaunchServices smoke test. Gatekeeper assessment is recorded separately; Developer ID/notarization are not available and this is not a production-signed release. Do not bypass macOS security. Shikari paid API has not been verified live. Telegram login, automatic messaging, background monitoring and Telegram notifications are not implemented. Keep tokens and any personal settings local.

@@ -1,0 +1,9 @@
+dist/
+*.app/
+*.zip
+.env
+*.session
+*.sqlite*
+*.lock
+live-v3.json
+demo-v3.json

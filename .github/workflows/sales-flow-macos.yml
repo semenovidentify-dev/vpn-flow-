@@ -1,0 +1,54 @@
+name: Sales Flow macOS ARM64 CI
+on:
+  push:
+    branches: [sales-flow-macos]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sales-flow-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test-build:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Test native ARM64
+        run: |
+          test "$(uname -m)" = arm64
+          go test -v ./...
+          go vet ./...
+      - name: Build and sign entire bundle
+        run: |
+          mkdir -p dist
+          bash build.sh "$PWD/dist/Sales Flow.app"
+          app="$PWD/dist/Sales Flow.app"
+          plutil -lint "$app/Contents/Info.plist"
+          codesign --force --sign - "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          file "$app/Contents/MacOS/SalesFlow"
+      - name: Package and launch extracted app
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent 'dist/Sales Flow.app' dist/Sales-Flow-0.4-arm64-test.zip
+          mkdir dist/unpacked
+          ditto -x -k dist/Sales-Flow-0.4-arm64-test.zip dist/unpacked
+          app="$PWD/dist/unpacked/Sales Flow.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          python3 ci/smoke.py "$app"
+      - name: Report Gatekeeper assessment (not notarized)
+        run: |
+          spctl --assess --type execute --verbose=4 'dist/unpacked/Sales Flow.app' > dist/gatekeeper.txt 2>&1 || true
+          cat dist/gatekeeper.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sales-Flow-arm64-test-NOT-notarized
+          path: |
+            dist/Sales-Flow-0.4-arm64-test.zip
+            dist/gatekeeper.txt
+          if-no-files-found: error
+          retention-days: 14
