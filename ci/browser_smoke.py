@@ -26,6 +26,10 @@ with tempfile.TemporaryDirectory(prefix="sales-flow-browser-") as tmp:
                 expect(page.locator("#view-feed")).to_be_visible()
                 expect(page.locator("#mode")).to_have_value("live")
                 expect(page.locator("#view-sources")).to_be_hidden()
+                expect(page.locator("#tab-feed svg")).to_be_visible()
+                expect(page.locator("#profile-label svg")).to_be_visible()
+                for tab in ("feed","sources","telegram","settings"):
+                    expect(page.locator("#tab-"+tab+" svg")).to_be_visible()
                 page.locator("#tab-settings").click()
                 expect(page.locator("#provider-switches input[data-provider=shikari]")).to_be_visible()
                 page.locator("#tab-sources").click()
@@ -46,7 +50,9 @@ with tempfile.TemporaryDirectory(prefix="sales-flow-browser-") as tmp:
                 expect(page.locator("#review")).to_have_text("1")
                 expect(page.locator("#leads article")).to_have_count(2)
                 assert page.locator("#leads a").count()==0
-                page.locator("#filter").select_option("filtered")
+                page.locator(".stat[data-filter=filtered]").click()
+                expect(page.locator("#filter")).to_have_value("filtered")
+                expect(page.locator(".stat[data-filter=filtered]")).to_have_attribute("aria-pressed","true")
                 expect(page.locator("#leads article")).to_have_count(2)
                 expect(page.locator("#leads article").first).to_contain_text("Отсеяно")
                 page.locator("#filter").select_option("all")
@@ -104,6 +110,17 @@ with tempfile.TemporaryDirectory(prefix="sales-flow-browser-") as tmp:
                 expect(page.locator("#view-sources")).to_be_visible()
                 expect(page.locator("#view-feed")).to_be_hidden()
                 assert not errors,errors
+                previews=pathlib.Path("dist/ui-previews")
+                previews.mkdir(parents=True,exist_ok=True)
+                for width,height in ((1280,900),(390,844)):
+                    page.set_viewport_size({"width":width,"height":height})
+                    for scheme in ("light","dark"):
+                        page.emulate_media(color_scheme=scheme)
+                        for tab in ("feed","sources","telegram","settings"):
+                            page.locator("#tab-"+tab).click()
+                            page.evaluate("window.scrollTo(0,0)")
+                            page.screenshot(path=str(previews/f"{engine.name}-{width}-{scheme}-{tab}.png"),animations="disabled")
+                print(f"{engine.name}: saved actual browser screenshots in dist/ui-previews")
                 print(f"{engine.name}: real browser UI, filters, import, persistence, links, responsive layout, light/dark: OK")
                 context.close()
                 browser.close()

@@ -58,6 +58,14 @@ jobs:
             echo "Browser suite pass $pass"
             "$RUNNER_TEMP/sales-flow-ui/bin/python" ci/browser_smoke.py "$PWD/dist/unpacked/Sales Flow.app"
           done
+      - name: Upload actual UI screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sales-Flow-UI-previews
+          path: dist/ui-previews/*.png
+          if-no-files-found: warn
+          retention-days: 14
       - name: Report Gatekeeper assessment (not notarized)
         run: |
           spctl --assess --type execute --verbose=4 'dist/unpacked/Sales Flow.app' > dist/gatekeeper.txt 2>&1 || true
