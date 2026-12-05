@@ -35,9 +35,8 @@ func(a *App) handleConnection(w http.ResponseWriter,r *http.Request){
  }
  if !botTokenPattern.MatchString(c.Token)||!validGroupID(c.Chat){output(w,400,map[string]string{"error":"Некорректное подключение"});return}
  if !a.notifyMu.TryLock(){output(w,409,map[string]string{"error":"Telegram занят. Повтори позже."});return};defer a.notifyMu.Unlock()
- name,e:=verifyTelegramBot(a.telegramBase(),c.Token);if e!=nil{output(w,400,map[string]string{"error":e.Error()});return}
- g,e:=checkTelegramGroup(a.telegramBase(),c.Token,c.Chat);if e!=nil{output(w,400,map[string]string{"error":e.Error()});return};if !g.CanSend{output(w,400,map[string]string{"error":"Бот не может отправлять сообщения в группу"});return}
+ g,e:=checkTelegramGroup(a.telegramBase(),c.Token,c.Chat);if e!=nil{output(w,400,map[string]string{"error":e.Error()});return};if !g.CanSend{output(w,400,map[string]string{"error":"Бот не может отправлять сообщения в группу"});return};if g.Username==""{output(w,400,map[string]string{"error":"Telegram не подтвердил имя бота"});return}
  if q.Action=="save"{b,e:=json.Marshal(c);if e!=nil||vault.Save(account,b)!=nil{output(w,500,map[string]string{"error":"Не удалось сохранить подключение в Связке ключей"});return};output(w,200,map[string]bool{"ok":true});return}
  // Explicit local restore only; authenticated loopback, no-store response, never log credentials.
- output(w,200,map[string]string{"token":c.Token,"chat":c.Chat,"username":name,"title":g.Title})
+ output(w,200,map[string]string{"token":c.Token,"chat":c.Chat,"username":g.Username,"title":g.Title})
 }
