@@ -11,3 +11,5 @@
 
 ## Recheck 2026-12-05
 Official basic API docs confirm export, feed-filters and sr-demo only; sresult/{id} and sresults are listed under extended API with separate access. Basic export example does not guarantee a contact URL. Date is source publication time, not discovery time. Server returns up to 1000 records and suggests overlap. Updated parser rejects oversized and trailing-data responses; cursor uses parsed timestamps, stops on non-decreasing time or invalid page order. Equal-timestamp saturation still requires provider cursor or smaller partition strategy, not solved by subtracting time. Concurrent manual Shikari requests now rejected locally; vendor quota and webhooks remain unverified. No live paid request made.
+
+2026-12-05: FAQ Q18 confirms paid API add-on, personal token beside subscription after payment, no API on free/trial. Target category IDs unverified; paid export does not require them. Public demo documented ID 27 is photo/video, not target. Public web request unavailable, CI diagnostic added. Demo schema lacks message_link. No real Telegram authorization without user consent and credentials.

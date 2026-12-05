@@ -1,13 +1,11 @@
 [
   {
     "id": "sample-1",
-    "message": "Нужен дизайнер для сайта на Tilda. Отклики в личные сообщения.",
-    "message_link": "https://example.invalid/1"
+    "message": "Нужен дизайнер для сайта на Tilda. Отклики в личные сообщения."
   },
   {
     "id": "sample-2",
-    "message": "Нужен дизайнер для сайта на Tilda. Отклики в личные сообщения!",
-    "message_link": "https://example.invalid/2"
+    "message": "Нужен дизайнер для сайта на Tilda. Отклики в личные сообщения!"
   },
   {
     "id": "sample-3",
