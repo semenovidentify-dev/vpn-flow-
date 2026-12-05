@@ -15,3 +15,6 @@ CI #5 failed before tests: JavaScript replacement expanded a dollar-backtick seq
 
 ## 0.5.2 latency instrumentation
 CI #6 success, 24 tests, macOS launch smoke OK, full ad-hoc signature valid, Gatekeeper rejected (not notarized). Public Shikari demo returned status ok and one row; live category 27 was Стиль и красота (corrected UI). No paid feed test. Measure fetch, local processing incl load/lock, disk save and total separately; display median publication age for parseable production timestamps (not discovery delay). Skip disk write only when neither seen IDs nor rows changed. Added two regression tests and 1000 repeated-record benchmark to macOS CI. No automatic high-frequency polling or live Telegram account access. Choose fastest authorized event source based on matched observations, preserve RSS links and provider limits. Pending: real subscription comparison and local persistence/caching redesign.
+
+## Source registry
+CI #7 passed 26 tests. Added editable local public Telegram source list with canonicalization, dedup, atomic private file persistence and tests. No active monitoring or paid bot integration. See SOURCES_AUDIT.md. New CI pending.
