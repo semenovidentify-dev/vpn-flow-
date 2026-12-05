@@ -92,12 +92,19 @@ func(a *App)monitorCycleFor(stop <-chan struct{},cutoff time.Time,chat,source,pr
  a.mu.Lock()
  enabled,e:=providerEnabled(a.dir,provider)
  if e!=nil||!enabled{a.mu.Unlock();return errors.New("Источник отключён.")}
+ var allowed map[string]bool
+ if source=="telegram-personal"{
+  allowed,e=personalAllowedSources(a.dir)
+  if e!=nil{a.mu.Unlock();return errors.New("Не удалось прочитать подключённые каналы")}
+  // A channel may have been removed while the network request was in progress.
+  filtered:=records[:0]
+  for _,r:=range records{if allowedPersonalURL(r.Link,allowed){filtered=append(filtered,r)}}
+  records=filtered
+ }
  s,e:=load(a.path(true));if e!=nil{a.mu.Unlock();return errors.New("Не удалось прочитать историю заказов")}
  before,seen:=len(s.Rows),len(s.Seen)
  s.ingest(records,source)
  if before!=len(s.Rows)||seen!=len(s.Seen){if e=save(a.path(true),s);e!=nil{a.mu.Unlock();return errors.New("Не удалось сохранить заказы")}}
- var allowed map[string]bool
- if source=="telegram-personal"{sources,err:=readSources(a.dir);if err!=nil{a.mu.Unlock();return errors.New("Не удалось прочитать подключённые каналы")};allowed=map[string]bool{};for _,item:=range sources{allowed[strings.ToLower(item.URL)]=true}}
  candidates:=[]Lead{}
  for _,l:=range s.Rows{
   if l.Source!=source||l.State!="draft"||l.Draft==""||!telegramURL(l.URL){continue}
@@ -114,6 +121,18 @@ func(a *App)monitorCycleFor(stop <-chan struct{},cutoff time.Time,chat,source,pr
  for _,l:=range candidates{
   if stopped(stop)||sent>=monitorBatch{break}
   if !a.notifyMu.TryLock(){return nil}
+  if source=="telegram-personal"{
+   // Recheck before reservation: removal or disabling between deliveries
+   // must take effect without waiting for the next polling cycle.
+   a.mu.Lock()
+   current,err:=personalAllowedSources(a.dir)
+   active,providerErr:=providerEnabled(a.dir,provider)
+   a.mu.Unlock()
+   if err!=nil||providerErr!=nil{a.notifyMu.Unlock();return errors.New("Не удалось проверить источники перед доставкой")}
+   if !active{a.notifyMu.Unlock();return errors.New("Источник отключён.")}
+   if !allowedPersonalURL(l.URL,current){a.notifyMu.Unlock();continue}
+  }
+  if stopped(stop){a.notifyMu.Unlock();return nil}
   begin:=time.Now()
   id,repeated,e:=deliverOnce(a.dir,chat,l.Source,l.ID,func()(int64,error){return send(l)})
   a.notifyMu.Unlock()
@@ -152,6 +171,14 @@ func(a *App)monitorLoopWithSource(q MonitorRequest,stop,done chan struct{},cutof
   a.monitorUpdate(func(v *MonitorStatus){if v.Phase!="stopping"{v.Phase="waiting";v.NextCheck=next.UTC().Format(time.RFC3339)}})
   timer:=time.NewTimer(interval);select{case <-stop:timer.Stop();return;case <-timer.C:}
  }
+}
+
+// Caller holds a.mu when reading the current source registry.
+func personalAllowedSources(dir string)(map[string]bool,error){
+ sources,e:=readSources(dir);if e!=nil{return nil,e}
+ allowed:=make(map[string]bool,len(sources))
+ for _,item:=range sources{allowed[strings.ToLower(item.URL)]=true}
+ return allowed,nil
 }
 
 // Match a canonical public channel, never a prefix of a different channel.
