@@ -55,8 +55,20 @@ async function shot(name){const {stdout}=await execFile(adbPath,[...adbPrefix,'e
   assert(geometry.repeat.y>=geometry.primary.bottom&&geometry.lyrics.y>=geometry.primary.bottom);assert.equal(geometry.border,'0px');assert.equal(geometry.filter,'none');pass('Two real rows, centered controls, no primary border/backdrop filter');
   // An 80ms stationary touch produces a normal WebView click. Android's zero-
   // duration `input tap` can emit pointerdown/up without a synthesized click.
-  async function tap(selector){const p=await page.locator(selector).evaluate(e=>{const r=e.getBoundingClientRect();return {x:Math.round((r.x+r.width/2)*devicePixelRatio),y:Math.round((r.y+r.height/2)*devicePixelRatio),disabled:e.disabled};});assert(!p.disabled,selector+' is disabled');await shell('input','touchscreen','swipe',p.x,p.y,p.x,p.y,80);}
-  async function swipe(direction){const before=s.commands.length;const p=await page.locator('#swipe-cover').evaluate(e=>{const r=e.getBoundingClientRect();return {x:r.x*devicePixelRatio,y:(r.y+r.height/2)*devicePixelRatio,w:r.width*devicePixelRatio};});await shell('input','touchscreen','swipe',p.x+p.w*(direction===1?.8:.2),p.y,p.x+p.w*(direction===1?.2:.8),p.y,220);await wait(()=>s.commands.length>before,'Swipe did not send a command');await page.waitForFunction(()=>!pending&&!coverHandoff&&displayedArtKey===currentTrack.cover);}
+  // DOM rectangles are viewport-relative; adb input uses physical screen coordinates.
+  async function screenRect(selector){
+   const p=await page.locator(selector).evaluate(e=>{const r=e.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,vw:innerWidth,vh:innerHeight,ratio:devicePixelRatio,disabled:!!e.disabled};});
+   const web=await node(n=>n.class==='android.webkit.WebView'&&n.bounds);
+   const [x1,y1,x2,y2]=web.bounds.match(/\d+/g).map(Number);
+   assert(x2>x1&&y2>y1&&p.vw>0&&p.vh>0,'Invalid WebView geometry');
+   const sx=(x2-x1)/p.vw,sy=(y2-y1)/p.vh;
+   assert(Math.abs(sx-p.ratio)<.15&&Math.abs(sy-p.ratio)<.15,'WebView scale mismatch: '+JSON.stringify({p,bounds:web.bounds,sx,sy}));
+   const point=(fx,fy)=>[Math.round(x1+(p.x+p.w*fx)*sx),Math.round(y1+(p.y+p.h*fy)*sy)];
+   console.log('Touch geometry '+JSON.stringify({selector,p,bounds:web.bounds,center:point(.5,.5)}));
+   return {point,disabled:p.disabled};
+  }
+  async function tap(selector){const p=await screenRect(selector);assert(!p.disabled,selector+' is disabled');const xy=p.point(.5,.5);await shell('input','touchscreen','swipe',...xy,...xy,80);}
+  async function swipe(direction){const before=s.commands.length;const p=await screenRect('#swipe-cover');await shell('input','touchscreen','swipe',...p.point(direction===1?.8:.2,.5),...p.point(direction===1?.2:.8,.5),220);await wait(()=>s.commands.length>before,'Swipe did not send a command');await page.waitForFunction(()=>!pending&&!coverHandoff&&displayedArtKey===currentTrack.cover);}
   await shot('01-android-player');await page.waitForFunction(()=>prefetched.has(library[9].cover));
   let before=s.commands.length;await swipe(1);assert.equal(s.commands.length,before+1);assert.equal(s.commands.at(-1).action,'next');
   before=s.commands.length;await swipe(-1);assert.equal(s.commands.length,before+1);assert.equal(s.commands.at(-1).action,'previous');pass('Manual touch swipes send exactly one next/previous, never seek(0)');
