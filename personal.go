@@ -15,6 +15,7 @@ import (
  "github.com/gotd/td/session"
  "github.com/gotd/td/telegram"
  "github.com/gotd/td/telegram/auth"
+ "github.com/gotd/td/telegram/dcs"
  "github.com/gotd/td/tg"
 )
 
@@ -119,7 +120,11 @@ func(a *App)runPersonal(ctx context.Context,q personalRequest,v connectionVault,
  p:=&a.personal
  defer func(){p.mu.Lock();defer p.mu.Unlock();canceled:=ctx.Err()!=nil;if p.cancel!=nil{p.cancel()};p.api=nil;p.ctx=nil;p.answer=nil;p.cancel=nil;close(p.done);p.done=nil;if canceled{p.status=personalStatus{Phase:"disconnected"}}}()
  // NoUpdates mode reads only explicitly selected channels, without importing contacts or chats.
- c:=telegram.NewClient(q.APIID,q.APIHash,telegram.Options{SessionStorage:userSessionVault{v,k+"-session"},NoUpdates:true})
+ opts:=telegram.Options{SessionStorage:userSessionVault{v,k+"-session"},NoUpdates:true}
+ // Only Go integration tests can set this internal field; never switch
+ // the normal user's client to test DCs or reuse production credentials.
+ if a.personalTestDC>=1&&a.personalTestDC<=3{opts.DC=a.personalTestDC;opts.DCList=dcs.Test()}
+ c:=telegram.NewClient(q.APIID,q.APIHash,opts)
  e:=c.Run(ctx,func(runCtx context.Context)error{
   loginCtx,cancel:=context.WithTimeout(runCtx,5*time.Minute);defer cancel()
   st,e:=c.Auth().Status(loginCtx);if e!=nil{return e}
