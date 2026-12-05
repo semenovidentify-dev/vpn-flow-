@@ -40,11 +40,11 @@ func(systemVault) Load(account string)([]byte,error){
  if status==C.errSecItemNotFound{return nil,errNoConnection}
  if status!=C.errSecSuccess{return nil,fmt.Errorf("Keychain status %d",int(status))}
  defer C.SecKeychainItemFreeContent(nil,p)
- if n==0||n>8192{return nil,fmt.Errorf("Keychain invalid data size")}
+ if n==0||n>256<<10{return nil,fmt.Errorf("Keychain invalid data size")}
  return C.GoBytes(p,C.int(n)),nil
 }
 func(systemVault) Save(account string,b []byte)error{
- if len(b)==0||len(b)>8192{return fmt.Errorf("Keychain invalid data size")}
+ if len(b)==0||len(b)>256<<10{return fmt.Errorf("Keychain invalid data size")}
  a:=C.CString(account);defer C.free(unsafe.Pointer(a))
  p:=C.CBytes(b);defer C.free(p)
  if s:=C.flowSave(a,C.UInt32(len(b)),p);s!=C.errSecSuccess{return fmt.Errorf("Keychain status %d",int(s))};return nil
