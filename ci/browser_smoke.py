@@ -118,6 +118,7 @@ with tempfile.TemporaryDirectory(prefix="sales-flow-browser-") as tmp:
                 expect(page.locator("#tg-next-search")).to_be_visible()
                 page.locator("#tg-next-search").click()
                 expect(page.locator("#view-feed")).to_be_visible()
+                page.locator("#monitor-mode").select_option("shikari")
                 page.locator("#monitor-start").click()
                 expect(page.locator("#view-sources")).to_be_visible()
                 expect(page.locator("#shikari-connect")).to_have_attribute("open","")
