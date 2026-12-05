@@ -23,9 +23,9 @@ func TestConnectionPersistence(t *testing.T){
  if w:=call(a,"",`{"action":"restore"}`);w.Code!=403{t.Fatal(w.Code)}
  if w:=call(a,"test-key",`{"action":"restore"}`);w.Code!=404{t.Fatal(w.Code)}
  body:=fmt.Sprintf(`{"action":"save","token":%q,"chat":%q}`,token,chat)
- if w:=call(a,"test-key",body);w.Code!=200||strings.Contains(w.Body.String(),token){t.Fatal("save failed",w.Code)}
+ if w:=call(a,"test-key",body);w.Code!=200||strings.Contains(w.Body.String(),token){t.Fatal("save failed",w.Code,strings.ReplaceAll(w.Body.String(),token,"[redacted]"))}
  if len(vault.values)!=1{t.Fatal("missing vault item")}
  a=app()
- if w:=call(a,"test-key",`{"action":"restore"}`);w.Code!=200{t.Fatal(w.Code)}else{var v map[string]string;if json.Unmarshal(w.Body.Bytes(),&v)!=nil||v["chat"]!=chat||v["token"]!=token||v["username"]!="test_sales_bot"{t.Fatal("bad restore")};if w.Header().Get("Cache-Control")!="no-store"{t.Fatal("cacheable response")}}
+ if w:=call(a,"test-key",`{"action":"restore"}`);w.Code!=200{t.Fatal(w.Code,strings.ReplaceAll(w.Body.String(),token,"[redacted]"))}else{var v map[string]string;if json.Unmarshal(w.Body.Bytes(),&v)!=nil||v["chat"]!=chat||v["token"]!=token||v["username"]!="test_sales_bot"{t.Fatal("bad restore")};if w.Header().Get("Cache-Control")!="no-store"{t.Fatal("cacheable response")}}
  if w:=call(a,"test-key",`{"action":"forget"}`);w.Code!=200||len(vault.values)!=0{t.Fatal("forget failed",w.Code)}
 }
