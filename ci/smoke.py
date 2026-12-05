@@ -18,6 +18,14 @@ with tempfile.TemporaryDirectory(prefix='sales-flow-ci-') as tmp:
         def post(path, payload=None):
             req=urllib.request.Request(url+path,data=json.dumps(payload or {}).encode(),headers={'Content-Type':'application/json','X-Flow-Key':key},method='POST')
             with urllib.request.urlopen(req,timeout=10) as r: return json.load(r)
+        def get(path):
+            req=urllib.request.Request(url+path,headers={'X-Flow-Key':key})
+            with urllib.request.urlopen(req,timeout=5) as r: return json.load(r)
+        before=get('api/leads?mode=live')
+        second_process=subprocess.Popen([str(app/'Contents/MacOS/SalesFlow'),'--no-browser','--data-dir='+tmp],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        assert second_process.wait(timeout=5)==0
+        assert marker.read_text().strip()==url and get('api/leads?mode=live')==before
+        print('Native single-instance lock: OK')
         first=post('api/demo')
         second=post('api/demo')
         assert first['accepted']==1 and first['review']==1 and first['filtered']==2 and first['duplicates']==1,first

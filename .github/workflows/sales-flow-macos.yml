@@ -41,12 +41,18 @@ jobs:
           file "$app/Contents/MacOS/SalesFlow"
       - name: Package and launch extracted app
         run: |
-          ditto -c -k --sequesterRsrc --keepParent 'dist/Sales Flow.app' dist/Sales-Flow-0.5.11-arm64-test.zip
+          ditto -c -k --sequesterRsrc --keepParent 'dist/Sales Flow.app' dist/Sales-Flow-0.5.12-arm64-test.zip
           mkdir dist/unpacked
-          ditto -x -k dist/Sales-Flow-0.5.11-arm64-test.zip dist/unpacked
+          ditto -x -k dist/Sales-Flow-0.5.12-arm64-test.zip dist/unpacked
           app="$PWD/dist/unpacked/Sales Flow.app"
           codesign --verify --deep --strict --verbose=2 "$app"
           python3 ci/smoke.py "$app"
+      - name: Real browser tests (Chromium and WebKit)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/sales-flow-ui"
+          "$RUNNER_TEMP/sales-flow-ui/bin/python" -m pip install 'playwright==1.56.0'
+          "$RUNNER_TEMP/sales-flow-ui/bin/python" -m playwright install chromium webkit
+          "$RUNNER_TEMP/sales-flow-ui/bin/python" ci/browser_smoke.py "$PWD/dist/unpacked/Sales Flow.app"
       - name: Report Gatekeeper assessment (not notarized)
         run: |
           spctl --assess --type execute --verbose=4 'dist/unpacked/Sales Flow.app' > dist/gatekeeper.txt 2>&1 || true
@@ -55,7 +61,7 @@ jobs:
         with:
           name: Sales-Flow-arm64-test-NOT-notarized
           path: |
-            dist/Sales-Flow-0.5.11-arm64-test.zip
+            dist/Sales-Flow-0.5.12-arm64-test.zip
             dist/gatekeeper.txt
           if-no-files-found: error
           retention-days: 14
