@@ -29,7 +29,7 @@ func(a *App)handleIntake(w http.ResponseWriter,r *http.Request){
  chat,e:=strconv.ParseInt(q.Chat,10,64);if e!=nil||chat<=0{output(w,400,map[string]string{"error":"Укажите числовой ID своего личного чата с ботом"});return}
  if !a.intakeMu.TryLock(){output(w,409,map[string]string{"error":"Импорт Telegram уже выполняется"});return};defer a.intakeMu.Unlock()
  a.mu.Lock();enabled,e:=providerEnabled(a.dir,"telegram");a.mu.Unlock();if e!=nil||!enabled{output(w,409,map[string]string{"error":"Telegram отключён или настройки недоступны"});return}
- started:=time.Now();updates,e:=fetchIntake("https://api.telegram.org",q.Token);if e!=nil{output(w,502,map[string]string{"error":e.Error()});return};fetched:=time.Now()
+ started:=time.Now();updates,e:=fetchIntake(a.telegramBase(),q.Token);if e!=nil{output(w,502,map[string]string{"error":e.Error()});return};fetched:=time.Now()
  a.mu.Lock();defer a.mu.Unlock();enabled,e=providerEnabled(a.dir,"telegram");if e!=nil||!enabled{output(w,409,map[string]string{"error":"Telegram отключён"});return}
  sources,e:=readSources(a.dir);if e!=nil{output(w,500,map[string]string{"error":"Ошибка чтения базы каналов"});return};allowed:=map[string]bool{};for _,s:=range sources{allowed[s.URL]=true}
  rows,excluded:=intakeRecords(updates,chat,allowed);p:=a.path(true);store,e:=load(p);if e!=nil{output(w,500,map[string]string{"error":"Ошибка чтения базы"});return}
