@@ -30,3 +30,6 @@ CI #10 passed 33 tests and LaunchServices smoke, Gatekeeper rejected. Benchmark 
 
 ## 0.5.7 audit
 CI #11 was queued at inspection; do not claim passed. Lazy dedup index only on first unknown valid ID; skip normalization allocations on known IDs while retaining unicode-letter/digit validation. Added mixed-batch regression and concurrent notification gate. Browser guard prevents overlapping notification clicks, backend TryLock rejects parallel requests; no guaranteed exactly-once delivery after completion or uncertain network result. Updated Lidopad official per-category pricing and public candidate catalogue. No paid subscriptions or real Telegram send. New CI pending.
+
+## 0.5.8 delivery receipts
+CI #12 in progress at inspection. Per-chat/source/lead durable notification reservation before send, no token in receipt, atomic confirmation on success. Repeated confirmed send returns previous message ID; uncertain outcome blocks repeat, no automatic retry or reset; conservative failure handling may require future reconciliation UI. Test notifications remain explicit and repeatable. Added two receipt regression tests. CI concurrency now per commit SHA so new commits do not cancel different revisions. Added Jobaem candidate. No real delivery or paid access. New CI pending.
