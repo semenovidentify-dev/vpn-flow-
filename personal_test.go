@@ -1,5 +1,5 @@
 package main
-import("context";"testing";"time";"github.com/gotd/td/tg")
+import("context";"testing";"time";"net/http/httptest";"strings";"github.com/gotd/td/tg")
 func TestPersonalChannelRecords(t *testing.T){
  now:=time.Now().UTC().Truncate(time.Second)
  channel:=&tg.PeerChannel{ChannelID:42}
@@ -22,4 +22,21 @@ func TestPersonalPromptCancellation(t *testing.T){
  for time.Now().Before(deadline){p.mu.Lock();ready:=p.answer!=nil;p.mu.Unlock();if ready{break};time.Sleep(time.Millisecond)}
  cancel()
  select{case e:=<-done:if e==nil{t.Fatal("prompt not canceled")};case <-time.After(time.Second):t.Fatal("prompt hung")}
+}
+
+func TestPersonalShutdownCancelsAndRejectsReconnect(t *testing.T){
+ a:=&App{}
+ ctx,cancel:=context.WithCancel(context.Background())
+ defer cancel()
+ done:=make(chan struct{})
+ a.personal.cancel=cancel
+ a.personal.done=done
+ if got:=a.stopPersonal(true);got!=done{t.Fatal("worker completion not returned")}
+ if ctx.Err()!=context.Canceled{t.Fatal("worker not cancelled")}
+ // Simulate worker exit, then check that shutdown still prevents reconnect.
+ a.personal.mu.Lock();close(done);a.personal.done=nil;a.personal.cancel=nil;a.personal.mu.Unlock()
+ w:=httptest.NewRecorder()
+ r:=httptest.NewRequest("POST","/api/personal",strings.NewReader(`{"action":"restore"}`))
+ a.handlePersonal(w,r)
+ if w.Code!=409{t.Fatal("reconnect allowed during shutdown",w.Code)}
 }
