@@ -1,6 +1,6 @@
 import AppKit
 let size = 1024
-let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
 NSGraphicsContext.saveGraphicsState()
 NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
 NSColor.clear.setFill()
@@ -18,4 +18,4 @@ let line=NSBezierPath()
 line.move(to:NSPoint(x:512,y:512));line.line(to:NSPoint(x:695,y:695))
 line.lineWidth=38;line.lineCapStyle = .round;line.stroke()
 NSGraphicsContext.restoreGraphicsState()
-try bitmap.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:CommandLine.arguments[1]))
+try bitmap.representation(using:NSBitmapImageRep.FileType.png,properties:[:])!.write(to:URL(fileURLWithPath:CommandLine.arguments[1]))
