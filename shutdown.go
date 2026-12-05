@@ -12,9 +12,11 @@ func (a *App) stopServer() {
  a.stopOnce.Do(func() {
   go func() {
    defer close(a.stopDone)
+   done:=a.stopMonitor(true)
    ctx, cancel := context.WithTimeout(context.Background(), 135*time.Second)
    defer cancel()
    if err := a.server.Shutdown(ctx); err != nil { _ = a.server.Close() }
+   if done!=nil{select{case <-done:case <-ctx.Done():}}
   }()
  })
 }
