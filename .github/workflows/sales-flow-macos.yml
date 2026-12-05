@@ -38,9 +38,9 @@ jobs:
           file "$app/Contents/MacOS/SalesFlow"
       - name: Package and launch extracted app
         run: |
-          ditto -c -k --sequesterRsrc --keepParent 'dist/Sales Flow.app' dist/Sales-Flow-0.5.4-arm64-test.zip
+          ditto -c -k --sequesterRsrc --keepParent 'dist/Sales Flow.app' dist/Sales-Flow-0.5.5-arm64-test.zip
           mkdir dist/unpacked
-          ditto -x -k dist/Sales-Flow-0.5.4-arm64-test.zip dist/unpacked
+          ditto -x -k dist/Sales-Flow-0.5.5-arm64-test.zip dist/unpacked
           app="$PWD/dist/unpacked/Sales Flow.app"
           codesign --verify --deep --strict --verbose=2 "$app"
           python3 ci/smoke.py "$app"
@@ -52,7 +52,7 @@ jobs:
         with:
           name: Sales-Flow-arm64-test-NOT-notarized
           path: |
-            dist/Sales-Flow-0.5.4-arm64-test.zip
+            dist/Sales-Flow-0.5.5-arm64-test.zip
             dist/gatekeeper.txt
           if-no-files-found: error
           retention-days: 14

@@ -7,3 +7,5 @@ dist/
 *.lock
 live-v3.json
 demo-v3.json
+
+providers.json
