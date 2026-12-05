@@ -71,3 +71,14 @@ func TestBusyTransportDoesNotPauseMonitor(t *testing.T){
  a:=&App{dir:t.TempDir()};a.remoteMu.Lock();defer a.remoteMu.Unlock()
  if e:=a.monitorCycle(make(chan struct{}),time.Now()," -1001234567890",func()([]Record,string,error){t.Fatal("fetch during contention");return nil,"",nil},func(Lead)(int64,error){t.Fatal("send during contention");return 0,nil});e!=nil{t.Fatal(e)}
 }
+
+func TestPersonalRemovedSourceDuringFetch(t *testing.T){
+ a:=&App{dir:t.TempDir()};cutoff:=time.Now().Add(-time.Minute).UTC()
+ if e:=writeSources(a.dir,[]SavedSource{{URL:"https://t.me/example"}});e!=nil{t.Fatal(e)}
+ fetch:=func()([]Record,string,error){
+  if e:=writeSources(a.dir,[]SavedSource{});e!=nil{t.Fatal(e)}
+  return []Record{{ID:"42",Message:"Нужен дизайнер сайта Tilda",Link:"https://t.me/example/42",Date:cutoff.Add(time.Second).Format(time.RFC3339)}},"",nil
+ }
+ if e:=a.monitorCycleFor(make(chan struct{}),cutoff,"-1001234567890","telegram-personal","telegram",fetch,func(Lead)(int64,error){t.Fatal("removed source delivered");return 0,nil});e!=nil{t.Fatal(e)}
+ s,e:=load(a.path(true));if e!=nil||len(s.Rows)!=0{t.Fatal("removed source imported",len(s.Rows),e)}
+}
