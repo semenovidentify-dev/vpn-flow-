@@ -27,6 +27,7 @@ jobs:
           python3 -c 'import pathlib; s=pathlib.Path("dashboard.html").read_text(); pathlib.Path("/tmp/salesflow-dashboard.js").write_text(s.split("<script>",1)[1].split("</script>",1)[0])'
           node --check /tmp/salesflow-dashboard.js
           go test -run '^$' -bench BenchmarkRepeatedImport1000 -benchmem -benchtime=200ms -count=3 ./...
+          go test -run '^$' -bench BenchmarkLargeStoreFeed -benchmem -benchtime=1x -count=3 ./...
       - name: Public Shikari demo probe (no credentials; diagnostic only)
         continue-on-error: true
         run: python3 ci/shikari_probe.py
