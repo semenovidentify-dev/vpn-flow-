@@ -80,7 +80,8 @@ type monitorSend func(Lead)(int64,error)
 func(a *App)monitorCycle(stop <-chan struct{},cutoff time.Time,chat string,fetchRows monitorFetch,send monitorSend)error{return a.monitorCycleFor(stop,cutoff,chat,"shikari","shikari",fetchRows,send)}
 func(a *App)monitorCycleFor(stop <-chan struct{},cutoff time.Time,chat,source,provider string,fetchRows monitorFetch,send monitorSend)error{
  if stopped(stop){return nil}
- if !a.remoteMu.TryLock(){return errors.New("Источник занят. Запусти поиск снова после завершения запроса.")}
+ // An approved reply or manual import may briefly occupy the shared transport.
+ if !a.remoteMu.TryLock(){return nil}
  started:=time.Now()
  records,warning,e:=fetchRows()
  fetched:=time.Now()
@@ -95,9 +96,12 @@ func(a *App)monitorCycleFor(stop <-chan struct{},cutoff time.Time,chat,source,pr
  before,seen:=len(s.Rows),len(s.Seen)
  s.ingest(records,source)
  if before!=len(s.Rows)||seen!=len(s.Seen){if e=save(a.path(true),s);e!=nil{a.mu.Unlock();return errors.New("Не удалось сохранить заказы")}}
+ var allowed map[string]bool
+ if source=="telegram-personal"{sources,err:=readSources(a.dir);if err!=nil{a.mu.Unlock();return errors.New("Не удалось прочитать подключённые каналы")};allowed=map[string]bool{};for _,item:=range sources{allowed[strings.ToLower(item.URL)]=true}}
  candidates:=[]Lead{}
  for _,l:=range s.Rows{
   if l.Source!=source||l.State!="draft"||l.Draft==""||!telegramURL(l.URL){continue}
+  if allowed!=nil&&!allowedPersonalURL(l.URL,allowed){continue}
   t,ok:=recordTime(l.Published);if !ok||t.Before(cutoff)||t.After(fetched){continue}
   candidates=append(candidates,l)
  }
@@ -109,7 +113,7 @@ func(a *App)monitorCycleFor(stop <-chan struct{},cutoff time.Time,chat,source,pr
  sent:=0
  for _,l:=range candidates{
   if stopped(stop)||sent>=monitorBatch{break}
-  if !a.notifyMu.TryLock(){return errors.New("Доставка занята. Запусти поиск снова после завершения отправки.")}
+  if !a.notifyMu.TryLock(){return nil}
   begin:=time.Now()
   id,repeated,e:=deliverOnce(a.dir,chat,l.Source,l.ID,func()(int64,error){return send(l)})
   a.notifyMu.Unlock()
@@ -148,4 +152,13 @@ func(a *App)monitorLoopWithSource(q MonitorRequest,stop,done chan struct{},cutof
   a.monitorUpdate(func(v *MonitorStatus){if v.Phase!="stopping"{v.Phase="waiting";v.NextCheck=next.UTC().Format(time.RFC3339)}})
   timer:=time.NewTimer(interval);select{case <-stop:timer.Stop();return;case <-timer.C:}
  }
+}
+
+// Match a canonical public channel, never a prefix of a different channel.
+func allowedPersonalURL(raw string,allowed map[string]bool)bool{
+ if !strings.HasPrefix(raw,"https://t.me/"){return false}
+ parts:=strings.Split(strings.TrimPrefix(raw,"https://t.me/"),"/")
+ if len(parts)!=2||!username.MatchString(parts[0])||parts[1]==""{return false}
+ for _,ch:=range parts[1]{if ch<'0'||ch>'9'{return false}}
+ return allowed["https://t.me/"+strings.ToLower(parts[0])]
 }
