@@ -11,7 +11,7 @@ func TestConnectionPersistence(t *testing.T){
  remote:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
  switch r.URL.Path {
  case "/bot"+token+"/getMe":fmt.Fprint(w,`{"ok":true,"result":{"id":100000000,"is_bot":true,"username":"test_sales_bot"}}`)
- case "/bot"+token+"/getChat":fmt.Fprint(w,`{"ok":true,"result":{"id":-1001234567890,"title":"Test group","type":"supergroup","permissions":{"can_send_messages":true}}`)
+ case "/bot"+token+"/getChat":fmt.Fprint(w,`{"ok":true,"result":{"id":-1001234567890,"title":"Test group","type":"supergroup","permissions":{"can_send_messages":true}}}`)
  case "/bot"+token+"/getChatMember":fmt.Fprint(w,`{"ok":true,"result":{"user":{"id":100000000},"status":"member"}}`)
  default:t.Error("unexpected mock operation");w.WriteHeader(404)
  }}));defer remote.Close()
