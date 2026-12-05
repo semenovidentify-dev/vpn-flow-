@@ -40,3 +40,33 @@ func TestPersonalShutdownCancelsAndRejectsReconnect(t *testing.T){
  a.handlePersonal(w,r)
  if w.Code!=409{t.Fatal("reconnect allowed during shutdown",w.Code)}
 }
+
+func TestPersonalHistoryPagination(t *testing.T){
+ now:=time.Now().UTC().Truncate(time.Second)
+ makePage:=func(top,count int,date time.Time)*tg.MessagesChannelMessages{
+  p:=&tg.MessagesChannelMessages{}
+  for i:=0;i<count;i++{p.Messages=append(p.Messages,&tg.Message{ID:top-i,PeerID:&tg.PeerChannel{ChannelID:42},Date:int(date.Unix()),Message:"Нужен дизайнер сайта"})}
+  return p
+ }
+ first:=makePage(250,100,now)
+ second:=makePage(150,50,now)
+ calls:=0
+ rows,e:=readPersonalHistory("example",42,now,func(offset int)(channelHistory,error){
+  calls++
+  switch offset{case 0:return first,nil;case 151:return second,nil;default:t.Fatalf("unexpected offset %d",offset);return nil,nil}
+ })
+ if e!=nil||calls!=2||len(rows)!=150{t.Fatal("pagination",len(rows),calls,e)}
+ calls=0
+ rows,e=readPersonalHistory("example",42,now,func(offset int)(channelHistory,error){calls++;return first,nil})
+ if e==nil||calls!=2||len(rows)!=100{t.Fatal("repeated page accepted",len(rows),calls,e)}
+ calls=0
+ rows,e=readPersonalHistory("example",42,now,func(offset int)(channelHistory,error){
+  calls++;top:=1000;if offset>0{top=offset-1};return makePage(top,100,now),nil
+ })
+ if e==nil||calls!=personalHistoryPages||len(rows)!=personalHistoryPages*personalHistoryLimit{t.Fatal("page limit not enforced",len(rows),calls,e)}
+ calls=0
+ rows,e=readPersonalHistory("example",42,now,func(offset int)(channelHistory,error){
+  calls++;return makePage(250,100,now.Add(-time.Second)),nil
+ })
+ if e!=nil||calls!=1||len(rows)!=0{t.Fatal("cutoff ignored",len(rows),calls,e)}
+}
