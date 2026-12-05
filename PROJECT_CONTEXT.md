@@ -33,3 +33,6 @@ CI #11 was queued at inspection; do not claim passed. Lazy dedup index only on f
 
 ## 0.5.8 delivery receipts
 CI #12 in progress at inspection. Per-chat/source/lead durable notification reservation before send, no token in receipt, atomic confirmation on success. Repeated confirmed send returns previous message ID; uncertain outcome blocks repeat, no automatic retry or reset; conservative failure handling may require future reconciliation UI. Test notifications remain explicit and repeatable. Added two receipt regression tests. CI concurrency now per commit SHA so new commits do not cancel different revisions. Added Jobaem candidate. No real delivery or paid access. New CI pending.
+
+## 0.5.9 experimental inbound Telegram
+CI #13 passed 41 tests, native launch, 0.10943 ms/1000 known IDs, 16000 B/op, Gatekeeper rejected. Added explicitly initiated read-only getUpdates on separate bot, private chat ID and public forwarded channel allowlist; no offset acknowledgment, no subscription changes, no automatic polling, no private account login, no outbound messages. Up to first 100 unacknowledged updates, not a production stream; future durable cursor must be designed for exclusive bot with consent. Three mock/regression tests. New CI pending. Added public candidates dsgn_vacancies and WrkDesigners, not yet verified direct access.
