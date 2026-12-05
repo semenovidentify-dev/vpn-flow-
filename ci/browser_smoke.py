@@ -138,6 +138,52 @@ with tempfile.TemporaryDirectory(prefix="sales-flow-browser-") as tmp:
                 page.locator("#monitor-stop").click()
                 expect(page.locator("#monitor-title")).to_have_text("Поиск остановлен")
                 assert monitor_calls[-1]=={"action":"stop"}
+                # Test the independent Telegram path, not just Shikari.
+                personal_calls=[]
+                personal_state={"phase":"disconnected"}
+                def mock_personal(route):
+                    if route.request.method=="POST":
+                        q=route.request.post_data_json
+                        personal_calls.append(q)
+                        action=q["action"]
+                        if action=="connect": personal_state.update(phase="code")
+                        elif action=="answer" and personal_state["phase"]=="code": personal_state.update(phase="password")
+                        elif action=="answer" and personal_state["phase"]=="password": personal_state.update(phase="connected",name="@Browser_Test")
+                        elif action=="disconnect": personal_state.update(phase="disconnected",name="")
+                    route.fulfill(json=personal_state)
+                page.route("**/api/personal",mock_personal)
+                page.locator("#monitor-mode").select_option("telegram")
+                page.locator("#monitor-start").click()
+                expect(page.locator("#view-telegram")).to_be_visible()
+                page.locator("#personal-new summary").click()
+                page.locator("#personal-id").fill("12345")
+                page.locator("#personal-hash").fill("0"*32)
+                page.locator("#personal-phone").fill("+10000000000")
+                page.locator("#personal-connect").click()
+                expect(page.locator("#personal-answer-row")).to_be_visible()
+                expect(page.locator("#personal-prompt")).to_contain_text("код")
+                expect(page.locator("#personal-hash")).to_have_value("")
+                expect(page.locator("#personal-phone")).to_have_value("")
+                page.locator("#personal-answer").fill("12345")
+                page.locator("#personal-submit").click()
+                expect(page.locator("#personal-prompt")).to_contain_text("пароль")
+                expect(page.locator("#personal-answer")).to_have_value("")
+                page.locator("#personal-answer").fill("mock-password")
+                page.locator("#personal-submit").click()
+                expect(page.locator("#personal-status")).to_contain_text("@Browser_Test")
+                expect(page.locator("#personal-answer-row")).to_be_hidden()
+                page.locator("#tab-feed").click()
+                page.once("dialog",lambda dialog:dialog.accept())
+                page.locator("#monitor-start").click()
+                expect(page.locator("#monitor-title")).to_have_text("Поиск работает")
+                assert monitor_calls[-1]["mode"]=="telegram" and monitor_calls[-1]["token"]==""
+                page.locator("#monitor-stop").click()
+                expect(page.locator("#monitor-title")).to_have_text("Поиск остановлен")
+                page.locator("#tab-telegram").click()
+                page.locator("#personal-disconnect").click()
+                expect(page.locator("#personal-status")).to_have_text("Аккаунт не подключён")
+                assert [q["action"] for q in personal_calls]==["connect","answer","answer","disconnect"]
+                page.unroute("**/api/personal")
                 page.unroute("**/api/monitor")
                 page.locator("#tab-telegram").click()
                 page.locator("#tg-edit-group").click()
