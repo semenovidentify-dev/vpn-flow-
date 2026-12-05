@@ -1,7 +1,7 @@
 name: Sales Flow macOS ARM64 CI
 on:
   push:
-    branches: [sales-flow-macos]
+    branches: [sales-flow-macos, sales-flow-mtproto]
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,13 +11,17 @@ concurrency:
 jobs:
   test-build:
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: false
+      - name: Resolve pinned MTProto dependencies
+        run: |
+          go mod tidy
+          go mod verify
       - name: Test native ARM64
         run: |
           test "$(uname -m)" = arm64
@@ -58,6 +62,15 @@ jobs:
             echo "Browser suite pass $pass"
             "$RUNNER_TEMP/sales-flow-ui/bin/python" ci/browser_smoke.py "$PWD/dist/unpacked/Sales Flow.app"
           done
+      - name: Upload resolved module lock
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sales-Flow-MTProto-module-lock
+          path: |
+            go.mod
+            go.sum
+          if-no-files-found: warn
       - name: Upload actual UI screenshots
         if: always()
         uses: actions/upload-artifact@v4
