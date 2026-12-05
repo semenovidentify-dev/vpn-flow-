@@ -14,6 +14,7 @@ const monitorBatch = 10
 
 type MonitorRequest struct {
  Action string `json:"action"`
+ Mode string `json:"mode"`
  Token string `json:"token"`
  BotToken string `json:"bot_token"`
  Chat string `json:"chat"`
@@ -57,11 +58,13 @@ func(a *App)handleMonitor(w http.ResponseWriter,r *http.Request){
  if e:=decodeBoundedJSON(http.MaxBytesReader(w,r.Body,16384),16384,&q);e!=nil{output(w,400,map[string]string{"error":"Некорректный запрос"});return}
  if q.Action=="stop"{a.stopMonitor(false);output(w,200,a.monitorSnapshot());return}
  q.Token=strings.TrimSpace(q.Token);q.BotToken=strings.TrimSpace(q.BotToken);q.Chat=strings.TrimSpace(q.Chat)
- if q.Action!="start"||!q.Confirm||q.Token==""||len(q.Token)>4096||!botTokenPattern.MatchString(q.BotToken)||!validGroupID(q.Chat)||q.Filter<0{
+ if q.Mode==""{q.Mode="shikari"}
+ if q.Action!="start"||!q.Confirm||(q.Mode!="shikari"&&q.Mode!="telegram")||(q.Mode=="shikari"&&q.Token=="")||len(q.Token)>4096||!botTokenPattern.MatchString(q.BotToken)||!validGroupID(q.Chat)||q.Filter<0{
   output(w,400,map[string]string{"error":"Подключите Shikari и Telegram, затем подтвердите запуск"});return
  }
- a.mu.Lock();enabled,e:=providerEnabled(a.dir,"shikari");a.mu.Unlock()
- if e!=nil||!enabled{output(w,409,map[string]string{"error":"Shikari отключён или недоступен в настройках"});return}
+ provider:=q.Mode;if q.Mode=="telegram"&&!a.personalReady(){output(w,409,map[string]string{"error":"Подключи личный Telegram"});return}
+ a.mu.Lock();enabled,e:=providerEnabled(a.dir,provider);a.mu.Unlock()
+ if e!=nil||!enabled{output(w,409,map[string]string{"error":"Источник отключён или недоступен в настройках"});return}
  a.monitor.mu.Lock()
  if a.monitor.closing||a.monitor.status.Running{a.monitor.mu.Unlock();output(w,409,map[string]string{"error":"Поиск уже запущен или приложение завершает работу"});return}
  stop,done:=make(chan struct{}),make(chan struct{})
@@ -69,12 +72,13 @@ func(a *App)handleMonitor(w http.ResponseWriter,r *http.Request){
  a.monitor.status=MonitorStatus{Running:true,Phase:"connecting"}
  v:=a.monitor.status
  a.monitor.mu.Unlock()
- go a.monitorLoop(q,stop,done,time.Now().UTC())
+ go a.monitorLoop(q,stop,done,time.Now().UTC().Truncate(time.Second))
  output(w,200,v)
 }
 type monitorFetch func()(rows []Record,warning string,err error)
 type monitorSend func(Lead)(int64,error)
-func(a *App)monitorCycle(stop <-chan struct{},cutoff time.Time,chat string,fetchRows monitorFetch,send monitorSend)error{
+func(a *App)monitorCycle(stop <-chan struct{},cutoff time.Time,chat string,fetchRows monitorFetch,send monitorSend)error{return a.monitorCycleFor(stop,cutoff,chat,"shikari","shikari",fetchRows,send)}
+func(a *App)monitorCycleFor(stop <-chan struct{},cutoff time.Time,chat,source,provider string,fetchRows monitorFetch,send monitorSend)error{
  if stopped(stop){return nil}
  if !a.remoteMu.TryLock(){return errors.New("Источник занят. Запусти поиск снова после завершения запроса.")}
  started:=time.Now()
@@ -85,15 +89,15 @@ func(a *App)monitorCycle(stop <-chan struct{},cutoff time.Time,chat string,fetch
  if stopped(stop){return nil}
  records,_=telegramOnly(records)
  a.mu.Lock()
- enabled,e:=providerEnabled(a.dir,"shikari")
- if e!=nil||!enabled{a.mu.Unlock();return errors.New("Shikari отключён.")}
+ enabled,e:=providerEnabled(a.dir,provider)
+ if e!=nil||!enabled{a.mu.Unlock();return errors.New("Источник отключён.")}
  s,e:=load(a.path(true));if e!=nil{a.mu.Unlock();return errors.New("Не удалось прочитать историю заказов")}
  before,seen:=len(s.Rows),len(s.Seen)
- s.ingest(records,"shikari")
+ s.ingest(records,source)
  if before!=len(s.Rows)||seen!=len(s.Seen){if e=save(a.path(true),s);e!=nil{a.mu.Unlock();return errors.New("Не удалось сохранить заказы")}}
  candidates:=[]Lead{}
  for _,l:=range s.Rows{
-  if l.Source!="shikari"||l.State!="draft"||l.Draft==""||!telegramURL(l.URL){continue}
+  if l.Source!=source||l.State!="draft"||l.Draft==""||!telegramURL(l.URL){continue}
   t,ok:=recordTime(l.Published);if !ok||t.Before(cutoff)||t.After(fetched){continue}
   candidates=append(candidates,l)
  }
@@ -117,7 +121,14 @@ func(a *App)monitorCycle(stop <-chan struct{},cutoff time.Time,chat string,fetch
  }
  return nil
 }
-func(a *App)monitorLoop(q MonitorRequest,stop,done chan struct{},cutoff time.Time){a.monitorLoopWithSource(q,stop,done,cutoff,func()([]Record,string,error){return fetchLive("https://shikari.do",q.Token,1000,5,q.Filter)},monitorInterval)}
+func(a *App)monitorLoop(q MonitorRequest,stop,done chan struct{},cutoff time.Time){
+ if q.Mode=="telegram"{
+  from:=cutoff
+  fetch:=func()([]Record,string,error){started:=time.Now().UTC();rows,w,e:=a.fetchPersonal(stop,from);if e==nil&&w==""{from=started.Add(-2*time.Minute);if from.Before(cutoff){from=cutoff}};return rows,w,e}
+  a.monitorLoopWithSource(q,stop,done,cutoff,fetch,time.Minute);return
+ }
+ a.monitorLoopWithSource(q,stop,done,cutoff,func()([]Record,string,error){return fetchLive("https://shikari.do",q.Token,1000,5,q.Filter)},monitorInterval)
+}
 func(a *App)monitorLoopWithSource(q MonitorRequest,stop,done chan struct{},cutoff time.Time,fetchRows monitorFetch,interval time.Duration){
  var failure error
  defer func(){a.monitor.mu.Lock();defer a.monitor.mu.Unlock();a.monitor.status.Running=false;a.monitor.status.NextCheck="";if failure!=nil&&!stopped(stop){a.monitor.status.Phase="paused";a.monitor.status.Error=failure.Error()}else{a.monitor.status.Phase="idle"};a.monitor.stop=nil;a.monitor.done=nil;close(done)}()
@@ -130,7 +141,8 @@ func(a *App)monitorLoopWithSource(q MonitorRequest,stop,done chan struct{},cutof
  send:=func(l Lead)(int64,error){return botNotify(a.telegramBase(),q.BotToken,q.Chat,notificationText(l))}
  for !stopped(stop){
   a.monitorUpdate(func(v *MonitorStatus){if v.Phase!="stopping"{v.Phase="searching"};v.NextCheck=""})
-  if failure=a.monitorCycle(stop,cutoff,q.Chat,fetchRows,send);failure!=nil{return}
+  source,provider:="shikari","shikari";if q.Mode=="telegram"{source,provider="telegram-personal","telegram"}
+  if failure=a.monitorCycleFor(stop,cutoff,q.Chat,source,provider,fetchRows,send);failure!=nil{return}
   if stopped(stop){return}
   next:=time.Now().Add(interval)
   a.monitorUpdate(func(v *MonitorStatus){if v.Phase!="stopping"{v.Phase="waiting";v.NextCheck=next.UTC().Format(time.RFC3339)}})
