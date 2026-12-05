@@ -1,0 +1,25 @@
+package main
+import("context";"testing";"time";"github.com/gotd/td/tg")
+func TestPersonalChannelRecords(t *testing.T){
+ now:=time.Now().UTC().Truncate(time.Second)
+ channel:=&tg.PeerChannel{ChannelID:42}
+ author:=&tg.User{ID:17};author.SetUsername("test_author")
+ msg:=&tg.Message{ID:7,PeerID:channel,Date:int(now.Unix()),Message:"Нужен дизайнер сайта Tilda"}
+ msg.SetFromID(&tg.PeerUser{UserID:17})
+ old:=&tg.Message{ID:6,PeerID:channel,Date:int(now.Add(-time.Hour).Unix()),Message:"Старая заявка"}
+ outgoing:=&tg.Message{ID:8,PeerID:channel,Date:int(now.Unix()),Out:true,Message:"Нужен дизайнер"}
+ other:=&tg.Message{ID:9,PeerID:&tg.PeerChannel{ChannelID:99},Date:int(now.Unix()),Message:"Не тот канал"}
+ h:=&tg.MessagesChannelMessages{Messages:[]tg.MessageClass{msg,old,outgoing,other},Users:[]tg.UserClass{author}}
+ rows,complete:=channelRecords("example",42,h,now)
+ if !complete||len(rows)!=1||rows[0].ID!="42:7"||rows[0].UserLink!="https://t.me/test_author"||rows[0].Link!="https://t.me/example/7"{t.Fatal(rows,complete)}
+}
+func TestPersonalPromptCancellation(t *testing.T){
+ p:=&personalState{}
+ ctx,cancel:=context.WithCancel(context.Background())
+ done:=make(chan error,1)
+ go func(){_,e:=(personalAuth{p:p}).ask(ctx,"code");done<-e}()
+ deadline:=time.Now().Add(time.Second)
+ for time.Now().Before(deadline){p.mu.Lock();ready:=p.answer!=nil;p.mu.Unlock();if ready{break};time.Sleep(time.Millisecond)}
+ cancel()
+ select{case e:=<-done:if e==nil{t.Fatal("prompt not canceled")};case <-time.After(time.Second):t.Fatal("prompt hung")}
+}
