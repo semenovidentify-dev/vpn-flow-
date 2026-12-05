@@ -37,6 +37,8 @@ with tempfile.TemporaryDirectory(prefix="sales-flow-browser-") as tmp:
                 expect(page.locator("#provider-catalog a[href='https://t.me/KlientScan_bot']")).to_be_visible()
                 expect(page.locator("#provider-catalog a[href='https://shikari.do/api-access/docs']")).to_be_visible()
                 page.locator("#tab-telegram").click()
+                page.locator("#tg-group-check").click()
+                expect(page.locator("#tg-group-status")).to_contain_text("Введите токен")
                 page.locator("#profile").fill("@Browser_Test")
                 page.locator("#save-profile").click()
                 expect(page.locator("#profile-label")).to_contain_text("@Browser_Test")
