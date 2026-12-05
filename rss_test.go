@@ -1,0 +1,5 @@
+package main
+import("strings";"testing")
+func TestRSSURL(t *testing.T){for _,u:=range []string{"http://shikari.do/feed","https://shikari.do.evil.test/feed","https://shikari.do:444/feed","https://user@shikari.do/feed","https://shikari.do/"}{if validRSSURL(u){t.Fatal(u)}};if !validRSSURL("https://shikari.do/rss?key=example"){t.Fatal("valid rejected")}}
+func TestRSSParse(t *testing.T){v,e:=parseRSS(strings.NewReader(`<rss version="2.0"><channel><item><guid>example</guid><description><![CDATA[Нужен <b>дизайнер</b> сайта]]></description><link>https://shikari.do/example</link><pubDate>Sat, 05 Dec 2026 10:00:00 GMT</pubDate></item></channel></rss>`));if e!=nil||len(v)!=1||v[0].Message!="Нужен дизайнер сайта"||v[0].Link!="https://shikari.do/example"{t.Fatal(v,e)};s:=Store{};if s.ingest(v,"shikari-rss").Accepted!=1||s.ingest(v,"shikari-rss").Duplicates!=1{t.Fatal("dedup")}}
+func TestRSSRejectHTML(t *testing.T){if _,e:=parseRSS(strings.NewReader("<html>login</html>"));e==nil{t.Fatal("HTML accepted")}}

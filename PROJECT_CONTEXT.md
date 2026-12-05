@@ -9,3 +9,6 @@ Commit ff23348ffad570251ee3d2ac48f3363ac9a4fe5e: 14/14 tests and go vet passed; 
 
 ## 0.5 UI / integration
 User verified 0.4 opens on Mac and clipboard works. Hide all demo contact/source links including legacy rows; show source labels, provider metadata, responsive two-column settings, white button text (darker coral for contrast). Paid API option issues token beside subscription after payment; IDs optional for paid export; target IDs unverified. Add optional public demo probe with documented unrelated category 27, only schema/count/category printed. Add local profile label and bot getMe check, not personal login or message sending. No tokens persisted. New CI pending.
+
+## 0.5.1 build fix and optional RSS
+CI #5 failed before tests: JavaScript replacement expanded a dollar-backtick sequence in Go regex and duplicated source. Repaired exact damaged block. Added optional manual import of provider-issued official RSS URL (HTTPS shikari.do only, no redirects followed, no credentials persisted, bounded RSS parser). Real paid feed format and URL host not yet verified. RSS links preserved, not resolved around paid access. No latency claims; no automatic polling until actual feed cadence and provider limits confirmed. API is optional. Official FAQ confirms per-tab RSS and Telegram notifications. Exact API surcharge unavailable in public price view. New CI pending.
