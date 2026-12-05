@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 APP="${1:-./Sales Flow.app}"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o "$APP/Contents/MacOS/SalesFlow" .
+CGO_ENABLED=1 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o "$APP/Contents/MacOS/SalesFlow" .
 cp Info.plist "$APP/Contents/Info.plist"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
