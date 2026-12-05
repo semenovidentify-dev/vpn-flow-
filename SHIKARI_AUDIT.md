@@ -8,3 +8,6 @@
 - API introduces no extra delay beyond Shikari ingestion, FAQ estimates 3–8 minutes typically, docs allow hours. Measure source-to-discovery and discovery-to-local separately.
 - Example export schema does not guarantee user_link; require explicit destination and retain manual review, no inferred identities.
 - Next: timestamp collision pagination, durable per-filter cursors, local token storage in Keychain, permitted Telegram notifications, real subscription integration tests, indexed storage. No credentials or personal data in public repository.
+
+## Recheck 2026-12-05
+Official basic API docs confirm export, feed-filters and sr-demo only; sresult/{id} and sresults are listed under extended API with separate access. Basic export example does not guarantee a contact URL. Date is source publication time, not discovery time. Server returns up to 1000 records and suggests overlap. Updated parser rejects oversized and trailing-data responses; cursor uses parsed timestamps, stops on non-decreasing time or invalid page order. Equal-timestamp saturation still requires provider cursor or smaller partition strategy, not solved by subtracting time. Concurrent manual Shikari requests now rejected locally; vendor quota and webhooks remain unverified. No live paid request made.
