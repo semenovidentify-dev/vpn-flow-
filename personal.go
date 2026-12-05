@@ -110,7 +110,7 @@ func(a *App)handlePersonal(w http.ResponseWriter,r *http.Request){
 }
 func(a *App)runPersonal(ctx context.Context,q personalRequest,v connectionVault,k string){
  p:=&a.personal
- defer func(){p.mu.Lock();defer p.mu.Unlock();if p.cancel!=nil{p.cancel()};p.api=nil;p.ctx=nil;p.answer=nil;p.cancel=nil;close(p.done);p.done=nil;if ctx.Err()!=nil{p.status=personalStatus{Phase:"disconnected"}}}()
+ defer func(){p.mu.Lock();defer p.mu.Unlock();canceled:=ctx.Err()!=nil;if p.cancel!=nil{p.cancel()};p.api=nil;p.ctx=nil;p.answer=nil;p.cancel=nil;close(p.done);p.done=nil;if canceled{p.status=personalStatus{Phase:"disconnected"}}}()
  // NoUpdates mode reads only explicitly selected channels, without importing contacts or chats.
  c:=telegram.NewClient(q.APIID,q.APIHash,telegram.Options{SessionStorage:userSessionVault{v,k+"-session"},NoUpdates:true})
  e:=c.Run(ctx,func(runCtx context.Context)error{
