@@ -13,11 +13,12 @@ func (a *App) stopServer() {
   go func() {
    defer close(a.stopDone)
    done:=a.stopMonitor(true)
-   a.cancelPersonal()
+   personalDone:=a.stopPersonal(true)
    ctx, cancel := context.WithTimeout(context.Background(), 135*time.Second)
    defer cancel()
    if err := a.server.Shutdown(ctx); err != nil { _ = a.server.Close() }
    if done!=nil{select{case <-done:case <-ctx.Done():}}
+   if personalDone!=nil{select{case <-personalDone:case <-ctx.Done():}}
   }()
  })
 }
