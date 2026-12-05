@@ -18,3 +18,6 @@ CI #6 success, 24 tests, macOS launch smoke OK, full ad-hoc signature valid, Gat
 
 ## Source registry
 CI #7 passed 26 tests. Added editable local public Telegram source list with canonicalization, dedup, atomic private file persistence and tests. No active monitoring or paid bot integration. See SOURCES_AUDIT.md. New CI pending.
+
+## 0.5.4 market comparison
+CI #8 passed 28 tests and native launch; Gatekeeper rejected. Expanded service rules for AI visuals, bots, automation and web, broad intent and price review. Added provider price catalogue and authenticated local manual import for allowed leads from multiple aggregators; shared dedup and real store, no automatic retrieval or sending. Tests added. New CI pending. No personal data committed.
