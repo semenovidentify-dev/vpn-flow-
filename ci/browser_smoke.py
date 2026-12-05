@@ -102,6 +102,19 @@ with tempfile.TemporaryDirectory(prefix="sales-flow-browser-") as tmp:
                 expect(page.locator("#tg-delivery-status")).to_contain_text("Тест доставлен")
                 expect(page.locator("#tg-wizard-progress")).to_have_text("Настройка завершена")
                 assert len(sends)==1 and sends[0]["test"] and sends[0]["confirm"]
+                connection_calls=[]
+                def mock_connection(route):
+                    q=route.request.post_data_json
+                    connection_calls.append(q)
+                    if q["action"]=="restore":
+                        route.fulfill(json={"token":fake_token,"chat":"-1001234567890","username":"test_sales_bot","title":"Test group"})
+                    else:
+                        route.fulfill(json={"ok":True})
+                page.route("**/api/connection",mock_connection)
+                page.locator("#tg-save").click()
+                expect(page.locator("#tg-save-status")).to_contain_text("сохранено")
+                assert connection_calls[-1]["action"]=="save"
+
                 expect(page.locator("#tg-next-search")).to_be_visible()
                 page.locator("#tg-next-search").click()
                 expect(page.locator("#view-feed")).to_be_visible()
@@ -132,6 +145,12 @@ with tempfile.TemporaryDirectory(prefix="sales-flow-browser-") as tmp:
                 page.locator("#tg-edit-bot").click()
                 expect(page.locator("#tg-wizard-bot")).to_be_visible()
                 expect(page.locator("#tg-wizard-progress")).to_have_text("Шаг 1 из 3")
+                page.locator("#tg-restore").click()
+                expect(page.locator("#tg-wizard-test")).to_be_visible()
+                expect(page.locator("#tg-target-name")).to_contain_text("Test group")
+                assert connection_calls[-1]=={"action":"restore"}
+                page.unroute("**/api/connection")
+
                 for path in ("telegram-check","telegram-group-discover","telegram-group-check","telegram-notify"):
                     page.unroute("**/api/"+path)
                 page.locator("#tab-settings").click()
