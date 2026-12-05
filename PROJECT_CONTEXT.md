@@ -27,3 +27,6 @@ User excludes Kwork and all freelance exchanges; Telegram priority, manually con
 
 ## 0.5.6 notification and packaged-app tests
 CI #10 passed 33 tests and LaunchServices smoke, Gatekeeper rejected. Benchmark 3.89 ms/1000 repeats. Add explicit user-triggered notification via Bot API sendMessage to negative numeric group ID, fixed test message or selected live draft only, no customer send or auto retry, token memory only. Mock transport and approval tests. Expanded packaged-app HTTP smoke for provider switching, cross-provider dedup, marketplace rejection and approval gate. Restore provider UI state after import. Add AI channel candidates from public research. No real bot or subscription credentials available; no real message sent. New CI pending.
+
+## 0.5.7 audit
+CI #11 was queued at inspection; do not claim passed. Lazy dedup index only on first unknown valid ID; skip normalization allocations on known IDs while retaining unicode-letter/digit validation. Added mixed-batch regression and concurrent notification gate. Browser guard prevents overlapping notification clicks, backend TryLock rejects parallel requests; no guaranteed exactly-once delivery after completion or uncertain network result. Updated Lidopad official per-category pricing and public candidate catalogue. No paid subscriptions or real Telegram send. New CI pending.
