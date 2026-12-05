@@ -45,6 +45,25 @@ with tempfile.TemporaryDirectory(prefix='sales-flow-ci-') as tmp:
         status('api/manual-lead',{'provider':'orunt','message':'Нужен дизайнер','link':'https://kwork.ru/project/1','direct_confirmed':True},400)
         status('api/telegram-notify',{'test':True},400)
         print('Packaged app provider switching, cross-provider import, marketplace rejection, notification approval: OK')
+        assert post('api/profile',{'username':'@Restart_Test'})['username']=='@Restart_Test'
+        old_url=url
+        post('api/stop')
+        for _ in range(100):
+            if not marker.exists(): break
+            time.sleep(.1)
+        else: raise RuntimeError('app did not stop')
+        subprocess.run(['/usr/bin/open','-n','-a',str(app),'--args','--no-browser','--data-dir='+tmp],check=True)
+        for _ in range(100):
+            if marker.is_file(): break
+            time.sleep(.2)
+        else: raise RuntimeError('app did not restart')
+        url=marker.read_text().strip()
+        page=urllib.request.urlopen(url,timeout=5).read().decode()
+        key=re.search(r"const key='([0-9a-f]{64})'",page).group(1)
+        assert get('api/profile')['username']=='@Restart_Test'
+        assert get('api/leads?mode=live')['total']==1
+        assert post('api/demo')['duplicates']==5
+        print('Native restart: profile, leads and duplicate state retained; old port',old_url,'new port',url)
     finally:
         if key:
             try: post('api/stop')
