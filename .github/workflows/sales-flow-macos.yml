@@ -1,13 +1,14 @@
 name: Sales Flow macOS ARM64 CI
 on:
   push:
-    branches: [sales-flow-macos, sales-flow-mtproto]
+    branches: [sales-flow-mtproto]
+    paths: [release-ready.txt]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: sales-flow-stabilization-${{ github.ref }}
-  cancel-in-progress: true
+  group: sales-flow-release-validation
+  cancel-in-progress: false
 jobs:
   test-build:
     runs-on: macos-15
@@ -33,6 +34,18 @@ jobs:
           go test -run '^$' -bench BenchmarkRepeatedImport1000 -benchmem -benchtime=200ms -count=3 ./...
           go test -run '^$' -bench BenchmarkLargeStoreFeed -benchmem -benchtime=1x -count=3 ./...
           go test -run '^$' -bench BenchmarkWarmLargeStoreFeed -benchmem -benchtime=200ms -count=3 ./...
+      - name: Real Telegram test DC authorization (requires dedicated test account)
+        env:
+          SALES_FLOW_TEST_DC_PHONE: ${{ secrets.SALES_FLOW_TEST_DC_PHONE }}
+          SALES_FLOW_TEST_API_ID: ${{ secrets.SALES_FLOW_TEST_API_ID }}
+          SALES_FLOW_TEST_API_HASH: ${{ secrets.SALES_FLOW_TEST_API_HASH }}
+          SALES_FLOW_TEST_DC_PASSWORD: ${{ secrets.SALES_FLOW_TEST_DC_PASSWORD }}
+        run: |
+          if [ -z "$SALES_FLOW_TEST_DC_PHONE" ] || [ -z "$SALES_FLOW_TEST_API_ID" ] || [ -z "$SALES_FLOW_TEST_API_HASH" ]; then
+            echo "::warning::Live Telegram test DC authorization NOT RUN: dedicated test credentials not configured"
+          else
+            go test -run '^TestLivePersonalAuthorizationAndRestore$' -count=1 -timeout=5m -v .
+          fi
       - name: Public Shikari demo probe (no credentials; diagnostic only)
         continue-on-error: true
         run: python3 ci/shikari_probe.py
