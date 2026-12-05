@@ -61,3 +61,13 @@ func TestMonitorLoopEndToEnd(t *testing.T){
  select{case <-done:case <-time.After(5*time.Second):t.Fatal("worker did not stop")}
  v:=a.monitorSnapshot();if sends.Load()!=1||fetches.Load()<2||v.Running||v.Phase!="idle"||v.Delivered!=1||v.Group!="Test group"{t.Fatal(sends.Load(),fetches.Load(),v)}
 }
+
+func TestPersonalAllowedChannelURL(t *testing.T){
+ allowed:=map[string]bool{"https://t.me/example":true}
+ for _,v:=range []string{"https://t.me/example/42","https://t.me/Example/42"}{if !allowedPersonalURL(v,allowed){t.Fatal(v)}}
+ for _,v:=range []string{"https://t.me/example2/42","https://t.me/example/42?x=1","https://t.me/example/","https://t.me.evil/example/42"}{if allowedPersonalURL(v,allowed){t.Fatal(v)}}
+}
+func TestBusyTransportDoesNotPauseMonitor(t *testing.T){
+ a:=&App{dir:t.TempDir()};a.remoteMu.Lock();defer a.remoteMu.Unlock()
+ if e:=a.monitorCycle(make(chan struct{}),time.Now()," -1001234567890",func()([]Record,string,error){t.Fatal("fetch during contention");return nil,"",nil},func(Lead)(int64,error){t.Fatal("send during contention");return 0,nil});e!=nil{t.Fatal(e)}
+}
