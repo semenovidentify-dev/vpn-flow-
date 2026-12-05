@@ -40,6 +40,9 @@ with tempfile.TemporaryDirectory(prefix="sales-flow-browser-") as tmp:
                 page.locator("#tg-find-group").click()
                 expect(page.locator("#tg-find-status")).to_contain_text("Сначала введи токен")
                 expect(page.locator("#tg-group-choice")).to_be_hidden()
+                expect(page.locator("#tg-chat")).to_be_hidden()
+                expect(page.locator("#tg-test")).to_be_visible()
+                assert page.locator("#tg-test").evaluate("(el)=>parseFloat(getComputedStyle(el).fontSize)")<=17
                 page.locator("#tg-group-check").click()
                 expect(page.locator("#tg-group-status")).to_contain_text("Введите токен")
                 page.locator("#profile").fill("@Browser_Test")
@@ -92,6 +95,7 @@ with tempfile.TemporaryDirectory(prefix="sales-flow-browser-") as tmp:
                 assert not page.locator("#manual-panel").evaluate("(el)=>el.open")
                 expect(page.locator("#mode")).to_have_value("live")
                 expect(page.locator("#leads a")).to_have_count(1)
+                expect(page.locator(".pagination")).to_be_hidden()
                 page.locator("#tab-sources").click()
                 page.locator("#src-url").fill("@browser_test")
                 page.locator("#src-add").click()
@@ -114,6 +118,10 @@ with tempfile.TemporaryDirectory(prefix="sales-flow-browser-") as tmp:
                 page.keyboard.press("ArrowRight")
                 expect(page.locator("#view-sources")).to_be_visible()
                 expect(page.locator("#view-feed")).to_be_hidden()
+                page.locator("#tab-feed").click()
+                page.emulate_media(reduced_motion="reduce")
+                page.set_viewport_size({"width":320,"height":800})
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1")
                 assert not errors,errors
                 previews=pathlib.Path("dist/ui-previews")
                 previews.mkdir(parents=True,exist_ok=True)
