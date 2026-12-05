@@ -44,6 +44,7 @@ func BenchmarkLargeStoreFeed(b *testing.B) {
    if e:=save(a.path(true),syntheticStore(n));e!=nil{b.Fatal(e)}
    b.ReportAllocs();b.ResetTimer()
    for i:=0;i<b.N;i++ {
+    a.feedCache[1].reset(nil)
     r:=httptest.NewRequest("GET","http://"+a.host+"/api/leads?mode=live&filter=all",nil)
     r.Header.Set("X-Flow-Key",a.key)
     w:=httptest.NewRecorder();a.ServeHTTP(w,r)
