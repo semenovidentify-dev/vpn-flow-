@@ -1,6 +1,6 @@
 package main
 import("net/http";"strings";"time";"unicode/utf8")
-var manualProviders=map[string]bool{"lidopad":true,"orunt":true,"shikari":true,"pixel":true,"getclient":true,"leadscanner":true,"freelance-tg":true,"tghunter":true,"golubin":true,"openradar":true,"other":true,"telegram":true,"connect":true,"leadradar":true}
+var manualProviders=map[string]bool{"lidopad":true,"orunt":true,"shikari":true,"pixel":true,"getclient":true,"leadscanner":true,"freelance-tg":true,"tghunter":true,"golubin":true,"openradar":true,"other":true,"telegram":true,"connect":true,"leadradar":true,"klientscan":true,"parsum":true}
 type ManualLead struct{Provider string `json:"provider"`; Message string `json:"message"`; Link string `json:"link"`; Published string `json:"published"`; DirectConfirmed bool `json:"direct_confirmed"`}
 func(a *App)handleManualLead(w http.ResponseWriter,r *http.Request){
  if r.Method!="POST"{output(w,405,map[string]string{"error":"Method not allowed"});return}
