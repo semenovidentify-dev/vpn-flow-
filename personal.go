@@ -27,6 +27,7 @@ type personalState struct {
  mu sync.Mutex
  status personalStatus
  done chan struct{}
+ closing bool
  cancel context.CancelFunc
  answer chan string
  api *tg.Client
@@ -50,7 +51,13 @@ func(a *App)personalSnapshot()personalStatus{
  v:=p.status;if v.Phase==""{v.Phase="disconnected"};return v
 }
 func(a *App)personalReady()bool{p:=&a.personal;p.mu.Lock();defer p.mu.Unlock();return p.api!=nil&&p.ctx!=nil&&p.ctx.Err()==nil&&p.status.Phase=="connected"}
-func(a *App)cancelPersonal(){p:=&a.personal;p.mu.Lock();defer p.mu.Unlock();if p.cancel!=nil{p.cancel()}}
+func(a *App)cancelPersonal(){a.stopPersonal(false)}
+func(a *App)stopPersonal(closing bool)<-chan struct{}{
+ p:=&a.personal;p.mu.Lock();defer p.mu.Unlock()
+ if closing{p.closing=true}
+ if p.cancel!=nil{p.cancel()}
+ return p.done
+}
 func(a *App)personalKey()string{return key(a.dir)+"-personal"}
 type userSessionVault struct{v connectionVault;k string}
 func(s userSessionVault)LoadSession(ctx context.Context)([]byte,error){
@@ -93,7 +100,7 @@ func(a *App)handlePersonal(w http.ResponseWriter,r *http.Request){
  default:output(w,400,map[string]string{"error":"Неизвестное действие"});return
  }
  p.mu.Lock()
- if p.done!=nil{p.mu.Unlock();output(w,409,map[string]string{"error":"Подключение уже активно"});return}
+ if p.closing||p.done!=nil{p.mu.Unlock();output(w,409,map[string]string{"error":"Подключение уже активно или приложение завершает работу"});return}
  v:=a.vault();k:=a.personalKey()
  if q.Action=="restore"{
   b,e:=v.Load(k+"-config");if e!=nil||json.Unmarshal(b,&q.personalConfig)!=nil{p.mu.Unlock();output(w,400,map[string]string{"error":"Нет сохранённого аккаунта. Войди один раз."});return}
