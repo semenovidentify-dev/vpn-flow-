@@ -32,6 +32,9 @@ func(a *App)handleGroupDiscovery(w http.ResponseWriter,r *http.Request){
  var q struct{Token string `json:"token"`;Confirm bool `json:"confirm"`}
  if e:=decodeBoundedJSON(http.MaxBytesReader(w,r.Body,8192),8192,&q);e!=nil||!q.Confirm||!botTokenPattern.MatchString(q.Token){output(w,400,map[string]string{"error":"Введите токен и подтвердите поиск своей группы"});return}
  if !a.notifyMu.TryLock(){output(w,409,map[string]string{"error":"Дождитесь завершения проверки Telegram"});return};defer a.notifyMu.Unlock()
+ var webhook struct{URL string `json:"url"`}
+ if e:=telegramRead(a.telegramBase(),q.Token,"getWebhookInfo",map[string]any{},&webhook);e!=nil{output(w,502,map[string]string{"error":e.Error()});return}
+ if webhook.URL!=""{output(w,409,map[string]string{"error":"У бота настроен другой получатель сообщений. Вставь ссылку на сообщение в группе. Настройки бота не изменены."});return}
  var updates []groupDiscoveryUpdate
  // No offset, no allowed_updates change, no acknowledgement. Only group metadata returned.
  if e:=telegramRead(a.telegramBase(),q.Token,"getUpdates",map[string]any{"timeout":0,"limit":100},&updates);e!=nil{output(w,502,map[string]string{"error":e.Error()});return}
