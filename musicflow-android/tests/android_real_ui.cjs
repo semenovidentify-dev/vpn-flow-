@@ -68,6 +68,19 @@ async function shot(name){const {stdout}=await execFile(adbPath,[...adbPrefix,'e
    return {point,disabled:p.disabled};
   }
   async function tap(selector){const p=await screenRect(selector);assert(!p.disabled,selector+' is disabled');const xy=p.point(.5,.5);await shell('input','touchscreen','swipe',...xy,...xy,80);}
+  // Capture real input routing before the first swipe, not only after it succeeds.
+  await page.evaluate(()=>{
+   window.__mfTouchTrace=[];
+   for(const type of ['pointerdown','pointermove','pointerup','pointercancel','touchstart','touchmove','touchend','touchcancel','gotpointercapture','lostpointercapture']){
+    document.addEventListener(type,e=>{
+     const p=e.changedTouches?.[0]||e;
+     const target=e.target;
+     const row={type,x:p.clientX,y:p.clientY,pointerType:e.pointerType||'touch',target:target.id||target.tagName,cover:!!target.closest?.('#swipe-cover'),cancelable:e.cancelable};
+     window.__mfTouchTrace.push(row);
+     if(window.__mfTouchTrace.length>256)window.__mfTouchTrace.shift();
+    },{capture:true,passive:true});
+   }
+  });
   async function swipe(direction){const before=s.commands.length;const p=await screenRect('#swipe-cover');await shell('input','touchscreen','swipe',...p.point(direction===1?.8:.2,.5),...p.point(direction===1?.2:.8,.5),220);await wait(()=>s.commands.length>before,'Swipe did not send a command');await page.waitForFunction(()=>!pending&&!coverHandoff&&displayedArtKey===currentTrack.cover);}
   await shot('01-android-player');await page.waitForFunction(()=>prefetched.has(library[9].cover));
   let before=s.commands.length;await swipe(1);assert.equal(s.commands.length,before+1);assert.equal(s.commands.at(-1).action,'next');
@@ -99,6 +112,6 @@ async function shot(name){const {stdout}=await execFile(adbPath,[...adbPrefix,'e
   await page.waitForFunction(()=>!pending&&currentTrack.id==='106');assert.equal(await page.evaluate(()=>performance.timeOrigin),originTime);assert.equal((await shell('pidof',pkg)).trim(),pid);await shot('05-android-reentry');pass('Notification-style reentry preserves WebView/process and refreshes current track');
   assert.deepEqual(errors,[]);const log=await shell('logcat','-d','-s','AndroidRuntime:E');assert(!log.includes('FATAL EXCEPTION'));
   fs.writeFileSync(path.join(output,'android-results.json'),JSON.stringify({sdk,package:pkg,physicalPixelTested:false,checks,geometry,backgroundWebViewRequests:0,backgroundNativeRequests:native.length,errors},null,2)+'\n');
- }catch(e){try{await shot('android-failure');if(page)fs.writeFileSync(path.join(output,'failure-state.json'),JSON.stringify(await page.evaluate(()=>({title:document.getElementById('title')?.textContent,pending,artKey,displayedArtKey,online,track:currentTrack,guard:window.__mfArtworkV3,events:window.__events,ratio:devicePixelRatio,buttons:[...document.querySelectorAll('.buttons button')].map(e=>({action:e.dataset.action,id:e.id,rect:e.getBoundingClientRect().toJSON(),disabled:e.disabled})),errors:document.getElementById('result')?.textContent})),null,2));}catch{}throw e;}
+ }catch(e){try{await shot('android-failure');if(page)fs.writeFileSync(path.join(output,'failure-state.json'),JSON.stringify(await page.evaluate(()=>({title:document.getElementById('title')?.textContent,pending,artKey,displayedArtKey,online,track:currentTrack,guard:window.__mfArtworkV3,events:window.__events,touchTrace:window.__mfTouchTrace,ratio:devicePixelRatio,buttons:[...document.querySelectorAll('.buttons button')].map(e=>({action:e.dataset.action,id:e.id,rect:e.getBoundingClientRect().toJSON(),disabled:e.disabled})),errors:document.getElementById('result')?.textContent})),null,2));}catch{}throw e;}
  finally{if(browser)await browser.close();if(forward)await adb('forward','--remove','tcp:'+forward);await shell('am','force-stop',pkg);await new Promise(ok=>fixture.server.close(ok));}
 })().catch(e=>{console.error(e);process.exitCode=1;});
