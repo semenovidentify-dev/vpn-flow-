@@ -1,5 +1,5 @@
 package main
-import("testing";"time";"net/http/httptest";"strings";"errors";"os")
+import("testing";"time";"net/http/httptest";"strings";"errors";"os";"net/http";"fmt";"encoding/json";"sync/atomic")
 func TestMonitorCycleFiltersAndDeduplicates(t *testing.T){
  a:=&App{dir:t.TempDir()};stop:=make(chan struct{});cutoff:=time.Now().Add(-time.Minute).UTC()
  rows:=[]Record{
@@ -30,4 +30,34 @@ func TestMonitorAPIRequiresApproval(t *testing.T){
  a.stopMonitor(true)
  w:=call("POST","secret",`{"action":"start","token":"test","bot_token":"123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef","chat":"-1001234567890","confirm":true}`)
  if w.Code!=409{t.Fatal(w.Code)}
+}
+
+func TestMonitorLoopEndToEnd(t *testing.T){
+ const token="123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef"
+ const chat="-1001234567890"
+ var sends atomic.Int32
+ server:=httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  switch r.URL.Path{
+  case "/bot"+token+"/getMe":fmt.Fprint(w,`{"ok":true,"result":{"id":123456789,"is_bot":true}}`)
+  case "/bot"+token+"/getChat":fmt.Fprint(w,`{"ok":true,"result":{"id":-1001234567890,"title":"Test group","type":"supergroup","permissions":{"can_send_messages":true}}}`)
+  case "/bot"+token+"/getChatMember":fmt.Fprint(w,`{"ok":true,"result":{"user":{"id":123456789},"status":"member"}}`)
+  case "/bot"+token+"/sendMessage":
+   var q map[string]any;if e:=json.NewDecoder(r.Body).Decode(&q);e!=nil||q["chat_id"]!=chat||!strings.Contains(fmt.Sprint(q["text"]),"https://t.me/example/42"){t.Error("bad group delivery",e)}
+   sends.Add(1);fmt.Fprint(w,`{"ok":true,"result":{"message_id":42}}`)
+  default:t.Error("unexpected endpoint");w.WriteHeader(404)
+  }
+ }));defer server.Close()
+ a:=&App{dir:t.TempDir(),telegramTestBase:server.URL}
+ stop,done:=make(chan struct{}),make(chan struct{})
+ a.monitor.stop,a.monitor.done=stop,done
+ a.monitor.status=MonitorStatus{Running:true,Phase:"connecting"}
+ cutoff:=time.Now().Add(-time.Minute)
+ var fetches atomic.Int32
+ fetchRows:=func()([]Record,string,error){fetches.Add(1);return []Record{{ID:"new",Message:"Нужен дизайнер сайта на Tilda",Link:"https://t.me/example/42",Date:cutoff.Add(time.Second).UTC().Format(time.RFC3339)}},"",nil}
+ go a.monitorLoopWithSource(MonitorRequest{BotToken:token,Chat:chat},stop,done,cutoff,fetchRows,20*time.Millisecond)
+ deadline:=time.Now().Add(5*time.Second)
+ for fetches.Load()<2&&time.Now().Before(deadline){time.Sleep(10*time.Millisecond)}
+ a.stopMonitor(false)
+ select{case <-done:case <-time.After(5*time.Second):t.Fatal("worker did not stop")}
+ v:=a.monitorSnapshot();if sends.Load()!=1||fetches.Load()<2||v.Running||v.Phase!="idle"||v.Delivered!=1||v.Group!="Test group"{t.Fatal(sends.Load(),fetches.Load(),v)}
 }

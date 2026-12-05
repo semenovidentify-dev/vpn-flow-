@@ -100,6 +100,28 @@ with tempfile.TemporaryDirectory(prefix="sales-flow-browser-") as tmp:
                 expect(page.locator("#tg-delivery-status")).to_contain_text("Тест доставлен")
                 expect(page.locator("#tg-wizard-progress")).to_have_text("Настройка завершена")
                 assert len(sends)==1 and sends[0]["test"] and sends[0]["confirm"]
+                page.locator("#tab-feed").click()
+                page.locator("#monitor-start").click()
+                expect(page.locator("#view-sources")).to_be_visible()
+                expect(page.locator("#shikari-connect")).to_have_attribute("open","")
+                page.locator("#token").fill("mock-shikari-token")
+                monitor_calls=[]
+                def mock_monitor(route):
+                    if route.request.method=="POST":
+                        q=route.request.post_data_json;monitor_calls.append(q)
+                    running=bool(monitor_calls and monitor_calls[-1]["action"]=="start")
+                    route.fulfill(json={"running":running,"phase":"waiting" if running else "idle","group":"Test group","checked":1,"delivered":1 if running else 0,"last_fetch_ms":5,"last_delivery_ms":2})
+                page.route("**/api/monitor",mock_monitor)
+                page.once("dialog",lambda dialog:dialog.accept())
+                page.locator("#monitor-source-start").click()
+                expect(page.locator("#monitor-title")).to_have_text("Поиск работает")
+                expect(page.locator("#monitor-stop")).to_be_visible()
+                assert monitor_calls[-1]["chat"]=="-1001234567890" and monitor_calls[-1]["confirm"]
+                page.locator("#monitor-stop").click()
+                expect(page.locator("#monitor-title")).to_have_text("Поиск остановлен")
+                assert monitor_calls[-1]=={"action":"stop"}
+                page.unroute("**/api/monitor")
+                page.locator("#tab-telegram").click()
                 page.locator("#tg-edit-group").click()
                 expect(page.locator("#tg-wizard-group")).to_be_visible()
                 expect(page.locator("#tg-wizard-test")).to_be_hidden()
@@ -179,8 +201,8 @@ with tempfile.TemporaryDirectory(prefix="sales-flow-browser-") as tmp:
                         for tab in ("feed","sources","telegram","settings"):
                             page.locator("#tab-"+tab).click()
                             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 1"),(width,scheme,tab)
-                        assert page.locator("#open-import").evaluate("(el)=>getComputedStyle(el).color")=="rgb(255, 255, 255)"
-                        assert page.locator("#open-import").evaluate("(el)=>getComputedStyle(el).backgroundColor")=="rgb(255, 86, 63)"
+                        assert page.locator("#monitor-start").evaluate("(el)=>getComputedStyle(el).color")=="rgb(255, 255, 255)"
+                        assert page.locator("#monitor-start").evaluate("(el)=>getComputedStyle(el).backgroundColor")=="rgb(255, 86, 63)"
                 page.locator("#tab-feed").focus()
                 page.keyboard.press("ArrowRight")
                 expect(page.locator("#view-sources")).to_be_visible()

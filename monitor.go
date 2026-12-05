@@ -107,7 +107,7 @@ func(a *App)monitorCycle(stop <-chan struct{},cutoff time.Time,chat string,fetch
   if stopped(stop)||sent>=monitorBatch{break}
   if !a.notifyMu.TryLock(){return errors.New("Доставка занята. Запусти поиск снова после завершения отправки.")}
   begin:=time.Now()
-  id,repeated,e:=deliverOnce(a.dir,chat,l.Source,l.ID,func()(int64,error){if stopped(stop){return 0,errors.New("Поиск остановлен")};return send(l)})
+  id,repeated,e:=deliverOnce(a.dir,chat,l.Source,l.ID,func()(int64,error){return send(l)})
   a.notifyMu.Unlock()
   if e!=nil{return e}
   if id>0&&!repeated{
@@ -117,7 +117,8 @@ func(a *App)monitorCycle(stop <-chan struct{},cutoff time.Time,chat string,fetch
  }
  return nil
 }
-func(a *App)monitorLoop(q MonitorRequest,stop,done chan struct{},cutoff time.Time){
+func(a *App)monitorLoop(q MonitorRequest,stop,done chan struct{},cutoff time.Time){a.monitorLoopWithSource(q,stop,done,cutoff,func()([]Record,string,error){return fetchLive("https://shikari.do",q.Token,1000,5,q.Filter)},monitorInterval)}
+func(a *App)monitorLoopWithSource(q MonitorRequest,stop,done chan struct{},cutoff time.Time,fetchRows monitorFetch,interval time.Duration){
  var failure error
  defer func(){a.monitor.mu.Lock();defer a.monitor.mu.Unlock();a.monitor.status.Running=false;a.monitor.status.NextCheck="";if failure!=nil&&!stopped(stop){a.monitor.status.Phase="paused";a.monitor.status.Error=failure.Error()}else{a.monitor.status.Phase="idle"};a.monitor.stop=nil;a.monitor.done=nil;close(done)}()
  if stopped(stop){return}
@@ -126,14 +127,13 @@ func(a *App)monitorLoop(q MonitorRequest,stop,done chan struct{},cutoff time.Tim
  a.notifyMu.Unlock()
  if e!=nil{failure=e;return};if !g.CanSend{failure=errors.New("Бот не может отправлять сообщения в выбранную группу.");return}
  a.monitorUpdate(func(v *MonitorStatus){v.Group=g.Title;v.Phase="searching"})
- fetchRows:=func()([]Record,string,error){return fetchLive("https://shikari.do",q.Token,1000,5,q.Filter)}
  send:=func(l Lead)(int64,error){return botNotify(a.telegramBase(),q.BotToken,q.Chat,notificationText(l))}
  for !stopped(stop){
   a.monitorUpdate(func(v *MonitorStatus){if v.Phase!="stopping"{v.Phase="searching"};v.NextCheck=""})
   if failure=a.monitorCycle(stop,cutoff,q.Chat,fetchRows,send);failure!=nil{return}
   if stopped(stop){return}
-  next:=time.Now().Add(monitorInterval)
+  next:=time.Now().Add(interval)
   a.monitorUpdate(func(v *MonitorStatus){if v.Phase!="stopping"{v.Phase="waiting";v.NextCheck=next.UTC().Format(time.RFC3339)}})
-  timer:=time.NewTimer(monitorInterval);select{case <-stop:timer.Stop();return;case <-timer.C:}
+  timer:=time.NewTimer(interval);select{case <-stop:timer.Stop();return;case <-timer.C:}
  }
 }
