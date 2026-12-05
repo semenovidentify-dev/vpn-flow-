@@ -140,6 +140,7 @@ func(a *App)runPersonal(ctx context.Context,q personalRequest,v connectionVault,
 
 const personalSourceLimit=12
 const personalHistoryLimit=100
+const personalHistoryPages=5
 type channelHistory interface{GetMessages() []tg.MessageClass;GetUsers() []tg.UserClass}
 func channelRecords(name string,channelID int64,history channelHistory,cutoff time.Time)([]Record,bool){
  users:=map[int64]string{}
@@ -155,6 +156,34 @@ func channelRecords(name string,channelID int64,history channelHistory,cutoff ti
   rows=append(rows,row)
  }
  return rows,complete
+}
+// Read history in bounded pages, checking progress even when a page contains
+// service messages or deleted-message placeholders. Partial results are never
+// presented as a complete search.
+type historyPageFetch func(offset int)(channelHistory,error)
+func readPersonalHistory(name string,channelID int64,cutoff time.Time,fetch historyPageFetch)([]Record,error){
+ rows:=[]Record{}
+ offset:=0
+ for page:=0;page<personalHistoryPages;page++{
+  h,e:=fetch(offset);if e!=nil{return rows,e}
+  if h==nil{return rows,errors.New("Неполный ответ Telegram")}
+  msgs:=h.GetMessages()
+  if len(msgs)>personalHistoryLimit{return rows,errors.New("Некорректный размер страницы Telegram")}
+  minID:=0
+  for _,m:=range msgs{
+   if m==nil{continue}
+   id:=m.GetID()
+   if id<=0{continue}
+   if offset>0&&id>=offset{return rows,errors.New("Telegram вернул повторную страницу")}
+   if minID==0||id<minID{minID=id}
+  }
+  pageRows,complete:=channelRecords(name,channelID,h,cutoff)
+  rows=append(rows,pageRows...)
+  if complete{return rows,nil}
+  if minID<=0{return rows,errors.New("Не удалось продолжить чтение Telegram")}
+  offset=minID
+ }
+ return rows,fmt.Errorf("Достигнут лимит %d сообщений за проверку",personalHistoryLimit*personalHistoryPages)
 }
 func(a *App)fetchPersonal(stop <-chan struct{},cutoff time.Time)([]Record,string,error){
  p:=&a.personal;p.mu.Lock();api,parent:=p.api,p.ctx;p.mu.Unlock()
@@ -173,10 +202,18 @@ func(a *App)fetchPersonal(stop <-chan struct{},cutoff time.Time)([]Record,string
   var peer *tg.InputPeerChannel
   for _,item:=range resolved.Chats{if ch,ok:=item.(*tg.Channel);ok&&ch.ID==target.ChannelID{if hash,ok:=ch.GetAccessHash();ok{peer=&tg.InputPeerChannel{ChannelID:ch.ID,AccessHash:hash}}}}
   if peer==nil{return all,"Нет доступа к @"+name,nil}
-  history,e:=api.MessagesGetHistory(ctx,&tg.MessagesGetHistoryRequest{Peer:peer,Limit:personalHistoryLimit});if e!=nil{return all,"Telegram ограничил или не завершил чтение @"+name+". Повтори позже.",nil}
-  h,ok:=history.(channelHistory);if !ok{return all,"Неполный ответ @"+name,nil}
-  rows,complete:=channelRecords(name,target.ChannelID,h,cutoff);all=append(all,rows...)
-  if !complete{return all,"В @"+name+" больше 100 новых сообщений: требуется расширенная пагинация.",nil}
+  rows,e:=readPersonalHistory(name,target.ChannelID,cutoff,func(offset int)(channelHistory,error){
+   if offset>0{
+    t:=time.NewTimer(time.Second)
+    select{case <-ctx.Done():t.Stop();return nil,ctx.Err();case <-t.C:}
+   }
+   history,e:=api.MessagesGetHistory(ctx,&tg.MessagesGetHistoryRequest{Peer:peer,Limit:personalHistoryLimit,OffsetID:offset})
+   if e!=nil{return nil,errors.New("Telegram ограничил или не завершил чтение")}
+   h,ok:=history.(channelHistory);if !ok{return nil,errors.New("Неполный ответ Telegram")}
+   return h,nil
+  })
+  all=append(all,rows...)
+  if e!=nil{return all,"@"+name+": "+e.Error()+". Поиск приостановлен, чтобы не скрывать пропуски.",nil}
  }
  return all,"",nil
 }
