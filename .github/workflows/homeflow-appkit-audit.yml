@@ -120,6 +120,20 @@ jobs:
           curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null
           grep -F 'FAILED: Нужен ровно один действующий сертификат' "$STATE/last-install-status.txt"
           echo "PASS: local signing missing identity leaves old app running unchanged and records preflight failure"
+          # A concurrent installer must not stop the running old host,
+          # change its signature, or overwrite the active transaction status.
+          mkdir "$STATE/install.lock"
+          printf 'pid=ci-fixture\n' > "$STATE/install.lock/owner.txt"
+          cp "$STATE/last-install-status.txt" "$RUNNER_TEMP/lock-status-before"
+          if bash "$P/Install Home Flow.command" --install; then
+            echo "Unexpected acceptance of concurrent installer"; exit 1
+          fi
+          cmp "$STATE/last-install-status.txt" "$RUNNER_TEMP/lock-status-before"
+          codesign -dv --verbose=4 "$APP" 2>&1 | grep '^CDHash=' | cmp - "$RUNNER_TEMP/old-hash"
+          curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null
+          rm "$STATE/install.lock/owner.txt"
+          rmdir "$STATE/install.lock"
+          echo "PASS: concurrent installer refused without touching old host or active status"
           # Real negative migration: old binary with candidate metadata must fail
           # readiness and restore the old signed app and exact UI bytes.
           BAD="$RUNNER_TEMP/audit-bad-package"
@@ -136,6 +150,7 @@ jobs:
           grep -F 'Последняя проверка:' "$RUNNER_TEMP/negative-migration.log"
           grep -F 'Прежние файлы восстановлены' "$RUNNER_TEMP/negative-migration.log"
           grep -F 'FAILED: V24 не установлена' "$STATE/last-install-status.txt"
+          test ! -e "$STATE/install.lock"
           codesign --verify --deep --strict "$APP"
           codesign -dv --verbose=4 "$APP" 2>&1 | grep '^CDHash=' | cmp - "$RUNNER_TEMP/old-hash"
           cmp "$STATE/UI/index.html" "$RUNNER_TEMP/old-ui"
@@ -159,6 +174,7 @@ jobs:
           if cmp -s "$RUNNER_TEMP/old-hash" "$RUNNER_TEMP/new-hash"; then exit 1; fi
           cmp "$RUNNER_TEMP/package-hash" "$RUNNER_TEMP/new-hash"
           grep -F 'SUCCESS: V24' "$STATE/last-install-status.txt"
+          test ! -e "$STATE/install.lock"
           echo "PASS: installed host retains exact build-time signature"
           bash "$P/Install Home Flow.command" --install
           codesign -dv --verbose=4 "$APP" 2>&1 | grep '^CDHash=' | cmp - "$RUNNER_TEMP/new-hash"

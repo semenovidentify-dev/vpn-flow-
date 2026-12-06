@@ -15,9 +15,13 @@ MODE="${1:---install}"
 # Record rejected preflight attempts too, rather than leaving a stale success.
 # --check is always read-only; never follow a state-directory or result symlink.
 INSTALL_RESULT="$STATE/last-install-status.txt"
+LOCK="$STATE/install.lock"
+LOCK_HELD=0
 BUILD_LABEL=unlabelled
 record_result(){
  [ "$MODE" != --check ] && [ -d "$STATE" ] && [ ! -L "$STATE" ] && [ ! -L "$INSTALL_RESULT" ] || return 0
+ # A rejected second installer must never overwrite the first one's result.
+ if { [ -e "$LOCK" ] || [ -L "$LOCK" ]; } && [ "$LOCK_HELD" != 1 ]; then return 0; fi
  local report
  report="$(mktemp "$STATE/.install-result.XXXXXX")" || return 1
  if ! printf '%s\nbuild=%s\n' "$1" "$BUILD_LABEL" > "$report" || ! mv -f "$report" "$INSTALL_RESULT"; then
@@ -68,8 +72,7 @@ if [ "$MODE" = --check ]; then
  printf 'Проверка пакета успешна. Ничего не установлено.\n'; exit
 fi
 [ ! -L "$STATE" ] && [ ! -L "$UI" ] && [ ! -L "$APP" ] || fail "Обнаружена символическая ссылка в пути установки."
-mkdir -p "$UI" "$HOME/Applications" "$BACKUPS"
-chmod 700 "$UI"
+mkdir -p "$STATE"
 STAGE=""; TMP=""; UI_BACKUP=""; APP_BACKUP=""
 ROLLBACK=0; HOST_MOVED=0; HOST_PLACED=0; UI_CHANGED=0; HAD_APP=0
 INSTALL_RESULT="$STATE/last-install-status.txt"
@@ -88,11 +91,26 @@ cleanup(){
  fi
  [ -z "$STAGE" ] || rm -rf "$STAGE"
  [ -z "$TMP" ] || rm -rf "$TMP"
+ if [ "$LOCK_HELD" = 1 ]; then
+  rm -f "$LOCK/owner.txt"
+  rmdir "$LOCK" || printf 'Не удалось освободить блокировку установки: %s\n' "$LOCK" >&2
+ fi
  exit "$status"
 }
 trap cleanup EXIT
 trap 'READY_REASON="Установка прервана пользователем"; exit 130' INT
 trap 'READY_REASON="Установка прервана"; exit 143' TERM
+trap 'READY_REASON="Окно Терминала закрыто"; exit 129' HUP
+# Atomic mkdir works with the stock macOS shell, unlike flock.
+# Never reclaim a stale lock automatically: an interrupted transaction may
+# have the only installed copy in Backups. Diagnose it without deleting.
+if ! mkdir "$LOCK" 2>/dev/null; then
+ fail "Установка уже выполняется или предыдущая была аварийно прервана. Запусти диагностику; не удаляй резервные файлы."
+fi
+LOCK_HELD=1
+printf 'pid=%s\nbuild=%s\n' "$" "$BUILD_LABEL" > "$LOCK/owner.txt"
+mkdir -p "$UI" "$HOME/Applications" "$BACKUPS"
+chmod 700 "$UI"
 LAUNCHER_OK=1
 if [ -L "$LAUNCHER" ] || { [ -e "$LAUNCHER" ] && ! grep -Fq 'HOME FLOW MANAGED LAUNCHER v1' "$LAUNCHER" 2>/dev/null; }; then
  LAUNCHER_OK=0
@@ -206,12 +224,15 @@ rollback_install(){
  fi
  printf 'Прежние файлы восстановлены; запуск предыдущей версии запрошен, если она была установлена.\n' >&2
 }
+record_result "IN_PROGRESS: обновление Home Flow ($MODE)"
 printf 'Останавливаю прежние процессы Home Flow…\n'
 stop_host || fail "Не удалось остановить прежний Home Flow."
 ROLLBACK=1
 if [ "$REPLACE" = 1 ]; then
  if [ "$HAD_APP" = 1 ]; then
-  APP_BACKUP="$BACKUPS/Host-$(date +%Y%m%d-%H%M%S)-$$.bundle-backup"
+  APP_BACKUP="$BACKUPS/Host-$(date +%Y%m%d-%H%M%S)-$.bundle-backup"
+  # Record recovery locations before moving the original bundle.
+  printf 'host_backup=%s\nui_backup=%s\n' "$APP_BACKUP" "$UI_BACKUP" >> "$LOCK/owner.txt"
   mv "$APP" "$APP_BACKUP"
   HOST_MOVED=1
  fi

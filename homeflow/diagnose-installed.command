@@ -11,6 +11,12 @@ sw_vers
 printf '\n=== Last installation result ===\n'
 STATUS="$HOME/Library/Application Support/Home Flow/last-install-status.txt"
 if [ -f "$STATUS" ]; then head -n 2 "$STATUS"; else echo 'No installation result recorded'; fi
+printf '\n=== Installation lock ===\n'
+LOCK="$HOME/Library/Application Support/Home Flow/install.lock"
+if [ -d "$LOCK" ] && [ ! -L "$LOCK" ]; then
+ echo 'Installation active or interrupted; do not remove the lock or backups manually.'
+ if [ -f "$LOCK/owner.txt" ] && [ ! -L "$LOCK/owner.txt" ]; then head -n 4 "$LOCK/owner.txt"; fi
+else echo 'No installation lock'; fi
 printf '\n=== Installed bundle ===\n'
 if [ -d "$APP" ]; then
  for field in CFBundleIdentifier CFBundleShortVersionString CFBundleVersion HomeFlowHostProtocol; do
