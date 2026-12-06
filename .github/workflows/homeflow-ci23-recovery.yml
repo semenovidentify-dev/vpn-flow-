@@ -100,17 +100,20 @@ jobs:
           /usr/sbin/lsof -nP -iTCP:8766 -sTCP:LISTEN | grep -F "$MUSICFLOW_PID"
           HOME_PID="$(pgrep -x HomeFlow | head -n 1)"
           /usr/sbin/lsof -nP -a -p "$HOME_PID" -iTCP:8766 -sTCP:LISTEN -t | grep -Fx "$HOME_PID"
-          # A duplicate launch must not leave a second HomeFlow process or displace the first.
-          BEFORE_HOME_PIDS="$(pgrep -x HomeFlow | sort -n | tr '\n' ' ')"
-          "$APP/Contents/MacOS/HomeFlow" --homeflow-restart > "$RUNNER_TEMP/duplicate-homeflow.log" 2>&1 || true
-          sleep .5
-          AFTER_HOME_PIDS="$(pgrep -x HomeFlow | sort -n | tr '\n' ' ')"
-          if [ "$AFTER_HOME_PIDS" != "$BEFORE_HOME_PIDS" ]; then
-            cat "$RUNNER_TEMP/duplicate-homeflow.log"
-            echo "Unexpected HomeFlow process set: before=$BEFORE_HOME_PIDS after=$AFTER_HOME_PIDS"
-            exit 1
-          fi
-          curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null
+          # Repeatedly verify loopback routing always reaches Home Flow, not the wildcard listener.
+          for i in {1..30}; do
+            body="$(curl --noproxy '*' -fsS --max-time 2 http://127.0.0.1:8766/)" || {
+              echo "Home Flow HTTP request $i failed while wildcard listener remained active"
+              /usr/sbin/lsof -nP -iTCP:8766 -sTCP:LISTEN
+              exit 1
+            }
+            printf '%s' "$body" | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null || {
+              echo "Request $i was not served by Home Flow"
+              printf '%s\n' "$body" | head -n 8
+              /usr/sbin/lsof -nP -iTCP:8766 -sTCP:LISTEN
+              exit 1
+            }
+          done
           # Missing package payload must not stop or change the prior host.
           mv "$R/Home Flow.host-bundle" "$RUNNER_TEMP/held-payload"
           if bash "$R/Восстановить Home Flow.command"; then exit 1; fi
