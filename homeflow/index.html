@@ -227,7 +227,7 @@ async function grantPermission(kind){if(permissionSetupBusy)return;permissionSet
  finally{permissionSetupBusy=false;for(const id of permissionButtons)$(id).disabled=false;if(lastPermissionState){$('grantAX').disabled=lastPermissionState.ax==='granted';$('grantScreen').disabled=lastPermissionState.screen==='granted';}}
 }
 $('grantAX').onclick=()=>grantPermission('accessibility');$('grantScreen').onclick=()=>grantPermission('screen');$('grantChrome').onclick=()=>grantPermission('chrome_js');$('grantEvents').onclick=()=>grantPermission('system_events');$('grantAutomation').onclick=()=>grantPermission('automation_settings');
-$('permissionsCheck').onclick=()=>refreshAccess(true);$('accessSettings').onclick=()=>{showPermissionPanel();void refreshAccess(true);};$('accessStart').onclick=$('accessSettings').onclick;
+$('permissionsCheck').onclick=()=>refreshAccess(true);$('accessSettings').onclick=()=>{showPermissionPanel();$('permissionPanel').scrollIntoView({block:'start',behavior:'instant'});$('permissionPanel').querySelector('summary').focus({preventScroll:true});void refreshAccess(true);};$('accessStart').onclick=$('accessSettings').onclick;
 $('permissionsSkip').onclick=()=>{accessDeferred=true;$('permissionPanel').hidden=true;void refreshAccess();};
 let restartingApp=false;
 async function waitForRestart(){
