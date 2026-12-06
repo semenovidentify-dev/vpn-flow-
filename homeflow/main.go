@@ -58,6 +58,7 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
 	music := defaultMusic()
  downloads:=newDownloadsManager()
  workstation:=newWorkstation()
+ screen:=&screenStore{}
  stateDir:=filepath.Dir(memory.path)
  habits:=&habitsStore{path:filepath.Join(stateDir,"habits.json")}
  keyPath:=filepath.Join(stateDir,"gemini.key")
@@ -106,7 +107,7 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' https://generativelanguage.googleapis.com wss://generativelanguage.googleapis.com; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' https://generativelanguage.googleapis.com wss://generativelanguage.googleapis.com; media-src 'self' blob:; img-src data:; frame-ancestors 'none'; base-uri 'none'")
 		if r.Host != host {
 			http.Error(w, "Invalid host", 403)
 			return
@@ -128,7 +129,16 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
 			go exit()
 			return
 		}
-		if r.URL.Path=="/command_preview"{ctx,cancel:=context.WithTimeout(r.Context(),5*time.Second);defer cancel();json.NewEncoder(w).Encode(workstation.previewCommand(ctx));return}
+		if r.URL.Path=="/screen_preview"||r.URL.Path=="/screen_consume"||r.URL.Path=="/screen_proposal"||r.URL.Path=="/screen_press"{
+   var req struct{ID string `json:"id"`}
+   dec:=json.NewDecoder(http.MaxBytesReader(w,r.Body,1024));dec.DisallowUnknownFields()
+   if dec.Decode(&req)!=nil{json.NewEncoder(w).Encode(failure(fmt.Errorf("Неверный снимок или действие")));return}
+   switch r.URL.Path{case "/screen_preview","/screen_consume":json.NewEncoder(w).Encode(screen.imagePreview(req.ID,r.URL.Path=="/screen_consume"))
+   case "/screen_proposal":json.NewEncoder(w).Encode(screen.proposalView(req.ID))
+   case "/screen_press":ctx,cancel:=context.WithTimeout(r.Context(),12*time.Second);defer cancel();json.NewEncoder(w).Encode(screen.press(ctx,req.ID))}
+   return
+  }
+  if r.URL.Path=="/command_preview"{ctx,cancel:=context.WithTimeout(r.Context(),5*time.Second);defer cancel();json.NewEncoder(w).Encode(workstation.previewCommand(ctx));return}
   if r.URL.Path=="/command_paste"{var req struct{ID string `json:"id"`};dec:=json.NewDecoder(http.MaxBytesReader(w,r.Body,1024));dec.DisallowUnknownFields();if dec.Decode(&req)!=nil{json.NewEncoder(w).Encode(failure(fmt.Errorf("Неверный план")));return};ctx,cancel:=context.WithTimeout(r.Context(),10*time.Second);defer cancel();json.NewEncoder(w).Encode(workstation.pasteCommand(ctx,req.ID));return}
   if r.URL.Path == "/gemini_save" {
     var req struct{Key string `json:"key"`}
@@ -146,11 +156,12 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
     json.NewEncoder(w).Encode(habits.command(req.Action));return
   }
   if r.URL.Path == "/downloads_preview" {
-    var req struct{Query string `json:"query"`}
+    var req struct{Query string `json:"query"`;Period string `json:"period"`;Date string `json:"date"`}
     dec:=json.NewDecoder(http.MaxBytesReader(w,r.Body,1024));dec.DisallowUnknownFields()
-    if dec.Decode(&req)!=nil{json.NewEncoder(w).Encode(failure(fmt.Errorf("Неверный проект")));return}
-    json.NewEncoder(w).Encode(downloads.previewFor(true,req.Query));return
+    if dec.Decode(&req)!=nil{json.NewEncoder(w).Encode(failure(fmt.Errorf("Неверный проект или дата")));return}
+    json.NewEncoder(w).Encode(downloads.previewPeriod(true,req.Query,req.Period,req.Date));return
   }
+  if r.URL.Path=="/downloads_current"{var req struct{ID string `json:"id"`};dec:=json.NewDecoder(http.MaxBytesReader(w,r.Body,1024));dec.DisallowUnknownFields();if dec.Decode(&req)!=nil{json.NewEncoder(w).Encode(failure(fmt.Errorf("Неверный план")));return};json.NewEncoder(w).Encode(downloads.current(req.ID));return}
   if r.URL.Path == "/downloads_apply" {
     var req struct{ID string `json:"id"`}
     dec:=json.NewDecoder(http.MaxBytesReader(w,r.Body,1024));dec.DisallowUnknownFields()
@@ -234,7 +245,11 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
     defer mu.Unlock()
     writeResult(browserCommand(ctx,req.Args))
    } else if req.Name=="downloads" {
-    if req.Args["action"]=="preview"||req.Args["action"]=="group"{query:="";if req.Args["action"]=="group"{query=req.Args["query"];if strings.TrimSpace(query)==""{json.NewEncoder(w).Encode(failure(fmt.Errorf("Укажи название проекта")));return}};json.NewEncoder(w).Encode(downloads.previewFor(false,query))}else if req.Args["action"]=="open"{json.NewEncoder(w).Encode(downloads.open(ctx))}else{json.NewEncoder(w).Encode(failure(fmt.Errorf("Доступны open и preview; перемещение подтверждается только в интерфейсе")))}
+    if req.Args["action"]=="preview"||req.Args["action"]=="group"{query:="";if req.Args["action"]=="group"{query=req.Args["query"];if strings.TrimSpace(query)==""{json.NewEncoder(w).Encode(failure(fmt.Errorf("Укажи название проекта")));return}};json.NewEncoder(w).Encode(downloads.previewPeriod(false,query,req.Args["period"],req.Args["date"]))}else if req.Args["action"]=="open"{json.NewEncoder(w).Encode(downloads.open(ctx))}else{json.NewEncoder(w).Encode(failure(fmt.Errorf("Доступны open и preview; перемещение подтверждается только в интерфейсе")))}
+   } else if req.Name=="screen"{
+    json.NewEncoder(w).Encode(screen.command(ctx,req.Args))
+   } else if req.Name=="telegram"{
+    json.NewEncoder(w).Encode(telegramCommand(ctx,req.Args))
    } else if req.Name=="workstation"{
     json.NewEncoder(w).Encode(workstation.command(ctx,req.Args))
    } else if req.Name=="personal_habits"{

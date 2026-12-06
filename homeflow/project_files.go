@@ -16,6 +16,7 @@ var projectNames=[]struct{name string;aliases []string}{
  {"DownloadFlow",[]string{"downloadflow","даунлоадфлоу"}},
  {"PreviewFlow",[]string{"previewflow","превьюфлоу"}},
  {"Market Optica",[]string{"marketoptica","маркетоптика"}},
+ {"Ночная сказка",[]string{"ночнаясказка","nochnayaskazka","nightfairytale"}},
 }
 func projectKey(s string)string{
  s=strings.ReplaceAll(strings.ToLower(s),"ё","е")
@@ -45,7 +46,7 @@ func matchesProject(name,project string)bool{
 func unsafeDownloadName(name string)bool{
  if strings.HasPrefix(name,"."){return true}
  switch strings.ToLower(filepath.Ext(name)){
- case ".crdownload",".download",".part",".tmp",".pem",".p12",".pfx",".keychain",".env":return true
+ case ".crdownload",".download",".part",".tmp",".pem",".p12",".pfx",".keychain",".env",".command",".sh",".zsh",".bash":return true
  }
  return false
 }
@@ -64,10 +65,24 @@ func inferProjectNames(entries []os.DirEntry)map[string]string{
  }
  out:=map[string]string{}
  for k,names:=range groups{if len(names)>=2{for _,n:=range names{out[n]=labels[k]}}}
+ folders:=map[string]string{}
+ for _,v:=range entries{
+  if !v.IsDir()||!validProjectFolder(v.Name())||knownProject(v.Name())!=""{continue}
+  key:=projectKey(v.Name())
+  if len([]rune(key))<7{continue}
+  switch key{case "разобранное","изображения","документы","установщики","архивы","downloads","documents","pictures","projects","screenshots","скриншоты","untitledfolder","новаяпапка":continue}
+  folders[key]=v.Name()
+ }
+ for _,v:=range entries{
+  if v.IsDir()||out[v.Name()]!=""||knownProject(v.Name())!=""||downloadFolder(v.Name())==""||unsafeDownloadName(v.Name()){continue}
+  key:=projectKey(strings.TrimSuffix(v.Name(),filepath.Ext(v.Name())))
+  best:="";for k,label:=range folders{if strings.HasPrefix(key,k)&&len([]rune(k))>len([]rune(projectKey(best))){best=label}}
+  if best!=""{out[v.Name()]=best}
+ }
  return out
 }
 var oldBundleName=regexp.MustCompile(`(?i)^Home[ _-]*Flow[ _-]+([0-9]+)\.app$`)
 func oldHomeFlowName(s string)bool{
  m:=oldBundleName.FindStringSubmatch(s);if len(m)<2{return false}
- n,e:=strconv.Atoi(m[1]);return e==nil&&n>0&&n<17
+ n,e:=strconv.Atoi(m[1]);return e==nil&&n>0&&n<18
 }

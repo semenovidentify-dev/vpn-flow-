@@ -27,6 +27,9 @@ type downloadsManager struct{
  id string
  expires time.Time
  moves []downloadMove
+ period string
+ date string
+ truncated bool
 }
 func newDownloadsManager()*downloadsManager{
  home,_:=os.UserHomeDir()
@@ -66,18 +69,22 @@ func (d *downloadsManager) destination(folder string)(string,error){
  return filepath.Join(dir,folder),nil
 }
 func (d *downloadsManager) preview(local bool)object{return d.previewFor(local,"")}
-func (d *downloadsManager) previewFor(local bool,query string)object{
+func (d *downloadsManager) previewFor(local bool,query string)object{r:=d.previewPeriod(local,query,"all","");if !local{delete(r,"id")};return r}
+func (d *downloadsManager) previewPeriod(local bool,query,period,date string)object{
  d.mu.Lock();defer d.mu.Unlock()
  if e:=d.checkRoot();e!=nil{return failure(e)}
  entries,e:=os.ReadDir(d.root);if e!=nil{return failure(errors.New("Нет доступа к Загрузкам. Разреши доступ при запросе macOS"))}
  project,e:=requestedProject(query);if e!=nil{return failure(e)}
+ now:=time.Now()
+ start,end,e:=downloadDateRange(now,period,date);if e!=nil{return failure(e)}
  inferred:=inferProjectNames(entries)
  moves:=[]downloadMove{}
  counts:=map[string]int{}
- now:=time.Now()
+ truncated:=false
  for _,v:=range entries{
-  if len(moves)>=100{break}
   info,e:=v.Info();if e!=nil||now.Sub(info.ModTime())<10*time.Minute{continue}
+  when:=downloadFileDate(info)
+  if !start.IsZero()&&(when.Before(start)||!when.Before(end)){continue}
   folder:=downloadFolder(v.Name());isProject:=false
   if d.organization!=""||project!=""{
    if project!=""{if !matchesProject(v.Name(),project){continue};folder=project;isProject=true
@@ -90,13 +97,16 @@ func (d *downloadsManager) previewFor(local bool,query string)object{
   if st,e:=os.Lstat(destDir);e==nil{if !st.IsDir()||st.Mode()&os.ModeSymlink!=0{continue}}else if !os.IsNotExist(e){continue}
   if _,e:=os.Lstat(filepath.Join(destDir,v.Name()));!os.IsNotExist(e){continue}
   rel,e:=filepath.Rel(d.root,destDir);if e!=nil{continue}
+  if len(moves)>=500{truncated=true;break}
   moves=append(moves,downloadMove{Name:v.Name(),Folder:folder,Destination:rel,Project:isProject,info:info});counts[rel]++
  }
- if !local{return ok(object{"count":len(moves),"categories":counts,"note":"План отображается локально; перемещение только после нажатия кнопки, без удаления"})}
  raw:=make([]byte,16);if _,e=rand.Read(raw);e!=nil{return failure(errors.New("Не удалось создать план"))}
- d.id=hex.EncodeToString(raw);d.expires=now.Add(5*time.Minute);d.moves=moves
- return ok(object{"id":d.id,"moves":moves,"count":len(moves),"organization":d.organization})
+ d.id=hex.EncodeToString(raw);d.expires=now.Add(5*time.Minute);d.moves=moves;d.period=period;d.date=date;d.truncated=truncated
+ if !local{return ok(object{"id":d.id,"count":len(moves),"group_count":len(counts),"truncated":truncated,"note":"План готов, названия файлов только в локальном интерфейсе. Перемещение после подтверждения."})}
+ return d.planResult()
 }
+func (d *downloadsManager) planResult()object{return ok(object{"id":d.id,"moves":d.moves,"count":len(d.moves),"organization":d.organization,"period":d.period,"date":d.date,"truncated":d.truncated})}
+func (d *downloadsManager) current(id string)object{d.mu.Lock();defer d.mu.Unlock();if id==""||id!=d.id||time.Now().After(d.expires){return failure(errors.New("План устарел"))};return d.planResult()}
 func (d *downloadsManager) apply(id string)object{
  d.mu.Lock();defer d.mu.Unlock()
  if id==""||id!=d.id||time.Now().After(d.expires){return failure(errors.New("План устарел. Создай новый"))}

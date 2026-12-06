@@ -3,10 +3,10 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 STATE="$HOME/Library/Application Support/Home Flow"
 DEST="$HOME/Applications/Home Flow.app"
-SRC="$HERE/Home Flow 17.app"
+SRC="$HERE/Home Flow 18.app"
 mkdir -p "$STATE" "$HOME/Applications"
 if [ ! -d "$SRC" ]; then
-  echo "Распакуй Home-Flow-17.zip вместе с приложением и установщиком."
+  echo "Распакуй Home-Flow-18.zip вместе с приложением и установщиком."
   exit 1
 fi
 # Migrate existing key only; never print it or require a key on the command line.
@@ -24,7 +24,7 @@ APP="$STAGE/Home Flow.app"
 ditto "$SRC" "$APP"
 test -x "$APP/Contents/MacOS/HomeFlow"
 test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Contents/Info.plist")" = "media.semenov.homeflow"
-test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$APP/Contents/Info.plist")" = "17"
+test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$APP/Contents/Info.plist")" = "18"
 xattr -cr "$APP"
 codesign --force --deep --sign - "$APP"
 codesign --verify --deep --strict "$APP"
@@ -40,4 +40,4 @@ if ! mv "$APP" "$DEST"; then
   exit 1
 fi
 open "$DEST"
-echo "Home Flow 17 установлен. Ключ и настройки находятся в постоянном хранилище."
+echo "Home Flow 18 установлен. Ключ и настройки находятся в постоянном хранилище."

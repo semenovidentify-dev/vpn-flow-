@@ -56,3 +56,8 @@ Managed Chrome tabs by site, same-tab YouTube navigation, native fullscreen butt
 
 ## V17
 Bounded reconnect for transient socket closure while wake or microphone was enabled, no retry after auth/quota/policy failures or manual stop; no replay of commands. Local workstation actions: exact permission panes, user-requested screenshot, ZIP reveal, local clipboard preview and reviewed single-line clipboard preview and confirmed fresh Terminal window; paste and execution manual. No arbitrary shell execution or automatic uploading. Artist aliases and current-information guidance. Native GUI requires testing on Mac.
+
+## V18 candidate (based on verified V17)
+Automatic Downloads preview, project/date filtering with Mac file birth time (fallback modified time), calendar ranges in local timezone, cached exact plan instead of rescanning, grouped preview and up to 500 eligible files. Telegram native search and draft only with verified accessible controls, explicit handle navigation, no automatic send/account switch. No new paid API. Native macOS runtime unverified.
+
+Screen Intelligence: opt-in bounded Accessibility inspection; press proposal with explicit local confirmation, revalidate PID/window/unique label, protected applications and sensitive action labels blocked. On-demand one primary-display JPEG (max 1600 px, 2 MiB) local preview; user must separately approve sending it to the existing Gemini Live session. No continuous screen recording, blind coordinate clicks or automatic message sending. Screenshot support and real AX behavior need macOS tests; image usage counts toward model quotas.
