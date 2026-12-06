@@ -63,7 +63,10 @@ char *homeflow_code_identity_json(void) {
         }
         NSString *a = report[@"self_static"][@"cdhash"];
         NSString *b = report[@"disk"][@"cdhash"];
-        report[@"static_identity_matches_disk"] = @(a.length > 0 && b.length > 0 && [a isEqualToString:b]);
+        // In Objective-C a logical && expression has type int. Boxing it directly
+        // creates a numeric NSNumber (0/1), not a JSON boolean. Emit the
+        // actual CFBoolean-backed literals required by the readiness protocol.
+        report[@"static_identity_matches_disk"] = (a.length > 0 && b.length > 0 && [a isEqualToString:b]) ? @YES : @NO;
         if (disk) CFRelease(disk);
         if (selfStatic) CFRelease(selfStatic);
         if (self) CFRelease(self);

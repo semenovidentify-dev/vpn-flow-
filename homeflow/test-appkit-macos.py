@@ -73,7 +73,8 @@ identity = post("/lab_code_identity")
 assert identity["ok"] and identity["self_status"] == 0, identity
 assert identity["dynamic_validity"] == 0 and identity["disk_validity"] == 0, identity
 assert identity["self_static"]["identifier"] == "media.semenov.homeflow", identity
-assert identity["static_identity_matches_disk"], identity
+# Do not accept the truthy integer 1: the installer requires a JSON boolean.
+assert identity["static_identity_matches_disk"] is True, identity
 output = subprocess.check_output(["/usr/bin/codesign","-dv","--verbose=4",str(app)],stderr=subprocess.STDOUT).decode()
 expected = re.search(r"^CDHash=([a-f0-9]+)$",output,re.M).group(1)
 assert expected == identity["self_static"]["cdhash"] == identity["disk"]["cdhash"], identity
