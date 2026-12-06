@@ -108,6 +108,17 @@ jobs:
           codesign -dv --verbose=4 "$APP" 2>&1 | grep '^CDHash=' | cmp - "$RUNNER_TEMP/old-hash"
           curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null
           echo "PASS: tampered sealed bundle rejected before stopping prior host"
+          # The hosted runner does not have the owner's signing key. Refuse
+          # safely instead of silently reverting to ad hoc signing.
+          if security find-identity -v -p codesigning | grep -F ' "Home Flow Local Code Signing"' >/dev/null; then
+            echo "Unexpected personal identity on hosted runner"; exit 1
+          fi
+          if bash "$P/Install Home Flow.command" --local-sign; then
+            echo "Unexpected local signing without identity"; exit 1
+          fi
+          codesign -dv --verbose=4 "$APP" 2>&1 | grep '^CDHash=' | cmp - "$RUNNER_TEMP/old-hash"
+          curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null
+          echo "PASS: local signing missing identity leaves old app running unchanged"
           # Real negative migration: old binary with candidate metadata must fail
           # readiness and restore the old signed app and exact UI bytes.
           BAD="$RUNNER_TEMP/audit-bad-package"
@@ -193,6 +204,10 @@ jobs:
         run: |
           set -euo pipefail
           P="$RUNNER_TEMP/audit-package"
+          cp install-local-sign.command "$P/Установить с локальной подписью.command"
+          chmod +x "$P/Установить с локальной подписью.command"
+          bash -n "$P/Установить с локальной подписью.command"
+          (cd "$P"; shasum -a 256 "Установить с локальной подписью.command" >> Package.sha256)
           cp diagnose-installed.command "$P/Диагностика Home Flow.command"
           chmod +x "$P/Диагностика Home Flow.command"
           (cd "$P"; shasum -a 256 "Диагностика Home Flow.command" >> Package.sha256)

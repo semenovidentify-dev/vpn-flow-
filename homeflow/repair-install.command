@@ -11,7 +11,7 @@ ID="media.semenov.homeflow"
 BACKUPS="$STATE/Backups"
 LAUNCHER="$HOME/Desktop/Открыть Home Flow.command"
 MODE="${1:---install}"
-[[ "$MODE" = --repair-access || "$MODE" = --install || "$MODE" = --check ]] || { echo "Неизвестный режим."; exit 1; }
+[[ "$MODE" = --repair-access || "$MODE" = --install || "$MODE" = --check || "$MODE" = --local-sign ]] || { echo "Неизвестный режим."; exit 1; }
 fail(){ printf '\nHome Flow: %s\n' "$*" >&2; exit 1; }
 [ "$(uname -s)" = Darwin ] || fail "Требуется macOS."
 [ "$(uname -m)" = arm64 ] || fail "Требуется Mac с Apple Silicon."
@@ -19,20 +19,26 @@ plist(){ /usr/libexec/PlistBuddy -c "Print $2" "$1/Contents/Info.plist" 2>/dev/n
 known(){ [ -d "$1" ] && [ ! -L "$1" ] && [ "$(plist "$1" CFBundleIdentifier || true)" = "$ID" ]; }
 compatible(){ known "$1" && [ "$(plist "$1" HomeFlowHostProtocol || true)" = 24.1 ] && [ -x "$1/Contents/MacOS/HomeFlow" ] && codesign --verify --deep --strict "$1" 2>/dev/null; }
 digest(){ codesign -dv --verbose=4 "$1" 2>&1 | grep '^CDHash='; }
-# The audit package is sealed at build time. Never repair its signature by
-# overwriting it with ad hoc signing on the user's Mac.
+# Verify the sealed CI package before optional certificate signing.
+# Never re-sign the installed host in place or strip app quarantine.
 verify_package_host(){
  known "$1" && [ -f "$1/Contents/_CodeSignature/CodeResources" ] &&
  codesign --verify --deep --strict -R="identifier \"$ID\"" "$1"
 }
 signature_kind(){ codesign -dv --verbose=4 "$1" 2>&1; }
-designated_requirement(){ codesign -d -r- "$1" 2>&1 | sed -n 's/^designated => //p'; }
+designated_requirement(){ codesign -d -r- "$1" 2>&1 | sed -nE 's/^(# )?designated => //p'; }
 
 (cd "$HERE" && shasum -a 256 -c "Package.sha256") || fail "Архив повреждён."
 grep -Fq '<meta name="homeflow-host" content="24.1">' "$HERE/Voice UI.html" || fail "Интерфейс несовместим."
 grep -Fq '<title>Home Flow V24 audit</title>' "$HERE/Voice UI.html" || fail "Неверная версия интерфейса."
 verify_package_host "$SRC" || fail "Подпись хоста в пакете не подтверждена. Ничего не установлено."
 PACKAGE_HASH="$(digest "$SRC")"
+LOCAL_ID=""
+if [ "$MODE" = --local-sign ]; then
+ LOCAL_ID="$(security find-identity -v -p codesigning | awk '/ "Home Flow Local Code Signing"[[:space:]]*$/ {print $2}')"
+ [[ "$LOCAL_ID" =~ ^[0-9A-Fa-f]{40}$ ]] || fail "Нужен ровно один действующий сертификат Home Flow Local Code Signing. Ничего не установлено."
+ LOCAL_REQUIREMENT="identifier \"$ID\" and certificate leaf = H\"$LOCAL_ID\""
+fi
 if [ "$MODE" = --check ]; then
  known "$SRC" || fail "В архиве отсутствует корректный хост."
  test "$(plist "$SRC" HomeFlowHostProtocol)" = 24.1
@@ -73,7 +79,20 @@ if [ -e "$APP" ] && ! known "$APP"; then fail "По пути установки 
 [ ! -e "$APP" ] || HAD_APP=1
 printf '\nHome Flow V24 audit\n'
 REPLACE=0
-if compatible "$APP" && [ "$(digest "$APP")" = "$PACKAGE_HASH" ]; then
+if [ -n "$LOCAL_ID" ]; then
+ # Verify the original package seal, sign only a staging copy, then use
+ # its actual signed hash. The user's private key stays in Keychain.
+ STAGE="$(mktemp -d "$HOME/Applications/.homeflow-stage.XXXXXX")"
+ NEW="$STAGE/Home Flow.app"
+ ditto "$SRC" "$NEW"
+ verify_package_host "$NEW" || fail "Подпись скопированного пакета не подтверждена."
+ [ "$PACKAGE_HASH" = "$(digest "$NEW")" ] || fail "Копия пакета отличается от проверенного оригинала."
+ codesign --force --sign "$LOCAL_ID" --timestamp=none -r="designated => $LOCAL_REQUIREMENT" "$NEW" || fail "Локальная подпись не удалась. Прежняя версия не изменена."
+ codesign --verify --deep --strict -R="$LOCAL_REQUIREMENT" "$NEW" || fail "Локальная подпись не прошла проверку. Прежняя версия не изменена."
+ PACKAGE_HASH="$(digest "$NEW")"
+ printf 'Локальная подпись временной копии подтверждена.\n'
+fi
+if compatible "$APP" && [ "$(digest "$APP")" = "$PACKAGE_HASH" ] && { [ -z "$LOCAL_ID" ] || codesign --verify --strict -R="$LOCAL_REQUIREMENT" "$APP"; }; then
  BEFORE="$(digest "$APP")"; printf 'Эта сборка уже установлена. Сохраняю подпись без изменений.\n'
 else
  REPLACE=1
@@ -81,9 +100,11 @@ else
   printf 'Обнаружена другая сборка с тем же протоколом. Обновляю хост, прежняя версия останется в резерве.\n'
  fi
  known "$SRC" || fail "В архиве нет системного модуля."
- STAGE="$(mktemp -d "$HOME/Applications/.homeflow-stage.XXXXXX")"
- NEW="$STAGE/Home Flow.app"
- ditto "$SRC" "$NEW"
+ if [ -z "$LOCAL_ID" ]; then
+  STAGE="$(mktemp -d "$HOME/Applications/.homeflow-stage.XXXXXX")"
+  NEW="$STAGE/Home Flow.app"
+  ditto "$SRC" "$NEW"
+ fi
  test "$(plist "$NEW" HomeFlowHostProtocol)" = 24.1
  test -x "$NEW/Contents/MacOS/HomeFlow"
  verify_package_host "$NEW" || fail "Подпись скопированного хоста не подтверждена."
@@ -174,6 +195,7 @@ if ! mv -f "$TMP/index.html" "$UI/index.html" || ! mv -f "$TMP/index.html.sha256
 fi
 if [ -x "$LSR" ]; then "$LSR" -f "$APP" >/dev/null 2>&1 || true; fi
 codesign --verify --deep --strict "$APP" || fail "Подпись хоста не подтверждена."
+if [ -n "$LOCAL_ID" ]; then codesign --verify --strict -R="$LOCAL_REQUIREMENT" "$APP" || fail "Установленная локальная подпись не соответствует сертификату."; fi
 if [ "$REPLACE" = 0 ]; then
  [ "$BEFORE" = "$(digest "$APP")" ] || fail "Подпись хоста неожиданно изменилась."
 else
@@ -282,7 +304,7 @@ printf '\nHome Flow V24 audit: подтверждены запуск, подпи
 if [ "$LAUNCHER_OK" = 1 ]; then printf 'Ярлык: %s\n' "$LAUNCHER"; fi
 printf 'Приложение: %s\n' "$APP"
 printf 'Разрешения и управление другими приложениями требуют отдельной проверки.\n'
-printf 'SUCCESS: V24, CDHash=%s\n' "$EXPECTED_HASH" > "$INSTALL_RESULT"
+printf 'SUCCESS: V24, CDHash=%s, mode=%s\n' "$EXPECTED_HASH" "$MODE" > "$INSTALL_RESULT"
 # Show the browser only after the installed native identity is verified.
 # Reopen is an AppKit event, not an additional process.
 open "$APP" || printf 'Home Flow установлен; не удалось открыть интерфейс. Используй ярлык на рабочем столе.\n' >&2
