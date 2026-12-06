@@ -1,0 +1,173 @@
+package main
+
+import (
+ "context"
+ "errors"
+ "html"
+ "os/exec"
+ "runtime"
+ "strings"
+ "time"
+ "unicode/utf8"
+)
+
+const closeAppScript = `on run argv
+set appName to item 1 of argv
+tell application "System Events"
+ if not (exists application process appName) then return "not_running"
+end tell
+try
+ with timeout of 5 seconds
+  tell application appName to quit
+ end timeout
+on error
+ return "unconfirmed"
+end try
+tell application "System Events"
+ repeat 8 times
+  if not (exists application process appName) then return "closed"
+  delay 0.25
+ end repeat
+end tell
+return "unconfirmed"
+end run`
+
+const windowAppScript = `on run argv
+set appName to item 1 of argv
+set operation to item 2 of argv
+tell application "System Events"
+ if not (exists application process appName) then return "not_running"
+ tell application process appName
+  if (count of windows) is 0 then return "no_window"
+  set targetWindow to window 1
+  if operation is "restore" or operation is "focus" then
+   if value of attribute "AXMinimized" of targetWindow is true then set value of attribute "AXMinimized" of targetWindow to false
+   set frontmost to true
+   try
+    perform action "AXRaise" of targetWindow
+   end try
+   if value of attribute "AXMinimized" of targetWindow is false and frontmost is true then return "visible"
+  else if operation is "close_window" then
+   set beforeCount to count of windows
+   set closeButton to value of attribute "AXCloseButton" of targetWindow
+   if closeButton is missing value then return "unsupported"
+   perform action "AXPress" of closeButton
+   delay 0.4
+   if (count of windows) < beforeCount then return "closed_window"
+  else if operation is "fullscreen" or operation is "unfullscreen" then
+   set desired to (operation is "fullscreen")
+   if not (exists attribute "AXFullScreen" of targetWindow) then return "unsupported"
+   set value of attribute "AXFullScreen" of targetWindow to desired
+   delay 0.4
+   if value of attribute "AXFullScreen" of targetWindow is desired then return "fullscreen_changed"
+  end if
+ end tell
+end tell
+return "unconfirmed"
+end run`
+
+const notesCreateScript = `on run argv
+set noteTitle to item 1 of argv
+set noteBody to item 2 of argv
+tell application "Notes"
+ tell default account
+  set newNote to make new note at default folder with properties {name:noteTitle, body:noteBody}
+  set noteID to id of newNote
+  if noteID is not missing value and noteID is not "" then return "created"
+ end tell
+end tell
+return "unconfirmed"
+end run`
+
+const chatReadScript = `on run argv
+set appName to item 1 of argv
+tell application "System Events"
+ if not (exists application process appName) then return "not_running"
+ tell application process appName
+  if (count of windows) is 0 then return "no_window"
+  set frontmost to true
+  set controlsList to entire contents of front window
+  set candidates to {}
+  repeat with itemRef in controlsList
+   set uiItem to contents of itemRef
+   try
+    if role of uiItem is "AXButton" then
+     set labels to {}
+     try
+      set end of labels to (name of uiItem as text)
+     end try
+     try
+      set end of labels to (description of uiItem as text)
+     end try
+     try
+      set end of labels to (help of uiItem as text)
+     end try
+     set found to false
+     repeat with oneLabel in labels
+      ignoring case
+       if (oneLabel as text) is in {"Read aloud", "Read Aloud", "Прочитать вслух", "Читать вслух", "Озвучить", "Озвучить ответ"} then set found to true
+      end ignoring
+     end repeat
+     if found and enabled of uiItem is true then set end of candidates to uiItem
+    end if
+   end try
+  end repeat
+  if (count of candidates) is 0 then return "missing_button"
+  if (count of candidates) > 1 then return "ambiguous"
+  set targetButton to item 1 of candidates
+  perform action "AXPress" of targetButton
+  return "press_accepted"
+ end tell
+end tell
+end run`
+
+func macScript(ctx context.Context,script string,args ...string)(string,error){
+ if runtime.GOOS!="darwin" { return "",errors.New("Требуется macOS") }
+ ctx,cancel:=context.WithTimeout(ctx,10*time.Second);defer cancel()
+ b,e:=exec.CommandContext(ctx,"/usr/bin/osascript",append([]string{"-e",script},args...)...).Output()
+ if e!=nil {return "",errors.New("Действие не подтверждено. Проверь разрешения Автоматизация и Универсальный доступ; возможно приложение ждёт подтверждения")}
+ return strings.TrimSpace(string(b)),nil
+}
+
+func closeMac(ctx context.Context,name string) object {
+ name=strings.ToLower(strings.TrimSpace(name))
+ if name=="chrome"||name=="finder" {return failure(errors.New("Chrome содержит голосовую сессию, а Finder является системным приложением; их завершение отключено"))}
+ apps:=macApps[name];if len(apps)==0{return failure(errors.New("Уточни приложение из разрешённого списка"))}
+ for _,app:=range apps {
+  status,e:=macScript(ctx,closeAppScript,app);if e!=nil{return failure(e)}
+  switch status{case "not_running":continue;case "closed":return ok(object{"app":app,"status":"closed"});default:return failure(errors.New("Приложение не подтвердило завершение. Возможно, открыто окно сохранения; проверь его. Принудительно не закрываю"))}
+ }
+ return ok(object{"app":name,"status":"already_closed"})
+}
+
+func windowMac(ctx context.Context,name,action string) object {
+ name=strings.ToLower(strings.TrimSpace(name))
+ switch action{case "restore","focus","close_window","fullscreen","unfullscreen":default:return failure(errors.New("Неизвестное действие с окном"))}
+ if name=="chrome"&&action=="close_window"{return failure(errors.New("Не закрываю окно Chrome: оно может содержать голосовую сессию"))}
+ apps:=macApps[name];if len(apps)==0{return failure(errors.New("Уточни приложение из разрешённого списка"))}
+ for _,app:=range apps {
+  status,e:=macScript(ctx,windowAppScript,app,action);if e!=nil{return failure(e)}
+  switch status{case "not_running","no_window":continue;case "visible","closed_window","fullscreen_changed":return ok(object{"app":app,"status":status});case "unsupported":return failure(errors.New("Окно не предоставляет это действие"));default:return failure(errors.New("Изменение окна не подтверждено; проверь возможный диалог сохранения"))}
+ }
+ return failure(errors.New("Открытое окно приложения не найдено"))
+}
+
+func noteHTML(title,text string) string {
+ esc:=func(s string) string {return strings.ReplaceAll(html.EscapeString(s),"\n","<br>")}
+ return "<div><b>"+esc(title)+"</b></div><div>"+esc(text)+"</div>"
+}
+func createAppleNote(ctx context.Context,title,text string) object {
+ title=strings.TrimSpace(title);text=strings.TrimSpace(text)
+ if title==""||text==""||utf8.RuneCountInString(title)>180||utf8.RuneCountInString(text)>3000{return failure(errors.New("Укажи название до 180 и текст до 3000 символов"))}
+ status,e:=macScript(ctx,notesCreateScript,title,noteHTML(title,text));if e!=nil{return failure(e)}
+ if status!="created"{return failure(errors.New("Создание заметки не подтверждено; не повторяй автоматически"))}
+ return ok(object{"title":title,"status":"created"})
+}
+
+func chatGPTRead(ctx context.Context) object {
+ for _,app:=range []string{"ChatGPT","ChatGPT Classic"}{
+  status,e:=macScript(ctx,chatReadScript,app);if e!=nil{return failure(e)}
+  switch status{case "not_running","no_window":continue;case "press_accepted":return ok(object{"status":"button_pressed","note":"Нажатие кнопки принято macOS; звук не проверен"});case "ambiguous":return failure(errors.New("Найдено несколько кнопок озвучивания; оставь в окне один нужный ответ"));default:return failure(errors.New("В этом интерфейсе ChatGPT доступная кнопка озвучивания не найдена"))}
+ }
+ return failure(errors.New("Открой окно ChatGPT с нужным ответом"))
+}

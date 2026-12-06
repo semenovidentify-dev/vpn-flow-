@@ -14,18 +14,25 @@ import (
 	"strings"
 	"sync"
 	"time"
+ "unicode"
 )
 
 // Protocol verified against MusicFlow 0.38.1 remote.js. No arbitrary routes, origins, or commands.
+type musicTrack struct {
+ ID json.RawMessage `json:"id"`
+ Title string `json:"title"`
+ Artist string `json:"artist"`
+}
 type musicStatus struct {
 	Online bool `json:"online"`
 	State  struct {
 		Playing *bool    `json:"playing"`
 		Volume  *float64 `json:"volume"`
-		Track   struct {
-			Title  string `json:"title"`
-			Artist string `json:"artist"`
-		} `json:"track"`
+		Track musicTrack `json:"track"`
+  Playlist struct {
+   Source string `json:"source"`
+   Items []musicTrack `json:"items"`
+  } `json:"playlist"`
 	} `json:"state"`
 	Result *struct {
 		ID    string `json:"id"`
@@ -119,7 +126,7 @@ func (m *musicBridge) command(ctx context.Context, action, value string) object 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	switch action {
-	case "status", "play", "pause", "next", "previous", "volume":
+	case "status", "play", "pause", "next", "previous", "volume", "find_track", "play_track", "play_artist":
 	default:
 		return failure(errors.New("Недопустимая команда Music Flow"))
 	}
@@ -139,7 +146,18 @@ func (m *musicBridge) command(ctx context.Context, action, value string) object 
 		return ok(musicState(s))
 	}
 	wire := action
-	body := object{"action": wire}
+ body := object{"action": wire}
+ var selected *musicTrack
+ if action=="find_track" || action=="play_track" || action=="play_artist" {
+  if len([]rune(strings.TrimSpace(value)))<2 || len([]rune(value))>180 { return failure(errors.New("Укажи название трека или исполнителя")) }
+  matches:=matchMusic(s.State.Playlist.Items,value,action=="play_artist")
+  if len(matches)==0 { return failure(errors.New("В доступном списке Music Flow ничего не найдено; глобальный поиск пока не подключён")) }
+  results:=musicMatches(matches)
+  if action=="find_track" { return ok(object{"matches":results,"source":short(s.State.Playlist.Source,80),"note":"Только список, предоставленный Music Flow"}) }
+  if action=="play_track" && len(matches)>1 { return object{"ok":false,"error":"Несколько совпадений; уточни название и исполнителя","matches":results} }
+  selected=&matches[0]
+  body=object{"action":"select_track","value":selected.ID}
+ }
 	if action == "play" || action == "pause" {
 		if s.State.Playing == nil {
 			return failure(errors.New("Не удалось определить состояние музыки"))
@@ -157,33 +175,83 @@ func (m *musicBridge) command(ctx context.Context, action, value string) object 
 		}
 		body["value"] = v
 	}
-	var cmd struct {
-		ID string `json:"id"`
-	}
-	if e = m.request(ctx, key, "command", body, &cmd); e != nil {
-		return failure(e)
-	}
-	if cmd.ID == "" {
-		return failure(errors.New("Сервер не подтвердил приём команды"))
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		var next musicStatus
-		path := "status"
-		if s.AckWait && regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`).MatchString(cmd.ID) {
-			path += "?wait=" + cmd.ID
-		}
-		if e = m.request(ctx, key, path, nil, &next); e == nil && next.Result != nil && next.Result.ID == cmd.ID {
-			if !next.Result.OK {
-				return failure(errors.New("Плеер не выполнил команду"))
-			}
-			return ok(object{"status": "acknowledged", "state": musicState(next)})
-		}
-		select {
-		case <-ctx.Done():
-			return failure(errors.New("Команда отправлена, подтверждение не получено; не повторяй автоматически"))
-		case <-time.After(300 * time.Millisecond):
-		}
-	}
-	return failure(errors.New("Команда отправлена, подтверждение не получено; не повторяй автоматически"))
+
+ if selected!=nil && sameMusicTrack(s.State.Track,*selected) && s.State.Playing!=nil && *s.State.Playing {
+  return ok(object{"status":"already_set","state":musicState(s)})
+ }
+ next,e:=m.sendMusicCommand(ctx,key,s.AckWait,body)
+ if e!=nil{return failure(e)}
+ if selected!=nil{
+  // Wait briefly for the player snapshot to catch up with the confirmed selection.
+  until:=time.Now().Add(2*time.Second)
+  for (!sameMusicTrack(next.State.Track,*selected)||next.State.Playing==nil) && time.Now().Before(until){
+   select{case <-ctx.Done():return failure(errors.New("Выбор принят, воспроизведение не подтверждено"));case <-time.After(150*time.Millisecond):}
+   var fresh musicStatus
+   if m.request(ctx,key,"status",nil,&fresh)==nil{next=fresh}
+  }
+  if !sameMusicTrack(next.State.Track,*selected)||next.State.Playing==nil{
+   return object{"ok":false,"error":"Выбор трека принят, но его состояние не подтверждено","state":musicState(next)}
+  }
+  if !*next.State.Playing{
+   // select_track may select without resuming. Toggle once only after the selected
+   // identity and paused state have both been observed. Never retry a mutation.
+   next,e=m.sendMusicCommand(ctx,key,next.AckWait,object{"action":"toggle"})
+   if e!=nil{return failure(e)}
+  }
+  if !sameMusicTrack(next.State.Track,*selected)||next.State.Playing==nil||!*next.State.Playing{
+   return object{"ok":false,"error":"Выбор трека принят, но воспроизведение не подтверждено","state":musicState(next)}
+  }
+ }
+ return ok(object{"status":"acknowledged","state":musicState(next)})
+}
+
+var musicCommandID=regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
+func (m *musicBridge) sendMusicCommand(ctx context.Context,key string,ackWait bool,body object)(musicStatus,error){
+ var cmd struct{ ID string `json:"id"` }
+ var zero musicStatus
+ if e:=m.request(ctx,key,"command",body,&cmd);e!=nil{return zero,e}
+ if cmd.ID==""{return zero,errors.New("Сервер не подтвердил приём команды")}
+ deadline:=time.Now().Add(5*time.Second)
+ for time.Now().Before(deadline){
+  var next musicStatus
+  path:="status"
+  if ackWait&&musicCommandID.MatchString(cmd.ID){path+="?wait="+cmd.ID}
+  if e:=m.request(ctx,key,path,nil,&next);e==nil&&next.Result!=nil&&next.Result.ID==cmd.ID{
+   if !next.Result.OK{return zero,errors.New("Плеер не выполнил команду")}
+   return next,nil
+  }
+  select{case <-ctx.Done():return zero,errors.New("Команда отправлена, подтверждение не получено; не повторяй автоматически");case <-time.After(300*time.Millisecond):}
+ }
+ return zero,errors.New("Команда отправлена, подтверждение не получено; не повторяй автоматически")
+}
+
+func musicWords(s string) string {
+ s=strings.ReplaceAll(strings.ToLower(s),"ё","е")
+ s=strings.Map(func(r rune) rune { if unicode.IsLetter(r)||unicode.IsDigit(r) { return r };return ' ' },s)
+ fields:=strings.Fields(s)
+ for i,w:=range fields { switch w {case "ii","іі":fields[i]="2";case "iii","ііі":fields[i]="3";case "iv":fields[i]="4";case "гуф":fields[i]="guf"} }
+ return strings.Join(fields," ")
+}
+func sameMusicTrack(a,b musicTrack) bool {
+ if len(a.ID)>0 && string(a.ID)!="null" && len(b.ID)>0 && string(b.ID)!="null" { return string(a.ID)==string(b.ID) }
+ return musicWords(a.Title)==musicWords(b.Title)&&musicWords(a.Artist)==musicWords(b.Artist)&&a.Title!=""
+}
+func matchMusic(items []musicTrack,q string,artistOnly bool) []musicTrack {
+ q=musicWords(q); if q=="" { return nil }
+ var exact,partial []musicTrack
+ seen:=map[string]bool{}
+ for _,t:=range items {
+  var id any
+  if json.Unmarshal(t.ID,&id)!=nil {continue}; switch v:=id.(type){case string:if strings.TrimSpace(v)==""||len(v)>200 {continue};case float64: default:continue}
+  if seen[string(t.ID)] {continue};seen[string(t.ID)]=true
+  a,b:=musicWords(t.Artist),musicWords(t.Title)
+  text:=a+" "+b; if artistOnly { text=a }
+  if q==text||(!artistOnly&&(q==b||q==b+" "+a)) {exact=append(exact,t);continue}
+  match:=true;for _,w:=range strings.Fields(q){if !strings.Contains(" "+text+" "," "+w+" "){match=false;break}}
+  if match {partial=append(partial,t)}
+ }
+ if len(exact)>0 {return exact};return partial
+}
+func musicMatches(items []musicTrack) []object {
+ out:=[]object{}; for _,t:=range items {if len(out)>=10{break};out=append(out,object{"title":short(t.Title,180),"artist":short(t.Artist,180)})};return out
 }

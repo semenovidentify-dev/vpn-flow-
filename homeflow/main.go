@@ -50,14 +50,18 @@ func nativeCommand(ctx context.Context, action string) error {
 	return cmd.Run()
 }
 func handler(host, token, key string, run commandRunner, exit func()) http.Handler {
+ return handlerWithAlarms(host,token,key,run,exit,nil)
+}
+func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), schedulerCtx context.Context) http.Handler {
 	var mu sync.Mutex
 	memory := defaultMemory()
 	music := defaultMusic()
 	smart := defaultSmart()
 	scenarios := defaultScenarios(memory)
 	runStep := func(ctx context.Context, st scenarioStep) object {
-		a := st.Args
-		switch st.Tool {
+		st=canonicalStep(st)
+ a := st.Args
+ switch st.Tool {
 		case "display":
 			mu.Lock()
 			defer mu.Unlock()
@@ -72,11 +76,23 @@ func handler(host, token, key string, run commandRunner, exit func()) http.Handl
 		case "open_app":
 			return launchMac(ctx, a["app"], openMac)
 		case "minimize_app":
-			return minimizeMac(ctx, a["app"])
+   return minimizeMac(ctx, a["app"])
+  case "close_app":
+   return closeMac(ctx,a["app"])
 		}
 		return failure(fmt.Errorf("Недопустимый шаг"))
 	}
-	page, _ := assets.ReadFile("index.html")
+	alarms := newAlarmStore(filepath.Join(filepath.Dir(memory.path),"alarms.json"))
+ if schedulerCtx!=nil { go alarms.loop(schedulerCtx, func(ctx context.Context,a alarm) error {
+   _ = run(ctx,"on")
+   soundErr:=ringAlarm(ctx)
+   if a.Scenario!="" {
+    r:=scenarios.command(ctx,map[string]string{"action":"run","name":a.Scenario},runStep)
+    if r["ok"]!=true {return fmt.Errorf("Сценарий будильника не выполнен")}
+   }
+   return soundErr
+ }) }
+ page, _ := assets.ReadFile("index.html")
 	keyJSON, _ := json.Marshal(key)
 	tokenJSON, _ := json.Marshal(token)
 	html := strings.Replace(string(page), `"__LOCAL_KEY__"`, string(keyJSON), 1)
@@ -161,7 +177,26 @@ func handler(host, token, key string, run commandRunner, exit func()) http.Handl
 				json.NewEncoder(w).Encode(smart.command(ctx, req.Args["action"], req.Args["target"]))
 			} else if req.Name == "scenario" {
 				json.NewEncoder(w).Encode(scenarios.command(ctx, req.Args, runStep))
-			} else if req.Name == "minimize_app" {
+			} else if req.Name == "display" {
+    if !validStep(scenarioStep{Tool:"display",Args:req.Args}) { json.NewEncoder(w).Encode(failure(fmt.Errorf("Нужна команда on или off"))) } else { json.NewEncoder(w).Encode(runStep(ctx,scenarioStep{Tool:"display",Args:req.Args})) }
+   } else if req.Name == "close_app" {
+    json.NewEncoder(w).Encode(closeMac(ctx,req.Args["app"]))
+   } else if req.Name == "window_app" {
+    json.NewEncoder(w).Encode(windowMac(ctx,req.Args["app"],req.Args["action"]))
+   } else if req.Name == "apple_note" {
+    json.NewEncoder(w).Encode(createAppleNote(ctx,req.Args["title"],req.Args["text"]))
+   } else if req.Name == "chatgpt_read" {
+    json.NewEncoder(w).Encode(chatGPTRead(ctx))
+   } else if req.Name == "alarm" {
+    if (req.Args["action"]=="timer"||req.Args["action"]=="set")&&strings.TrimSpace(req.Args["scenario"])!=""{
+     r:=scenarios.command(ctx,map[string]string{"action":"list"},runStep)
+     all,okList:=r["scenarios"].([]scenario)
+     found:=false
+     if okList{for _,sc:=range all{if normalized(sc.Name)==normalized(req.Args["scenario"]){req.Args["scenario"]=sc.Name;found=true;break}}}
+     if !found{json.NewEncoder(w).Encode(failure(fmt.Errorf("Сценарий будильника не найден")));return}
+    }
+    json.NewEncoder(w).Encode(alarms.command(req.Args,time.Now()))
+   } else if req.Name == "minimize_app" {
 				json.NewEncoder(w).Encode(minimizeMac(ctx, req.Args["app"]))
 			} else if req.Name == "open_app" {
 				json.NewEncoder(w).Encode(launchMac(ctx, req.Args["app"], openMac))
@@ -219,11 +254,14 @@ func main() {
 	}
 	host := ln.Addr().String()
 	srv := &http.Server{ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 50 * time.Second, IdleTimeout: 60 * time.Second}
-	srv.Handler = handler(host, token, key, nativeCommand, func() {
+	schedulerCtx, stopScheduler := context.WithCancel(context.Background())
+ defer stopScheduler()
+ srv.Handler = handlerWithAlarms(host, token, key, nativeCommand, func() {
+  stopScheduler()
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
 		_ = srv.Shutdown(ctx)
-	})
+ },schedulerCtx)
 	// Keep the Mac awake, not the display. Automatically released when Home Flow exits.
 	keep := exec.Command("/usr/bin/caffeinate", "-i", "-w", fmt.Sprint(os.Getpid()))
 	if keep.Start() == nil {

@@ -72,8 +72,19 @@ func (s *scenarioStore) save(a []scenario) error {
 	}
 	return os.Rename(f.Name(), s.path)
 }
+// Normalize the old direct voice tool names without accepting extra arguments.
+func canonicalStep(st scenarioStep) scenarioStep {
+ if len(st.Args)==0 {
+  switch st.Tool {
+  case "display_on": return scenarioStep{Tool:"display",Args:map[string]string{"action":"on"}}
+  case "display_off": return scenarioStep{Tool:"display",Args:map[string]string{"action":"off"}}
+  }
+ }
+ return st
+}
 func validStep(st scenarioStep) bool {
-	a := st.Args
+ st=canonicalStep(st)
+ a := st.Args
 	allowed := map[string]bool{}
 	switch st.Tool {
 	case "display":
@@ -89,8 +100,10 @@ func validStep(st scenarioStep) bool {
 			if a["value"] != "" {
 				return false
 			}
-		case "volume":
-			v, e := strconv.Atoi(a["value"])
+		case "play_track", "play_artist":
+   if strings.TrimSpace(a["value"])=="" || utf8.RuneCountInString(a["value"])>180 { return false }
+  case "volume":
+   v, e := strconv.Atoi(a["value"])
 			if e != nil || v < 0 || v > 100 {
 				return false
 			}
@@ -103,8 +116,9 @@ func validStep(st scenarioStep) bool {
 		if (a["action"] != "on" && a["action"] != "off") || strings.TrimSpace(a["target"]) == "" || utf8.RuneCountInString(a["target"]) > 120 {
 			return false
 		}
-	case "open_app", "minimize_app":
-		allowed["app"] = true
+	case "open_app", "minimize_app", "close_app":
+  allowed["app"] = true
+  if st.Tool=="close_app" && (a["app"]=="chrome" || a["app"]=="finder") { return false }
 		if len(macApps[a["app"]]) == 0 {
 			return false
 		}
@@ -172,7 +186,8 @@ func (s *scenarioStore) command(ctx context.Context, a map[string]string, run fu
 			s.mu.Unlock()
 			return failure(errors.New("Неверные шаги: от 1 до 6 разрешённых действий"))
 		}
-		if action == "create" && idx >= 0 {
+		for i:=range sc.Steps { sc.Steps[i]=canonicalStep(sc.Steps[i]) }
+  if action == "create" && idx >= 0 {
 			s.mu.Unlock()
 			return failure(errors.New("Сценарий уже есть; используй явное обновление"))
 		}
@@ -234,7 +249,7 @@ func (s *scenarioStore) command(ctx context.Context, a map[string]string, run fu
 			if ctx.Err() != nil {
 				return object{"ok": false, "completed": i, "results": results, "error": "Сценарий прерван"}
 			}
-			r := run(ctx, st)
+			r := run(ctx, canonicalStep(st))
 			results = append(results, object{"step": i + 1, "tool": st.Tool, "result": r})
 			if r["ok"] != true {
 				return object{"ok": false, "completed": i, "results": results, "error": fmt.Sprintf("Шаг %d не подтверждён; следующие шаги отменены", i+1)}

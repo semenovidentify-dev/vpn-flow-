@@ -66,3 +66,14 @@ func TestToolEndpointAuth(t *testing.T) {
 		}
 	}
 }
+
+func TestUnifiedDisplayEndpoint(t *testing.T){
+ var got []string
+ h:=handler("127.0.0.1:1234","token","fake",func(_ context.Context,a string)error{got=append(got,a);return nil},func(){})
+ for _,body:=range []string{`{"name":"display","args":{"action":"off"}}`,`{"name":"display","args":{"action":"on"}}`,`{"name":"display","args":{"action":"brightness"}}`,`{"name":"display","args":{"action":"off","shell":"bad"}}`}{
+  r:=httptest.NewRequest("POST","http://127.0.0.1:1234/tool",strings.NewReader(body));r.Header.Set("Origin","http://127.0.0.1:1234");r.Header.Set("X-Home-Flow","token")
+  w:=httptest.NewRecorder();h.ServeHTTP(w,r)
+  if w.Code!=200{t.Fatal(w.Code)}
+ }
+ if strings.Join(got,",")!="off,on"{t.Fatal(got)}
+}
