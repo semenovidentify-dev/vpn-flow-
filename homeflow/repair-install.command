@@ -11,7 +11,7 @@ ID="media.semenov.homeflow"
 BACKUPS="$STATE/Backups"
 LAUNCHER="$HOME/Desktop/Открыть Home Flow.command"
 MODE="${1:---install}"
-[[ "$MODE" = --repair-access || "$MODE" = --install || "$MODE" = --check || "$MODE" = --local-sign || "$MODE" = --local-sign-check ]] || { echo "Неизвестный режим."; exit 1; }
+[[ "$MODE" = --repair-access || "$MODE" = --install || "$MODE" = --check || "$MODE" = --local-sign || "$MODE" = --local-sign-check || "$MODE" = --finder-install || "$MODE" = --local-sign-prepare ]] || { echo "Неизвестный режим."; exit 1; }
 # Record rejected preflight attempts too, rather than leaving a stale success.
 # --check is always read-only; never follow a state-directory or result symlink.
 INSTALL_RESULT="$STATE/last-install-status.txt"
@@ -149,11 +149,17 @@ CERT
  if [ -z "$SIGN_TMP" ]; then SIGN_TMP="$(mktemp -d "$SIGN_DIR/.verify.XXXXXX")"; fi
  security find-certificate -c "Home Flow Isolated Signing" -p "$SIGN_KC" > "$SIGN_TMP/public.pem" || fail "Сертификат в отдельной связке не найден."
  [ "$(openssl x509 -in "$SIGN_TMP/public.pem" -noout -fingerprint -sha1 | sed 's/^[^=]*=//;s/://g')" = "$fingerprint" ] || fail "Сертификат отличается от сохранённой идентичности."
+ # Creation and trust are separate phases. No trust change in an installer
+ # or unattended test; the platform requires explicit GUI authentication.
+ if [ "$MODE" = --local-sign-prepare ]; then
+  [ ! -L "$SIGN_DIR/public.pem" ] || fail "Небезопасный путь открытого сертификата."
+  install -m 600 "$SIGN_TMP/public.pem" "$SIGN_DIR/public.pem"
+  record_result "CHECK: отдельная связка подготовлена; доверие и подпись не проверены"
+  printf 'Подготовлена отдельная связка. Открытый сертификат: %s\nДоверие не изменялось. Приложение не изменено.\n' "$SIGN_DIR/public.pem"
+  exit 0
+ fi
  if ! security find-identity -v -p codesigning "$SIGN_KC" | awk '/ "Home Flow Isolated Signing"[[:space:]]*$/ {print $2}' | grep -Fxi "$fingerprint" >/dev/null; then
-  printf '\nДля локальной подписи нужно доверие этому конкретному сертификату ТОЛЬКО для Code Signing в текущей учётной записи.\nНе меняются системные корни, Gatekeeper, пароль входа или другие сертификаты. macOS может отдельно запросить подтверждение доверия.\nРазрешить доверие сертификату %s? Введи YES: ' "$fingerprint" >&2
-  IFS= read -r answer || fail "Подтверждение доверия отменено."
-  [ "$answer" = YES ] || fail "Доверие не разрешено. Старая версия не изменена."
-  sign_limit 90 /usr/bin/security add-trusted-cert -r trustRoot -p codeSign -k "$SIGN_KC" "$SIGN_TMP/public.pem" || fail "macOS не подтвердила доверие отдельному сертификату. Старая версия не изменена."
+  fail "Сертификат не имеет доверия Code Signing. Установка остановлена до изменения приложения. Используй вариант без пароля или отдельно согласуй системное доверие."
  fi
  LOCAL_ID="$(security find-identity -v -p codesigning "$SIGN_KC" | awk '/ "Home Flow Isolated Signing"[[:space:]]*$/ {print $2}')"
  [[ "$LOCAL_ID" =~ ^[0-9A-Fa-f]{40}$ ]] && [ "$LOCAL_ID" = "$fingerprint" ] || fail "В отдельной связке не подтверждена ровно одна ожидаемая identity."
@@ -218,7 +224,7 @@ if [ -e "$APP" ] && ! known "$APP"; then fail "По пути установки 
 [ ! -e "$APP" ] || HAD_APP=1
 printf '\nHome Flow V24 audit\n'
 REPLACE=0
-if [ "$MODE" = --local-sign ] || [ "$MODE" = --local-sign-check ]; then
+if [ "$MODE" = --local-sign ] || [ "$MODE" = --local-sign-check ] || [ "$MODE" = --local-sign-prepare ]; then
  prepare_local_identity
 fi
 if [ -n "$LOCAL_ID" ]; then
@@ -341,7 +347,7 @@ if [ "$REPLACE" = 1 ]; then
   mv "$APP" "$APP_BACKUP"
   HOST_MOVED=1
  fi
- if [ -n "$LOCAL_ID" ]; then
+ if [ -n "$LOCAL_ID" ] || [ "$MODE" = --finder-install ]; then
   # Apple's documented mitigation for AppTranslocation is a user move
   # using Finder. Never strip quarantine or bypass Gatekeeper.
   READY_REASON="Ожидание перемещения через Finder"

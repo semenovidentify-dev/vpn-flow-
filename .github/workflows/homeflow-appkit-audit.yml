@@ -108,33 +108,35 @@ jobs:
           codesign -dv --verbose=4 "$APP" 2>&1 | grep '^CDHash=' | cmp - "$RUNNER_TEMP/old-hash"
           curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null
           echo "PASS: tampered sealed bundle rejected before stopping prior host"
-          # Real local signing using the exact installer path. Dedicated password
-          # is generated for CI only, not a user credential. No login keychain use.
+          # CI21 proved user trust requires interactive authorization. Do not
+          # change user/admin trust on the hosted runner or claim signing worked.
           security list-keychains -d user > "$RUNNER_TEMP/keychains-before"
           security default-keychain -d user > "$RUNNER_TEMP/default-before"
           CI_SIGN_PASS="$(openssl rand -hex 24)"
           printf '::add-mask::%s\n' "$CI_SIGN_PASS"
-          printf '%s\n%s\nYES\n' "$CI_SIGN_PASS" "$CI_SIGN_PASS" | bash "$P/Install Home Flow.command" --local-sign-check
+          printf '%s\n%s\n' "$CI_SIGN_PASS" "$CI_SIGN_PASS" | bash "$P/Install Home Flow.command" --local-sign-prepare
           test -s "$STATE/Signing/identity.sha1"
+          test -s "$STATE/Signing/public.pem"
           cp "$STATE/Signing/identity.sha1" "$RUNNER_TEMP/identity-before"
-          security list-keychains -d user > "$RUNNER_TEMP/keychains-after"
-          cmp "$RUNNER_TEMP/keychains-before" "$RUNNER_TEMP/keychains-after"
+          security list-keychains -d user | cmp - "$RUNNER_TEMP/keychains-before"
           security default-keychain -d user | cmp - "$RUNNER_TEMP/default-before"
-          codesign -dv --verbose=4 "$APP" 2>&1 | grep '^CDHash=' | cmp - "$RUNNER_TEMP/old-hash"
-          curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null
-          echo "PASS: actual certificate signing and designated requirement with isolated keychain, old host unchanged"
           if printf '%s\n' 'ci-deliberately-wrong-password' | bash "$P/Install Home Flow.command" --local-sign-check; then
             echo "Unexpected acceptance of wrong dedicated password"; exit 1
           fi
           grep -F 'Пароль отдельной связки Home Flow не подошёл' "$STATE/last-install-status.txt"
+          printf '%s\n' "$CI_SIGN_PASS" | bash "$P/Install Home Flow.command" --local-sign-prepare
+          cmp "$STATE/Signing/identity.sha1" "$RUNNER_TEMP/identity-before"
+          if printf '%s\n' "$CI_SIGN_PASS" | bash "$P/Install Home Flow.command" --local-sign-check; then
+            echo "Unexpected acceptance of untrusted identity"; exit 1
+          fi
+          grep -F 'Сертификат не имеет доверия Code Signing' "$STATE/last-install-status.txt"
+          unset CI_SIGN_PASS
           codesign -dv --verbose=4 "$APP" 2>&1 | grep '^CDHash=' | cmp - "$RUNNER_TEMP/old-hash"
           curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null
-          printf '%s\nYES\n' "$CI_SIGN_PASS" | bash "$P/Install Home Flow.command" --local-sign-check
-          cmp "$STATE/Signing/identity.sha1" "$RUNNER_TEMP/identity-before"
           security list-keychains -d user | cmp - "$RUNNER_TEMP/keychains-before"
           security default-keychain -d user | cmp - "$RUNNER_TEMP/default-before"
-          unset CI_SIGN_PASS
-          echo "PASS: wrong password safely refused; same dedicated signing identity successfully reused"
+          echo "PASS: isolated identity preparation, reuse and wrong-password/untrusted refusal; old host unchanged"
+          echo "BLOCKED: positive certificate signing requires user-approved trust; not tested on hosted runner"
           # A concurrent installer must not stop the running old host,
           # change its signature, or overwrite the active transaction status.
           mkdir "$STATE/install.lock"
@@ -178,10 +180,31 @@ jobs:
           done
           curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null
           echo "PASS: failed candidate migration restores old host, UI, state and launch"
-          if ! bash "$P/Install Home Flow.command" --install; then
-            bash diagnose-installed.command --no-log || true
-            exit 1
-          fi
+          # Exercise the passwordless Finder-transfer transaction with actual
+          # native host. Simulate only the user's external filesystem move;
+          # this is NOT proof of Finder quarantine/AppTranslocation behavior.
+          bash "$P/Install Home Flow.command" --finder-install > "$RUNNER_TEMP/finder-install.log" 2>&1 &
+          INSTALL_PID=$!
+          MOVED=0
+          for i in {1..100}; do
+            if ! kill -0 "$INSTALL_PID" 2>/dev/null; then break; fi
+            if [ ! -e "$APP" ] && grep -F 'В Finder выбрано новое приложение' "$RUNNER_TEMP/finder-install.log" >/dev/null 2>&1; then
+              for candidate in "$HOME"/Applications/.homeflow-stage.*/Home\ Flow.app; do
+                [ -d "$candidate" ] || continue
+                codesign -dv --verbose=4 "$candidate" 2>&1 | grep '^CDHash=' | cmp - "$RUNNER_TEMP/package-hash"
+                mv "$candidate" "$APP"
+                MOVED=1
+                break
+              done
+            fi
+            [ "$MOVED" = 0 ] || break
+            sleep .2
+          done
+          if [ "$MOVED" != 1 ]; then kill "$INSTALL_PID" 2>/dev/null || true; wait "$INSTALL_PID" || true; cat "$RUNNER_TEMP/finder-install.log"; exit 1; fi
+          if ! wait "$INSTALL_PID"; then cat "$RUNNER_TEMP/finder-install.log"; bash diagnose-installed.command --no-log || true; exit 1; fi
+          cat "$RUNNER_TEMP/finder-install.log"
+          grep -F 'mode=--finder-install' "$STATE/last-install-status.txt"
+          echo "PASS: passwordless external transfer transaction and actual native readiness (filesystem move fixture, not Finder quarantine test)"
           test "$(/usr/libexec/PlistBuddy -c 'Print HomeFlowHostProtocol' "$APP/Contents/Info.plist")" = 24.1
           test "$(cat "$STATE/ci-state")" = preserve
           test -x "$HOME/Desktop/Открыть Home Flow.command"
@@ -236,10 +259,10 @@ jobs:
         run: |
           set -euo pipefail
           P="$RUNNER_TEMP/audit-package"
-          cp install-local-sign.command "$P/Установить с локальной подписью.command"
-          chmod +x "$P/Установить с локальной подписью.command"
-          bash -n "$P/Установить с локальной подписью.command"
-          (cd "$P"; shasum -a 256 "Установить с локальной подписью.command" >> Package.sha256)
+          cp install-finder.command "$P/Установить без пароля.command"
+          chmod +x "$P/Установить без пароля.command"
+          bash -n "$P/Установить без пароля.command"
+          (cd "$P"; shasum -a 256 "Установить без пароля.command" >> Package.sha256)
           cp diagnose-installed.command "$P/Диагностика Home Flow.command"
           chmod +x "$P/Диагностика Home Flow.command"
           (cd "$P"; shasum -a 256 "Диагностика Home Flow.command" >> Package.sha256)
