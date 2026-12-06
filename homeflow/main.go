@@ -1,0 +1,76 @@
+package main
+import (
+ "context"
+ "crypto/rand"
+ "crypto/subtle"
+ "embed"
+ "encoding/hex"
+ "encoding/json"
+ "fmt"
+ "io"
+ "log"
+ "net"
+ "net/http"
+ "os"
+ "os/exec"
+ "path/filepath"
+ "runtime"
+ "strings"
+ "sync"
+ "time"
+)
+//go:embed index.html
+var assets embed.FS
+type commandRunner func(context.Context,string) error
+func nativeCommand(ctx context.Context, action string) error {
+ if runtime.GOOS != "darwin" {return fmt.Errorf("Требуется macOS")}
+ var cmd *exec.Cmd
+ switch action {
+ case "off": cmd=exec.CommandContext(ctx,"/usr/bin/pmset","displaysleepnow")
+ case "on": cmd=exec.CommandContext(ctx,"/usr/bin/caffeinate","-u","-t","2")
+ default: return fmt.Errorf("Неизвестная команда")
+ }
+ if action=="on" {
+  cmd=exec.Command("/usr/bin/caffeinate","-u","-t","2")
+  if err:=cmd.Start();err!=nil{return err};go cmd.Wait();return nil
+ }
+ return cmd.Run()
+}
+func handler(host,token,key string, run commandRunner, exit func()) http.Handler {
+ var mu sync.Mutex
+ page,_:=assets.ReadFile("index.html")
+ keyJSON,_:=json.Marshal(key); tokenJSON,_:=json.Marshal(token)
+ html:=strings.Replace(string(page),"\"__LOCAL_KEY__\"",string(keyJSON),1)
+ html=strings.Replace(html,"\"__LOCAL_TOKEN__\"",string(tokenJSON),1)
+ return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){
+  w.Header().Set("Cache-Control","no-store")
+  w.Header().Set("X-Content-Type-Options","nosniff")
+  w.Header().Set("Referrer-Policy","no-referrer")
+  w.Header().Set("Content-Security-Policy","default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' https://generativelanguage.googleapis.com wss://generativelanguage.googleapis.com; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'")
+  if r.Host!=host {http.Error(w,"Invalid host",403);return}
+  if r.Method=="GET" && r.URL.Path=="/" {w.Header().Set("Content-Type","text/html; charset=utf-8");io.WriteString(w,html);return}
+  if r.Method!="POST"||r.Header.Get("Origin")!="http://"+host||subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Home-Flow")),[]byte(token))!=1 {http.Error(w,"Forbidden",403);return}
+  w.Header().Set("Content-Type","application/json")
+  if r.URL.Path=="/exit" {io.WriteString(w,"{\"ok\":true}");go exit();return}
+  if r.URL.Path!="/display" {http.NotFound(w,r);return}
+  var req struct{Action string `json:"action"`}; dec:=json.NewDecoder(http.MaxBytesReader(w,r.Body,256));dec.DisallowUnknownFields()
+  if dec.Decode(&req)!=nil||(req.Action!="on"&&req.Action!="off") {http.Error(w,"{\"ok\":false,\"error\":\"Недопустимая команда\"}",400);return}
+  mu.Lock();defer mu.Unlock()
+  ctx,cancel:=context.WithTimeout(r.Context(),5*time.Second);defer cancel()
+  if err:=run(ctx,req.Action);err!=nil {w.WriteHeader(500);json.NewEncoder(w).Encode(map[string]any{"ok":false,"error":"macOS не приняла команду: "+err.Error()});return}
+  json.NewEncoder(w).Encode(map[string]any{"ok":true,"action":req.Action,"status":"command_accepted"})
+ })
+}
+func main(){
+ if runtime.GOOS!="darwin" {log.Fatal("Home Flow требует macOS")}
+ exe,err:=os.Executable();if err!=nil{log.Fatal(err)}
+ key:=os.Getenv("GEMINI_API_KEY")
+ if key=="" {raw,_:=os.ReadFile(filepath.Join(filepath.Dir(exe),"../Resources/gemini.key"));key=strings.TrimSpace(string(raw))}
+ bytes:=make([]byte,32);if _,err=rand.Read(bytes);err!=nil{log.Fatal(err)};token:=hex.EncodeToString(bytes)
+ ln,err:=net.Listen("tcp4","127.0.0.1:0");if err!=nil{log.Fatal(err)}
+ host:=ln.Addr().String();srv:=&http.Server{ReadHeaderTimeout:5*time.Second,ReadTimeout:10*time.Second,WriteTimeout:12*time.Second,IdleTimeout:60*time.Second}
+ srv.Handler=handler(host,token,key,nativeCommand,func(){ctx,cancel:=context.WithTimeout(context.Background(),time.Second);defer cancel();_ = srv.Shutdown(ctx)})
+ keep:=exec.Command("/usr/bin/caffeinate","-i","-w",fmt.Sprint(os.Getpid()));if keep.Start()==nil{defer keep.Process.Kill();go keep.Wait()}
+ url:="http://"+host+"/";go func(){if exec.Command("/usr/bin/open","-a","Google Chrome",url).Run()!=nil{_ = exec.Command("/usr/bin/open",url).Run()}}()
+ if err=srv.Serve(ln);err!=nil&&err!=http.ErrServerClosed{log.Fatal(err)}
+}
