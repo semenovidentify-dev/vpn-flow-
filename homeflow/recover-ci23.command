@@ -17,7 +17,10 @@ ID=media.semenov.homeflow
 LSR="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 TARGET=""; OLD=""; REC=""; STAGE=""; HELD=0; CHANGED=0; UI_CHANGED=0; SUCCESS=0; INSTALL_NEW=0
 SRC="$HERE/Home Flow.host-bundle"
-fail(){ printf '\nHome Flow: %s\n' "$*" >&2; exit 1; }
+FAIL_REASON=""
+READY_REASON=""
+fail(){ FAIL_REASON="$*"; printf '\nHome Flow: %s\n' "$*" >&2; exit 1; }
+reject(){ READY_REASON="$1"; return 1; }
 [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] || fail "Требуется Mac с Apple Silicon."
 [ ! -L "$STATE" ] && [ ! -L "$UI" ] && [ ! -L "$BACKUPS" ] && [ ! -L "$LOCK" ] && [ ! -L "$STATUS" ] || fail "Небезопасный путь. Ничего не изменено."
 [ ! -L "$HOME/Applications" ] || fail "Небезопасный путь домашней папки Программы."
@@ -52,6 +55,9 @@ if [ -d "$OLD" ]; then
  if ! codesign -dv --verbose=4 "$OLD" 2>&1 | grep -Fx 'Signature=adhoc' >/dev/null; then fail "Другая копия имеет отдельный сертификат. Автоматически не заменяю."; fi
 else OLD=""; fi
 mkdir -p "$STATE" "$UI" "$BACKUPS" "$HOME/Applications"
+# loadVoiceUI intentionally rejects group/world-accessible state directories.
+# Normalize only Home Flow's own private directories; never touch TCC or other apps.
+chmod 700 "$STATE" "$UI" "$BACKUPS"
 # Do not reclaim an unknown transaction. A dead CI23 lock can be retained as
 # evidence only when the original verified V23 is already restored at its path.
 if [ -d "$LOCK" ]; then
@@ -66,7 +72,7 @@ if [ -d "$LOCK" ]; then
 fi
 mkdir "$LOCK" 2>/dev/null || fail "Другая установка уже выполняется."
 HELD=1
-record(){ local t; t="$(mktemp "$STATE/.result.XXXXXX")"; printf '%s\nbuild=CI23-recovery\n' "$1" > "$t"; mv -f "$t" "$STATUS"; }
+record(){ local t; t="$(mktemp "$STATE/.result.XXXXXX")"; printf '%s\nbuild=CI23-recovery\n' "$1" > "$t"; chmod 600 "$t"; mv -f "$t" "$STATUS"; }
 stop(){ pkill -u "$(id -u)" -x HomeFlow 2>/dev/null || true; for i in {1..50}; do pgrep -u "$(id -u)" -x HomeFlow >/dev/null || return 0; sleep .1; done; return 1; }
 launch(){ if [ -x "$LSR" ]; then "$LSR" -f "$1" >/dev/null 2>&1 || true; fi; /usr/bin/open -n "$1" --args --homeflow-restart; }
 finish(){
@@ -91,9 +97,9 @@ finish(){
    if [ -n "$OLD" ] && known "$OLD"; then launch "$OLD" || good=0; elif [ "$INSTALL_NEW" = 0 ] && exact "$TARGET"; then launch "$TARGET" || good=0; fi
   fi
   if [ "$good" != 1 ]; then record "FAILED: восстановление не подтверждено; резерв: $REC" || true; exit "$rc"; fi
-  record "FAILED: запуск V24 не подтверждён; прежние файлы восстановлены" || true
+  record "FAILED: запуск V24 не подтверждён; причина: ${READY_REASON:-${FAIL_REASON:-не определена}}; прежние файлы восстановлены" || true
  elif [ "$SUCCESS" != 1 ]; then
-  record "FAILED: восстановление остановлено до изменения приложения" || true
+  record "FAILED: ${FAIL_REASON:-установка остановлена до изменения приложения}" || true
  fi
  if [ -n "$STAGE" ]; then rm -rf "$STAGE"; fi
  if [ "$HELD" = 1 ]; then rm -f "$LOCK/owner.txt"; rmdir "$LOCK" || true; fi
@@ -109,12 +115,27 @@ if [ "$INSTALL_NEW" = 1 ]; then
  ditto "$SRC" "$STAGE/Home Flow.app"
  exact "$STAGE/Home Flow.app" || fail "Копия не соответствует проверенной подписи."
 fi
-printf 'pid=%s\nbuild=CI23-recovery\nhost_backup=%s\nui_backup=%s\n' "$$" "$REC/Previous.bundle-backup" "$REC" > "$LOCK/owner.txt"
+printf 'pid=%s\nbuild=CI23-recovery\nhost_backup=%s\nui_backup=%s\n' "$" "$REC/Previous.bundle-backup" "$REC" > "$LOCK/owner.txt"
+chmod 600 "$LOCK/owner.txt"
 for name in index.html index.html.sha256; do
  [ ! -L "$UI/$name" ] || fail "Небезопасный путь интерфейса."
  [ ! -f "$UI/$name" ] || cp -p "$UI/$name" "$REC/$name"
 done
 install -m 600 "$HERE/Voice UI.html" "$REC/new.html"
+# Install a one-click diagnostic in Application Support and expose it on Desktop.
+DIAG_SOURCE="$HERE/Диагностика Home Flow.command"
+DIAG_TARGET="$STATE/Диагностика Home Flow.command"
+if [ -f "$DIAG_SOURCE" ] && [ ! -L "$DIAG_SOURCE" ]; then
+ install -m 700 "$DIAG_SOURCE" "$DIAG_TARGET"
+ mkdir -p "$HOME/Desktop"
+ DIAG_LAUNCHER="$HOME/Desktop/Диагностика Home Flow.command"
+ if [ ! -L "$DIAG_LAUNCHER" ] && { [ ! -e "$DIAG_LAUNCHER" ] || grep -Fq 'HOME FLOW MANAGED DIAGNOSTIC v1' "$DIAG_LAUNCHER"; }; then
+  DIAG_TMP="$(mktemp "$HOME/Desktop/.homeflow-diagnostic.XXXXXX")"
+  printf '#!/bin/bash\n# HOME FLOW MANAGED DIAGNOSTIC v1\nexec /bin/bash %q\n' "$DIAG_TARGET" > "$DIAG_TMP"
+  chmod 755 "$DIAG_TMP"
+  mv -f "$DIAG_TMP" "$DIAG_LAUNCHER"
+ fi
+fi
 shasum -a 256 "$REC/new.html" | awk '{print $1}' > "$REC/new.sha256"
 # Keep the persistent API key. Migrate a legacy bundle key only when absent.
 if [ ! -s "$STATE/gemini.key" ] && [ -n "$OLD" ] && [ -f "$OLD/Contents/Resources/gemini.key" ] && [ ! -L "$OLD/Contents/Resources/gemini.key" ] && [ ! -e "$STATE/gemini.key" ] && [ ! -L "$STATE/gemini.key" ]; then
@@ -143,24 +164,42 @@ if ! /usr/bin/perl -e 'alarm shift; exec @ARGV or die "exec failed: $!"' 15 /usr
 fi
 field(){ local f; f="$(mktemp "$REC/.json.XXXXXX")"; printf '%s' "$1" > "$f"; /usr/bin/plutil -extract "$2" raw -o - "$f" 2>/dev/null; local rc=$?; rm -f "$f"; return "$rc"; }
 post(){ printf 'header = "X-Home-Flow: %s"\n' "$TOKEN" | curl --config - --noproxy '*' -fsS --max-time 3 -H 'Origin: http://127.0.0.1:8766' -H 'Content-Type: application/json' --data '{}' "http://127.0.0.1:8766/$1" 2>/dev/null; }
+expect(){ local value; value="$(field "$1" "$2")" || { reject "Ответ не содержит поле $2"; return 1; }; [ "$value" = "$3" ] || { reject "$2: ожидалось $3, получено $value"; return 1; }; }
 ready(){
- local TOKEN identity code pid
- TOKEN="$(curl --noproxy '*' -fsS --max-time 1 http://127.0.0.1:8766/ 2>/dev/null | sed -nE 's/^const LOCAL_TOKEN="([[:xdigit:]]{64})";$/\1/p')" || return 1
- [[ "$TOKEN" =~ ^[[:xdigit:]]{64}$ ]] || return 1
- identity="$(post lab_identity)" || return 1
- [ "$(field "$identity" host_protocol)" = 24.1 ] && [ "$(field "$identity" appkit_ready)" = true ] && [ "$(field "$identity" bundle_id)" = "$ID" ] && [ "$(field "$identity" running_bundle_id)" = "$ID" ] && [ "$(field "$identity" bundle_path)" = "$TARGET" ] || return 1
- pid="$(field "$identity" pid)" || return 1
- [[ "$pid" =~ ^[0-9]+$ ]] || return 1
- /usr/sbin/lsof -nP -a -p "$pid" -iTCP:8766 -sTCP:LISTEN -t 2>/dev/null | grep -Fx "$pid" >/dev/null || return 1
- code="$(post lab_code_identity)" || return 1
- [ "$(field "$code" dynamic_validity)" = 0 ] && [ "$(field "$code" disk_validity)" = 0 ] && [ "$(field "$code" static_identity_matches_disk)" = true ] && [ "$(field "$code" self_static.cdhash)" = "$EXPECTED" ]
+ local TOKEN identity code pid actualpath listeners
+ TOKEN="$(curl --noproxy '*' -fsS --max-time 1 http://127.0.0.1:8766/ 2>/dev/null | sed -nE 's/^const LOCAL_TOKEN="([[:xdigit:]]{64})";$/\1/p' | head -n 1)" || {
+  listeners="$(/usr/sbin/lsof -nP -iTCP:8766 -sTCP:LISTEN 2>/dev/null | tr '\n' ';' || true)"
+  reject "HTTP 8766 не отвечает; слушатели: ${listeners:-нет}"; return 1;
+ }
+ [[ "$TOKEN" =~ ^[[:xdigit:]]{64}$ ]] || { reject "На 8766 ответил не интерфейс Home Flow"; return 1; }
+ identity="$(post lab_identity)" || { reject "Не отвечает /lab_identity на 8766"; return 1; }
+ expect "$identity" host_protocol 24.1 || return 1
+ expect "$identity" appkit_ready true || { [ "$(field "$identity" appkit_ready || true)" = false ] && reject "AppKit ещё не завершил запуск"; return 1; }
+ expect "$identity" bundle_id "$ID" || return 1
+ expect "$identity" running_bundle_id "$ID" || return 1
+ actualpath="$(field "$identity" bundle_path)" || { reject "Не удалось получить путь запущенного приложения"; return 1; }
+ case "$actualpath" in */AppTranslocation/*) reject "Gatekeeper запустил приложение из AppTranslocation: $actualpath"; return 1;; esac
+ [ "$actualpath" = "$TARGET" ] || { reject "Запущена другая копия: $actualpath (ожидалась $TARGET)"; return 1; }
+ pid="$(field "$identity" pid)" || { reject "Не удалось получить PID Home Flow"; return 1; }
+ [[ "$pid" =~ ^[0-9]+$ ]] || { reject "PID Home Flow некорректен"; return 1; }
+ listeners="$(/usr/sbin/lsof -nP -a -p "$pid" -iTCP:8766 -sTCP:LISTEN -t 2>/dev/null)" || { reject "PID $pid не владеет слушателем 8766"; return 1; }
+ printf '%s\n' "$listeners" | grep -Fx "$pid" >/dev/null || { reject "Слушатель 8766 принадлежит другому PID: $listeners"; return 1; }
+ code="$(post lab_code_identity)" || { reject "Не отвечает /lab_code_identity"; return 1; }
+ expect "$code" dynamic_validity 0 || return 1
+ expect "$code" disk_validity 0 || return 1
+ expect "$code" static_identity_matches_disk true || return 1
+ expect "$code" self_static.cdhash "$EXPECTED" || return 1
+ READY_REASON=ok
 }
 deadline=$((SECONDS+120))
 while [ "$SECONDS" -lt "$deadline" ]; do
  if ready; then SUCCESS=1; break; fi
  sleep 1
 done
-[ "$SUCCESS" = 1 ] || fail "Запуск проверенной V24 не подтверждён."
+if [ "$SUCCESS" != 1 ]; then
+ printf 'Последняя проверка: %s\n' "$READY_REASON" >&2
+ fail "Запуск проверенной V24 не подтверждён. Причина: $READY_REASON"
+fi
 # Only after native readiness: update the managed shortcut, retain backups.
 record "SUCCESS: V24 CI23, CDHash=$EXPECTED, path=$TARGET"
 launcher="$HOME/Desktop/Открыть Home Flow.command"

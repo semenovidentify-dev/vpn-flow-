@@ -45,7 +45,10 @@ jobs:
           cp homeflow/recover-ci23.command "$R/Восстановить Home Flow.command"
           chmod +x "$R/Восстановить Home Flow.command"
           bash -n "$R/Восстановить Home Flow.command"
-          (cd "$R"; shasum -a 256 "Voice UI.html" "Восстановить Home Flow.command" > Package.sha256)
+          cp homeflow/diagnose-installed.command "$R/Диагностика Home Flow.command"
+          chmod +x "$R/Диагностика Home Flow.command"
+          bash -n "$R/Диагностика Home Flow.command"
+          (cd "$R"; shasum -a 256 "Voice UI.html" "Восстановить Home Flow.command" "Диагностика Home Flow.command" > Package.sha256)
       - name: Reproduce actual dual-path owner state and adopt original host
         run: |
           set -euo pipefail
@@ -65,11 +68,34 @@ jobs:
           install -m 600 index.html "$STATE/UI/index.html"
           shasum -a 256 "$STATE/UI/index.html" | awk '{print $1}' > "$STATE/UI/index.html.sha256"
           printf preserve > "$STATE/ci-state"
+          chmod 755 "$STATE" "$STATE/UI" "$STATE/Backups"
           open "$APP"
           for i in {1..50}; do
             if curl --noproxy '*' -fsS --max-time 1 http://127.0.0.1:8766/ 2>/dev/null | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null; then break; fi
             sleep .3
           done
+          curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null
+          # Simulate the user's other app: a wildcard listener on 8766 alongside Home Flow.
+          python3 - <<'PY' > "$RUNNER_TEMP/musicflow-fixture.log" 2>&1 &
+          import socket
+          s = socket.socket()
+          s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+          s.bind(("0.0.0.0", 8766))
+          s.listen(8)
+          while True:
+              c, _ = s.accept()
+              c.close()
+          PY
+          MUSICFLOW_PID=$!
+          trap 'kill "$MUSICFLOW_PID" 2>/dev/null || true' EXIT
+          for i in {1..50}; do
+            if /usr/sbin/lsof -nP -a -p "$MUSICFLOW_PID" -iTCP:8766 -sTCP:LISTEN -t 2>/dev/null | grep -Fx "$MUSICFLOW_PID" >/dev/null; then break; fi
+            sleep .1
+          done
+          /usr/sbin/lsof -nP -iTCP:8766 -sTCP:LISTEN | grep -F "$MUSICFLOW_PID"
+          # A duplicate Home Flow process must fail without displacing the old one.
+          "$APP/Contents/MacOS/HomeFlow" --homeflow-restart > "$RUNNER_TEMP/duplicate-homeflow.log" 2>&1 || true
+          grep -F 'address already in use' "$RUNNER_TEMP/duplicate-homeflow.log"
           curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null
           # Missing package payload must not stop or change the prior host.
           mv "$R/Home Flow.host-bundle" "$RUNNER_TEMP/held-payload"
@@ -90,18 +116,23 @@ jobs:
           test ! -e "$APP"
           test -d "$SYS"
           codesign -dv --verbose=4 "$SYS" 2>&1 | grep -Fx 'CDHash=a5fd4762439af0398fc11790de1ae48d352ea980'
+          test "$(stat -f '%Lp' "$STATE/UI")" = 700
+          kill -0 "$MUSICFLOW_PID"
+          /usr/sbin/lsof -nP -iTCP:8766 -sTCP:LISTEN | grep -F "$MUSICFLOW_PID"
           grep -F 'SUCCESS: V24 CI23' "$STATE/last-install-status.txt"
+          grep -F 'HOME FLOW MANAGED DIAGNOSTIC v1' "$HOME/Desktop/Диагностика Home Flow.command"
           test "$(cat "$STATE/ci-state")" = preserve
           test ! -e "$STATE/PermissionRepair"
           test ! -e "$STATE/install.lock"
           find "$STATE/Backups" -name Previous.bundle-backup -type d | grep .
           grep -F '/Applications/Home' "$HOME/Desktop/Открыть Home Flow.command"
           curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V24 audit</title>' >/dev/null
-          echo 'PASS: actual previous V23 plus original CI23 in /Applications; recovery adopts existing exact signature, archives duplicate and starts native host'
+          echo 'PASS: V23 plus exact CI23; recovery normalizes private UI permissions, preserves wildcard MusicFlow listener and starts exact native host'
           bash "$R/Восстановить Home Flow.command"
           codesign -dv --verbose=4 "$SYS" 2>&1 | grep -Fx 'CDHash=a5fd4762439af0398fc11790de1ae48d352ea980'
           test ! -e "$STATE/install.lock"
-          echo 'PASS: repeated recovery retains original signature and data'
+          kill -0 "$MUSICFLOW_PID"
+          echo 'PASS: repeated recovery retains original signature/data and leaves MusicFlow listener alive'
           # Owner now reports deleting the /Applications copy. Reproduce
           # actual removal, then restore V23 from the recovery backup.
           pkill -x HomeFlow || true
@@ -136,6 +167,12 @@ jobs:
           test "$(cat "$STATE/ci-state")" = preserve
           test ! -e "$STATE/install.lock"
           echo 'PASS: no installed app or launcher; original V24 installed and launched without manual transfer'
+          kill -0 "$MUSICFLOW_PID"
+          bash "$R/Диагностика Home Flow.command" --no-log > "$RUNNER_TEMP/diagnostic-report.txt"
+          grep -F 'CFBundleVersion: 24' "$RUNNER_TEMP/diagnostic-report.txt"
+          grep -F 'host_protocol":"24.1"' "$RUNNER_TEMP/diagnostic-report.txt"
+          grep -F 'No permissions, settings, app files or saved data were changed.' "$RUNNER_TEMP/diagnostic-report.txt"
+          echo 'PASS: one-click diagnostic reports both install paths, exact running host and port owners without exposing session token'
       - name: Package exact-host recovery helper
         run: |
           ditto -c -k --keepParent "$RUNNER_TEMP/Home-Flow-CI23-Recovery" "$RUNNER_TEMP/Home-Flow-CI23-Recovery.zip"
