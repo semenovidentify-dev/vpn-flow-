@@ -1,0 +1,4 @@
+# Upper bounds only: Codex must pin exact versions in requirements.lock after the first successful build.
+telethon>=1.36,<2
+aiohttp>=3.9,<4
+segno>=1.6,<2
