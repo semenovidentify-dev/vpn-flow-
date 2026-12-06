@@ -25,5 +25,6 @@
 	<key>LSUIElement</key>
 	<true/>
 <key>NSAppleEventsUsageDescription</key><string>Home Flow управляет выбранными окнами, Chrome и создаёт заметки по вашей команде.</string>
+<key>NSScreenCaptureUsageDescription</key><string>Home Flow создаёт снимок только по вашей команде, чтобы помочь с текущим экраном.</string>
 </dict>
 </plist>

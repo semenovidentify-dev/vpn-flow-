@@ -188,6 +188,7 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
     json.NewEncoder(w).Encode(downloads.apply(req.ID));return
   }
   if r.URL.Path=="/lab_identity"{json.NewEncoder(w).Encode(diagnosticIdentity());return}
+  if r.URL.Path=="/lab_code_identity"{json.NewEncoder(w).Encode(nativeCodeIdentity());return}
   if r.URL.Path=="/lab_ax_probe"{if !labMu.TryLock(){json.NewEncoder(w).Encode(failure(fmt.Errorf("Проверка уже выполняется")));return};defer labMu.Unlock();json.NewEncoder(w).Encode(nativeFinderProbe());return}
   if r.URL.Path=="/lab_control"||r.URL.Path=="/lab_screen"{if !labMu.TryLock(){json.NewEncoder(w).Encode(failure(fmt.Errorf("Проверка уже выполняется")));return};defer labMu.Unlock();ctx,cancel:=context.WithTimeout(r.Context(),42*time.Second);defer cancel();if r.URL.Path=="/lab_control"{json.NewEncoder(w).Encode(lab.run(ctx,host))}else{json.NewEncoder(w).Encode(diagnosticScreen(ctx))};return}
   if r.URL.Path=="/permission_state"{ax,sc:=nativePermissionState();json.NewEncoder(w).Encode(ok(object{"ax":ax,"screen":sc}));return}

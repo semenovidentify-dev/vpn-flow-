@@ -40,6 +40,7 @@ func permissionPane(ctx context.Context,action string)object{
 }
 func (s *workstationStore) capture(ctx context.Context)object{
  if runtime.GOOS!="darwin"{return failure(errors.New("Требуется macOS"))}
+ _,permission:=nativePermissionState();if permission!="granted"{return failure(errors.New("macOS не подтвердила доступ к экрану для текущего процесса. Снимок не создавался."))}
  s.mu.Lock();defer s.mu.Unlock()
  if e:=os.MkdirAll(s.screenshotDir,0700);e!=nil{return failure(errors.New("Не удалось создать папку снимков"))}
  st,e:=os.Lstat(s.screenshotDir);if e!=nil||!st.IsDir()||st.Mode()&os.ModeSymlink!=0{return failure(errors.New("Папка снимков недоступна"))}

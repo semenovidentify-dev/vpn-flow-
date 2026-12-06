@@ -239,6 +239,7 @@ func (s *screenStore) press(ctx context.Context,id string)object{
 }
 func (s *screenStore) capture(ctx context.Context)object{
  if runtime.GOOS!="darwin"{return failure(errors.New("Требуется macOS"))}
+ _,permission:=nativePermissionState();if permission!="granted"{return failure(errors.New("macOS не подтвердила доступ к экрану для текущего процесса. Снимок не создавался."))}
  dir,e:=os.MkdirTemp("","homeflow-screen-*");if e!=nil{return failure(errors.New("Не удалось подготовить снимок"))};defer os.RemoveAll(dir)
  path:=filepath.Join(dir,"screen.jpg")
  if e=exec.CommandContext(ctx,"/usr/sbin/screencapture","-x","-m","-t","jpg",path).Run();e!=nil{return failure(errors.New("Не удалось сделать снимок; проверь Запись экрана"))}

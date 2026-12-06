@@ -57,3 +57,14 @@ else:
     assert probe["status"] in ("pass","failed","unavailable"), probe
     print("Finder IPC probe:", probe["status"], probe.get("ax_code"))
 print("PASS: real permission-state and independent Finder diagnostic are consistent.")
+
+# Verify the actual signed app with Apple's Security.framework and codesign.
+identity = post("/lab_code_identity")
+assert identity["ok"] and identity["self_status"] == 0, identity
+assert identity["dynamic_validity"] == 0 and identity["disk_validity"] == 0, identity
+assert identity["self_static"]["identifier"] == "media.semenov.homeflow", identity
+assert identity["static_identity_matches_disk"], identity
+output = subprocess.check_output(["/usr/bin/codesign","-dv","--verbose=4",str(app)],stderr=subprocess.STDOUT).decode()
+expected = re.search(r"^CDHash=([a-f0-9]+)$",output,re.M).group(1)
+assert expected == identity["self_static"]["cdhash"] == identity["disk"]["cdhash"], identity
+print("PASS: live Security.framework validation and static identity match signed bundle; CDHash:",expected)
