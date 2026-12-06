@@ -3,10 +3,10 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 STATE="$HOME/Library/Application Support/Home Flow"
 DEST="$HOME/Applications/Home Flow.app"
-SRC="$HERE/Home Flow 20.app"
+SRC="$HERE/Home Flow 21.app"
 mkdir -p "$STATE" "$HOME/Applications"
 if [ ! -d "$SRC" ]; then
-  echo "Распакуй Home-Flow-20.zip вместе с приложением и установщиком."
+  echo "Распакуй Home-Flow-21.zip вместе с приложением и установщиком."
   exit 1
 fi
 # Migrate existing key only; never print it or require a key on the command line.
@@ -24,7 +24,11 @@ APP="$STAGE/Home Flow.app"
 ditto "$SRC" "$APP"
 test -x "$APP/Contents/MacOS/HomeFlow"
 test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Contents/Info.plist")" = "media.semenov.homeflow"
-test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$APP/Contents/Info.plist")" = "20"
+test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$APP/Contents/Info.plist")" = "21"
+if [ -d "$APP/Contents/Resources/HomeFlow.iconset" ]; then
+  /usr/bin/iconutil -c icns "$APP/Contents/Resources/HomeFlow.iconset" -o "$APP/Contents/Resources/HomeFlow.icns"
+  rm -r "$APP/Contents/Resources/HomeFlow.iconset"
+fi
 xattr -cr "$APP"
 codesign --force --deep --sign - "$APP"
 codesign --verify --deep --strict "$APP"
@@ -43,5 +47,8 @@ if ! mv "$APP" "$DEST"; then
   if [ -n "$BACKUP" ] && [ ! -e "$DEST" ]; then mv "$BACKUP" "$DEST"; fi
   exit 1
 fi
+touch "$DEST"
+LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+if [ -x "$LSREGISTER" ]; then "$LSREGISTER" -f "$DEST" >/dev/null 2>&1 || true; fi
 open "$DEST"
-echo "Home Flow 20 установлен. Ключ и настройки находятся в постоянном хранилище."
+echo "Home Flow 21 установлен. Ключ и настройки находятся в постоянном хранилище."

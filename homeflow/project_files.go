@@ -84,5 +84,5 @@ func inferProjectNames(entries []os.DirEntry)map[string]string{
 var oldBundleName=regexp.MustCompile(`(?i)^Home[ _-]*Flow[ _-]+([0-9]+)\.app$`)
 func oldHomeFlowName(s string)bool{
  m:=oldBundleName.FindStringSubmatch(s);if len(m)<2{return false}
- n,e:=strconv.Atoi(m[1]);return e==nil&&n>0&&n<20
+ n,e:=strconv.Atoi(m[1]);return e==nil&&n>0&&n<21
 }

@@ -8,6 +8,7 @@ import (
  "strconv"
  "strings"
  "sync"
+ "time"
  "os/exec"
  "path/filepath"
  "github.com/ebitengine/purego"
@@ -98,19 +99,51 @@ func(p axDirectAPI) enabled(el uintptr)bool{
  v,_:=p.attr(el,"AXEnabled");if v==0{return false};defer p.release(v)
  return p.typeID(v)==p.boolID()&&p.boolValue(v)
 }
-func(p axDirectAPI) visibleApp()(uintptr,int32,error){
+// NSWorkspace is independent of AXFocusedApplication and does not request
+// Automation permission. This fixed, read-only JXA query returns only a PID.
+const frontmostPIDScript="ObjC.import('AppKit'); String($.NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier)"
+func frontmostPID(ctx context.Context)(int32,error){
+ c,cancel:=context.WithTimeout(ctx,2500*time.Millisecond);defer cancel()
+ b,e:=exec.CommandContext(c,"/usr/bin/osascript","-l","JavaScript","-e",frontmostPIDScript).Output()
+ if e!=nil{return 0,errors.New("NSWorkspace не подтвердил активное приложение")}
+ id,e:=strconv.ParseInt(strings.TrimSpace(string(b)),10,32);if e!=nil||id<=0{return 0,errors.New("NSWorkspace не вернул PID")}
+ return int32(id),nil
+}
+func(p axDirectAPI) visibleApp(ctx context.Context)(uintptr,int32,error){
  sys:=p.system();if sys==0{return 0,0,errors.New("Системный AX-объект недоступен")};defer p.release(sys)
- app,code:=p.attr(sys,"AXFocusedApplication");if code!=0{return 0,0,axError(code)}
- if app==0{return 0,0,errors.New("Активное приложение не найдено")}
- var id int32
- if code=p.pid(app,&id);code!=0||id<=0{p.release(app);return 0,0,errors.New("PID активного приложения недоступен")}
- _=p.timeout(app,0.6)
+ // Set the per-process default before creating/querying an application object.
+ _=p.timeout(sys,1.8)
+ app,code:=p.attr(sys,"AXFocusedApplication")
+ if code==0&&app!=0{
+  var id int32
+  if code=p.pid(app,&id);code==0&&id>0{_=p.timeout(app,2.0);return app,id,nil}
+  p.release(app)
+ }
+ if code==-25211{return 0,0,fmt.Errorf("AXFocusedApplication: %w",axError(code))}
+ id,e:=frontmostPID(ctx)
+ if e!=nil{return 0,0,fmt.Errorf("AXFocusedApplication (код %d); резерв NSWorkspace: %w",code,e)}
+ app=p.app(id);if app==0{return 0,0,errors.New("Не удалось создать AX-объект для PID активного приложения")}
+ _=p.timeout(app,2.0)
  return app,id,nil
 }
-func(p axDirectAPI) focusedWindow(app uintptr)(uintptr,error){
+func(p axDirectAPI) focusedWindow(ctx context.Context,app uintptr)(uintptr,error){
  win,code:=p.attr(app,"AXFocusedWindow");if win!=0{return win,nil}
- if code==-25211{return 0,axError(code)}
- return 0,errors.New("Активное приложение найдено, но не предоставляет AXFocusedWindow")
+ if code==-25204&&ctx.Err()==nil{
+  select{case <-ctx.Done():return 0,ctx.Err();case <-time.After(160*time.Millisecond):}
+  win,code=p.attr(app,"AXFocusedWindow");if win!=0{return win,nil}
+ }
+ if code==-25211||code==-25204{return 0,fmt.Errorf("AXFocusedWindow: %w",axError(code))}
+ // Only use AXMainWindow for unsupported/missing focused-window attribute,
+ // and only if the app exposes exactly one window. Never guess among windows.
+ if code==-25205||code==-25212||code==0{
+  list,c:=p.attr(app,"AXWindows");if c==0&&list!=0{
+   defer p.release(list)
+   if p.typeID(list)==p.arrayID()&&p.count(list)==1{
+    w:=p.at(list,0);if w!=0{return p.retain(w),nil}
+   }
+  }
+ }
+ return 0,fmt.Errorf("AXFocusedWindow: активное окно не подтверждено (код %d)",code)
 }
 func axRoleAllowed(r string)bool{switch r{case "AXButton","AXCheckBox","AXRadioButton","AXPopUpButton","AXLink","AXMenuButton","AXMenuItem":return true};return false}
 func(p axDirectAPI) walk(ctx context.Context,root uintptr,visit func(uintptr,string)bool)error{
@@ -128,7 +161,7 @@ func(p axDirectAPI) walk(ctx context.Context,root uintptr,visit func(uintptr,str
   for i:=int64(0);i<n;i++{if !recur(p.at(v,i),depth+1){return false}}
   return true
  }
- if !recur(root,0){if ctx.Err()!=nil{return ctx.Err()};return errors.New("Дерево AX слишком большое или достигнут лимит обхода")}
+ if !recur(root,0){if ctx.Err()!=nil{return ctx.Err()};return errors.New("AXChildren: дерево слишком большое или достигнут лимит обхода")}
  return nil
 }
 func nativeAXInspect(ctx context.Context)(string,string,string,[]screenControl,error){return nativeAXInspectFiltered(ctx,false)}
@@ -136,18 +169,18 @@ func nativeAXInspectRead(ctx context.Context)(string,string,string,[]screenContr
 func nativeAXInspectFiltered(ctx context.Context,readOnly bool)(string,string,string,[]screenControl,error){
  p,e:=directAPI();if e!=nil{return "","","",nil,e}
  if p.trusted()==0{return "","","",nil,axError(-25211)}
- app,pid,e:=p.visibleApp();if e!=nil{return "","","",nil,e};defer p.release(app)
- win,e:=p.focusedWindow(app);if e!=nil{return "","","",nil,e};defer p.release(win)
+ app,pid,e:=p.visibleApp(ctx);if e!=nil{return "","","",nil,e};defer p.release(app)
+ win,e:=p.focusedWindow(ctx,app);if e!=nil{return "","","",nil,e};defer p.release(win)
  name:=p.appName(app,pid);if name==""{return "","","",nil,errors.New("Имя активного приложения не подтверждено")}
  title:=p.text(win,"AXTitle")
- if role,code:=p.attr(win,"AXRole");role!=0{p.release(role)}else if code!=0{return "","","",nil,axError(code)}
+ if role,code:=p.attr(win,"AXRole");role!=0{p.release(role)}else if code!=0{return "","","",nil,fmt.Errorf("AXRole окна: %w",axError(code))}
  controls:=[]screenControl{}
  e=p.walk(ctx,win,func(el uintptr,role string)bool{
   if len(controls)>=50{return true}
   if s:=p.label(el);s!=""&&(!readOnly||isReadAloudLabel(s)){controls=append(controls,screenControl{Index:len(controls)+1,Role:role,Label:s})}
   return true
  })
- if e!=nil&&len(controls)==0{return "","","",nil,e}
+ if e!=nil&&(readOnly||len(controls)==0){return "","","",nil,e}
  if len(controls)==0{return name,strconv.Itoa(int(pid)),title,controls,nil}
  return name,strconv.Itoa(int(pid)),title,controls,nil
 }
@@ -159,9 +192,9 @@ func nativeAXPressInternal(ctx context.Context,app,pid,window,role,label string,
  id,e:=strconv.ParseInt(pid,10,32);if e!=nil{return "",e}
  // Confirmation occurs in the local browser; revalidate the original process and its focused window.
  a:=p.app(int32(id));if a==0{return "",errors.New("Приложение недоступно")};defer p.release(a)
- _=p.timeout(a,0.6)
+ _=p.timeout(a,2.0)
  if p.appName(a,int32(id))!=app{return "",errors.New("Приложение изменилось")}
- win,e:=p.focusedWindow(a);if e!=nil{return "",e};defer p.release(win)
+ win,e:=p.focusedWindow(ctx,a);if e!=nil{return "",e};defer p.release(win)
  if window==""||p.text(win,"AXTitle")!=window{return "",errors.New("Окно изменилось")}
  if lab{
  if !strings.EqualFold(app,"Google Chrome")||!strings.HasPrefix(window,"Home Flow Lab ")||role!="AXButton"||label!="Home Flow Test Button"{return "",errors.New("Неверное тестовое окно")}
@@ -171,7 +204,7 @@ func nativeAXPressInternal(ctx context.Context,app,pid,window,role,label string,
  e=p.walk(ctx,win,func(el uintptr,r string)bool{if r==role&&p.label(el)==label{hits++;if hits==1{chosen=p.retain(el)}};return true})
  if e!=nil{return "",e};if hits!=1||chosen==0{return "",errors.New("Элемент исчез или неоднозначен")}
  if ctx.Err()!=nil{return "",ctx.Err()}
- current,e:=p.focusedWindow(a);if e!=nil{return "",e};defer p.release(current)
+ current,e:=p.focusedWindow(ctx,a);if e!=nil{return "",e};defer p.release(current)
  if p.text(current,"AXTitle")!=window||p.label(chosen)!=label||!p.enabled(chosen){return "",errors.New("Элемент или окно изменились")}
  action:=p.cfString(0,"AXPress",0x08000100);if action==0{return "",errors.New("AXPress недоступен")};defer p.release(action)
  if code:=p.press(chosen,action);code!=0{return "",axError(code)}

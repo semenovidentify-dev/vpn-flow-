@@ -67,3 +67,6 @@ Native per-process accessibility and screen recording checks/requests via public
 
 ## V20 diagnostic candidate
 Native AXUIElement inspection and guarded AXPress directly from the Home Flow process; ChatGPT read aloud only on an accessible unambiguous button, no inferred permission error for missing UI. Local test page verifies an actual AXPress independently of Gemini. Diagnostics report version, path, PID, Chrome JS, AX read/press, optional screenshot and microphone test. Four-step permission wizard. Backup moved outside Applications with non-app extension. No automatic deletion of legacy apps or bypass of macOS permissions. Native runtime untested on Linux CI.
+
+## V21 targeted AX recovery and app icon
+After V20 reported AX permission granted and -25204, set AX default and per-app timeout (1.8/2 seconds), retry only the failed read of AXFocusedWindow, stage-tag errors and use read-only NSWorkspace PID fallback. AXMainWindow-equivalent single-window fallback only when focused-window attribute is unsupported/missing. No retry of AXPress. Diagnostic reports current-process AX trust and rejects pre-clicked test. New coral neural-house mark; native iconutil rebuild from standard iconset before local signing; targeted app registration refresh. Existing ad-hoc permission limitation remains. Linux CI cannot verify macOS runtime.
