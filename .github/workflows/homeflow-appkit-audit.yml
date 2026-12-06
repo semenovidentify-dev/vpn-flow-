@@ -189,6 +189,7 @@ jobs:
           for i in {1..100}; do
             if ! kill -0 "$INSTALL_PID" 2>/dev/null; then break; fi
             if [ ! -e "$APP" ] && grep -F 'В Finder выбрано новое приложение' "$RUNNER_TEMP/finder-install.log" >/dev/null 2>&1; then
+              grep -Fx "pid=$INSTALL_PID" "$STATE/install.lock/owner.txt"
               for candidate in "$HOME"/Applications/.homeflow-stage.*/Home\ Flow.app; do
                 [ -d "$candidate" ] || continue
                 codesign -dv --verbose=4 "$candidate" 2>&1 | grep '^CDHash=' | cmp - "$RUNNER_TEMP/package-hash"
@@ -263,6 +264,8 @@ jobs:
           chmod +x "$P/Установить без пароля.command"
           bash -n "$P/Установить без пароля.command"
           (cd "$P"; shasum -a 256 "Установить без пароля.command" >> Package.sha256)
+          cp INSTALL_PASSWORDLESS_RU.txt "$P/Инструкция.txt"
+          (cd "$P"; shasum -a 256 "Инструкция.txt" >> Package.sha256)
           cp diagnose-installed.command "$P/Диагностика Home Flow.command"
           chmod +x "$P/Диагностика Home Flow.command"
           (cd "$P"; shasum -a 256 "Диагностика Home Flow.command" >> Package.sha256)

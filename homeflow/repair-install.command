@@ -212,7 +212,7 @@ if ! mkdir "$LOCK" 2>/dev/null; then
  fail "Установка уже выполняется или предыдущая была аварийно прервана. Запусти диагностику; не удаляй резервные файлы."
 fi
 LOCK_HELD=1
-printf 'pid=%s\nbuild=%s\n' "$" "$BUILD_LABEL" > "$LOCK/owner.txt"
+printf 'pid=%s\nbuild=%s\n' "$$" "$BUILD_LABEL" > "$LOCK/owner.txt"
 mkdir -p "$UI" "$HOME/Applications" "$BACKUPS"
 chmod 700 "$UI"
 LAUNCHER_OK=1
@@ -341,7 +341,7 @@ stop_host || fail "Не удалось остановить прежний Home 
 ROLLBACK=1
 if [ "$REPLACE" = 1 ]; then
  if [ "$HAD_APP" = 1 ]; then
-  APP_BACKUP="$BACKUPS/Host-$(date +%Y%m%d-%H%M%S)-$.bundle-backup"
+  APP_BACKUP="$BACKUPS/Host-$(date +%Y%m%d-%H%M%S)-$$.bundle-backup"
   # Record recovery locations before moving the original bundle.
   printf 'host_backup=%s\nui_backup=%s\n' "$APP_BACKUP" "$UI_BACKUP" >> "$LOCK/owner.txt"
   mv "$APP" "$APP_BACKUP"
@@ -395,7 +395,17 @@ if [ "$MODE" = --repair-access ]; then
   else printf 'Не удалось сбросить %s для Home Flow. Остальные программы не затронуты.\n' "$service" >&2; fi
  done
 fi
-if ! open "$APP" --args --homeflow-restart; then READY_REASON="LaunchServices отклонил запуск"; fail "macOS не приняла запуск."; fi
+if [ "$MODE" = --finder-install ]; then
+ printf '\nПроверяю запуск нового хоста. Не закрывай установщик.\n'
+ printf 'Если macOS запрашивает подтверждение открытия, внимательно проверь предупреждение.\n'
+ printf 'Если обычный запуск запрещён из-за отсутствия нотарификации, решение об открытии принимается только тобой в настройках macOS. При отказе нажми Ctrl+C.\n'
+ printf 'Установщик не запрашивает пароли, не меняет Gatekeeper и не сбрасывает разрешения.\n'
+ if ! sign_limit 15 /usr/bin/open "$APP" --args --homeflow-restart; then
+  printf 'Первый запуск не подтверждён. Можно повторить запуск установленного Home Flow.app через Finder после проверки системного предупреждения.\n' >&2
+ fi
+else
+ if ! open "$APP" --args --homeflow-restart; then READY_REASON="LaunchServices отклонил запуск"; fail "macOS не приняла запуск."; fi
+fi
 EXPECTED_HASH="${PACKAGE_HASH#CDHash=}"
 # A title match cannot prove that the correct native app is running.
 # Use the actual authenticated local endpoint. Never echo the token or HTML.
@@ -446,7 +456,18 @@ ready(){
  READY_REASON=ok
 }
 STARTED=0
-for i in {1..30}; do if ready; then STARTED=1; break; fi; sleep .3; done
+if [ "$MODE" = --finder-install ]; then
+ # Interactive confirmation may take longer than the ordinary CI startup.
+ # No automatic retries or security changes. Wait only for exact native identity.
+ DEADLINE=$((SECONDS+120))
+ while [ "$SECONDS" -lt "$DEADLINE" ]; do
+  if ready; then STARTED=1; break; fi
+  case "$READY_REASON" in *AppTranslocation*) break;; esac
+  sleep 1
+ done
+else
+ for i in {1..30}; do if ready; then STARTED=1; break; fi; sleep .3; done
+fi
 if [ "$STARTED" = 0 ]; then
  printf 'Последняя проверка: %s\n' "$READY_REASON" >&2
  fail "Не подтверждены PID, подпись, путь или готовность нового хоста. Журнал: $STATE/startup.log."
