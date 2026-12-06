@@ -72,7 +72,7 @@ unset TOKEN
 printf '\n=== Recent Home Flow startup log ===\n'
 if [ -f "$STATE/startup.log" ] && [ ! -L "$STATE/startup.log" ]; then tail -n 30 "$STATE/startup.log"; else echo 'No startup log'; fi
 
-if [ "\${1:-}" = --no-log ]; then
+if [ "${1:-}" = --no-log ]; then
  printf '\nNo permissions, settings, app files or saved data were changed.\n'
  exit 0
 fi

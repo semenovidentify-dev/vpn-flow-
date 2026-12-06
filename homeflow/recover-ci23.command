@@ -19,6 +19,9 @@ TARGET=""; OLD=""; REC=""; STAGE=""; HELD=0; CHANGED=0; UI_CHANGED=0; SUCCESS=0;
 SRC="$HERE/Home Flow.host-bundle"
 FAIL_REASON=""
 READY_REASON=""
+# macOS ships Bash 3.2, which has no BASHPID variable.
+INSTALLER_PID="$$"
+[[ "$INSTALLER_PID" =~ ^[0-9]+$ ]] || exit 1
 fail(){ FAIL_REASON="$*"; printf '\nHome Flow: %s\n' "$*" >&2; exit 1; }
 reject(){ READY_REASON="$1"; return 1; }
 [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] || fail "Требуется Mac с Apple Silicon."
@@ -55,9 +58,6 @@ if [ -d "$OLD" ]; then
  if ! codesign -dv --verbose=4 "$OLD" 2>&1 | grep -Fx 'Signature=adhoc' >/dev/null; then fail "Другая копия имеет отдельный сертификат. Автоматически не заменяю."; fi
 else OLD=""; fi
 mkdir -p "$STATE" "$UI" "$BACKUPS" "$HOME/Applications"
-# loadVoiceUI intentionally rejects group/world-accessible state directories.
-# Normalize only Home Flow's own private directories; never touch TCC or other apps.
-chmod 700 "$STATE" "$UI" "$BACKUPS"
 # Do not reclaim an unknown transaction. A dead CI23 lock can be retained as
 # evidence only when the original verified V23 is already restored at its path.
 if [ -d "$LOCK" ]; then
@@ -96,8 +96,8 @@ finish(){
    fi
    if [ -n "$OLD" ] && known "$OLD"; then launch "$OLD" || good=0; elif [ "$INSTALL_NEW" = 0 ] && exact "$TARGET"; then launch "$TARGET" || good=0; fi
   fi
-  if [ "$good" != 1 ]; then record "FAILED: восстановление не подтверждено; резерв: $REC" || true; exit "$rc"; fi
-  record "FAILED: запуск V24 не подтверждён; причина: ${READY_REASON:-${FAIL_REASON:-не определена}}; прежние файлы восстановлены" || true
+  if [ "$good" != 1 ]; then record "FAILED: восстановление не подтверждено; причина: ${FAIL_REASON:-${READY_REASON:-не определена}}; резерв: $REC" || true; exit "$rc"; fi
+  record "FAILED: запуск V24 не подтверждён; причина: ${FAIL_REASON:-${READY_REASON:-не определена}}; прежние файлы восстановлены" || true
  elif [ "$SUCCESS" != 1 ]; then
   record "FAILED: ${FAIL_REASON:-установка остановлена до изменения приложения}" || true
  fi
@@ -106,16 +106,18 @@ finish(){
  exit "$rc"
 }
 trap finish EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-trap 'exit 129' HUP
+trap 'FAIL_REASON="Установка прервана пользователем"; exit 130' INT
+trap 'FAIL_REASON="Установка прервана"; exit 143' TERM
+trap 'FAIL_REASON="Окно Терминала закрыто"; exit 129' HUP
+# Restrict only the app's own directories after taking the installation lock.
+chmod 700 "$STATE" "$UI" "$BACKUPS" || fail "Не удалось установить приватные права папок Home Flow."
 REC="$(mktemp -d "$BACKUPS/Recovery.XXXXXX")"
 if [ "$INSTALL_NEW" = 1 ]; then
  STAGE="$(mktemp -d "$(dirname "$TARGET")/.homeflow-install.XXXXXX")"
  ditto "$SRC" "$STAGE/Home Flow.app"
  exact "$STAGE/Home Flow.app" || fail "Копия не соответствует проверенной подписи."
 fi
-printf 'pid=%s\nbuild=CI23-recovery\nhost_backup=%s\nui_backup=%s\n' "${BASHPID}" "$REC/Previous.bundle-backup" "$REC" > "$LOCK/owner.txt"
+printf 'pid=%s\nbuild=CI23-recovery\nhost_backup=%s\nui_backup=%s\n' "$INSTALLER_PID" "$REC/Previous.bundle-backup" "$REC" > "$LOCK/owner.txt"
 chmod 600 "$LOCK/owner.txt"
 for name in index.html index.html.sha256; do
  [ ! -L "$UI/$name" ] || fail "Небезопасный путь интерфейса."
@@ -125,7 +127,7 @@ install -m 600 "$HERE/Voice UI.html" "$REC/new.html"
 # Install a one-click diagnostic in Application Support and expose it on Desktop.
 DIAG_SOURCE="$HERE/Диагностика Home Flow.command"
 DIAG_TARGET="$STATE/Диагностика Home Flow.command"
-if [ -f "$DIAG_SOURCE" ] && [ ! -L "$DIAG_SOURCE" ]; then
+if [ -f "$DIAG_SOURCE" ] && [ ! -L "$DIAG_SOURCE" ] && [ ! -L "$DIAG_TARGET" ]; then
  install -m 700 "$DIAG_SOURCE" "$DIAG_TARGET"
  mkdir -p "$HOME/Desktop"
  DIAG_LAUNCHER="$HOME/Desktop/Диагностика Home Flow.command"
@@ -137,6 +139,7 @@ if [ -f "$DIAG_SOURCE" ] && [ ! -L "$DIAG_SOURCE" ]; then
  fi
 fi
 shasum -a 256 "$REC/new.html" | awk '{print $1}' > "$REC/new.sha256"
+chmod 600 "$REC/new.sha256"
 # Keep the persistent API key. Migrate a legacy bundle key only when absent.
 if [ ! -s "$STATE/gemini.key" ] && [ -n "$OLD" ] && [ -f "$OLD/Contents/Resources/gemini.key" ] && [ ! -L "$OLD/Contents/Resources/gemini.key" ] && [ ! -e "$STATE/gemini.key" ] && [ ! -L "$STATE/gemini.key" ]; then
  install -m 600 "$OLD/Contents/Resources/gemini.key" "$STATE/gemini.key"

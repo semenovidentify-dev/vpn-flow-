@@ -4,6 +4,7 @@ on:
     branches: [homeflow-appkit-audit]
     paths:
       - homeflow/recover-ci23.command
+      - homeflow/diagnose-installed.command
       - .github/workflows/homeflow-ci23-recovery.yml
   workflow_dispatch:
 permissions:
@@ -44,7 +45,11 @@ jobs:
           ditto "$SRC" "$R/Home Flow.host-bundle"
           cp homeflow/recover-ci23.command "$R/Восстановить Home Flow.command"
           chmod +x "$R/Восстановить Home Flow.command"
-          bash -n "$R/Восстановить Home Flow.command"
+          /bin/bash --version | head -n 1
+          /bin/bash -n "$R/Восстановить Home Flow.command"
+          # Check the literal shell PID expression in the actual packaged script.
+          grep -Fx 'INSTALLER_PID="$$"' "$R/Восстановить Home Flow.command"
+          if grep -F '${BASHPID}' "$R/Восстановить Home Flow.command"; then exit 1; fi
           cp homeflow/diagnose-installed.command "$R/Диагностика Home Flow.command"
           chmod +x "$R/Диагностика Home Flow.command"
           bash -n "$R/Диагностика Home Flow.command"
@@ -109,11 +114,11 @@ jobs:
             }
             printf '%s' "$body" | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null || {
               echo "Request $i was not served by Home Flow"
-              printf '%s\n' "$body" | head -n 8
               /usr/sbin/lsof -nP -iTCP:8766 -sTCP:LISTEN
               exit 1
             }
           done
+          echo "PASS: 30 loopback HTTP requests reached V23 beside wildcard listener"
           # Missing package payload must not stop or change the prior host.
           mv "$R/Home Flow.host-bundle" "$RUNNER_TEMP/held-payload"
           if bash "$R/Восстановить Home Flow.command"; then exit 1; fi
@@ -134,6 +139,9 @@ jobs:
           test -d "$SYS"
           codesign -dv --verbose=4 "$SYS" 2>&1 | grep -Fx 'CDHash=a5fd4762439af0398fc11790de1ae48d352ea980'
           test "$(stat -f '%Lp' "$STATE/UI")" = 700
+          test "$(stat -f '%Lp' "$STATE/UI/index.html")" = 600
+          test "$(stat -f '%Lp' "$STATE/UI/index.html.sha256")" = 600
+          cmp "$P/Voice UI.html" "$STATE/UI/index.html"
           kill -0 "$MUSICFLOW_PID"
           /usr/sbin/lsof -nP -iTCP:8766 -sTCP:LISTEN | grep -F "$MUSICFLOW_PID"
           grep -F 'SUCCESS: V24 CI23' "$STATE/last-install-status.txt"
@@ -189,6 +197,8 @@ jobs:
           grep -F 'CFBundleVersion: 24' "$RUNNER_TEMP/diagnostic-report.txt"
           grep -F 'host_protocol":"24.1"' "$RUNNER_TEMP/diagnostic-report.txt"
           grep -F 'No permissions, settings, app files or saved data were changed.' "$RUNNER_TEMP/diagnostic-report.txt"
+          if grep -F 'Home Flow TCC entries' "$RUNNER_TEMP/diagnostic-report.txt"; then exit 1; fi
+          if grep -E 'LOCAL_TOKEN|LOCAL_KEY|AIza' "$RUNNER_TEMP/diagnostic-report.txt"; then exit 1; fi
           echo 'PASS: one-click diagnostic reports both install paths, exact running host and port owners without exposing session token'
       - name: Package exact-host recovery helper
         run: |
