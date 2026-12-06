@@ -52,7 +52,7 @@ func diagnosticIdentity()object{
  exe,e:=os.Executable();if e!=nil{exe="unknown"}
  path:=filepath.Clean(filepath.Join(filepath.Dir(exe),"../.."))
  id:=ok(object{"version":homeFlowVersion,"pid":os.Getpid(),"path":path,"architecture":runtime.GOARCH,"signature":"Хост AppKit · разрешения проверяются непосредственно в процессе"})
- for k,v:=nativeApplicationIdentity(){id[k]=v}
+ for k,v:=range nativeApplicationIdentity(){id[k]=v}
  return id
 }
 const diagnosticChromeScript=`on run argv
