@@ -70,11 +70,11 @@ const notesCreateScript = `on run argv
 set noteTitle to item 1 of argv
 set noteBody to item 2 of argv
 tell application "Notes"
- tell default account
-  set newNote to make new note at default folder with properties {name:noteTitle, body:noteBody}
-  set noteID to id of newNote
-  if noteID is not missing value and noteID is not "" then return "created"
- end tell
+ set targetAccount to default account
+ set targetFolder to default folder of targetAccount
+ set newNote to make new note at targetFolder with properties {name:noteTitle, body:noteBody}
+ set noteID to id of newNote
+ if noteID is not missing value and noteID is not "" then return "created"
 end tell
 return "unconfirmed"
 end run`
@@ -102,10 +102,21 @@ tell application "System Events"
      try
       set end of labels to (help of uiItem as text)
      end try
+     try
+      set end of labels to (value of attribute "AXTitle" of uiItem as text)
+     end try
+     try
+      set end of labels to (value of attribute "AXDescription" of uiItem as text)
+     end try
+     try
+      set end of labels to (value of attribute "AXIdentifier" of uiItem as text)
+     end try
      set found to false
      repeat with oneLabel in labels
       ignoring case
-       if (oneLabel as text) is in {"Read aloud", "Read Aloud", "Прочитать вслух", "Читать вслух", "Озвучить", "Озвучить ответ"} then set found to true
+       if (oneLabel as text) contains "read aloud" or (oneLabel as text) contains "read-aloud" or (oneLabel as text) contains "read_aloud" or (oneLabel as text) contains "прочитать вслух" or (oneLabel as text) contains "читать вслух" or (oneLabel as text) is in {"Озвучить", "Озвучить ответ"} then
+        if (oneLabel as text) does not contain "stop" and (oneLabel as text) does not contain "остановить" then set found to true
+       end if
       end ignoring
      end repeat
      if found and enabled of uiItem is true then set end of candidates to uiItem
@@ -113,8 +124,9 @@ tell application "System Events"
    end try
   end repeat
   if (count of candidates) is 0 then return "missing_button"
-  if (count of candidates) > 1 then return "ambiguous"
-  set targetButton to item 1 of candidates
+  -- If multiple reply controls are accessible, choose the last one in traversal order.
+  -- This is a best-effort latest-reply heuristic, not a guarantee of screen order.
+  set targetButton to last item of candidates
   perform action "AXPress" of targetButton
   return "press_accepted"
  end tell
@@ -124,8 +136,8 @@ end run`
 func macScript(ctx context.Context,script string,args ...string)(string,error){
  if runtime.GOOS!="darwin" { return "",errors.New("Требуется macOS") }
  ctx,cancel:=context.WithTimeout(ctx,10*time.Second);defer cancel()
- b,e:=exec.CommandContext(ctx,"/usr/bin/osascript",append([]string{"-e",script},args...)...).Output()
- if e!=nil {return "",errors.New("Действие не подтверждено. Проверь разрешения Автоматизация и Универсальный доступ; возможно приложение ждёт подтверждения")}
+ b,e:=exec.CommandContext(ctx,"/usr/bin/osascript",append([]string{"-e",script},args...)...).CombinedOutput()
+ if e!=nil {return "",macDiagnostic(ctx.Err(),string(b))}
  return strings.TrimSpace(string(b)),nil
 }
 
@@ -167,7 +179,7 @@ func createAppleNote(ctx context.Context,title,text string) object {
 func chatGPTRead(ctx context.Context) object {
  for _,app:=range []string{"ChatGPT","ChatGPT Classic"}{
   status,e:=macScript(ctx,chatReadScript,app);if e!=nil{return failure(e)}
-  switch status{case "not_running","no_window":continue;case "press_accepted":return ok(object{"status":"button_pressed","note":"Нажатие кнопки принято macOS; звук не проверен"});case "ambiguous":return failure(errors.New("Найдено несколько кнопок озвучивания; оставь в окне один нужный ответ"));default:return failure(errors.New("В этом интерфейсе ChatGPT доступная кнопка озвучивания не найдена"))}
+  switch status{case "not_running","no_window":continue;case "press_accepted":return ok(object{"status":"button_pressed","note":"Нажатие кнопки принято macOS; звук не проверен"});case "missing_button":continue;default:return failure(errors.New("В этом интерфейсе ChatGPT доступная кнопка озвучивания не найдена"))}
  }
- return failure(errors.New("Открой окно ChatGPT с нужным ответом"))
+ return failure(errors.New("Кнопка озвучивания не найдена. Открой нужный ответ ChatGPT; если кнопка скрыта в меню, этот интерфейс пока не поддержан"))
 }

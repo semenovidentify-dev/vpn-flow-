@@ -56,6 +56,7 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
 	var mu sync.Mutex
 	memory := defaultMemory()
 	music := defaultMusic()
+ downloads:=newDownloadsManager()
 	smart := defaultSmart()
 	scenarios := defaultScenarios(memory)
 	runStep := func(ctx context.Context, st scenarioStep) object {
@@ -121,7 +122,23 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
 			go exit()
 			return
 		}
-		if r.URL.Path == "/yandex_pair" {
+		if r.URL.Path == "/downloads_preview" {
+    json.NewEncoder(w).Encode(downloads.preview(true));return
+  }
+  if r.URL.Path == "/downloads_apply" {
+    var req struct{ID string `json:"id"`}
+    dec:=json.NewDecoder(http.MaxBytesReader(w,r.Body,1024));dec.DisallowUnknownFields()
+    if dec.Decode(&req)!=nil{json.NewEncoder(w).Encode(failure(fmt.Errorf("Неверный план")));return}
+    json.NewEncoder(w).Encode(downloads.apply(req.ID));return
+  }
+  if r.URL.Path == "/permissions_check" {
+    ctx,cancel:=context.WithTimeout(r.Context(),15*time.Second);defer cancel()
+    json.NewEncoder(w).Encode(permissionStatus(ctx,true));return
+  }
+  if r.URL.Path == "/permissions_open" {
+    json.NewEncoder(w).Encode(openPermissionSettings(r.Context()));return
+  }
+  if r.URL.Path == "/yandex_pair" {
 			var req struct {
 				Token string `json:"token"`
 			}
@@ -172,7 +189,13 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
 			ctx, cancel := context.WithTimeout(r.Context(), limit)
 			defer cancel()
 			if req.Name == "music" {
-				json.NewEncoder(w).Encode(music.command(ctx, req.Args["action"], req.Args["value"]))
+    result:=music.command(ctx,req.Args["action"],req.Args["value"])
+    if req.Args["action"]=="play_track"||req.Args["action"]=="play_artist" {
+     if result["ok"]==false && result["search_fallback"]==true{
+      result=musicBrowserSearch(ctx,req.Args["value"])
+     }
+    }
+    json.NewEncoder(w).Encode(result)
 			} else if req.Name == "smart_home" {
 				json.NewEncoder(w).Encode(smart.command(ctx, req.Args["action"], req.Args["target"]))
 			} else if req.Name == "scenario" {
@@ -180,7 +203,13 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
 			} else if req.Name == "display" {
     if !validStep(scenarioStep{Tool:"display",Args:req.Args}) { json.NewEncoder(w).Encode(failure(fmt.Errorf("Нужна команда on или off"))) } else { json.NewEncoder(w).Encode(runStep(ctx,scenarioStep{Tool:"display",Args:req.Args})) }
    } else if req.Name == "browser" {
+    mu.Lock()
+    defer mu.Unlock()
     json.NewEncoder(w).Encode(browserCommand(ctx,req.Args))
+   } else if req.Name=="downloads" {
+    if req.Args["action"]=="preview"{json.NewEncoder(w).Encode(downloads.preview(false))}else if req.Args["action"]=="open"{json.NewEncoder(w).Encode(downloads.open(ctx))}else{json.NewEncoder(w).Encode(failure(fmt.Errorf("Доступны open и preview; перемещение подтверждается только в интерфейсе")))}
+   } else if req.Name=="permissions_status"{
+    json.NewEncoder(w).Encode(permissionStatus(ctx,false))
    } else if req.Name == "close_app" {
     json.NewEncoder(w).Encode(closeMac(ctx,req.Args["app"]))
    } else if req.Name == "window_app" {

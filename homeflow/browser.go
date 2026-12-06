@@ -84,11 +84,12 @@ type ytResult struct{
  Status string `json:"status"`
  URL string `json:"url"`
  Title string `json:"title"`
+ Results []ytCandidate `json:"results"`
 }
 func youtubeJS(ctx context.Context,code string)(ytResult,error){
  var r ytResult
  status,e:=macScript(ctx,youtubeJSScript,code)
- if e!=nil{return r,errors.New("Не удалось управлять страницей YouTube. В Chrome: Вид → Разработчик → Разрешить JavaScript из событий Apple (если хочешь разрешить эту интеграцию); проверь также разрешение Автоматизация")}
+ if e!=nil{return r,errors.New(e.Error()+". Для YouTube также проверь Chrome: Вид → Разработчик → Разрешить JavaScript из событий Apple")}
  if json.Unmarshal([]byte(status),&r)!=nil{return r,errors.New("YouTube не подтвердил действие")}
  return r,nil
 }
@@ -103,20 +104,25 @@ func youtubeSelectionJS(q string,channel bool)string{
  if(!['www.youtube.com','youtube.com'].includes(location.hostname)||location.protocol!=='https:'||location.pathname!='/results'||new URLSearchParams(location.search).get('search_query')!==q)return out('wrong_page');
  const normalize=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/ё/g,'е').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
  const wanted=normalize(q);if(!wanted)return out('missing');
- const rows=channel?document.querySelectorAll('ytd-channel-renderer'):document.querySelectorAll('ytd-video-renderer');
- const matches=new Map();
+ const rows=channel?document.querySelectorAll('ytd-channel-renderer'):document.querySelectorAll('ytd-video-renderer,yt-lockup-view-model');
+ const matches=new Map(),partial=new Map(),all=new Map();
  for(const row of rows){
-  const a=channel?row.querySelector('a#main-link[href],a#channel-title[href],a[href^="/@"],a[href^="/channel/"]'):row.querySelector('a#video-title[href]');
+  const a=channel?row.querySelector('a#main-link[href],a#channel-title[href],a[href^="/@"],a[href^="/channel/"]'):row.querySelector('a#video-title[href],a#video-title-link[href],a.yt-lockup-metadata-view-model__title[href]');
   if(!a)continue;
   const title=channel?(row.querySelector('#channel-title #text,#channel-title,yt-formatted-string#text')?.textContent||a.textContent):(a.getAttribute('title')||a.textContent);
   const u=new URL(a.href,location.href);
   if(u.origin!==location.origin)continue;
   if(channel?(!/^\/(?:@[^/]+|channel\/[^/]+|c\/[^/]+|user\/[^/]+)\/?$/.test(u.pathname)):(u.pathname!=='/watch'||!u.searchParams.get('v')))continue;
-  if(normalize(title)===wanted){const key=channel?u.pathname:u.searchParams.get('v');matches.set(key,{url:channel?u.origin+u.pathname:u.origin+'/watch?v='+encodeURIComponent(key),title:String(title).trim().slice(0,200)});}
+  const key=channel?u.pathname:u.searchParams.get('v'),candidate={url:channel?u.origin+u.pathname:u.origin+'/watch?v='+encodeURIComponent(key),title:String(title).trim().slice(0,200)};
+  all.set(key,candidate);
+  const titleNorm=normalize(title),handle=normalize(u.pathname.replace(/^\/@/,''));
+  if(titleNorm===wanted||(channel&&handle===wanted))matches.set(key,candidate);
+  else if(wanted.split(' ').every(w=>titleNorm.split(' ').includes(w)))partial.set(key,candidate);
  }
- if(matches.size>1)return out('ambiguous');
  if(matches.size===1){const x=matches.values().next().value;return out('matched',x.url,x.title);}
- return out(rows.length?'no_exact_match':'loading');
+ if(matches.size===0&&partial.size===1){const x=partial.values().next().value;return out('matched',x.url,x.title);}
+ if(matches.size>1||partial.size>1)return JSON.stringify({status:'ambiguous',results:[...(matches.size?matches:partial).values()].slice(0,8)});
+ return JSON.stringify({status:rows.length?'no_exact_match':'loading',results:[...all.values()].slice(0,8)});
  })()`
 }
 func validYouTubeTarget(raw string,channel bool)bool{
@@ -139,8 +145,9 @@ func youtubeSelect(ctx context.Context,q string,channel bool) object {
    if !validYouTubeTarget(r.URL,channel){return failure(errors.New("Небезопасный адрес результата"))}
    if e=openChromeURL(ctx,r.URL);e!=nil{return failure(e)}
    return ok(object{"status":"opened","title":short(r.Title,200),"url":r.URL,"note":"Chrome принял адрес; воспроизведение ещё не подтверждено"})
-  case "ambiguous":return object{"ok":false,"error":"Найдено несколько точных совпадений; результаты открыты, уточни название","search_opened":true}
-  case "loading","no_exact_match","wrong_page","not_youtube","no_window":continue
+  case "ambiguous":return object{"ok":false,"error":"Есть несколько подходящих результатов; предложи варианты или выбери по явной просьбе пользователя","search_opened":true,"results":publicYTCandidates(r.Results)}
+  case "no_exact_match":if len(r.Results)>0{return object{"ok":false,"error":"Точного или однозначного частичного совпадения нет; предложи варианты","search_opened":true,"results":publicYTCandidates(r.Results)}}
+  case "loading","wrong_page","not_youtube","no_window":continue
   default:return object{"ok":false,"error":"Результаты открыты, точное совпадение не подтверждено","search_opened":true}
   }
  }
@@ -199,7 +206,7 @@ func browserCommand(ctx context.Context,a map[string]string)object{
  case "video_play","video_pause","video_fullscreen","video_exit_fullscreen":return youtubePlayer(ctx,action,"")
  case "tab_next","tab_previous":
   status,e:=macScript(ctx,chromeTabScript,action);if e!=nil{return failure(e)};if status!="switched"{return failure(errors.New("Не удалось переключить вкладку"))};return ok(object{"status":"switched"})
- default:return failure(errors.New("Неизвестная команда браузера"))
+ default:return browserV14(ctx,a)
  }
  if e!=nil{return failure(e)}
  if e=openChromeURL(ctx,target);e!=nil{return failure(e)}

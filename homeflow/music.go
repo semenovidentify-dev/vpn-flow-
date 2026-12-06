@@ -151,7 +151,7 @@ func (m *musicBridge) command(ctx context.Context, action, value string) object 
  if action=="find_track" || action=="play_track" || action=="play_artist" {
   if len([]rune(strings.TrimSpace(value)))<2 || len([]rune(value))>180 { return failure(errors.New("Укажи название трека или исполнителя")) }
   matches:=matchMusic(s.State.Playlist.Items,value,action=="play_artist")
-  if len(matches)==0 { return failure(errors.New("В доступном списке Music Flow ничего не найдено; глобальный поиск пока не подключён")) }
+  if len(matches)==0 { return object{"ok":false,"error":"В доступном списке Music Flow ничего не найдено","search_fallback":true} }
   results:=musicMatches(matches)
   if action=="find_track" { return ok(object{"matches":results,"source":short(s.State.Playlist.Source,80),"note":"Только список, предоставленный Music Flow"}) }
   if action=="play_track" && len(matches)>1 { return object{"ok":false,"error":"Несколько совпадений; уточни название и исполнителя","matches":results} }
