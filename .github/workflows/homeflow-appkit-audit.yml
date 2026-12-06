@@ -94,8 +94,12 @@ jobs:
           cp index.html "$P/Voice UI.html"
           cp repair-install.command "$P/Install Home Flow.command"
           cp launch-homeflow.command "$P/Открыть Home Flow.command"
+          cp install-guided.command "$P/Установить Home Flow.command"
+          cp diagnose-installed.command "$P/Диагностика Home Flow.command"
           chmod +x "$P/"*.command
           (cd "$P"; shasum -a 256 "Voice UI.html" "Install Home Flow.command" "Открыть Home Flow.command" "Home Flow.host-bundle/Contents/MacOS/HomeFlow" "Home Flow.host-bundle/Contents/Info.plist" "Home Flow.host-bundle/Contents/Resources/HomeFlow.icns" "Home Flow.host-bundle/Contents/_CodeSignature/CodeResources" > Package.sha256)
+          (cd "$P"; shasum -a 256 "Установить Home Flow.command" "Диагностика Home Flow.command" >> Package.sha256)
+          bash -n "$P/Установить Home Flow.command"
           bash "$P/Install Home Flow.command" --check
           # Reject an altered sealed resource even if package checksums are recalculated.
           TAMPER="$RUNNER_TEMP/audit-tampered-package"
@@ -232,10 +236,38 @@ jobs:
           bash "$ALT/Install Home Flow.command" --install
           codesign -dv --verbose=4 "$APP" 2>&1 | grep '^CDHash=' | cmp - "$RUNNER_TEMP/alternate-hash"
           test "$(cat "$STATE/ci-state")" = preserve
-          bash "$P/Install Home Flow.command" --install
+          # Actual upgrade from a differently sealed 24.1 host, using the
+          # same double-click entry point as the owner. Close the frontend
+          # after the worker acquires the lock and check that it survives HUP.
+          mkdir -p "$HOME/Downloads/Home-Flow-keep-fixture"
+          ditto "$ALT/Home Flow.host-bundle" "$HOME/Downloads/Home-Flow-keep-fixture/Home Flow.app"
+          bash "$P/Установить Home Flow.command" > "$RUNNER_TEMP/guided-frontend.log" 2>&1 &
+          FRONTEND_PID=$!
+          WORKER_PID=""
+          for i in {1..100}; do
+            if [ -f "$STATE/install.lock/owner.txt" ]; then
+              WORKER_PID="$(sed -n 's/^pid=//p' "$STATE/install.lock/owner.txt" | head -n 1)"
+              [[ "$WORKER_PID" =~ ^[0-9]+$ ]] && break
+            fi
+            sleep .05
+          done
+          [[ "$WORKER_PID" =~ ^[0-9]+$ ]]
+          test "$WORKER_PID" != "$FRONTEND_PID"
+          kill -HUP "$FRONTEND_PID" 2>/dev/null || true
+          wait "$FRONTEND_PID" || true
+          for i in {1..180}; do
+            if [ ! -e "$STATE/install.lock" ]; then break; fi
+            sleep 1
+          done
+          test ! -e "$STATE/install.lock"
+          grep -F 'mode=--guided-install' "$STATE/last-install-status.txt"
+          grep -F 'SUCCESS: V24' "$STATE/last-install-status.txt"
+          test -d "$HOME/Downloads/Home-Flow-keep-fixture/Home Flow.app"
+          test -x "$STATE/Диагностика Home Flow.command"
           codesign -dv --verbose=4 "$APP" 2>&1 | grep '^CDHash=' | cmp - "$RUNNER_TEMP/package-hash"
+          test "$(cat "$STATE/ci-state")" = preserve
           test ! -e "$STATE/PermissionRepair"
-          echo "PASS: exact signed build upgraded with unchanged protocol; original candidate restored without manual removal"
+          echo "PASS: double-click upgrade from alternate 24.1 survives frontend HUP and preserves Downloads and user state"
           pkill -x HomeFlow || true
           for i in {1..50}; do pgrep -x HomeFlow >/dev/null || break; sleep .1; done
           if pgrep -x HomeFlow >/dev/null; then exit 1; fi
@@ -265,11 +297,8 @@ jobs:
           chmod +x "$P/Установить без пароля.command"
           bash -n "$P/Установить без пароля.command"
           (cd "$P"; shasum -a 256 "Установить без пароля.command" >> Package.sha256)
-          cp INSTALL_PASSWORDLESS_RU.txt "$P/Инструкция.txt"
+          cp INSTALL_GUIDED_RU.txt "$P/Инструкция.txt"
           (cd "$P"; shasum -a 256 "Инструкция.txt" >> Package.sha256)
-          cp diagnose-installed.command "$P/Диагностика Home Flow.command"
-          chmod +x "$P/Диагностика Home Flow.command"
-          (cd "$P"; shasum -a 256 "Диагностика Home Flow.command" >> Package.sha256)
           test ! -e "$P/Home Flow.host-bundle/Contents/Resources/gemini.key"
           # Distinct Finder folder per build, so repeated downloads cannot
           # silently reuse the previous audit-package directory.

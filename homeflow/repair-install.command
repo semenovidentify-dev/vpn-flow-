@@ -11,7 +11,7 @@ ID="media.semenov.homeflow"
 BACKUPS="$STATE/Backups"
 LAUNCHER="$HOME/Desktop/Открыть Home Flow.command"
 MODE="${1:---install}"
-[[ "$MODE" = --repair-access || "$MODE" = --install || "$MODE" = --check || "$MODE" = --local-sign || "$MODE" = --local-sign-check || "$MODE" = --finder-install || "$MODE" = --local-sign-prepare ]] || { echo "Неизвестный режим."; exit 1; }
+[[ "$MODE" = --repair-access || "$MODE" = --install || "$MODE" = --check || "$MODE" = --local-sign || "$MODE" = --local-sign-check || "$MODE" = --finder-install || "$MODE" = --guided-install || "$MODE" = --local-sign-prepare ]] || { echo "Неизвестный режим."; exit 1; }
 # Record rejected preflight attempts too, rather than leaving a stale success.
 # --check is always read-only; never follow a state-directory or result symlink.
 INSTALL_RESULT="$STATE/last-install-status.txt"
@@ -204,7 +204,12 @@ cleanup(){
 trap cleanup EXIT
 trap 'READY_REASON="Установка прервана пользователем"; exit 130' INT
 trap 'READY_REASON="Установка прервана"; exit 143' TERM
-trap 'READY_REASON="Окно Терминала закрыто"; exit 129' HUP
+if [ "$MODE" = --guided-install ]; then
+ # The launcher starts this worker with nohup and persistent private output.
+ trap '' HUP
+else
+ trap 'READY_REASON="Окно Терминала закрыто"; exit 129' HUP
+fi
 # Atomic mkdir works with the stock macOS shell, unlike flock.
 # Never reclaim a stale lock automatically: an interrupted transaction may
 # have the only installed copy in Backups. Diagnose it without deleting.
@@ -395,8 +400,8 @@ if [ "$MODE" = --repair-access ]; then
   else printf 'Не удалось сбросить %s для Home Flow. Остальные программы не затронуты.\n' "$service" >&2; fi
  done
 fi
-if [ "$MODE" = --finder-install ]; then
- printf '\nПроверяю запуск нового хоста. Не закрывай установщик.\n'
+if [ "$MODE" = --finder-install ] || [ "$MODE" = --guided-install ]; then
+ printf '\nПроверяю запуск нового хоста. Подтверди штатное окно macOS, если оно появится.\n'
  printf 'Если macOS запрашивает подтверждение открытия, внимательно проверь предупреждение.\n'
  printf 'Если обычный запуск запрещён из-за отсутствия нотарификации, решение об открытии принимается только тобой в настройках macOS. При отказе нажми Ctrl+C.\n'
  printf 'Установщик не запрашивает пароли, не меняет Gatekeeper и не сбрасывает разрешения.\n'
@@ -456,7 +461,7 @@ ready(){
  READY_REASON=ok
 }
 STARTED=0
-if [ "$MODE" = --finder-install ]; then
+if [ "$MODE" = --finder-install ] || [ "$MODE" = --guided-install ]; then
  # Interactive confirmation may take longer than the ordinary CI startup.
  # No automatic retries or security changes. Wait only for exact native identity.
  DEADLINE=$((SECONDS+120))
@@ -488,6 +493,10 @@ archive_old(){
  fi
 }
 # Scan only known Home Flow names in Applications and previous release folders.
+# Guided installs never move anything from Downloads.
+if [ "$MODE" = --guided-install ]; then
+ archive_old "/Applications/Home Flow.app"
+else
 # A matching CFBundleIdentifier is mandatory; no unrelated files or downloads are deleted.
 for root in "$HOME/Applications" /Applications "$HOME/Downloads"; do
  for old in "$root"/Home\ Flow*.app "$root"/HomeFlow*.app "$root"/Home-Flow*.app; do archive_old "$old"; done
@@ -497,6 +506,7 @@ for root in "$HOME"/Downloads/Home-Flow* "$HOME"/Downloads/Home\ Flow*; do
  case "$root" in *.app) continue;; esac
  for old in "$root"/Home\ Flow*.app "$root"/HomeFlow*.app "$root"/Home-Flow*.app; do archive_old "$old"; done
 done
+fi
 printf 'Старые копии перенесены в резерв: %s. Не удалось перенести: %s.\n' "$COUNT" "$SKIPPED"
 if [ "$LAUNCHER_OK" = 1 ]; then
  if mkdir -p "$HOME/Desktop" && install -m 755 "$HERE/Открыть Home Flow.command" "$LAUNCHER" && [ -x "$LAUNCHER" ]; then
@@ -507,6 +517,11 @@ printf '\nHome Flow V24 audit: подтверждены запуск, подпи
 if [ "$LAUNCHER_OK" = 1 ]; then printf 'Ярлык: %s\n' "$LAUNCHER"; fi
 printf 'Приложение: %s\n' "$APP"
 printf 'Разрешения и управление другими приложениями требуют отдельной проверки.\n'
+if [ "$MODE" = --guided-install ] && [ -f "$HERE/Диагностика Home Flow.command" ] && [ ! -L "$STATE/Диагностика Home Flow.command" ]; then
+ if ! install -m 700 "$HERE/Диагностика Home Flow.command" "$STATE/Диагностика Home Flow.command"; then
+  printf 'Не удалось сохранить ярлык диагностики; используй файл из пакета.\n' >&2
+ fi
+fi
 record_result "SUCCESS: V24, CDHash=$EXPECTED_HASH, mode=$MODE"
 # Show the browser only after the installed native identity is verified.
 # Reopen is an AppKit event, not an additional process.
