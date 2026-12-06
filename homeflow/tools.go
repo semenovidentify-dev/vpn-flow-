@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+ "math"
 	"net/http"
 	"net/url"
 	"os"
@@ -31,7 +32,7 @@ func short(s string, n int) string {
 	return string(r)
 }
 
-var webClient = &http.Client{Timeout: 7 * time.Second, CheckRedirect: func(r *http.Request, via []*http.Request) error {
+var webClient = &http.Client{Timeout: 5 * time.Second, CheckRedirect: func(r *http.Request, via []*http.Request) error {
 	if len(via) > 3 || r.URL.Scheme != "https" {
 		return errors.New("переадресация отклонена")
 	}
@@ -47,7 +48,7 @@ func fetchExternal(ctx context.Context, u string) ([]byte, error) {
 	if e != nil {
 		return nil, e
 	}
-	r.Header.Set("User-Agent", "HomeFlow/0.0.8 (personal assistant)")
+	r.Header.Set("User-Agent", "HomeFlow/0.0.9 (personal assistant)")
 	r.Header.Set("Accept", "application/json, application/rss+xml, text/html, */*")
 	res, e := webClient.Do(r)
 	if e != nil {
@@ -160,6 +161,7 @@ func searchWeb(ctx context.Context, q, mode string) object {
 	if q == "" {
 		return failure(errors.New("пустой запрос"))
 	}
+	if a := tavilySearch(ctx,q,mode); len(a)>0 { return ok(object{"provider":"Tavily keyless","query":q,"results":a,"note":"Публичные поисковые выдержки; проверь даты и источники"}) }
 	if mode == "news" {
 		u := "https://news.google.com/rss/search?" + url.Values{"q": {q}, "hl": {"ru"}, "gl": {"RU"}, "ceid": {"RU:ru"}}.Encode()
 		if b, e := fetchExternal(ctx, u); e == nil {
@@ -213,7 +215,7 @@ func weather(ctx context.Context, city string) object {
 			tz = "auto"
 		}
 	}
-	u := "https://api.open-meteo.com/v1/forecast?" + url.Values{"latitude": {fmt.Sprint(lat)}, "longitude": {fmt.Sprint(lon)}, "timezone": {tz}, "current": {"temperature_2m,apparent_temperature,weather_code,wind_speed_10m"}, "daily": {"weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max,sunrise,sunset"}, "forecast_days": {"7"}}.Encode()
+	u := "https://api.open-meteo.com/v1/forecast?" + url.Values{"latitude": {fmt.Sprint(lat)}, "longitude": {fmt.Sprint(lon)}, "timezone": {tz}, "current": {"temperature_2m,apparent_temperature,weather_code,wind_speed_10m"}, "daily": {"weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max,sunrise,sunset"}, "forecast_days": {"7"}, "past_days": {"3"}, "hourly": {"temperature_2m"}}.Encode()
 	b, e := fetchExternal(ctx, u)
 	if e != nil {
 		return failure(e)
@@ -222,7 +224,10 @@ func weather(ctx context.Context, city string) object {
 	if json.Unmarshal(b, &v) != nil || v["daily"] == nil {
 		return failure(errors.New("прогноз не получен"))
 	}
-	return ok(object{"provider": "Open-Meteo", "city": name, "forecast": v})
+	comparison := compareWeather(v)
+ delete(v,"hourly")
+ delete(v,"hourly_units")
+ return ok(object{"provider": "Open-Meteo", "city": name, "forecast": v,"same_hour_comparison":comparison,"note":"Прошлые дни — архивные модельные данные, не измерения конкретной метеостанции. Сравнение по одному часу местного времени."})
 }
 
 type note struct {
@@ -345,4 +350,16 @@ func extraTool(ctx context.Context, m *memoryStore, name string, args map[string
 	default:
 		return failure(errors.New("неизвестный инструмент"))
 	}
+}
+
+// Compare the most recent full hourly slot with yesterday at the same local hour.
+func compareWeather(v object) object {
+ current, _ := v["current"].(map[string]any)
+ ts,_ := current["time"].(string)
+ now,e:=time.Parse("2006-01-02T15:04",ts);if e!=nil{return nil}
+ now=now.Truncate(time.Hour); yesterday:=now.AddDate(0,0,-1)
+ h,_:=v["hourly"].(map[string]any); times,_:=h["time"].([]any); temps,_:=h["temperature_2m"].([]any)
+ var a,b float64; var foundA,foundB bool
+ for i,t:=range times{if i>=len(temps){break};temp,ok:=temps[i].(float64);if !ok{continue};if t==now.Format("2006-01-02T15:04"){a=temp;foundA=true};if t==yesterday.Format("2006-01-02T15:04"){b=temp;foundB=true}}
+ if !foundA||!foundB{return nil};return object{"today_time":now.Format("2006-01-02T15:04"),"yesterday_time":yesterday.Format("2006-01-02T15:04"),"today_c":a,"yesterday_c":b,"difference_c":math.Round((a-b)*10)/10}
 }
