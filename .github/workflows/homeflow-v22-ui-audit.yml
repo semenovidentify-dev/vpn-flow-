@@ -1,0 +1,56 @@
+name: Home Flow V22.1 UI and native audit
+on:
+  push:
+    branches: [homeflow-v22-ui-audit]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: homeflow
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: homeflow/go.mod
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: go test -count=1 ./... && go vet ./...
+      - run: node test-voice.cjs
+      - run: |
+          npm install --no-save --ignore-scripts --no-package-lock playwright-core@1.51.1
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium || true)"
+          test -n "$CHROME_BIN"
+          node test-ui.cjs
+      - run: |
+          bash -n install-ui.command
+          cp index.html "$RUNNER_TEMP/Voice UI.html"
+          cp install-ui.command "$RUNNER_TEMP/Update Home Flow.command"
+          chmod +x "$RUNNER_TEMP/Update Home Flow.command"
+          cd "$RUNNER_TEMP"
+          shasum -a 256 "Voice UI.html" > "Voice UI.sha256"
+          zip -q Home-Flow-22.1-UI.zip "Voice UI.html" "Voice UI.sha256" "Update Home Flow.command"
+          unzip -t Home-Flow-22.1-UI.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Home-Flow-22.1-UI
+          path: ${{ runner.temp }}/Home-Flow-22.1-UI.zip
+          if-no-files-found: error
+  native-platform-probe:
+    runs-on: macos-15
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: homeflow
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          uname -m
+          swiftc native-probe.swift -o "$RUNNER_TEMP/homeflow-native-probe"
+          "$RUNNER_TEMP/homeflow-native-probe"
