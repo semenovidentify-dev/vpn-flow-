@@ -58,8 +58,10 @@ func TestV18ExistingProject(t *testing.T){
 }
 func TestV18TelegramSafety(t *testing.T){
  u,e:=telegramLink("@example_user");if e!=nil||u!="tg://resolve?domain=example_user"{t.Fatal(u,e)}
- for _,x:=range []string{"Софа","@x","@example_user?text=hi","@example_user&send=true"}{if _,e:=telegramLink(x);e==nil{t.Fatal("accepted",x)}}
+ u,e=telegramLink("https://t.me/example_user");if e!=nil||u!="tg://resolve?domain=example_user"{t.Fatal(u,e)}
+ for _,x:=range []string{"Софа","@x","@example_user?text=hi","@example_user&send=true","https://t.me/+invite","https://t.me/example_user/123","https://t.me/example_user?start=1","https://t.me.evil.com/example_user"}{if _,e:=telegramLink(x);e==nil{t.Fatal("accepted",x)}}
  if validTelegramText("bad\x00",100)||validTelegramText("",100)||validTelegramText(strings.Repeat("x",101),100){t.Fatal("bad text")}
+ if strings.Contains(telegramFocusedDraftScript,"keystroke")||strings.Contains(telegramFocusedDraftScript,"key code")||!strings.Contains(telegramFocusedDraftScript,"existing_draft")||!strings.Contains(telegramFocusedDraftScript,"AXFocusedUIElement"){t.Fatal("missing focused draft protections")}
  if strings.Contains(telegramDraftScript,"keystroke")||strings.Contains(telegramDraftScript,"key code")||!strings.Contains(telegramDraftScript,"existing_draft")||!strings.Contains(telegramDraftScript,"chat_changed"){t.Fatal("missing draft protection")}
 }
 func TestV18ScreenSafety(t *testing.T){
@@ -85,7 +87,7 @@ func TestV18ImageConsentStore(t *testing.T){
 }
 func TestV18NativeScripts(t *testing.T){
  if runtime.GOOS!="darwin"{t.Skip("requires macOS")}
- for name,s:=range map[string]string{"search":telegramSearchScript,"draft":telegramDraftScript,"inspect":screenInspectScript,"press":screenPressScript}{
+ for name,s:=range map[string]string{"search":telegramSearchScript,"draft":telegramDraftScript,"focused_draft":telegramFocusedDraftScript,"inspect":screenInspectScript,"press":screenPressScript}{
   t.Run(name,func(t *testing.T){b,e:=exec.Command("/usr/bin/osacompile","-o",filepath.Join(t.TempDir(),"test.scpt"),"-e",s).CombinedOutput();if e!=nil{t.Fatalf("%v: %s",e,b)}})
  }
 }

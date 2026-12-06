@@ -17,7 +17,7 @@ func TestV20DiagnosticLifecycle(t *testing.T){
  if d.mark(id,"ready"){t.Fatal("expired id")}
 }
 func TestV20ReadAloudLabels(t *testing.T){
- for _,s:=range []string{"Read aloud","read_aloud","read-aloud","Прочитать вслух","Озвучить ответ"}{if !isReadAloudLabel(s){t.Fatal(s)}}
+ for _,s:=range []string{"Read aloud","read_aloud","read-aloud","Прочитать вслух","Озвучить ответ","Прочесть вслух","Read response aloud"}{if !isReadAloudLabel(s){t.Fatal(s)}}
  for _,s:=range []string{"Stop read aloud","Отправить","Остановить чтение вслух","Копировать"}{if isReadAloudLabel(s){t.Fatal(s)}}
 }
 func TestV20DiagnosticEventOrigin(t *testing.T){

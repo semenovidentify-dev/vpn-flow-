@@ -18,6 +18,11 @@ func validTelegramText(s string,max int)bool{
 }
 func telegramLink(handle string)(string,error){
  handle=strings.TrimSpace(handle)
+ // Accept only explicit public t.me profile/channel links, never invite,
+ // message, bot start, payment or other parameter-bearing deep links.
+ if strings.HasPrefix(handle,"https://t.me/"){
+  handle="@"+strings.TrimPrefix(handle,"https://t.me/")
+ }
  if !telegramHandle.MatchString(handle){return "",errors.New("Нужен точный @username")}
  u:=url.URL{Scheme:"tg",Host:"resolve",RawQuery:url.Values{"domain":{handle[1:]}}.Encode()}
  return u.String(),nil
@@ -120,6 +125,54 @@ tell application "System Events"
 end tell
 return "unconfirmed"
 end run`
+// Explicit fallback for the user's manually selected, already focused composer.
+ // No chat lookup, no focus stealing, no keystrokes, no send, no draft overwrite.
+const telegramFocusedDraftScript=`on run argv
+set draftText to item 1 of argv
+tell application "System Events"
+ set matchesApps to every application process whose name is "Telegram" or name is "Telegram Desktop"
+ if (count of matchesApps) is not 1 then return "client_ambiguous"
+ set targetProc to item 1 of matchesApps
+ tell targetProc
+  if frontmost is not true then return "telegram_not_active"
+  if (count of windows) is 0 then return "no_window"
+  set w to front window
+  set windowTitle to name of w as text
+  try
+   set el to value of attribute "AXFocusedUIElement"
+   set r to role of el
+   if r is not in {"AXTextArea", "AXTextField"} then return "composer_unverified"
+   if enabled of el is not true then return "composer_unverified"
+   if value of attribute "AXFocused" of el is not true then return "focus_failed"
+   set labelText to ""
+   try
+    set labelText to value of attribute "AXPlaceholderValue" of el as text
+   end try
+   if labelText is "" or labelText is "missing value" then
+    try
+     set labelText to description of el as text
+    end try
+   end if
+   ignoring case
+    if labelText is not in {"Message", "Write a message", "Write a message...", "Write a message…", "Сообщение", "Написать сообщение", "Написать сообщение…", "Введите сообщение"} then return "composer_unverified"
+   end ignoring
+   set oldText to value of attribute "AXValue" of el
+   if oldText is not missing value and oldText is not "" then return "existing_draft"
+   if frontmost is not true or (name of front window as text) is not windowTitle then return "chat_changed"
+   if (value of attribute "AXFocusedUIElement") is not el then return "focus_failed"
+   if value of attribute "AXFocused" of el is not true then return "focus_failed"
+   set oldText to value of attribute "AXValue" of el
+   if oldText is not missing value and oldText is not "" then return "existing_draft"
+   set value of attribute "AXValue" of el to draftText
+   if (value of attribute "AXValue" of el as text) is draftText then return "draft_entered"
+  on error
+   return "composer_unverified"
+  end try
+ end tell
+end tell
+return "unconfirmed"
+end run`
+
 func telegramCommand(ctx context.Context,a map[string]string)object{
  if runtime.GOOS!="darwin"{return failure(errors.New("Требуется macOS"))}
  switch a["action"]{
@@ -133,13 +186,18 @@ func telegramCommand(ctx context.Context,a map[string]string)object{
   status,e:=macScript(ctx,telegramSearchScript,q);if e!=nil{return failure(e)}
   if status=="search_entered"{return ok(object{"status":"search_entered","note":"Имя введено в поле поиска Telegram. Выбери нужный чат; совпадение получателя ещё не подтверждено."})}
   return failure(errors.New("Поиск Telegram не подтверждён ("+short(status,60)+"). Нужна проверка интерфейса клиента; не выбираю случайный чат."))
+ case "draft_focused":
+  if !validTelegramText(a["text"],3000){return failure(errors.New("Нужен текст черновика"))}
+  status,e:=macScript(ctx,telegramFocusedDraftScript,a["text"]);if e!=nil{return failure(e)}
+  if status=="draft_entered"{return ok(object{"status":"draft_entered","note":"Текст введён в выбранное тобой поле сообщения. Ничего не отправлено. Проверь чат и текст."})}
+  return failure(errors.New("Поле открытого чата не подтверждено ("+short(status,60)+"). Ничего не отправлено; не повторяю автоматически."))
  case "draft":
   title:=strings.TrimSpace(a["target"]);text:=a["text"]
   if !validTelegramText(title,160)||strings.Contains(title,"\n")||!validTelegramText(text,3000){return failure(errors.New("Укажи точное название открытого чата и текст"))}
   switch strings.ToLower(title){case "telegram","telegram desktop","телеграм":return failure(errors.New("Нужен конкретный чат"))}
   status,e:=macScript(ctx,telegramDraftScript,title,text);if e!=nil{return failure(e)}
   if status=="draft_entered"{return ok(object{"status":"draft_entered","note":"Черновик введён, сообщение не отправлено. Проверь получателя и активный аккаунт, затем отправь вручную."})}
-  return failure(errors.New("Черновик не подтверждён ("+short(status,60)+"). Проверь выбранный чат и пустое поле сообщения; ничего не отправлено."))
+  return failure(errors.New("Черновик не подтверждён ("+short(status,60)+"). Сам выбери нужный чат и поставь курсор в пустое поле сообщения. Затем явно попроси ввести текст в открытый чат. Ничего не отправлено."))
  default:return failure(errors.New("Поддерживаются поиск, открытие по @username и проверяемый черновик. Отправка и переключение аккаунтов пока вручную."))
  }
 }

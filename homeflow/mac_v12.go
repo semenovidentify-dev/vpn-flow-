@@ -6,6 +6,7 @@ import (
  "html"
  "os/exec"
  "runtime"
+ "strconv"
  "strings"
  "time"
  "unicode/utf8"
@@ -201,11 +202,14 @@ func isReadAloudLabel(s string)bool{
  l:=strings.ToLower(strings.TrimSpace(s))
  l=strings.NewReplacer("-"," ","_"," ").Replace(l)
  if strings.Contains(l,"stop")||strings.Contains(l,"останов")||strings.Contains(l,"прекрат"){return false}
- return strings.Contains(l,"read aloud")||strings.Contains(l,"readaloud")||strings.Contains(l,"прочитать вслух")||strings.Contains(l,"читать вслух")||l=="озвучить"||l=="озвучить ответ"
+ return strings.Contains(l,"read aloud")||strings.Contains(l,"readaloud")||l=="read response aloud"||strings.Contains(l,"прочитать вслух")||strings.Contains(l,"читать вслух")||strings.Contains(l,"прочесть вслух")||l=="озвучить"||l=="озвучить ответ"
 }
 func chatGPTRead(ctx context.Context) object {
+ // Route the actual Chrome bundle before trying to traverse its AX tree.
+ // The localized app name may be "Chrome", not "Google Chrome".
+ if p:=nativeFrontmostPID();p>0&&nativeAppBundleID(p)=="com.google.Chrome"{return chatGPTWebRead(ctx)}
  app,pid,window,controls,e:=nativeAXInspectRead(ctx);if e!=nil{return failure(e)}
- if strings.EqualFold(app,"Google Chrome"){return chatGPTWebRead(ctx)}
+ if p,err:=strconv.ParseInt(pid,10,32);err==nil&&nativeAppBundleID(int32(p))=="com.google.Chrome"{return chatGPTWebRead(ctx)}
  if !strings.Contains(strings.ToLower(app),"chatgpt"){return failure(errors.New("Сейчас активно не окно ChatGPT. Открой нужный ответ и повтори"))}
  matches:=[]screenControl{}
  for _,c:=range controls{if (c.Role=="AXButton"||c.Role=="AXMenuItem")&&isReadAloudLabel(c.Label){matches=append(matches,c)}}

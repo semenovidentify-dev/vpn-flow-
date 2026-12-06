@@ -5,6 +5,7 @@ import (
  "encoding/hex"
  "errors"
  "io"
+ "image/png"
  "os"
  "os/exec"
  "path/filepath"
@@ -38,6 +39,29 @@ func permissionPane(ctx context.Context,action string)object{
  if e:=exec.CommandContext(ctx,"/usr/bin/open","x-apple.systempreferences:com.apple.preference.security?"+pane).Run();e!=nil{return failure(errors.New("Не удалось открыть настройки"))}
  return ok(object{"status":"opened","note":"Раздел открыт. macOS требует, чтобы пользователь сам подтвердил разрешение."})
 }
+// Write the image as public.png, not a path or text. The fixed script only
+// receives a private local screenshot path. Do not read the previous clipboard.
+const screenshotClipboardScript = `ObjC.import('AppKit');
+function run(argv) {
+ if(argv.length!==1) return 'copy_failed';
+ var data=$.NSData.dataWithContentsOfFile(argv[0]);
+ if(!data || !data.length) return 'copy_failed';
+ var board=$.NSPasteboard.generalPasteboard;
+ board.clearContents;
+ return board.setDataForType(data,$.NSPasteboardTypePNG)?'copied':'copy_failed';
+}`
+func copyScreenshotPNG(ctx context.Context,path string)error{
+ if runtime.GOOS!="darwin"{return errors.New("Требуется macOS")}
+ c,cancel:=context.WithTimeout(ctx,4*time.Second);defer cancel()
+ b,e:=exec.CommandContext(c,"/usr/bin/osascript","-l","JavaScript","-e",screenshotClipboardScript,path).Output()
+ if e!=nil||strings.TrimSpace(string(b))!="copied"{return errors.New("Копирование в буфер не подтверждено")}
+ return nil
+}
+func validScreenshotPNG(path string)bool{
+ f,e:=os.Open(path);if e!=nil{return false};defer f.Close()
+ cfg,e:=png.DecodeConfig(f);return e==nil&&cfg.Width>0&&cfg.Height>0
+}
+
 func (s *workstationStore) capture(ctx context.Context)object{
  if runtime.GOOS!="darwin"{return failure(errors.New("Требуется macOS"))}
  _,permission:=nativePermissionState();if permission!="granted"{return failure(errors.New("macOS не подтвердила доступ к экрану для текущего процесса. Снимок не создавался."))}
@@ -47,10 +71,12 @@ func (s *workstationStore) capture(ctx context.Context)object{
  f,e:=os.CreateTemp(s.screenshotDir,"screen-*.png");if e!=nil{return failure(errors.New("Не удалось создать снимок"))}
  path:=f.Name();_ = f.Close()
  if e=exec.CommandContext(ctx,"/usr/sbin/screencapture","-x","-m","-t","png",path).Run();e!=nil{_ = os.Remove(path);return failure(errors.New("Снимок не создан; проверь разрешение Запись экрана в macOS"))}
- st,e=os.Stat(path);if e!=nil||st.Size()<100{_ = os.Remove(path);return failure(errors.New("Снимок не подтверждён"))}
- _ = os.Chmod(path,0600);s.screenshot=path
- // No image bytes or path go to the model.
- return ok(object{"status":"saved","note":"Снимок основного экрана сохранён локально. Попроси показать последний снимок в Finder; отправка не выполнялась."})
+ st,e=os.Lstat(path);if e!=nil||!st.Mode().IsRegular()||st.Size()<100||!validScreenshotPNG(path){_ = os.Remove(path);return failure(errors.New("PNG снимка не подтверждён"))}
+ if e=os.Chmod(path,0600);e!=nil{_ = os.Remove(path);return failure(errors.New("Не удалось защитить файл снимка"))};s.screenshot=path
+ // An explicit screenshot command replaces the local clipboard; no bytes
+ // or path go to Gemini. A clipboard failure never discards the saved PNG.
+ if e=copyScreenshotPNG(ctx,path);e!=nil{return ok(object{"status":"saved","clipboard":"not_confirmed","note":"Снимок сохранён локально, но копирование в буфер не подтверждено. Можно открыть его в Finder."})}
+ return ok(object{"status":"saved_and_copied","clipboard":"copied","note":"Снимок сохранён и скопирован в буфер обмена. Можно вставить ⌘V. Отправка не выполнялась."})
 }
 func (s *workstationStore) revealScreenshot(ctx context.Context)object{
  s.mu.Lock();path:=s.screenshot;s.mu.Unlock()
