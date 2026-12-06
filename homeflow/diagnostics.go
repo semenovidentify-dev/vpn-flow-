@@ -147,3 +147,40 @@ func diagnosticText(r object)string{
  if rows,ok:=r["rows"].([]object);ok{for _,v:=range rows{lines=append(lines,fmt.Sprint(v["name"],": ",v["state"]," · ",v["detail"]))}}
  return strings.Join(lines,"\n")
 }
+
+func diagnosticTCC(ctx context.Context)object{
+ if runtime.GOOS!="darwin"{return failure(fmt.Errorf("Требуется macOS"))}
+ ax,screen:=nativePermissionState()
+ result:=ok(object{"identity":diagnosticIdentity(),"signature":nativeCodeIdentity(),"ax":ax,"screen":screen,"finder":nativeFinderProbe()})
+ osCtx,cancel:=context.WithTimeout(ctx,2*time.Second)
+ version,e:=exec.CommandContext(osCtx,"/usr/bin/sw_vers").Output();cancel()
+ if e==nil{result["macos"]=strings.TrimSpace(string(version))}
+ // Only report bounded, redacted metadata for explicitly matching Home Flow
+ // TCC events. Never return raw event messages or other app names/paths.
+ logCtx,done:=context.WithTimeout(ctx,8*time.Second);defer done()
+ predicate:="subsystem == \"com.apple.TCC\" AND (eventMessage CONTAINS[c] \"media.semenov.homeflow\" OR eventMessage CONTAINS[c] \"/Home Flow.app/Contents/MacOS/HomeFlow\")"
+ raw,e:=exec.CommandContext(logCtx,"/usr/bin/log","show","--last","2m","--info","--debug","--style","compact","--predicate",predicate).Output()
+ if e!=nil{result["tcc_status"]="Журнал недоступен или истекло время ожидания";return result}
+ events:=[]object{}
+ for _,line:=range strings.Split(string(raw),"\n"){
+  low:=strings.ToLower(line)
+  if !strings.Contains(low,"media.semenov.homeflow")&&!strings.Contains(low,"/home flow.app/contents/macos/homeflow"){continue}
+  service:="unknown"
+  switch{case strings.Contains(low,"kTCCServiceAccessibility")||strings.Contains(low,"ktccserviceaccessibility"):service="Accessibility";case strings.Contains(low,"ktccservicescreencapture"):service="ScreenCapture";case strings.Contains(low,"ktccserviceappleevents"):service="AppleEvents"}
+  kind:="event"
+  if strings.Contains(low,"attributionchain"){kind="AttributionChain"}
+  // Explicit markers only. A matching line is not itself a TCC grant/denial.
+  roles:=[]string{}
+  for _,role:=range []string{"accessing","requesting","responsible"}{
+   if i:=strings.Index(low,role+"={");i>=0{
+    part:=low[i:];if j:=strings.Index(part,"}");j>=0{part=part[:j]}
+    if strings.Contains(part,"media.semenov.homeflow")||strings.Contains(part,"/home flow.app/contents/macos/homeflow"){roles=append(roles,role)}
+   }
+  }
+  events=append(events,object{"kind":kind,"service":service,"homeflow_roles":roles})
+  if len(events)>40{events=events[1:]}
+ }
+ result["tcc_events"]=events
+ if len(events)==0{result["tcc_status"]="Совпадающих записей за 2 минуты нет; это не подтверждает разрешение или отказ"}else{result["tcc_status"]="Найдены записи Home Flow; исходные сообщения не включены в отчёт"}
+ return result
+}

@@ -169,6 +169,23 @@ jobs:
           if pgrep -x HomeFlow >/dev/null; then exit 1; fi
       - name: Actual AppKit process restart and session rotation
         run: python3 test-restart-macos.py
+      - name: Prepare diagnostic test archive
+        if: success()
+        run: |
+          set -euo pipefail
+          P="$RUNNER_TEMP/audit-package"
+          cp diagnose-installed.command "$P/Диагностика Home Flow.command"
+          chmod +x "$P/Диагностика Home Flow.command"
+          (cd "$P"; shasum -a 256 "Диагностика Home Flow.command" >> Package.sha256)
+          test ! -e "$P/Home Flow.host-bundle/Contents/Resources/gemini.key"
+          ditto -c -k --keepParent "$P" "$RUNNER_TEMP/Home-Flow-V24-Diagnostic.zip"
+      - name: Upload diagnostic candidate (not production)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Home-Flow-V24-Diagnostic
+          path: ${{ runner.temp }}/Home-Flow-V24-Diagnostic.zip
+          retention-days: 7
+          if-no-files-found: error
       - name: Cleanup test app processes
         if: always()
         run: pkill -x HomeFlow || true

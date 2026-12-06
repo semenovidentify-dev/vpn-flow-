@@ -100,6 +100,20 @@ for name in index.html index.html.sha256; do [ ! -f "$UI/$name" ] || cp -p "$UI/
 # Migrate only when the permanent key is absent. Never print it.
 migrate(){ if [ ! -s "$STATE/gemini.key" ] && [ -s "$1/Contents/Resources/gemini.key" ]; then install -m 600 "$1/Contents/Resources/gemini.key" "$STATE/gemini.key"; fi; }
 migrate "$APP"
+# Migrate legacy keys only from verified Home Flow bundle identifiers before
+# the first startup. Never write into a signed application bundle.
+for root in "$HOME/Applications" /Applications "$HOME/Downloads"; do
+ for old in "$root"/Home\ Flow*.app "$root"/HomeFlow*.app "$root"/Home-Flow*.app; do
+  if known "$old"; then migrate "$old"; fi
+ done
+done
+for root in "$HOME"/Downloads/Home-Flow* "$HOME"/Downloads/Home\ Flow*; do
+ [ -d "$root" ] && [ ! -L "$root" ] || continue
+ case "$root" in *.app) continue;; esac
+ for old in "$root"/Home\ Flow*.app "$root"/HomeFlow*.app "$root"/Home-Flow*.app; do
+  if known "$old"; then migrate "$old"; fi
+ done
+done
 LSR="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 stop_host(){
  pkill -u "$(id -u)" -x HomeFlow 2>/dev/null || true
@@ -230,7 +244,6 @@ archive_old(){
  local old="$1" target
  [ "$old" != "$APP" ] || return 0
  known "$old" || return 0
- migrate "$old"
  target="$ARCHIVE/$(basename "$old" .app)-$COUNT.bundle-backup"
  if [ -x "$LSR" ]; then "$LSR" -u "$old" >/dev/null 2>&1 || true; fi
  if mv "$old" "$target" 2>/dev/null; then COUNT=$((COUNT+1)); printf 'Старая копия сохранена: %s\n' "$old"

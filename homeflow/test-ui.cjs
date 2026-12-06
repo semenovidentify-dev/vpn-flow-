@@ -12,6 +12,7 @@ const {chromium}=require('playwright-core');
    if(path==='/')return route.fulfill({contentType:'text/html',body:html});
    let body={ok:true};const args=req.postDataJSON()||{};
    if(path==='/permission_state')body={ok:true,ax,screen};
+   if(path==='/lab_tcc_report')body={ok:true,ax:'denied',screen:'denied',tcc_status:'Нет записей',finder:{ax_code:-25211},tcc_events:[]};
    if(path==='/lab_identity')body={ok:true,version:'22',architecture:'arm64',pid:42,path:'/Applications/Home Flow.app',signature:'Host 22.1'};
    if(path==='/permissions_verify'){checks.push(args.kind);body={ok:true,status:args.kind==='accessibility'&&ax!=='granted'||args.kind==='screen'&&screen!=='granted'?'pending':'granted',message:'Проверено'};}
    if(path==='/permissions_step'){opened.push(args.kind);body={ok:true,status:'requested',message:'Открой настройки'};}
@@ -51,6 +52,11 @@ const {chromium}=require('playwright-core');
   await page.locator('#permissionPanel').waitFor({state:'hidden'});
   await page.locator('#accessNotice').waitFor({state:'hidden'});
   await page.locator('#settingsToggle').click();
+  await page.locator('#labPanel summary').click();
+  await page.locator('#labTCC').click();
+  await page.waitForFunction(()=>document.getElementById('labResult').textContent.includes('-25211'));
+  assert((await page.locator('#labResult').textContent()).includes('Нет записей'));
+  await page.locator('#labPanel summary').click();
   await page.evaluate(()=>loadDownloadsPlan('test'));
   await page.locator('#downloadsApply').waitFor({state:'visible'});
   assert.equal(await page.locator('#downloadsProject').isVisible(),false);
