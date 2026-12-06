@@ -153,6 +153,22 @@ jobs:
           test "$(cat "$STATE/ci-state")" = preserve
           test ! -e "$STATE/PermissionRepair"
           echo "PASS: actual V22.3 migration, verified native identity, repeat preserves signature and does not reset TCC"
+          # A valid differently sealed bundle with the same protocol must be
+          # replaced rather than silently retained. Change only a test resource.
+          ALT="$RUNNER_TEMP/audit-alternate-package"
+          ditto "$P" "$ALT"
+          printf 'CI alternate build\n' > "$ALT/Home Flow.host-bundle/Contents/Resources/ci-build-marker.txt"
+          codesign --force --sign - "$ALT/Home Flow.host-bundle"
+          (cd "$ALT"; shasum -a 256 "Voice UI.html" "Install Home Flow.command" "Открыть Home Flow.command" "Home Flow.host-bundle/Contents/MacOS/HomeFlow" "Home Flow.host-bundle/Contents/Info.plist" "Home Flow.host-bundle/Contents/Resources/HomeFlow.icns" "Home Flow.host-bundle/Contents/Resources/ci-build-marker.txt" "Home Flow.host-bundle/Contents/_CodeSignature/CodeResources" > Package.sha256)
+          codesign -dv --verbose=4 "$ALT/Home Flow.host-bundle" 2>&1 | grep '^CDHash=' > "$RUNNER_TEMP/alternate-hash"
+          if cmp -s "$RUNNER_TEMP/package-hash" "$RUNNER_TEMP/alternate-hash"; then echo 'Alternate signature unchanged'; exit 1; fi
+          bash "$ALT/Install Home Flow.command" --install
+          codesign -dv --verbose=4 "$APP" 2>&1 | grep '^CDHash=' | cmp - "$RUNNER_TEMP/alternate-hash"
+          test "$(cat "$STATE/ci-state")" = preserve
+          bash "$P/Install Home Flow.command" --install
+          codesign -dv --verbose=4 "$APP" 2>&1 | grep '^CDHash=' | cmp - "$RUNNER_TEMP/package-hash"
+          test ! -e "$STATE/PermissionRepair"
+          echo "PASS: exact signed build upgraded with unchanged protocol; original candidate restored without manual removal"
           pkill -x HomeFlow || true
           for i in {1..50}; do pgrep -x HomeFlow >/dev/null || break; sleep .1; done
           if pgrep -x HomeFlow >/dev/null; then exit 1; fi

@@ -73,10 +73,13 @@ if [ -e "$APP" ] && ! known "$APP"; then fail "По пути установки 
 [ ! -e "$APP" ] || HAD_APP=1
 printf '\nHome Flow V24 audit\n'
 REPLACE=0
-if compatible "$APP"; then
- BEFORE="$(digest "$APP")"; printf 'Системный модуль уже установлен. Оставляю его без изменений.\n'
+if compatible "$APP" && [ "$(digest "$APP")" = "$PACKAGE_HASH" ]; then
+ BEFORE="$(digest "$APP")"; printf 'Эта сборка уже установлена. Сохраняю подпись без изменений.\n'
 else
  REPLACE=1
+ if compatible "$APP"; then
+  printf 'Обнаружена другая сборка с тем же протоколом. Обновляю хост, прежняя версия останется в резерве.\n'
+ fi
  known "$SRC" || fail "В архиве нет системного модуля."
  STAGE="$(mktemp -d "$HOME/Applications/.homeflow-stage.XXXXXX")"
  NEW="$STAGE/Home Flow.app"
@@ -189,7 +192,7 @@ if [ "$MODE" = --repair-access ]; then
  done
 fi
 if ! open "$APP" --args --homeflow-restart; then READY_REASON="LaunchServices отклонил запуск"; fail "macOS не приняла запуск."; fi
-EXPECTED_HASH="$(digest "$APP" | sed 's/^CDHash=//')"
+EXPECTED_HASH="${PACKAGE_HASH#CDHash=}"
 # A title match cannot prove that the correct native app is running.
 # Use the actual authenticated local endpoint. Never echo the token or HTML.
 post(){ printf 'header = "X-Home-Flow: %s"\n' "$TOKEN" | curl --config - --noproxy '*' -fsS --max-time 3 -H 'Origin: http://127.0.0.1:8766' -H 'Content-Type: application/json' --data '{}' "http://127.0.0.1:8766/$1" 2>/dev/null; }
