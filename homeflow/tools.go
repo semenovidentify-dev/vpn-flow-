@@ -47,7 +47,7 @@ func fetchExternal(ctx context.Context, u string) ([]byte, error) {
 	if e != nil {
 		return nil, e
 	}
-	r.Header.Set("User-Agent", "HomeFlow/0.0.7 (personal assistant)")
+	r.Header.Set("User-Agent", "HomeFlow/0.0.8 (personal assistant)")
 	r.Header.Set("Accept", "application/json, application/rss+xml, text/html, */*")
 	res, e := webClient.Do(r)
 	if e != nil {
@@ -327,6 +327,10 @@ func defaultMemory() *memoryStore {
 }
 func extraTool(ctx context.Context, m *memoryStore, name string, args map[string]string) object {
 	switch name {
+	case "profile_get":
+		return m.profile("get", "", "")
+	case "profile_set":
+		return m.profile("set", args["field"], args["value"])
 	case "local_time":
 		now := time.Now()
 		return ok(object{"time": now.Format(time.RFC3339), "weekday": now.Weekday().String(), "timezone": now.Location().String()})
