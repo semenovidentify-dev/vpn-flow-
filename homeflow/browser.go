@@ -32,41 +32,7 @@ func safeBrowserURL(raw string)(string,error){
  if !dnsName.MatchString(host)||!strings.Contains(host,".")||net.ParseIP(host)!=nil||strings.HasSuffix(host,".local")||strings.HasSuffix(host,".localhost")||strings.HasSuffix(host,".internal")||strings.HasSuffix(host,".home")||strings.HasSuffix(host,".lan")||strings.HasSuffix(host,".test")||strings.HasSuffix(host,".invalid"){return "",errors.New("Локальные адреса и IP не поддерживаются")}
  for _,label:=range strings.Split(host,"."){if len(label)==0||len(label)>63||strings.HasPrefix(label,"-")||strings.HasSuffix(label,"-"){return "",errors.New("Некорректное имя сайта")}}
  tld:=host[strings.LastIndex(host,".")+1:]
- if !regexp.MustCompile(`^(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})package main
-
-import (
- "context"
- "encoding/json"
- "errors"
- "net"
- "net/url"
- "os/exec"
- "regexp"
- "runtime"
- "strings"
- "time"
- "unicode"
- "unicode/utf8"
-)
-
-var browserSites=map[string]string{
- "youtube":"https://www.youtube.com/",
- "music":"https://music.yandex.ru/",
- "google":"https://www.google.com/",
- "yandex":"https://yandex.ru/",
- "chatgpt":"https://chatgpt.com/",
-}
-var dnsName=regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9.-]*[a-zA-Z0-9])?$`)
-func safeBrowserURL(raw string)(string,error){
- raw=strings.TrimSpace(raw)
- if len(raw)>2048||strings.ContainsAny(raw,"\\\r\n\t"){return "",errors.New("Недопустимый адрес")}
- u,e:=url.Parse(raw)
- if e!=nil||u.Scheme!="https"||u.User!=nil||u.Opaque!=""||u.Hostname()==""||(u.Port()!=""&&u.Port()!="443"){return "",errors.New("Нужен обычный HTTPS-адрес публичного сайта")}
- host:=strings.ToLower(strings.TrimSuffix(u.Hostname(),"."))
- if !dnsName.MatchString(host)||!strings.Contains(host,".")||net.ParseIP(host)!=nil||strings.HasSuffix(host,".local")||strings.HasSuffix(host,".localhost")||strings.HasSuffix(host,".internal")||strings.HasSuffix(host,".home")||strings.HasSuffix(host,".lan")||strings.HasSuffix(host,".test")||strings.HasSuffix(host,".invalid"){return "",errors.New("Локальные адреса и IP не поддерживаются")}
- for _,label:=range strings.Split(host,"."){if len(label)==0||len(label)>63||strings.HasPrefix(label,"-")||strings.HasSuffix(label,"-"){return "",errors.New("Некорректное имя сайта")}}
- tld:=host[strings.LastIndex(host,".")+1:]
- ).MatchString(tld){return "",errors.New("Некорректный публичный адрес")}
+ if !regexp.MustCompile(`^(?:[a-z]{2,63}|xn--[a-z0-9-]{2,59})$`).MatchString(tld){return "",errors.New("Некорректный публичный адрес")}
  return u.String(),nil
 }
 func browserSearchURL(action,q string)(string,error){
