@@ -4,7 +4,7 @@ import (
  "testing"
 )
 func TestV21DiagnosticVersion(t *testing.T){
- if diagnosticIdentity()["version"]!="23"{t.Fatal("version mismatch")}
+ if diagnosticIdentity()["version"]!="24"{t.Fatal("version mismatch")}
 }
 func TestV21DiagnosticPreclick(t *testing.T){
  d:=&diagnosticSession{}

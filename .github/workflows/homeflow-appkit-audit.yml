@@ -36,6 +36,10 @@ jobs:
         working-directory: homeflow
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: e7bc166b0c87092b44cba582fc2250e57f88d71c
+          path: previous-version
       - uses: actions/setup-go@v5
         with:
           go-version-file: homeflow/go.mod
@@ -46,19 +50,63 @@ jobs:
           export CGO_ENABLED=1
           go test -count=1 -v ./...
           go vet ./...
-      - name: Build signed actual application
+      - name: Build and install actual V22.3 host with old UI
         run: |
           set -euo pipefail
           APP="$HOME/Applications/Home Flow.app"
+          STATE="$HOME/Library/Application Support/Home Flow"
           test ! -e "$APP"
-          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$STATE/UI"
+          chmod 700 "$STATE/UI"
+          cd "$GITHUB_WORKSPACE/previous-version/homeflow"
           cp Info.plist "$APP/Contents/Info.plist"
-          python3 make_icon.py "$APP/Contents/Resources/HomeFlow.icns" "$APP/Contents/Resources/HomeFlow.iconset"
-          iconutil -c icns "$APP/Contents/Resources/HomeFlow.iconset" -o "$APP/Contents/Resources/HomeFlow.icns"
-          rm -r "$APP/Contents/Resources/HomeFlow.iconset"
           CGO_ENABLED=1 go build -trimpath -ldflags '-s -w' -o "$APP/Contents/MacOS/HomeFlow" .
           codesign --force --deep --sign - "$APP"
           codesign --verify --deep --strict "$APP"
+          install -m 600 index.html "$STATE/UI/index.html"
+          shasum -a 256 "$STATE/UI/index.html" | awk '{print $1}' > "$STATE/UI/index.html.sha256"
+          chmod 600 "$STATE/UI/index.html.sha256"
+          printf preserve > "$STATE/ci-state"
+          open "$APP"
+          for i in {1..50}; do
+            if curl --noproxy '*' -fsS --max-time 1 http://127.0.0.1:8766/ 2>/dev/null | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null; then break; fi
+            sleep .3
+          done
+          curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null
+          codesign -dv --verbose=4 "$APP" 2>&1 | grep '^CDHash=' > "$RUNNER_TEMP/old-hash"
+      - name: Build audit package and migrate actual previous host
+        run: |
+          set -euo pipefail
+          P="$RUNNER_TEMP/audit-package"
+          SRC="$P/Home Flow.host-bundle"
+          APP="$HOME/Applications/Home Flow.app"
+          STATE="$HOME/Library/Application Support/Home Flow"
+          mkdir -p "$SRC/Contents/MacOS" "$SRC/Contents/Resources"
+          cp Info.plist "$SRC/Contents/Info.plist"
+          python3 make_icon.py "$SRC/Contents/Resources/HomeFlow.icns" "$SRC/Contents/Resources/HomeFlow.iconset"
+          iconutil -c icns "$SRC/Contents/Resources/HomeFlow.iconset" -o "$SRC/Contents/Resources/HomeFlow.icns"
+          rm -r "$SRC/Contents/Resources/HomeFlow.iconset"
+          CGO_ENABLED=1 go build -trimpath -ldflags '-s -w' -o "$SRC/Contents/MacOS/HomeFlow" .
+          cp index.html "$P/Voice UI.html"
+          cp repair-install.command "$P/Install Home Flow.command"
+          cp launch-homeflow.command "$P/Открыть Home Flow.command"
+          chmod +x "$P/"*.command
+          (cd "$P"; shasum -a 256 "Voice UI.html" "Install Home Flow.command" "Открыть Home Flow.command" "Home Flow.host-bundle/Contents/MacOS/HomeFlow" "Home Flow.host-bundle/Contents/Info.plist" "Home Flow.host-bundle/Contents/Resources/HomeFlow.icns" > Package.sha256)
+          bash "$P/Install Home Flow.command" --check
+          bash "$P/Install Home Flow.command" --install
+          test "$(/usr/libexec/PlistBuddy -c 'Print HomeFlowHostProtocol' "$APP/Contents/Info.plist")" = 24.1
+          test "$(cat "$STATE/ci-state")" = preserve
+          test -x "$HOME/Desktop/Открыть Home Flow.command"
+          codesign -dv --verbose=4 "$APP" 2>&1 | grep '^CDHash=' > "$RUNNER_TEMP/new-hash"
+          if cmp -s "$RUNNER_TEMP/old-hash" "$RUNNER_TEMP/new-hash"; then exit 1; fi
+          bash "$P/Install Home Flow.command" --install
+          codesign -dv --verbose=4 "$APP" 2>&1 | grep '^CDHash=' | cmp - "$RUNNER_TEMP/new-hash"
+          test "$(cat "$STATE/ci-state")" = preserve
+          test ! -e "$STATE/PermissionRepair"
+          echo "PASS: actual V22.3 migration, verified native identity, repeat preserves signature and does not reset TCC"
+          pkill -x HomeFlow || true
+          for i in {1..50}; do pgrep -x HomeFlow >/dev/null || break; sleep .1; done
+          if pgrep -x HomeFlow >/dev/null; then exit 1; fi
       - name: Actual LaunchServices reopen and bundle identity
         run: |
           python3 test-appkit-macos.py

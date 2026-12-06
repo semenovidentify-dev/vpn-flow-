@@ -32,6 +32,7 @@ def wait(predicate):
 subprocess.run(["/usr/bin/open","-n",str(app),"--args","--homeflow-restart"],check=True)
 before=wait(lambda v:v["appkit_ready"])
 assert before["bundle_id"] == "media.semenov.homeflow"
+assert before["host_protocol"] == "24.1"
 assert pathlib.Path(before["bundle_path"]).resolve() == app.resolve()
 assert before["running_bundle_id"] == "media.semenov.homeflow",before
 subprocess.run(["/usr/bin/open",str(app)],check=True)

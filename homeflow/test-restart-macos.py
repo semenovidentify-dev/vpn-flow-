@@ -25,10 +25,10 @@ def request(path, token=None):
 
 def session():
     html = request("/")
-    assert "<title>Home Flow V22.3 candidate</title>" in html
+    assert "<title>Home Flow V24 audit</title>" in html
     token = re.search(r'const LOCAL_TOKEN="([a-f0-9]{64})";', html).group(1)
     info = json.loads(request("/lab_identity", token))
-    assert info["ok"] and info["version"] == "23"
+    assert info["ok"] and info["version"] == "24" and info["host_protocol"] == "24.1" and info["appkit_ready"]
     assert pathlib.Path(info["path"]).resolve() == app.resolve()
     return token, int(info["pid"])
 

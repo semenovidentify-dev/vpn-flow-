@@ -12,7 +12,7 @@ import (
  "sync"
  "time"
 )
-const homeFlowVersion="23"
+const homeFlowVersion="24"
 type diagnosticSession struct{
  mu sync.Mutex
  id string
@@ -51,7 +51,7 @@ func diagnosticRow(name,state,detail string)object{return object{"name":name,"st
 func diagnosticIdentity()object{
  exe,e:=os.Executable();if e!=nil{exe="unknown"}
  path:=filepath.Clean(filepath.Join(filepath.Dir(exe),"../.."))
- id:=ok(object{"version":homeFlowVersion,"pid":os.Getpid(),"path":path,"architecture":runtime.GOARCH,"signature":"Хост AppKit · разрешения проверяются непосредственно в процессе"})
+ id:=ok(object{"version":homeFlowVersion,"host_protocol":voiceHostProtocol,"pid":os.Getpid(),"path":path,"architecture":runtime.GOARCH,"signature":"Хост AppKit · разрешения проверяются непосредственно в процессе"})
  for k,v:=range nativeApplicationIdentity(){id[k]=v}
  return id
 }
