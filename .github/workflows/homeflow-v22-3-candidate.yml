@@ -1,0 +1,118 @@
+name: Home Flow V22.3 installation candidate
+on:
+  push:
+    branches: [homeflow-v22-3-candidate]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: macos-15
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: homeflow
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: eeabd095fd480ee4c285e9c481a1f3beb774f07f
+          path: previous-version
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: homeflow/go.mod
+          cache: false
+      - name: Native SDK and regression tests
+        run: |
+          test "$(uname -m)" = arm64
+          export CGO_ENABLED=1
+          go test -count=1 -v ./...
+          go vet ./...
+      - name: Prepare actual previous host and state
+        run: |
+          set -euo pipefail
+          APP="$HOME/Applications/Home Flow.app"
+          STATE="$HOME/Library/Application Support/Home Flow"
+          test ! -e "$APP"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$STATE/UI"
+          chmod 700 "$STATE/UI"
+          cd "$GITHUB_WORKSPACE/previous-version/homeflow"
+          cp Info.plist "$APP/Contents/Info.plist"
+          python3 make_icon.py "$APP/Contents/Resources/HomeFlow.icns" "$APP/Contents/Resources/HomeFlow.iconset"
+          iconutil -c icns "$APP/Contents/Resources/HomeFlow.iconset" -o "$APP/Contents/Resources/HomeFlow.icns"
+          rm -r "$APP/Contents/Resources/HomeFlow.iconset"
+          CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o "$APP/Contents/MacOS/HomeFlow" .
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict "$APP"
+          install -m 600 index.html "$STATE/UI/index.html"
+          shasum -a 256 "$STATE/UI/index.html" | awk '{print $1}' > "$STATE/UI/index.html.sha256"
+          chmod 600 "$STATE/UI/index.html.sha256"
+          printf 'preserve' > "$STATE/ci-state"
+          open "$APP"
+          for i in {1..50}; do
+            if curl --noproxy '*' -fsS --max-time 1 http://127.0.0.1:8766/ 2>/dev/null | grep -F '<title>Home Flow V22.2</title>' >/dev/null; then break; fi
+            sleep .3
+          done
+          curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V22.2</title>' >/dev/null
+          codesign -dv --verbose=4 "$APP" 2>&1 | grep '^CDHash=' > "$RUNNER_TEMP/previous-cdhash"
+      - name: Package actual candidate
+        run: |
+          set -euo pipefail
+          P="$RUNNER_TEMP/package"
+          APP="$P/Home Flow.host-bundle"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp Info.plist "$APP/Contents/Info.plist"
+          python3 make_icon.py "$APP/Contents/Resources/HomeFlow.icns" "$APP/Contents/Resources/HomeFlow.iconset"
+          iconutil -c icns "$APP/Contents/Resources/HomeFlow.iconset" -o "$APP/Contents/Resources/HomeFlow.icns"
+          rm -r "$APP/Contents/Resources/HomeFlow.iconset"
+          CGO_ENABLED=1 go build -trimpath -ldflags '-s -w' -o "$APP/Contents/MacOS/HomeFlow" .
+          cp index.html "$P/Voice UI.html"
+          cp repair-install.command "$P/Install Home Flow.command"
+          cp launch-homeflow.command "$P/Открыть Home Flow.command"
+          chmod +x "$P/"*.command
+          bash -n "$P/Install Home Flow.command"
+          bash -n "$P/Открыть Home Flow.command"
+          cd "$P"
+          shasum -a 256 "Voice UI.html" "Install Home Flow.command" "Открыть Home Flow.command" "Home Flow.host-bundle/Contents/MacOS/HomeFlow" "Home Flow.host-bundle/Contents/Info.plist" "Home Flow.host-bundle/Contents/Resources/HomeFlow.icns" > Package.sha256
+          bash "Install Home Flow.command" --check
+          zip -q -r "$RUNNER_TEMP/Home-Flow-22.3-Test.zip" .
+          unzip -t "$RUNNER_TEMP/Home-Flow-22.3-Test.zip"
+      - name: Actual V22.2 to V22.3 migration
+        run: |
+          set -euo pipefail
+          P="$RUNNER_TEMP/package"
+          APP="$HOME/Applications/Home Flow.app"
+          STATE="$HOME/Library/Application Support/Home Flow"
+          bash "$P/Install Home Flow.command" --repair-access
+          test "$(/usr/libexec/PlistBuddy -c 'Print HomeFlowHostProtocol' "$APP/Contents/Info.plist")" = 22.3
+          test "$(cat "$STATE/ci-state")" = preserve
+          test -x "$HOME/Desktop/Открыть Home Flow.command"
+          codesign --verify --deep --strict "$APP"
+          codesign -dv --verbose=4 "$APP" 2>&1 | grep '^CDHash=' > "$RUNNER_TEMP/new-cdhash"
+          if cmp -s "$RUNNER_TEMP/previous-cdhash" "$RUNNER_TEMP/new-cdhash"; then exit 1; fi
+          HASH="$(sed 's/^CDHash=//' "$RUNNER_TEMP/new-cdhash")"
+          for service in Accessibility ScreenCapture AppleEvents; do
+            if [ -f "$STATE/PermissionRepair/$service-$HASH" ]; then echo "Targeted reset succeeded: $service"; else echo "::warning::Targeted reset not confirmed: $service"; fi
+          done
+          curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null
+          bash "$P/Install Home Flow.command" --install
+          codesign -dv --verbose=4 "$APP" 2>&1 | grep '^CDHash=' | cmp - "$RUNNER_TEMP/new-cdhash"
+          test "$(cat "$STATE/ci-state")" = preserve
+          echo "PASS: real old-to-new migration, retained data and unchanged signature on repeat update"
+          pkill -x HomeFlow || true
+          for i in {1..50}; do pgrep -x HomeFlow >/dev/null || break; sleep .1; done
+          bash "$HOME/Desktop/Открыть Home Flow.command"
+          curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null
+          pkill -x HomeFlow || true
+          for i in {1..50}; do pgrep -x HomeFlow >/dev/null || break; sleep .1; done
+      - name: Actual process restart and session rotation
+        run: python3 test-restart-macos.py
+      - name: Cleanup test app processes
+        if: always()
+        run: pkill -x HomeFlow || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Home-Flow-22.3-Test
+          path: ${{ runner.temp }}/Home-Flow-22.3-Test.zip
+          if-no-files-found: error
+          retention-days: 7
