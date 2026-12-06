@@ -37,7 +37,14 @@ func loadPermissionAPI()(p permissionAPI,err error){
  purego.RegisterLibFunc(&p.release,cf,"CFRelease")
  key,e:=purego.Dlsym(ax,"kAXTrustedCheckOptionPrompt");if e!=nil{return p,e}
  truth,e:=purego.Dlsym(cf,"kCFBooleanTrue");if e!=nil{return p,e}
- p.promptKey=*(*uintptr)(unsafe.Pointer(key));p.trueValue=*(*uintptr)(unsafe.Pointer(truth))
+ // Dlsym returns the address of a C global, not the CF object itself.
+ // Copy its pointer-sized value through the C ABI, rather than converting
+ // an arbitrary uintptr into a Go pointer (which fails vet/checkptr).
+ lib,e:=purego.Dlopen("/usr/lib/libSystem.B.dylib",purego.RTLD_LAZY|purego.RTLD_GLOBAL);if e!=nil{return p,e}
+ var copySymbol func(*uintptr,uintptr,uintptr)uintptr
+ purego.RegisterLibFunc(&copySymbol,lib,"memcpy")
+ copySymbol(&p.promptKey,key,unsafe.Sizeof(p.promptKey))
+ copySymbol(&p.trueValue,truth,unsafe.Sizeof(p.trueValue))
  if p.promptKey==0||p.trueValue==0{return p,fmt.Errorf("Системные константы недоступны")}
  return p,nil
 }
