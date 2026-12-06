@@ -1,0 +1,69 @@
+name: Sales Flow RC2 Python ARM64
+on:
+  push:
+    branches:
+      - sales-flow-rc2-python-arm64
+    paths:
+      - 'sales-flow-rc2/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: sales-flow-rc2-python-arm64
+  cancel-in-progress: false
+jobs:
+  macos-arm64:
+    if: github.ref == 'refs/heads/sales-flow-rc2-python-arm64'
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: sales-flow-rc2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: arm64
+      - name: Verify source and build ARM64 application
+        env:
+          SALESFLOW_EMBED_API: '0'
+        run: |
+          test "$(uname -m)" = arm64
+          bash packaging/build_app.sh
+      - name: Test actual extracted application with LaunchServices and launchd
+        run: |
+          mkdir -p dist/unpacked
+          ditto -x -k dist/SalesFlow-arm64.zip dist/unpacked
+          app="$PWD/dist/unpacked/Sales Flow.app"
+          plutil -lint "$app/Contents/Info.plist"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          test "$(lipo -archs "$app/Contents/MacOS/SalesFlow")" = arm64
+          .venv-build/bin/python packaging/test_bundle_macos.py "$app"
+      - name: Upload verified application and dependency versions
+        uses: actions/upload-artifact@v4
+        with:
+          name: SalesFlow-RC2-Python-ARM64
+          path: |
+            sales-flow-rc2/dist/SalesFlow-arm64.zip
+            sales-flow-rc2/dist/SalesFlow-arm64.zip.sha256
+            sales-flow-rc2/dist/requirements-resolved.txt
+          if-no-files-found: error
+          retention-days: 30
+  publish:
+    needs: macos-arm64
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SalesFlow-RC2-Python-ARM64
+          path: dist
+      - name: Publish uniquely named prerelease for verified commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag="salesflow-rc2-python-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" dist/SalesFlow-arm64.zip dist/SalesFlow-arm64.zip.sha256 dist/requirements-resolved.txt --target "$GITHUB_SHA" --prerelease --latest=false --title "Sales Flow RC2 Python ARM64" --notes "ARM64 bundle and launch smoke test passed on GitHub Actions. Ad-hoc signed, not notarized. Live Telegram has not been tested; configure locally."
