@@ -11,6 +11,7 @@ import (
 type ytCandidate struct{
  Title string `json:"title"`
  URL string `json:"url"`
+ Progress *int `json:"progress,omitempty"`
 }
 func publicYTCandidates(items []ytCandidate) []object{
  out:=[]object{}
@@ -85,6 +86,7 @@ const youtubePageActions=`(()=>{const a=ACTION,index=INDEX;const out=(status,ext
  if(a==='youtube_channel_videos')return channel?out('matched',{url:location.origin+'/'+channel[1]+'/videos',page}):out('not_channel');
  const links=document.querySelectorAll('a#video-title[href],a#video-title-link[href],a.yt-lockup-metadata-view-model__title[href],h3 a[href^="/watch"],yt-lockup-metadata-view-model a[href^="/watch"]');
  const rows=[],seen=new Set();
+ const progress=card=>{const el=card?.querySelector?.('ytd-thumbnail-overlay-resume-playback-renderer #progress,yt-thumbnail-overlay-progress-bar-view-model [role=progressbar],yt-thumbnail-overlay-progress-bar-view-model .ytThumbnailOverlayProgressBarHostWatchedProgressBar');if(!el)return null;const p=el.getAttribute?.('aria-valuenow')||el.style?.width||'';const m=String(p).match(/^([0-9]+(?:\.[0-9]+)?)%?$/);return m&&Number(m[1])>=0&&Number(m[1])<=100?Math.round(Number(m[1])):null;};
  const useful=s=>s&&!/^(?:\d{1,3}:){1,2}\d{2}$/.test(s)&&!/^(?:\d+\s*(?:мин(?:ут[аы]?)?|сек(?:унд[аы]?)?|час(?:а|ов)?|minutes?|seconds?|hours?)\s*)+$/i.test(s);
  for(const l of links){
   let u;try{u=new URL(l.href,location.href)}catch{continue}
@@ -96,7 +98,7 @@ const youtubePageActions=`(()=>{const a=ACTION,index=INDEX;const out=(status,ext
   const heading=l.querySelector?.('yt-formatted-string,.yt-core-attributed-string')?.textContent;
   const title=[l.getAttribute('title'),heading,l.textContent,l.getAttribute('aria-label')].map(clean).find(useful);
   if(!title)continue;
-  seen.add(id);rows.push({title,url:location.origin+'/watch?v='+id});if(rows.length>=12)break;
+  seen.add(id);rows.push({title,url:location.origin+'/watch?v='+id,progress:progress(card)});if(rows.length>=12)break;
  }
  // Modern YouTube can render metadata separately from thumbnail links.
  if(rows.length<12){
@@ -110,7 +112,7 @@ const youtubePageActions=`(()=>{const a=ACTION,index=INDEX;const out=(status,ext
    let u;try{u=new URL(a.href,location.href)}catch{continue}
    const id=u.searchParams.get('v');
    if(!title||u.origin!==location.origin||u.pathname!=='/watch'||!/^[A-Za-z0-9_-]{11}$/.test(id||'')||seen.has(id))continue;
-   seen.add(id);rows.push({title,url:location.origin+'/watch?v='+id});if(rows.length>=12)break;
+   seen.add(id);rows.push({title,url:location.origin+'/watch?v='+id,progress:progress(card)});if(rows.length>=12)break;
   }
  }
  if(a==='youtube_pick'){

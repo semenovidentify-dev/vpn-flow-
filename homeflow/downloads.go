@@ -7,6 +7,8 @@ import (
  "os"
  "os/exec"
  "path/filepath"
+ "runtime"
+ "strconv"
  "strings"
  "sync"
  "time"
@@ -14,6 +16,8 @@ import (
 type downloadMove struct {
  Name string `json:"name"`
  Folder string `json:"folder"`
+ Destination string `json:"destination,omitempty"`
+ Project bool `json:"project,omitempty"`
  info os.FileInfo
 }
 type downloadsManager struct{
@@ -61,21 +65,32 @@ func (d *downloadsManager) destination(folder string)(string,error){
  }
  return filepath.Join(dir,folder),nil
 }
-func (d *downloadsManager) preview(local bool)object{
+func (d *downloadsManager) preview(local bool)object{return d.previewFor(local,"")}
+func (d *downloadsManager) previewFor(local bool,query string)object{
  d.mu.Lock();defer d.mu.Unlock()
  if e:=d.checkRoot();e!=nil{return failure(e)}
  entries,e:=os.ReadDir(d.root);if e!=nil{return failure(errors.New("Нет доступа к Загрузкам. Разреши доступ при запросе macOS"))}
+ project,e:=requestedProject(query);if e!=nil{return failure(e)}
+ inferred:=inferProjectNames(entries)
  moves:=[]downloadMove{}
  counts:=map[string]int{}
  now:=time.Now()
  for _,v:=range entries{
   if len(moves)>=100{break}
-  folder:=downloadFolder(v.Name());if folder==""{continue}
-  info,e:=v.Info();if e!=nil||!info.Mode().IsRegular()||now.Sub(info.ModTime())<10*time.Minute{continue}
-  destDir,e:=d.destination(folder);if e!=nil{continue}
+  info,e:=v.Info();if e!=nil||now.Sub(info.ModTime())<10*time.Minute{continue}
+  folder:=downloadFolder(v.Name());isProject:=false
+  if d.organization!=""||project!=""{
+   if project!=""{if !matchesProject(v.Name(),project){continue};folder=project;isProject=true
+   }else if p:=knownProject(v.Name());p!=""{folder=p;isProject=true
+   }else if p:=inferred[v.Name()];p!=""{folder=p;isProject=true}
+  }
+  if folder==""||unsafeDownloadName(v.Name()){continue}
+  if !info.Mode().IsRegular()&&!(isProject&&folder=="Home Flow"&&info.IsDir()&&canArchiveHomeFlow(filepath.Join(d.root,v.Name()))){continue}
+  destDir,e:=d.moveDestination(folder,isProject);if e!=nil{continue}
   if st,e:=os.Lstat(destDir);e==nil{if !st.IsDir()||st.Mode()&os.ModeSymlink!=0{continue}}else if !os.IsNotExist(e){continue}
   if _,e:=os.Lstat(filepath.Join(destDir,v.Name()));!os.IsNotExist(e){continue}
-  moves=append(moves,downloadMove{Name:v.Name(),Folder:folder,info:info});counts[folder]++
+  rel,e:=filepath.Rel(d.root,destDir);if e!=nil{continue}
+  moves=append(moves,downloadMove{Name:v.Name(),Folder:folder,Destination:rel,Project:isProject,info:info});counts[rel]++
  }
  if !local{return ok(object{"count":len(moves),"categories":counts,"note":"План отображается локально; перемещение только после нажатия кнопки, без удаления"})}
  raw:=make([]byte,16);if _,e=rand.Read(raw);e!=nil{return failure(errors.New("Не удалось создать план"))}
@@ -89,12 +104,24 @@ func (d *downloadsManager) apply(id string)object{
  if e:=d.checkRoot();e!=nil{return failure(e)}
  moved,skipped:=0,0
  for _,m:=range moves{
-  src:=filepath.Join(d.root,m.Name);dir,e:=d.destination(m.Folder);if e!=nil{skipped++;continue};dst:=filepath.Join(dir,m.Name)
+  src:=filepath.Join(d.root,m.Name);dir,e:=d.moveDestination(m.Folder,m.Project);if e!=nil{skipped++;continue};dst:=filepath.Join(dir,m.Name)
   info,e:=os.Lstat(src)
-  if e!=nil||!info.Mode().IsRegular()||!os.SameFile(info,m.info)||info.Size()!=m.info.Size()||!info.ModTime().Equal(m.info.ModTime()){skipped++;continue}
-  if d.organization!=""{parent:=filepath.Join(d.root,d.organization);if e=os.Mkdir(parent,0755);e!=nil&&!os.IsExist(e){skipped++;continue};st,e:=os.Lstat(parent);if e!=nil||!st.IsDir()||st.Mode()&os.ModeSymlink!=0{skipped++;continue}}
+  if e!=nil||!os.SameFile(info,m.info)||info.Size()!=m.info.Size()||!info.ModTime().Equal(m.info.ModTime()){skipped++;continue}
+  bundle:=info.IsDir()&&m.Project&&m.Folder=="Home Flow"&&canArchiveHomeFlow(src)
+  if !info.Mode().IsRegular()&&!bundle{skipped++;continue}
+  if !m.Project&&d.organization!=""{parent:=filepath.Join(d.root,d.organization);if e=os.Mkdir(parent,0755);e!=nil&&!os.IsExist(e){skipped++;continue};st,e:=os.Lstat(parent);if e!=nil||!st.IsDir()||st.Mode()&os.ModeSymlink!=0{skipped++;continue}}
   if e=os.Mkdir(dir,0755);e!=nil&&!os.IsExist(e){skipped++;continue}
   st,e:=os.Lstat(dir);if e!=nil||!st.IsDir()||st.Mode()&os.ModeSymlink!=0{skipped++;continue}
+  if bundle{
+   if _,e=os.Lstat(dst);!os.IsNotExist(e){skipped++;continue}
+   if !canArchiveHomeFlow(src){skipped++;continue}
+   // Move only old Home Flow app bundles, never the running or current stable app.
+   // -n and a directory target avoid overwriting an existing bundle.
+   if e=exec.Command("/bin/mv","-n",src,dir).Run();e!=nil{skipped++;continue}
+   after,e:=os.Lstat(dst);_,oldErr:=os.Lstat(src)
+   if e!=nil||!os.SameFile(after,info)||!os.IsNotExist(oldErr){skipped++;continue}
+   moved++;continue
+  }
   // Hard link refuses an existing destination; source is removed only after the new
   // link is verified. If interrupted, the worst case is a duplicate, not data loss.
   if e=os.Link(src,dst);e!=nil{skipped++;continue}
@@ -104,4 +131,25 @@ func (d *downloadsManager) apply(id string)object{
   moved++
  }
  return ok(object{"moved":moved,"skipped":skipped})
+}
+
+func (d *downloadsManager) moveDestination(folder string,project bool)(string,error){
+ if !project{return d.destination(folder)}
+ if !validProjectFolder(folder){return "",errors.New("Недопустимое имя проекта")}
+ return filepath.Join(d.root,folder),nil
+}
+func canArchiveHomeFlow(path string)bool{
+ if runtime.GOOS!="darwin"||!oldHomeFlowName(filepath.Base(path)){return false}
+ // Never relocate the bundle containing this process or any concurrent HomeFlow instance.
+ exe,e:=os.Executable();if e!=nil{return false}
+ exe,e=filepath.EvalSymlinks(exe);if e!=nil{return false}
+ real,e:=filepath.EvalSymlinks(path);if e!=nil||strings.HasPrefix(exe,real+string(os.PathSeparator)){return false}
+ for _,part:=range []string{"Contents","Contents/MacOS"}{
+  st,e:=os.Lstat(filepath.Join(path,part));if e!=nil||!st.IsDir()||st.Mode()&os.ModeSymlink!=0{return false}
+ }
+ st,e:=os.Lstat(filepath.Join(path,"Contents","MacOS","HomeFlow"));if e!=nil||!st.Mode().IsRegular(){return false}
+ b,e:=exec.Command("/usr/bin/pgrep","-x","HomeFlow").Output()
+ if e!=nil{return false}
+ ids:=strings.Fields(string(b))
+ return len(ids)==1&&ids[0]==strconv.Itoa(os.Getpid())
 }

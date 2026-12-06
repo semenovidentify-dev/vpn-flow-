@@ -50,3 +50,6 @@ V14 additional audit: fixed video keyboard fallback guarded by origin, expected 
 
 ## V15 candidate
 Performance: compact system instructions, 400ms server VAD silence, unchanged default Gemini thinking, 18ms audio scheduling lead, timings for local tool completion, exact safe wake-only fast routing with Live acknowledgement (no extra paid service), optional conservative local barge-in (off by default), normal freeform Live follow-ups. Desktop context only foreground application name on demand. No continuous screen capture. Actual latency and echo behavior need Mac measurement.
+
+## V16
+Managed Chrome tabs by site, same-tab YouTube navigation, native fullscreen button focus + layout-independent Space/Escape; verify actual HTML fullscreen state. Visible YouTube thumbnail progress where available, not complete account history. Project-aware local file grouping and consent-based move plan. Opt-in/out local aggregate habits; no raw conversation history or continuous screen capture. Stable installer and durable API key. Native AppleScript runtime still needs Mac testing.

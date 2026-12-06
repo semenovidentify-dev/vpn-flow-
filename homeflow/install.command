@@ -1,0 +1,43 @@
+#!/bin/bash
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+STATE="$HOME/Library/Application Support/Home Flow"
+DEST="$HOME/Applications/Home Flow.app"
+SRC="$HERE/Home Flow 16.app"
+mkdir -p "$STATE" "$HOME/Applications"
+if [ ! -d "$SRC" ]; then
+  echo "Распакуй Home-Flow-16.zip вместе с приложением и установщиком."
+  exit 1
+fi
+# Migrate existing key only; never print it or require a key on the command line.
+if [ ! -s "$STATE/gemini.key" ]; then
+  for P in "$DEST/Contents/Resources/gemini.key" "$HOME"/Downloads/Home\ Flow*.app/Contents/Resources/gemini.key "$HOME"/Downloads/Home\ Flow/Home\ Flow*.app/Contents/Resources/gemini.key "$HOME"/Applications/Home\ Flow*.app/Contents/Resources/gemini.key /Applications/Home\ Flow*.app/Contents/Resources/gemini.key; do
+    if [ -s "$P" ]; then
+      install -m 600 "$P" "$STATE/gemini.key"
+      break
+    fi
+  done
+fi
+STAGE="$(mktemp -d "$HOME/Applications/.homeflow-install.XXXXXX")"
+trap 'rm -rf "$STAGE"' EXIT
+APP="$STAGE/Home Flow.app"
+ditto "$SRC" "$APP"
+test -x "$APP/Contents/MacOS/HomeFlow"
+test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Contents/Info.plist")" = "media.semenov.homeflow"
+test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$APP/Contents/Info.plist")" = "16"
+xattr -cr "$APP"
+codesign --force --deep --sign - "$APP"
+codesign --verify --deep --strict "$APP"
+pkill -x HomeFlow 2>/dev/null || true
+# Preserve previous installation; never remove user downloads or preferences.
+BACKUP=""
+if [ -e "$DEST" ]; then
+  BACKUP="$HOME/Applications/Home Flow previous $(date +%Y%m%d-%H%M%S)-$$.app"
+  mv "$DEST" "$BACKUP"
+fi
+if ! mv "$APP" "$DEST"; then
+  if [ -n "$BACKUP" ] && [ ! -e "$DEST" ]; then mv "$BACKUP" "$DEST"; fi
+  exit 1
+fi
+open "$DEST"
+echo "Home Flow 16 установлен. Ключ и настройки находятся в постоянном хранилище."

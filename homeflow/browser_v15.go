@@ -71,8 +71,8 @@ func youtubeList(ctx context.Context) object{
  items:=validVideoItems(r.Results)
  if len(items)==0{return failure(errors.New("Названия роликов не найдены"))}
  recentYouTube.save(r.Page,items)
- out:=[]object{};for i,v:=range items{out=append(out,object{"index":i+1,"title":v.Title})}
- return ok(object{"status":"listed","results":out,"note":"Список сохранён на две минуты; номер относится к этим названиям на текущей странице"})
+ out:=[]object{};for i,v:=range items{row:=object{"index":i+1,"title":v.Title};if v.Progress!=nil&&*v.Progress>=0&&*v.Progress<=100{row["progress_percent"]=*v.Progress};out=append(out,row)}
+ return ok(object{"status":"listed","results":out,"note":"Список сохранён на две минуты; progress_percent — только видимый индикатор YouTube, отсутствие значения не означает, что ролик не смотрели"})
 }
 func playYouTubeItem(ctx context.Context,page string,item ytCandidate)object{
  if !validYouTubeTarget(item.URL,false){return failure(errors.New("Не подтверждён адрес ролика"))}
@@ -145,6 +145,7 @@ func browserV15(ctx context.Context,a map[string]string)object{
   if r["ok"]!=true{return r}
   expected,_:=r["url"].(string);if !validYouTubeTarget(expected,true){return failure(errors.New("Канал не подтверждён"))}
   return youtubeChannelVideos(ctx,expected,true)
+ case "tab_new":return newBrowserTab(ctx,a["url"])
  default:return browserV14(ctx,a)
  }
 }

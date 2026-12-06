@@ -6,8 +6,7 @@ import (
  "errors"
  "net"
  "net/url"
- "os/exec"
- "regexp"
+  "regexp"
  "runtime"
  "strings"
  "time"
@@ -46,8 +45,7 @@ func browserSearchURL(action,q string)(string,error){
 func openChromeURL(ctx context.Context,raw string)error{
  u,e:=safeBrowserURL(raw);if e!=nil{return e}
  if runtime.GOOS!="darwin"{return errors.New("Требуется macOS")}
- if e=exec.CommandContext(ctx,"/usr/bin/open","-a","Google Chrome",u).Run();e!=nil{return errors.New("Chrome не принял адрес")}
- return nil
+ return managedBrowserOpen(ctx,u)
 }
 const chromeTabScript=`on run argv
 set operation to item 1 of argv
@@ -101,7 +99,7 @@ func youtubeSelectionJS(q string,channel bool)string{
  qJSON,_:=json.Marshal(strings.TrimSpace(q))
  c:="false";if channel{c="true"}
  return `(()=>{const q=`+string(qJSON)+`,channel=`+c+`;
- const out=(status,url='',title='')=>JSON.stringify({status,url,title});
+ const out=(status,url='',title='')=>JSON.stringify({status,url,title,page:location.href});
  if(!['www.youtube.com','youtube.com'].includes(location.hostname)||location.protocol!=='https:'||location.pathname!='/results'||new URLSearchParams(location.search).get('search_query')!==q)return out('wrong_page');
  const normalize=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/ё/g,'е').replace(/[^\p{L}\p{N}]+/gu,' ').trim();
  const wanted=normalize(q);if(!wanted)return out('missing');
@@ -144,7 +142,7 @@ func youtubeSelect(ctx context.Context,q string,channel bool) object {
   switch r.Status{
   case "matched":
    if !validYouTubeTarget(r.URL,channel){return failure(errors.New("Небезопасный адрес результата"))}
-   if e=openChromeURL(ctx,r.URL);e!=nil{return failure(e)}
+   if e=youtubeNavigate(ctx,r.Page,r.URL);e!=nil{return failure(e)}
    return ok(object{"status":"opened","title":short(r.Title,200),"url":r.URL,"note":"Chrome принял адрес; воспроизведение ещё не подтверждено"})
   case "ambiguous":if !channel&&isYouTubePage(r.Page){recentYouTube.save(r.Page,r.Results)};return object{"ok":false,"error":"Есть несколько подходящих результатов; предложи варианты или выбери по явной просьбе пользователя","search_opened":true,"results":publicYTCandidates(r.Results)}
   case "no_exact_match":if len(r.Results)>0{if !channel&&isYouTubePage(r.Page){recentYouTube.save(r.Page,r.Results)};return object{"ok":false,"error":"Точного или однозначного частичного совпадения нет; предложи варианты","search_opened":true,"results":publicYTCandidates(r.Results)}}
@@ -166,7 +164,7 @@ func youtubePlayerJS(action string,perform bool,expectedVideo string)string{
   return out(v.paused!==want?'confirmed':'pending');
  }
  if(a==='video_fullscreen'||a==='video_exit_fullscreen'){
-  const want=a==='video_fullscreen',isFull=()=>Boolean(document.fullscreenElement||document.webkitFullscreenElement||player.classList.contains('ytp-fullscreen'));
+  const want=a==='video_fullscreen',isFull=()=>Boolean(document.fullscreenElement||document.webkitFullscreenElement);
   if(isFull()===want)return out('confirmed');
   if(perform){const b=player.querySelector('.ytp-fullscreen-button');if(!b)return out('unsupported');b.click();}
   return out(isFull()===want?'confirmed':'pending');
@@ -175,6 +173,7 @@ func youtubePlayerJS(action string,perform bool,expectedVideo string)string{
  })()`
 }
 func youtubePlayer(ctx context.Context,action,expectedVideo string)object{
+ if action=="video_fullscreen"||action=="video_exit_fullscreen"{return youtubeFullscreen(ctx,action,expectedVideo)}
  r,e:=youtubeJS(ctx,youtubePlayerJS(action,true,expectedVideo));if e!=nil{return failure(e)}
  for i:=0;i<6&&(r.Status=="pending"||(expectedVideo!=""&&(r.Status=="no_video"||r.Status=="wrong_video"||r.Status=="not_youtube")));i++{
   select{case <-ctx.Done():return failure(errors.New("Действие видео не подтверждено"));case <-time.After(200*time.Millisecond):}

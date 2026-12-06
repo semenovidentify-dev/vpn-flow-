@@ -57,6 +57,11 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
 	memory := defaultMemory()
 	music := defaultMusic()
  downloads:=newDownloadsManager()
+ stateDir:=filepath.Dir(memory.path)
+ habits:=&habitsStore{path:filepath.Join(stateDir,"habits.json")}
+ keyPath:=filepath.Join(stateDir,"gemini.key")
+ var keyMu sync.RWMutex
+ currentKey:=key
 	smart := defaultSmart()
 	scenarios := defaultScenarios(memory)
 	runStep := func(ctx context.Context, st scenarioStep) object {
@@ -94,10 +99,8 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
    return soundErr
  }) }
  page, _ := assets.ReadFile("index.html")
-	keyJSON, _ := json.Marshal(key)
 	tokenJSON, _ := json.Marshal(token)
-	html := strings.Replace(string(page), `"__LOCAL_KEY__"`, string(keyJSON), 1)
-	html = strings.Replace(html, `"__LOCAL_TOKEN__"`, string(tokenJSON), 1)
+ pageTemplate:=strings.Replace(string(page), `"__LOCAL_TOKEN__"`, string(tokenJSON), 1)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -109,7 +112,9 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
 		}
 		if r.Method == "GET" && r.URL.Path == "/" {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			io.WriteString(w, html)
+			keyMu.RLock();keyJSON,_:=json.Marshal(currentKey);keyMu.RUnlock()
+   html:=strings.Replace(pageTemplate, `"__LOCAL_KEY__"`,string(keyJSON),1)
+   io.WriteString(w, html)
 			return
 		}
 		if r.Method != "POST" || r.Header.Get("Origin") != "http://"+host || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Home-Flow")), []byte(token)) != 1 {
@@ -122,8 +127,26 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
 			go exit()
 			return
 		}
-		if r.URL.Path == "/downloads_preview" {
-    json.NewEncoder(w).Encode(downloads.preview(true));return
+		if r.URL.Path == "/gemini_save" {
+    var req struct{Key string `json:"key"`}
+    dec:=json.NewDecoder(http.MaxBytesReader(w,r.Body,2048));dec.DisallowUnknownFields()
+    if dec.Decode(&req)!=nil||!validGeminiKey(strings.TrimSpace(req.Key)){json.NewEncoder(w).Encode(failure(fmt.Errorf("Некорректный ключ")));return}
+    k:=strings.TrimSpace(req.Key)
+    keyMu.Lock();defer keyMu.Unlock()
+    if e:=atomicPrivateFile(keyPath,[]byte(k));e!=nil{json.NewEncoder(w).Encode(failure(fmt.Errorf("Не удалось сохранить ключ")));return}
+    currentKey=k;json.NewEncoder(w).Encode(ok(object{"saved":true}));return
+  }
+  if r.URL.Path=="/habits_settings"{
+    var req struct{Action string `json:"action"`}
+    dec:=json.NewDecoder(http.MaxBytesReader(w,r.Body,1024));dec.DisallowUnknownFields()
+    if dec.Decode(&req)!=nil{json.NewEncoder(w).Encode(failure(fmt.Errorf("Неверная настройка")));return}
+    json.NewEncoder(w).Encode(habits.command(req.Action));return
+  }
+  if r.URL.Path == "/downloads_preview" {
+    var req struct{Query string `json:"query"`}
+    dec:=json.NewDecoder(http.MaxBytesReader(w,r.Body,1024));dec.DisallowUnknownFields()
+    if dec.Decode(&req)!=nil{json.NewEncoder(w).Encode(failure(fmt.Errorf("Неверный проект")));return}
+    json.NewEncoder(w).Encode(downloads.previewFor(true,req.Query));return
   }
   if r.URL.Path == "/downloads_apply" {
     var req struct{ID string `json:"id"`}
@@ -188,6 +211,7 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
 			}
 			ctx, cancel := context.WithTimeout(r.Context(), limit)
 			defer cancel()
+   writeResult:=func(result object){if schedulerCtx!=nil{habits.record(req.Name,req.Args,result,time.Now())};json.NewEncoder(w).Encode(result)}
 			if req.Name == "music" {
     result:=music.command(ctx,req.Args["action"],req.Args["value"])
     if req.Args["action"]=="play_track"||req.Args["action"]=="play_artist" {
@@ -195,19 +219,21 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
       result=musicBrowserSearch(ctx,req.Args["value"])
      }
     }
-    json.NewEncoder(w).Encode(result)
+    writeResult(result)
 			} else if req.Name == "smart_home" {
 				json.NewEncoder(w).Encode(smart.command(ctx, req.Args["action"], req.Args["target"]))
 			} else if req.Name == "scenario" {
 				json.NewEncoder(w).Encode(scenarios.command(ctx, req.Args, runStep))
 			} else if req.Name == "display" {
-    if !validStep(scenarioStep{Tool:"display",Args:req.Args}) { json.NewEncoder(w).Encode(failure(fmt.Errorf("Нужна команда on или off"))) } else { json.NewEncoder(w).Encode(runStep(ctx,scenarioStep{Tool:"display",Args:req.Args})) }
+    if !validStep(scenarioStep{Tool:"display",Args:req.Args}) { json.NewEncoder(w).Encode(failure(fmt.Errorf("Нужна команда on или off"))) } else { writeResult(runStep(ctx,scenarioStep{Tool:"display",Args:req.Args})) }
    } else if req.Name == "browser" {
     mu.Lock()
     defer mu.Unlock()
-    json.NewEncoder(w).Encode(browserCommand(ctx,req.Args))
+    writeResult(browserCommand(ctx,req.Args))
    } else if req.Name=="downloads" {
-    if req.Args["action"]=="preview"{json.NewEncoder(w).Encode(downloads.preview(false))}else if req.Args["action"]=="open"{json.NewEncoder(w).Encode(downloads.open(ctx))}else{json.NewEncoder(w).Encode(failure(fmt.Errorf("Доступны open и preview; перемещение подтверждается только в интерфейсе")))}
+    if req.Args["action"]=="preview"||req.Args["action"]=="group"{query:="";if req.Args["action"]=="group"{query=req.Args["query"];if strings.TrimSpace(query)==""{json.NewEncoder(w).Encode(failure(fmt.Errorf("Укажи название проекта")));return}};json.NewEncoder(w).Encode(downloads.previewFor(false,query))}else if req.Args["action"]=="open"{json.NewEncoder(w).Encode(downloads.open(ctx))}else{json.NewEncoder(w).Encode(failure(fmt.Errorf("Доступны open и preview; перемещение подтверждается только в интерфейсе")))}
+   } else if req.Name=="personal_habits"{
+    json.NewEncoder(w).Encode(habits.summary())
    } else if req.Name=="desktop_context"{
     json.NewEncoder(w).Encode(desktopContext(ctx))
    } else if req.Name=="permissions_status"{
@@ -232,7 +258,7 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
    } else if req.Name == "minimize_app" {
 				json.NewEncoder(w).Encode(minimizeMac(ctx, req.Args["app"]))
 			} else if req.Name == "open_app" {
-				json.NewEncoder(w).Encode(launchMac(ctx, req.Args["app"], openMac))
+				writeResult(launchMac(ctx, req.Args["app"], openMac))
 			} else {
 				json.NewEncoder(w).Encode(extraTool(ctx, memory, req.Name, req.Args))
 			}
@@ -271,11 +297,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	key := os.Getenv("GEMINI_API_KEY")
-	if key == "" {
-		raw, _ := os.ReadFile(filepath.Join(filepath.Dir(exe), "../Resources/gemini.key"))
-		key = strings.TrimSpace(string(raw))
-	}
+	key := loadGeminiKey(filepath.Join(filepath.Dir(defaultMemory().path),"gemini.key"),filepath.Join(filepath.Dir(exe),"../Resources/gemini.key"),os.Getenv("GEMINI_API_KEY"))
 	bytes := make([]byte, 32)
 	if _, err = rand.Read(bytes); err != nil {
 		log.Fatal(err)
