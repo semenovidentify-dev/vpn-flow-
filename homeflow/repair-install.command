@@ -45,14 +45,19 @@ mkdir -p "$UI" "$HOME/Applications" "$BACKUPS"
 chmod 700 "$UI"
 STAGE=""; TMP=""; UI_BACKUP=""; APP_BACKUP=""
 ROLLBACK=0; HOST_MOVED=0; HOST_PLACED=0; UI_CHANGED=0; HAD_APP=0
+INSTALL_RESULT="$STATE/last-install-status.txt"
+READY_REASON=initial
 cleanup(){
  local status=$?
  trap - EXIT
  if [ "$status" -ne 0 ] && [ "$ROLLBACK" = 1 ]; then
   if ! rollback_install; then
    printf 'Автоматическое восстановление не завершено. Резерв хоста: %s; резерв интерфейса: %s.\n' "$APP_BACKUP" "$UI_BACKUP" >&2
+   printf 'FAILED: восстановление не подтверждено. Причина: %s\n' "$READY_REASON" > "$INSTALL_RESULT" || true
    exit "$status"
   fi
+  printf 'FAILED: V24 не установлена, предыдущие файлы восстановлены. Причина: %s\n' "$READY_REASON" > "$INSTALL_RESULT" || true
+  printf '\nV24 НЕ УСТАНОВЛЕНА. Предыдущая версия восстановлена. Причина: %s\n' "$READY_REASON" >&2
  fi
  [ -z "$STAGE" ] || rm -rf "$STAGE"
  [ -z "$TMP" ] || rm -rf "$TMP"
@@ -183,7 +188,7 @@ if [ "$MODE" = --repair-access ]; then
   else printf 'Не удалось сбросить %s для Home Flow. Остальные программы не затронуты.\n' "$service" >&2; fi
  done
 fi
-if ! open "$APP"; then fail "macOS не приняла запуск."; fi
+if ! open "$APP" --args --homeflow-restart; then READY_REASON="LaunchServices отклонил запуск"; fail "macOS не приняла запуск."; fi
 EXPECTED_HASH="$(digest "$APP" | sed 's/^CDHash=//')"
 # A title match cannot prove that the correct native app is running.
 # Use the actual authenticated local endpoint. Never echo the token or HTML.
@@ -215,6 +220,9 @@ ready(){
  expect "$identity" bundle_id "$ID" || return 1
  expect "$identity" running_bundle_id "$ID" || return 1
  actualpath="$(field "$identity" bundle_path)" || { reject "JSON: путь недоступен"; return 1; }
+ case "$actualpath" in
+  */AppTranslocation/*) reject "Gatekeeper запустил приложение из AppTranslocation, а не из постоянной папки. Нужна проверка доверия к пакету в Finder/macOS."; return 1;;
+ esac
  [ "$actualpath" = "$APP" ] || { reject "Путь приложения: $actualpath"; return 1; }
  pid="$(field "$identity" pid)" || { reject "JSON: PID недоступен"; return 1; }
  [[ "$pid" =~ ^[0-9]+$ ]] || { reject "PID не распознан"; return 1; }
@@ -271,3 +279,7 @@ printf '\nHome Flow V24 audit: подтверждены запуск, подпи
 if [ "$LAUNCHER_OK" = 1 ]; then printf 'Ярлык: %s\n' "$LAUNCHER"; fi
 printf 'Приложение: %s\n' "$APP"
 printf 'Разрешения и управление другими приложениями требуют отдельной проверки.\n'
+printf 'SUCCESS: V24, CDHash=%s\n' "$EXPECTED_HASH" > "$INSTALL_RESULT"
+# Show the browser only after the installed native identity is verified.
+# Reopen is an AppKit event, not an additional process.
+open "$APP" || printf 'Home Flow установлен; не удалось открыть интерфейс. Используй ярлык на рабочем столе.\n' >&2

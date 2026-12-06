@@ -92,6 +92,14 @@ func(p axDirectAPI) label(el uintptr)string{
  for _,k:=range []string{"AXTitle","AXDescription","AXHelp","AXIdentifier"}{if s:=p.text(el,k);s!=""{if isReadAloudLabel(s){return s};if first==""{first=s}}}
  return first
 }
+// Lab lookup uses exact matches in every supported AX naming attribute.
+// Do not change production control labels or authorization rules.
+func(p axDirectAPI) labLabel(el uintptr)bool{
+ for _,k:=range []string{"AXTitle","AXDescription","AXHelp","AXIdentifier"}{
+  if p.text(el,k)=="Home Flow Test Button"{return true}
+ }
+ return false
+}
 func(p axDirectAPI) enabled(el uintptr)bool{
  v,_:=p.attr(el,"AXEnabled");if v==0{return false};defer p.release(v)
  return p.typeID(v)==p.boolID()&&p.boolValue(v)
@@ -159,6 +167,20 @@ func(p axDirectAPI) walk(ctx context.Context,root uintptr,visit func(uintptr,str
  if !recur(root,0){if ctx.Err()!=nil{return ctx.Err()};return errors.New("AXChildren: дерево слишком большое или достигнут лимит обхода")}
  return nil
 }
+// Diagnostic search must not reuse the UI preview's 50-control limit.
+// Count every matching enabled button within the same bounded traversal;
+// a partial tree is never proof of uniqueness.
+func nativeAXLabFind(ctx context.Context,expectedTitle string)(string,string,string,int,error){
+ p,e:=directAPI();if e!=nil{return "","","",0,e}
+ if p.trusted()==0{return "","","",0,axError(-25211)}
+ app,pid,e:=p.visibleApp(ctx);if e!=nil{return "","","",0,e};defer p.release(app)
+ win,e:=p.focusedWindow(ctx,app);if e!=nil{return "","","",0,e};defer p.release(win)
+ name,title:=p.appName(app,pid),p.text(win,"AXTitle")
+ if !strings.EqualFold(name,"Google Chrome")||!strings.Contains(title,expectedTitle){return name,strconv.Itoa(int(pid)),title,0,errors.New("Тестовое окно Chrome не подтверждено")}
+ hits:=0
+ e=p.walk(ctx,win,func(el uintptr,role string)bool{if role=="AXButton"&&p.labLabel(el){hits++};return true})
+ return name,strconv.Itoa(int(pid)),title,hits,e
+}
 func nativeAXInspect(ctx context.Context)(string,string,string,[]screenControl,error){return nativeAXInspectFiltered(ctx,false)}
 func nativeAXInspectRead(ctx context.Context)(string,string,string,[]screenControl,error){return nativeAXInspectFiltered(ctx,true)}
 func nativeAXInspectFiltered(ctx context.Context,readOnly bool)(string,string,string,[]screenControl,error){
@@ -196,11 +218,12 @@ func nativeAXPressInternal(ctx context.Context,app,pid,window,role,label string,
  }else if protectedScreenApp(app)||protectedScreenApp(window)||protectedControl(label){return "",errors.New("Чувствительное действие выполняется вручную")}
  hits:=0;var chosen uintptr
  defer func(){if chosen!=0{p.release(chosen)}}()
- e=p.walk(ctx,win,func(el uintptr,r string)bool{if r==role&&p.label(el)==label{hits++;if hits==1{chosen=p.retain(el)}};return true})
+ matches:=func(el uintptr)bool{if lab{return p.labLabel(el)};return p.label(el)==label}
+ e=p.walk(ctx,win,func(el uintptr,r string)bool{if r==role&&matches(el){hits++;if hits==1{chosen=p.retain(el)}};return true})
  if e!=nil{return "",e};if hits!=1||chosen==0{return "",errors.New("Элемент исчез или неоднозначен")}
  if ctx.Err()!=nil{return "",ctx.Err()}
  current,e:=p.focusedWindow(ctx,a);if e!=nil{return "",e};defer p.release(current)
- if p.text(current,"AXTitle")!=window||p.label(chosen)!=label||!p.enabled(chosen){return "",errors.New("Элемент или окно изменились")}
+ if p.text(current,"AXTitle")!=window||!matches(chosen)||!p.enabled(chosen){return "",errors.New("Элемент или окно изменились")}
  action:=p.cfString(0,"AXPress",0x08000100);if action==0{return "",errors.New("AXPress недоступен")};defer p.release(action)
  if code:=p.press(chosen,action);code!=0{return "",axError(code)}
  return "press_accepted",nil

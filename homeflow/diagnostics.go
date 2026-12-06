@@ -115,13 +115,18 @@ func (d *diagnosticSession) run(ctx context.Context,host string)object{
  var out string
  var e error
  axCtx,cancel:=context.WithTimeout(ctx,14*time.Second)
- app,pid,window,controls,axErr:=nativeAXInspect(axCtx);cancel()
+ app,pid,window,hits,axErr:=nativeAXLabFind(axCtx,"Home Flow Lab "+id)
+ // Chrome can expose the test page before its accessibility tree is ready.
+ // A bounded second probe only when the complete first traversal found no match.
+ if axErr==nil&&hits==0&&axCtx.Err()==nil{
+  select{case <-axCtx.Done():case <-time.After(300*time.Millisecond):app,pid,window,hits,axErr=nativeAXLabFind(axCtx,"Home Flow Lab "+id)}
+ }
+ cancel()
  if axErr!=nil{
   rows=append(rows,diagnosticRow("Нативный AX: чтение","fail",axErr.Error()))
 
  }else if !strings.Contains(window,"Home Flow Lab "+id){rows=append(rows,diagnosticRow("Нативный AX: чтение","fail","Тестовое окно не активно; вернись к тестовой странице и повтори"))}else{
-  hits:=0;for _,c:=range controls{if c.Label=="Home Flow Test Button"&&c.Role=="AXButton"{hits++}}
-  if hits!=1{rows=append(rows,diagnosticRow("Нативный AX: чтение","fail","Тестовая кнопка не найдена однозначно"))}else{
+  if hits!=1{rows=append(rows,diagnosticRow("Нативный AX: чтение","fail",fmt.Sprintf("Точное число совпадений: %d. Это не ошибка разрешения. Если 0, дерево Chrome ещё не содержит тестовую кнопку; если больше 1, нажатие отменено.",hits)))}else{
    rows=append(rows,diagnosticRow("Нативный AX: чтение","pass","Тестовая кнопка найдена"))
    if _,already:=d.status(id);already{return ok(object{"rows":append(rows,diagnosticRow("Нативный AX: нажатие","fail","Тестовая кнопка уже нажата; повтори тест, не нажимая её вручную"))})}
    pressCtx,done:=context.WithTimeout(ctx,10*time.Second)

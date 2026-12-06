@@ -122,6 +122,7 @@ jobs:
           cat "$RUNNER_TEMP/negative-migration.log"
           grep -F 'Последняя проверка:' "$RUNNER_TEMP/negative-migration.log"
           grep -F 'Прежние файлы восстановлены' "$RUNNER_TEMP/negative-migration.log"
+          grep -F 'FAILED: V24 не установлена' "$STATE/last-install-status.txt"
           codesign --verify --deep --strict "$APP"
           codesign -dv --verbose=4 "$APP" 2>&1 | grep '^CDHash=' | cmp - "$RUNNER_TEMP/old-hash"
           cmp "$STATE/UI/index.html" "$RUNNER_TEMP/old-ui"
@@ -144,6 +145,7 @@ jobs:
           codesign -dv --verbose=4 "$APP" 2>&1 | grep '^CDHash=' > "$RUNNER_TEMP/new-hash"
           if cmp -s "$RUNNER_TEMP/old-hash" "$RUNNER_TEMP/new-hash"; then exit 1; fi
           cmp "$RUNNER_TEMP/package-hash" "$RUNNER_TEMP/new-hash"
+          grep -F 'SUCCESS: V24' "$STATE/last-install-status.txt"
           echo "PASS: installed host retains exact build-time signature"
           bash "$P/Install Home Flow.command" --install
           codesign -dv --verbose=4 "$APP" 2>&1 | grep '^CDHash=' | cmp - "$RUNNER_TEMP/new-hash"

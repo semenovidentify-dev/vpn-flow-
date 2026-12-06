@@ -8,6 +8,9 @@ URL="http://127.0.0.1:8766"
 printf '%s\n' '=== Home Flow: read-only audit ==='
 if [ "$(uname -s)" != Darwin ]; then echo "macOS required"; exit 1; fi
 sw_vers
+printf '\n=== Last installation result ===\n'
+STATUS="$HOME/Library/Application Support/Home Flow/last-install-status.txt"
+if [ -f "$STATUS" ]; then head -n 2 "$STATUS"; else echo 'No installation result recorded'; fi
 printf '\n=== Installed bundle ===\n'
 if [ -d "$APP" ]; then
  for field in CFBundleIdentifier CFBundleShortVersionString CFBundleVersion HomeFlowHostProtocol; do
