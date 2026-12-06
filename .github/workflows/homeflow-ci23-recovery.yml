@@ -100,9 +100,16 @@ jobs:
           /usr/sbin/lsof -nP -iTCP:8766 -sTCP:LISTEN | grep -F "$MUSICFLOW_PID"
           HOME_PID="$(pgrep -x HomeFlow | head -n 1)"
           /usr/sbin/lsof -nP -a -p "$HOME_PID" -iTCP:8766 -sTCP:LISTEN -t | grep -Fx "$HOME_PID"
-          # A duplicate Home Flow process must fail without displacing the old one.
+          # A duplicate launch must not leave a second HomeFlow process or displace the first.
+          BEFORE_HOME_PIDS="$(pgrep -x HomeFlow | sort -n | tr '\n' ' ')"
           "$APP/Contents/MacOS/HomeFlow" --homeflow-restart > "$RUNNER_TEMP/duplicate-homeflow.log" 2>&1 || true
-          grep -F 'address already in use' "$RUNNER_TEMP/duplicate-homeflow.log"
+          sleep .5
+          AFTER_HOME_PIDS="$(pgrep -x HomeFlow | sort -n | tr '\n' ' ')"
+          if [ "$AFTER_HOME_PIDS" != "$BEFORE_HOME_PIDS" ]; then
+            cat "$RUNNER_TEMP/duplicate-homeflow.log"
+            echo "Unexpected HomeFlow process set: before=$BEFORE_HOME_PIDS after=$AFTER_HOME_PIDS"
+            exit 1
+          fi
           curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null
           # Missing package payload must not stop or change the prior host.
           mv "$R/Home Flow.host-bundle" "$RUNNER_TEMP/held-payload"
