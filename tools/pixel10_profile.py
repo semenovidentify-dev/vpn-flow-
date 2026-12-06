@@ -78,7 +78,7 @@ def screen_status(power_output, display_output):
     wake = re.search(r"mWakefulness=(Awake|Asleep|Dozing)", power_output, re.I)
     states = re.findall(r"mScreenState=(ON|OFF)", display_output, re.I)
     if not states:
-        states = re.findall(r"\\bstate=(ON|OFF)\\b", display_output, re.I)
+        states = re.findall(r"\bstate=(ON|OFF)\b", display_output, re.I)
     if not wake or not states:
         return "unknown"
     if all(state.upper() == "OFF" for state in states) and wake.group(1).lower() in ("asleep", "dozing"):
@@ -128,6 +128,7 @@ def self_test():
     assert graphics_pid("** Graphics info for pid 123 [" + PACKAGE + "] **\n", lab) is None
     assert graphics_pid("No process found", lab) is None
     assert screen_status("mWakefulness=Asleep", "mScreenState=OFF") == "off"
+    assert screen_status("mWakefulness=Asleep", "Display Power: state=OFF") == "off"
     assert screen_status("mWakefulness=Awake", "mScreenState=ON") == "on"
     assert screen_status("mWakefulness=Asleep", "mScreenState=ON") == "on"
     assert screen_status("unknown", "unknown") == "unknown"
