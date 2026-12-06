@@ -53,6 +53,7 @@ func handler(host, token, key string, run commandRunner, exit func()) http.Handl
 	var mu sync.Mutex
 	memory := defaultMemory()
 	music := defaultMusic()
+	smart := defaultSmart()
 	page, _ := assets.ReadFile("index.html")
 	keyJSON, _ := json.Marshal(key)
 	tokenJSON, _ := json.Marshal(token)
@@ -80,6 +81,22 @@ func handler(host, token, key string, run commandRunner, exit func()) http.Handl
 		if r.URL.Path == "/exit" {
 			io.WriteString(w, `{"ok":true}`)
 			go exit()
+			return
+		}
+		if r.URL.Path == "/yandex_pair" {
+			var req struct {
+				Token string `json:"token"`
+			}
+			dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+			dec.DisallowUnknownFields()
+			if dec.Decode(&req) != nil {
+				w.WriteHeader(400)
+				json.NewEncoder(w).Encode(failure(fmt.Errorf("Недопустимый запрос")))
+				return
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+			defer cancel()
+			json.NewEncoder(w).Encode(smart.pair(ctx, req.Token))
 			return
 		}
 		if r.URL.Path == "/music_pair" {
@@ -114,6 +131,10 @@ func handler(host, token, key string, run commandRunner, exit func()) http.Handl
 			defer cancel()
 			if req.Name == "music" {
 				json.NewEncoder(w).Encode(music.command(ctx, req.Args["action"], req.Args["value"]))
+			} else if req.Name == "smart_home" {
+				json.NewEncoder(w).Encode(smart.command(ctx, req.Args["action"], req.Args["target"]))
+			} else if req.Name == "open_app" {
+				json.NewEncoder(w).Encode(launchMac(ctx, req.Args["app"], openMac))
 			} else {
 				json.NewEncoder(w).Encode(extraTool(ctx, memory, req.Name, req.Args))
 			}
