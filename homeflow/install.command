@@ -30,7 +30,7 @@ if [ -d "$APP/Contents/Resources/HomeFlow.iconset" ]; then
   rm -r "$APP/Contents/Resources/HomeFlow.iconset"
 fi
 xattr -cr "$APP"
-codesign --force --deep --sign - "$APP"
+bash "$HERE/HomeFlow-Signing.command" --sign-app "$APP"
 codesign --verify --deep --strict "$APP"
 pkill -x HomeFlow 2>/dev/null || true
 for i in {1..30}; do pgrep -x HomeFlow >/dev/null || break; sleep 0.1; done

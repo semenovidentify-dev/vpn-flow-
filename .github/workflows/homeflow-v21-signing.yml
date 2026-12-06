@@ -1,0 +1,54 @@
+name: Home Flow V21 local signing candidate
+on:
+  push:
+    branches: [homeflow-v21-signing]
+    paths:
+      - 'homeflow/**'
+      - '.github/workflows/homeflow-v21-signing.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify-and-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: homeflow
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: homeflow/go.mod
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Go tests (AppleScript compilation skipped on Linux)
+        run: go test -count=1 -v ./... && go vet ./...
+      - name: Voice regressions
+        run: node test-voice.cjs
+      - name: Build ARM64 and verify app bundle
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/Home Flow 21.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp Info.plist "$APP/Contents/Info.plist"
+          python3 make_icon.py "$APP/Contents/Resources/HomeFlow.icns" "$APP/Contents/Resources/HomeFlow.iconset"
+          GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o "$APP/Contents/MacOS/HomeFlow" .
+          python3 -c 'import plistlib,sys; p=plistlib.load(open(sys.argv[1],"rb")); assert p["CFBundleVersion"]=="21"' "$APP/Contents/Info.plist"
+          file "$APP/Contents/MacOS/HomeFlow" | grep -E 'Mach-O.*arm64'
+          test -x "$APP/Contents/MacOS/HomeFlow"
+          bash -n install.command HomeFlow-Signing.command
+          cp HomeFlow-Signing.command "$RUNNER_TEMP/HomeFlow-Signing.command"
+          cp install.command "$RUNNER_TEMP/Install Home Flow.command"
+          chmod +x "$RUNNER_TEMP/Install Home Flow.command"
+          (cd "$RUNNER_TEMP" && zip -q -r Home-Flow-21.zip "Home Flow 21.app" "Install Home Flow.command" "HomeFlow-Signing.command")
+          unzip -t "$RUNNER_TEMP/Home-Flow-21.zip"
+          shasum -a 256 "$RUNNER_TEMP/Home-Flow-21.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Home-Flow-21-Local-Signing
+          path: ${{ runner.temp }}/Home-Flow-21.zip
+          if-no-files-found: error
+          retention-days: 7
