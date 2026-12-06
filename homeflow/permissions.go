@@ -112,3 +112,35 @@ func setupPermissions(ctx context.Context,kind string)object{
  }
 }
 func openPermissionSettings(ctx context.Context)object{return setupPermissions(ctx,"accessibility")}
+
+func permissionStep(ctx context.Context,kind string)object{
+ if runtime.GOOS!="darwin"{return failure(errors.New("Требуется macOS"))}
+ ax,screen:=nativePermissionState()
+ call:=func(script string)(string,error){c,cancel:=context.WithTimeout(ctx,7*time.Second);defer cancel();return macScript(c,script)}
+ result:=func(status,message string)object{return ok(object{"status":status,"message":message})}
+ switch kind{
+ case "accessibility":
+  if ax=="granted"{return result("granted","Доступ подтверждён для запущенного процесса")}
+  state:=nativePermissionRequest(kind)
+  if state=="granted"{return result("granted","Доступ подтверждён")}
+  e:=permissionSettings(ctx,"Privacy_Accessibility");if e!=nil{return failure(e)}
+  return result("requested","Включи Home Flow для ~/Applications/Home Flow.app. Если запись включена, но доступ не подтверждается, выключи и снова включи именно эту запись или добавь текущий файл. Затем вернись и продолжи.")
+ case "system_events":
+  s,e:=call(axProbe);if e==nil&&s=="ax_ok"{return result("granted","Пробное чтение AXRole выполнено")}
+  if e!=nil&&strings.Contains(e.Error(),"(-1743)"){_ = permissionSettings(ctx,"Privacy_Automation");return result("requested",e.Error()+". Включи System Events.")}
+  if e!=nil{return result("unknown",e.Error()+"; причина не подтверждена, переходи к следующей проверке.")}
+  return result("unknown","System Events не подтвердил пробное чтение: "+s)
+ case "chrome_js":
+  s,e:=call(chromeProbe);if e!=nil{if strings.Contains(e.Error(),"(-1743)"){_ = permissionSettings(ctx,"Privacy_Automation")};return result("unknown",e.Error())}
+  if !strings.HasPrefix(s,"chrome_ok:")||s=="chrome_ok:0"{return result("unknown","Открой окно Chrome")}
+  s,e=call(chromeJSProbe);if e==nil&&s=="homeflow-ok"{return result("granted","JavaScript работает")}
+  if e!=nil{return result("unknown",e.Error()+". Проверь Chrome → Вид → Разработчик → Разрешить JavaScript из событий Apple.")}
+  return result("unknown","JavaScript не подтверждён")
+ case "screen":
+  if screen=="granted"{return result("granted","Запись экрана разрешена")}
+  state:=nativePermissionRequest(kind);if state=="granted"{return result("granted","Запись экрана разрешена")}
+  if e:=permissionSettings(ctx,"Privacy_ScreenCapture");e!=nil{return failure(e)}
+  return result("requested","Включи Home Flow в Записи экрана. macOS может попросить перезапустить приложение.")
+ default:return failure(errors.New("Неизвестный шаг"))
+ }
+}

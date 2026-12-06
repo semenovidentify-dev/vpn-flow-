@@ -3,10 +3,10 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 STATE="$HOME/Library/Application Support/Home Flow"
 DEST="$HOME/Applications/Home Flow.app"
-SRC="$HERE/Home Flow 19.app"
+SRC="$HERE/Home Flow 20.app"
 mkdir -p "$STATE" "$HOME/Applications"
 if [ ! -d "$SRC" ]; then
-  echo "Распакуй Home-Flow-19.zip вместе с приложением и установщиком."
+  echo "Распакуй Home-Flow-20.zip вместе с приложением и установщиком."
   exit 1
 fi
 # Migrate existing key only; never print it or require a key on the command line.
@@ -24,17 +24,19 @@ APP="$STAGE/Home Flow.app"
 ditto "$SRC" "$APP"
 test -x "$APP/Contents/MacOS/HomeFlow"
 test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Contents/Info.plist")" = "media.semenov.homeflow"
-test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$APP/Contents/Info.plist")" = "19"
+test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$APP/Contents/Info.plist")" = "20"
 xattr -cr "$APP"
 codesign --force --deep --sign - "$APP"
 codesign --verify --deep --strict "$APP"
 pkill -x HomeFlow 2>/dev/null || true
 for i in {1..30}; do pgrep -x HomeFlow >/dev/null || break; sleep 0.1; done
 if pgrep -x HomeFlow >/dev/null; then echo "Старая версия ещё работает; останови её."; exit 1; fi
-# Preserve previous installation; never remove user downloads or preferences.
+# Preserve previous installation outside Applications, not as a registered .app.
+# Old installations from earlier releases are intentionally not removed automatically.
 BACKUP=""
 if [ -e "$DEST" ]; then
-  BACKUP="$HOME/Applications/Home Flow previous $(date +%Y%m%d-%H%M%S)-$$.app"
+  mkdir -p "$STATE/Backups"
+  BACKUP="$STATE/Backups/Home Flow previous $(date +%Y%m%d-%H%M%S)-$$.bundle-backup"
   mv "$DEST" "$BACKUP"
 fi
 if ! mv "$APP" "$DEST"; then
@@ -42,4 +44,4 @@ if ! mv "$APP" "$DEST"; then
   exit 1
 fi
 open "$DEST"
-echo "Home Flow 19 установлен. Ключ и настройки находятся в постоянном хранилище."
+echo "Home Flow 20 установлен. Ключ и настройки находятся в постоянном хранилище."

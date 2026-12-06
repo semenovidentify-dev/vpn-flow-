@@ -1,0 +1,9 @@
+//go:build !darwin
+
+package main
+import("context";"errors")
+func nativeAXInspect(context.Context)(string,string,string,[]screenControl,error){return "","","",nil,errors.New("Требуется macOS")}
+func nativeAXPress(context.Context,string,string,string,string,string)(string,error){return "",errors.New("Требуется macOS")}
+
+func nativeAXInspectRead(context.Context)(string,string,string,[]screenControl,error){return "","","",nil,errors.New("Требуется macOS")}
+func nativeAXLabPress(context.Context,string,string,string)(string,error){return "",errors.New("Требуется macOS")}

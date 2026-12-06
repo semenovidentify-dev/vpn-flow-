@@ -64,3 +64,6 @@ Screen Intelligence: opt-in bounded Accessibility inspection; press proposal wit
 
 ## V19 reliability candidate
 Native per-process accessibility and screen recording checks/requests via public Apple frameworks (purego pinned). Actual separate AppleScript AX and Chrome probes; single permission wizard without resetting TCC, no automatic permission grant. Stable loopback origin 127.0.0.1:8766, startup diagnostic log, fail rather than opening an unexpected service on port collision. Wake: recognize conversational variants, preserve multiple final segments, wait briefly for continuation after bare name, reduce greeting delay to 180 ms, no actions from interim text. No model switch or paid API. Native runtime and real microphone tests remain necessary.
+
+## V20 diagnostic candidate
+Native AXUIElement inspection and guarded AXPress directly from the Home Flow process; ChatGPT read aloud only on an accessible unambiguous button, no inferred permission error for missing UI. Local test page verifies an actual AXPress independently of Gemini. Diagnostics report version, path, PID, Chrome JS, AX read/press, optional screenshot and microphone test. Four-step permission wizard. Backup moved outside Applications with non-app extension. No automatic deletion of legacy apps or bypass of macOS permissions. Native runtime untested on Linux CI.

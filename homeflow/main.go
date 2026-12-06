@@ -59,6 +59,8 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
  downloads:=newDownloadsManager()
  workstation:=newWorkstation()
  screen:=&screenStore{}
+ lab:=&diagnosticSession{}
+ var labMu sync.Mutex
  stateDir:=filepath.Dir(memory.path)
  habits:=&habitsStore{path:filepath.Join(stateDir,"habits.json")}
  keyPath:=filepath.Join(stateDir,"gemini.key")
@@ -112,7 +114,9 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
 			http.Error(w, "Invalid host", 403)
 			return
 		}
-		if r.Method == "GET" && r.URL.Path == "/" {
+		if r.Method=="GET"&&r.URL.Path=="/diagnostic"{lab.page(w,r);return}
+  if r.URL.Path=="/diagnostic_event"{lab.event(w,r,host);return}
+  if r.Method == "GET" && r.URL.Path == "/" {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			keyMu.RLock();keyJSON,_:=json.Marshal(currentKey);keyMu.RUnlock()
    html:=strings.Replace(pageTemplate, `"__LOCAL_KEY__"`,string(keyJSON),1)
@@ -168,6 +172,9 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
     if dec.Decode(&req)!=nil{json.NewEncoder(w).Encode(failure(fmt.Errorf("Неверный план")));return}
     json.NewEncoder(w).Encode(downloads.apply(req.ID));return
   }
+  if r.URL.Path=="/lab_identity"{json.NewEncoder(w).Encode(diagnosticIdentity());return}
+  if r.URL.Path=="/lab_control"||r.URL.Path=="/lab_screen"{if !labMu.TryLock(){json.NewEncoder(w).Encode(failure(fmt.Errorf("Проверка уже выполняется")));return};defer labMu.Unlock();ctx,cancel:=context.WithTimeout(r.Context(),30*time.Second);defer cancel();if r.URL.Path=="/lab_control"{json.NewEncoder(w).Encode(lab.run(ctx,host))}else{json.NewEncoder(w).Encode(diagnosticScreen(ctx))};return}
+  if r.URL.Path=="/permissions_step"{var req struct{Kind string `json:"kind"`};dec:=json.NewDecoder(http.MaxBytesReader(w,r.Body,1024));dec.DisallowUnknownFields();if dec.Decode(&req)!=nil{json.NewEncoder(w).Encode(failure(fmt.Errorf("Неверный шаг")));return};ctx,cancel:=context.WithTimeout(r.Context(),25*time.Second);defer cancel();json.NewEncoder(w).Encode(permissionStep(ctx,req.Kind));return}
   if r.URL.Path == "/permissions_setup" {
     var req struct{Kind string `json:"kind"`};dec:=json.NewDecoder(http.MaxBytesReader(w,r.Body,1024));dec.DisallowUnknownFields();if dec.Decode(&req)!=nil{json.NewEncoder(w).Encode(failure(fmt.Errorf("Неверное разрешение")));return};ctx,cancel:=context.WithTimeout(r.Context(),30*time.Second);defer cancel();json.NewEncoder(w).Encode(setupPermissions(ctx,req.Kind));return
   }
