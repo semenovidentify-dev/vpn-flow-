@@ -69,13 +69,7 @@ jobs:
           shasum -a 256 "$STATE/UI/index.html" | awk '{print $1}' > "$STATE/UI/index.html.sha256"
           printf preserve > "$STATE/ci-state"
           chmod 755 "$STATE" "$STATE/UI" "$STATE/Backups"
-          open "$APP"
-          for i in {1..50}; do
-            if curl --noproxy '*' -fsS --max-time 1 http://127.0.0.1:8766/ 2>/dev/null | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null; then break; fi
-            sleep .3
-          done
-          curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null
-          # Simulate the user's other app: a wildcard listener on 8766 alongside Home Flow.
+          # Start the MusicFlow-like wildcard listener BEFORE Home Flow, matching the owner's machine.
           python3 - <<'PY' > "$RUNNER_TEMP/musicflow-fixture.log" 2>&1 &
           import socket
           s = socket.socket()
@@ -92,7 +86,18 @@ jobs:
             if /usr/sbin/lsof -nP -a -p "$MUSICFLOW_PID" -iTCP:8766 -sTCP:LISTEN -t 2>/dev/null | grep -Fx "$MUSICFLOW_PID" >/dev/null; then break; fi
             sleep .1
           done
+          /usr/sbin/lsof -nP -a -p "$MUSICFLOW_PID" -iTCP:8766 -sTCP:LISTEN
+          open "$APP"
+          for i in {1..50}; do
+            if curl --noproxy '*' -fsS --max-time 1 http://127.0.0.1:8766/ 2>/dev/null | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null; then break; fi
+            sleep .3
+          done
+          curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null
+          # Both listeners must coexist; the specific Home Flow endpoint must win loopback routing.
+          /usr/sbin/lsof -nP -iTCP:8766 -sTCP:LISTEN
           /usr/sbin/lsof -nP -iTCP:8766 -sTCP:LISTEN | grep -F "$MUSICFLOW_PID"
+          HOME_PID="$(pgrep -x HomeFlow | head -n 1)"
+          /usr/sbin/lsof -nP -a -p "$HOME_PID" -iTCP:8766 -sTCP:LISTEN -t | grep -Fx "$HOME_PID"
           # A duplicate Home Flow process must fail without displacing the old one.
           "$APP/Contents/MacOS/HomeFlow" --homeflow-restart > "$RUNNER_TEMP/duplicate-homeflow.log" 2>&1 || true
           grep -F 'address already in use' "$RUNNER_TEMP/duplicate-homeflow.log"
