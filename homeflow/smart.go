@@ -34,7 +34,19 @@ type smartDevice struct {
 		Status string `json:"status"`
 		Code   string `json:"error_code"`
 	} `json:"action_result"`
-	Aliases      []string `json:"aliases"`
+	Aliases    []string `json:"aliases"`
+	Properties []struct {
+		Type       string `json:"type"`
+		Parameters struct {
+			Instance string `json:"instance"`
+			Unit     string `json:"unit"`
+		} `json:"parameters"`
+		State *struct {
+			Instance string `json:"instance"`
+			Value    any    `json:"value"`
+		} `json:"state"`
+		LastUpdated float64 `json:"last_updated"`
+	} `json:"properties"`
 	Capabilities []struct {
 		Type  string `json:"type"`
 		State struct {
@@ -143,11 +155,42 @@ func canSwitch(d smartDevice) bool {
 	}
 	return false
 }
+func supportedSwitch(d smartDevice) bool {
+	return canSwitch(d) && (isLight(d) || d.Type == "devices.types.socket" || d.Type == "devices.types.thermostat.ac")
+}
 func normalized(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
 func summaryDevice(d smartDevice, room string) object {
-	r := object{"name": d.Name, "type": d.Type, "room": room, "state": d.State}
+	r := object{"name": d.Name, "type": d.Type, "room": room, "state": d.State, "can_switch": supportedSwitch(d)}
+	props := []object{}
+	for _, p := range d.Properties {
+		instance := p.Parameters.Instance
+		if p.State != nil && instance == "" {
+			instance = p.State.Instance
+		}
+		if instance == "" {
+			continue
+		}
+		item := object{"instance": instance, "unit": p.Parameters.Unit, "available": false}
+		if p.LastUpdated > 0 {
+			item["last_updated"] = time.Unix(int64(p.LastUpdated), 0).Format(time.RFC3339)
+		}
+		if p.State != nil && p.State.Value != nil && d.State == "online" && p.LastUpdated > 0 {
+			switch p.State.Value.(type) {
+			case float64, bool, string:
+				item["value"] = p.State.Value
+				item["available"] = true
+			}
+		}
+		props = append(props, item)
+	}
+	if len(props) > 0 {
+		r["properties"] = props
+	}
+	if d.State != "online" {
+		r["note"] = "Устройство не подтверждено в сети; не считать показания текущими"
+	}
 	for _, c := range d.Capabilities {
-		if c.Type == onOff && c.State.Instance == "on" {
+		if d.State == "online" && c.Type == onOff && c.State.Instance == "on" {
 			if b, yes := c.State.Value.(bool); yes {
 				r["on"] = b
 			}
@@ -178,9 +221,6 @@ func (h *smartHome) command(ctx context.Context, action, target string) object {
 	matches := []smartDevice{}
 	t := normalized(target)
 	for _, d := range v.Devices {
-		if !isLight(d) && d.Type != "devices.types.socket" {
-			continue
-		}
 		if len(devices) < 60 {
 			devices = append(devices, summaryDevice(d, rooms[d.Room]))
 		}
@@ -203,7 +243,7 @@ func (h *smartHome) command(ctx context.Context, action, target string) object {
 		}
 	}
 	if action == "list" {
-		return ok(object{"devices": devices})
+		return ok(object{"devices": devices, "count": len(v.Devices)})
 	}
 	if len(matches) == 0 {
 		return object{"ok": false, "error": "Устройство не найдено; уточни название", "devices": devices}
@@ -236,7 +276,7 @@ func (h *smartHome) command(ctx context.Context, action, target string) object {
 	payload := []object{}
 	results := []object{}
 	for _, d := range matches {
-		if !canSwitch(d) {
+		if !supportedSwitch(d) {
 			results = append(results, object{"name": d.Name, "ok": false, "error": "Нет управления питанием"})
 			continue
 		}
