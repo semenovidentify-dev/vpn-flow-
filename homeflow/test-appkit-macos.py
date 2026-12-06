@@ -38,3 +38,22 @@ subprocess.run(["/usr/bin/open",str(app)],check=True)
 after=wait(lambda v:v["reopen_events"]>before["reopen_events"])
 assert before["pid"]==after["pid"],"Duplicate host launched"
 print("PASS: AppKit ready, exact NSBundle and running-app identity, actual reopen event handled by same PID")
+
+# Direct cross-process read-only probe must not attempt access when denied.
+with opener.open(origin + "/", timeout=2) as response:
+    html = response.read().decode()
+token = re.search(r'const LOCAL_TOKEN="([a-f0-9]{64})";', html).group(1)
+def post(path):
+    req = urllib.request.Request(origin+path,data=b"{}",headers={"Origin":origin,"X-Home-Flow":token,"Content-Type":"application/json"})
+    with opener.open(req, timeout=5) as response:
+        return json.load(response)
+permission = post("/permission_state")
+probe = post("/lab_ax_probe")
+assert probe["ok"]
+if permission["ax"] == "denied":
+    assert probe["status"] == "blocked" and "pid" not in probe, probe
+    print("BLOCKED: cross-app AX permission denied; no Finder query attempted.")
+else:
+    assert probe["status"] in ("pass","failed","unavailable"), probe
+    print("Finder IPC probe:", probe["status"], probe.get("ax_code"))
+print("PASS: real permission-state and independent Finder diagnostic are consistent.")

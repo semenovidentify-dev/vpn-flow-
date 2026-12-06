@@ -3,13 +3,14 @@
 package main
 
 /*
-#cgo LDFLAGS: -framework AppKit -framework Foundation
+#cgo LDFLAGS: -framework AppKit -framework Foundation -framework ApplicationServices -framework CoreGraphics
 #include <stdlib.h>
 void homeflow_run_app(void);
 void homeflow_stop_app(void);
 char *homeflow_main_bundle_id(void);
 char *homeflow_main_bundle_path(void);
 char *homeflow_running_bundle_id(void);
+int homeflow_probe_finder(int*,int*,long*);
 */
 import "C"
 
@@ -56,5 +57,17 @@ func nativeApplicationIdentity()object{
   "bundle_id":nativeString(C.homeflow_main_bundle_id()),
   "bundle_path":nativeString(C.homeflow_main_bundle_path()),
   "running_bundle_id":nativeString(C.homeflow_running_bundle_id()),
+ }
+}
+
+func nativeFinderProbe()object{
+ var pid,code C.int
+ var windows C.long
+ state:=C.homeflow_probe_finder(&pid,&code,&windows)
+ switch state{
+ case 0:return ok(object{"status":"pass","pid":int(pid),"ax_code":int(code),"windows":int(windows),"message":"Finder ответил на прямой запрос Accessibility. Содержимое окон не читалось."})
+ case 1:return ok(object{"status":"blocked","message":"macOS не подтверждает универсальный доступ для текущего процесса. Запрос к Finder не выполнялся."})
+ case 2:return ok(object{"status":"unavailable","message":"Finder не найден однозначно; проверка не выполнена."})
+ default:return ok(object{"status":"failed","pid":int(pid),"ax_code":int(code),"message":"Разрешение есть, но прямой запрос к Finder не подтверждён."})
  }
 }

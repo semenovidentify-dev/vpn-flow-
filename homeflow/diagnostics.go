@@ -101,6 +101,7 @@ func (d *diagnosticSession) run(ctx context.Context,host string)object{
  rows:=[]object{}
  axState,_:=nativePermissionState()
  rows=append(rows,diagnosticRow("Разрешение AX в текущем процессе",map[bool]string{true:"pass",false:"fail"}[axState=="granted"],axState))
+ if axState!="granted"{return ok(object{"rows":append(rows,diagnosticRow("Проверка нажатия","skipped","macOS не подтверждает доступ; Chrome и AppleScript не запускаются"))})}
  if e:=exec.CommandContext(ctx,"/usr/bin/open","-a","Google Chrome",target).Run();e!=nil{return failure(fmt.Errorf("Не удалось открыть тестовую страницу Chrome"))}
  wait:=func(pressed bool)bool{
   deadline:=time.Now().Add(4*time.Second)
@@ -111,17 +112,13 @@ func (d *diagnosticSession) run(ctx context.Context,host string)object{
  }
  if !wait(false){return ok(object{"rows":append(rows,diagnosticRow("Тестовая страница","fail","Страница не загрузилась; остальные проверки не выполнены"))})}
  rows=append(rows,diagnosticRow("Тестовая страница","pass","Локальный Chrome ответил"))
- call:=func(script string,args ...string)(string,error){c,cancel:=context.WithTimeout(ctx,9*time.Second);defer cancel();return macScript(c,script,args...)}
- out,e:=call(diagnosticChromeScript,target)
- if e==nil&&out=="lab_ok"{rows=append(rows,diagnosticRow("Chrome JavaScript","pass","Прочитан известный элемент тестовой страницы"))}else{detail:=out;if e!=nil{detail=e.Error()};rows=append(rows,diagnosticRow("Chrome JavaScript","fail",detail))}
+ var out string
+ var e error
  axCtx,cancel:=context.WithTimeout(ctx,14*time.Second)
  app,pid,window,controls,axErr:=nativeAXInspect(axCtx);cancel()
  if axErr!=nil{
   rows=append(rows,diagnosticRow("Нативный AX: чтение","fail",axErr.Error()))
-  if ctx.Err()==nil{
-   probe,err:=call(axProbe)
-   if err==nil&&probe=="ax_ok"{rows=append(rows,diagnosticRow("Резервная проверка System Events","pass","Finder отвечает на AXRole; проблема не является общим отказом доступа"))}else{detail:=probe;if err!=nil{detail=err.Error()};rows=append(rows,diagnosticRow("Резервная проверка System Events","fail",detail))}
-  }
+
  }else if !strings.Contains(window,"Home Flow Lab "+id){rows=append(rows,diagnosticRow("Нативный AX: чтение","fail","Тестовое окно не активно; вернись к тестовой странице и повтори"))}else{
   hits:=0;for _,c:=range controls{if c.Label=="Home Flow Test Button"&&c.Role=="AXButton"{hits++}}
   if hits!=1{rows=append(rows,diagnosticRow("Нативный AX: чтение","fail","Тестовая кнопка не найдена однозначно"))}else{

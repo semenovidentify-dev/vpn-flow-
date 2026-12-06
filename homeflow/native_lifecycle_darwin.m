@@ -1,6 +1,8 @@
 //go:build darwin && cgo
 
 #import <AppKit/AppKit.h>
+#import <ApplicationServices/ApplicationServices.h>
+#import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
 #import <dispatch/dispatch.h>
 #include <string.h>
@@ -26,6 +28,13 @@ extern void HomeFlowDidRequestQuit(void);
     show.target = self;
     [menu addItem:show];
     [menu addItem:[NSMenuItem separatorItem]];
+    NSMenuItem *access = [[NSMenuItem alloc] initWithTitle:@"Запросить универсальный доступ" action:@selector(requestAX:) keyEquivalent:@""];
+    access.target = self;
+    [menu addItem:access]; [access release];
+    NSMenuItem *screen = [[NSMenuItem alloc] initWithTitle:@"Запросить доступ к экрану" action:@selector(requestScreen:) keyEquivalent:@""];
+    screen.target = self;
+    [menu addItem:screen]; [screen release];
+    [menu addItem:[NSMenuItem separatorItem]];
     NSMenuItem *quit = [[NSMenuItem alloc] initWithTitle:@"Завершить Home Flow" action:@selector(quitHomeFlow:) keyEquivalent:@""];
     quit.target = self;
     [menu addItem:quit];
@@ -38,6 +47,16 @@ extern void HomeFlowDidRequestQuit(void);
     return NO;
 }
 - (void)showHomeFlow:(id)sender { HomeFlowDidReopen(); }
+// Explicit native menu actions only. No timer, no second settings open,
+// no claim that the asynchronous prompt already granted permission.
+- (void)requestAX:(id)sender {
+    if (AXIsProcessTrusted()) return;
+    NSDictionary *options = @{(__bridge NSString *)kAXTrustedCheckOptionPrompt:@YES};
+    AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options);
+}
+- (void)requestScreen:(id)sender {
+    if (!CGPreflightScreenCaptureAccess()) CGRequestScreenCaptureAccess();
+}
 - (void)quitHomeFlow:(id)sender { HomeFlowDidRequestQuit(); }
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
     HomeFlowDidRequestQuit();
@@ -86,5 +105,34 @@ char *homeflow_running_bundle_id(void) {
     @autoreleasepool {
         NSString *s = NSRunningApplication.currentApplication.bundleIdentifier;
         return s ? strdup(s.UTF8String) : NULL;
+    }
+}
+
+// Read-only cross-process probe. The Finder PID is selected by its exact
+// system bundle identifier rather than whatever window happens to be active.
+// Never enumerate titles, file names, or window content.
+int homeflow_probe_finder(int *outPid, int *outCode, long *outWindows) {
+    @autoreleasepool {
+        *outPid = 0; *outCode = 0; *outWindows = -1;
+        if (!AXIsProcessTrusted()) return 1;
+        NSArray<NSRunningApplication *> *apps = [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.finder"];
+        if (apps.count != 1) return 2;
+        NSRunningApplication *finder = apps.firstObject;
+        *outPid = finder.processIdentifier;
+        if (*outPid <= 0 || finder.terminated) return 2;
+        AXUIElementRef target = AXUIElementCreateApplication(*outPid);
+        if (!target) return 3;
+        AXUIElementSetMessagingTimeout(target, 1.5f);
+        CFTypeRef value = NULL;
+        AXError err = AXUIElementCopyAttributeValue(target, kAXWindowsAttribute, &value);
+        *outCode = err;
+        int result = 3;
+        if (err == kAXErrorSuccess && value && CFGetTypeID(value) == CFArrayGetTypeID()) {
+            *outWindows = CFArrayGetCount((CFArrayRef)value);
+            result = 0;
+        }
+        if (value) CFRelease(value);
+        CFRelease(target);
+        return result;
     }
 }
