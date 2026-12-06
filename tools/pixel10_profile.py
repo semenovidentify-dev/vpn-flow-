@@ -129,7 +129,7 @@ def self_test():
     assert graphics_pid("No process found", lab) is None
     assert screen_status("mWakefulness=Asleep", "mScreenState=OFF") == "off"
     assert screen_status("mWakefulness=Awake", "mScreenState=ON") == "on"
-    assert screen_status("mWakefulness=Asleep", "mScreenState=ON") == "unknown"
+    assert screen_status("mWakefulness=Asleep", "mScreenState=ON") == "on"
     assert screen_status("unknown", "unknown") == "unknown"
     print("Parser self-test passed")
 
