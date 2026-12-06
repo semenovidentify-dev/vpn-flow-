@@ -55,6 +55,8 @@ func handler(host, token, key string, run commandRunner, exit func()) http.Handl
 func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), schedulerCtx context.Context, restart ...func() error) http.Handler {
 	var mu sync.Mutex
  var restartMu sync.Mutex
+ var tabs tabLifecycle
+ if schedulerCtx!=nil{go tabs.loop(schedulerCtx,exit)}
  restartAccepted:=false
 	memory := defaultMemory()
 	music := defaultMusic()
@@ -131,6 +133,13 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
+  if r.URL.Path=="/tab_lifecycle"{
+   var req struct{ID string `json:"id"`;Action string `json:"action"`}
+   dec:=json.NewDecoder(http.MaxBytesReader(w,r.Body,256));dec.DisallowUnknownFields()
+   if dec.Decode(&req)!=nil||!validTabID(req.ID)||(req.Action!="open"&&req.Action!="close"){http.Error(w,"Invalid tab event",400);return}
+   if !tabs.update(req.ID,req.Action=="open",time.Now()){http.Error(w,"Session is closing",409);return}
+   w.WriteHeader(http.StatusNoContent);return
+  }
   if r.URL.Path=="/restart"{
    restartMu.Lock()
    defer restartMu.Unlock()

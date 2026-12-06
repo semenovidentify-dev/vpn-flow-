@@ -87,4 +87,27 @@ state = json.loads(request("/permission_state", new[0]))
 assert state["ok"] and state["ax"] in ("granted", "denied") and state["screen"] in ("granted", "denied")
 print("PASS: real macOS app restarted; new PID, new token, old PID stopped, signature unchanged.")
 print("Current-process read-only permissions:", state["ax"], state["screen"])
-request("/exit", new[0])
+# Exercise the actual installed process lifecycle with authenticated tab events.
+def tab(action, id):
+    req = urllib.request.Request(origin+"/tab_lifecycle",data=json.dumps({"action":action,"id":id}).encode(),headers={"Origin":origin,"X-Home-Flow":new[0],"Content-Type":"application/json"})
+    with opener.open(req,timeout=2) as response:
+        assert response.status == 204
+tab("open","a"*32)
+tab("open","b"*32)
+tab("close","a"*32)
+time.sleep(8.5)
+assert session()==new, "Closed with another tab open"
+tab("close","b"*32)
+time.sleep(.5)
+tab("open","c"*32)
+time.sleep(8.5)
+assert session()==new, "Reload did not cancel shutdown"
+tab("close","c"*32)
+until=time.monotonic()+15
+while time.monotonic()<until:
+    try: os.kill(new[1],0)
+    except ProcessLookupError: break
+    time.sleep(.25)
+else: raise AssertionError("Process still alive after last tab close")
+assert signature()==before
+print("PASS: actual host exits after last tab closes, survives reload and other open tab; signature unchanged.")

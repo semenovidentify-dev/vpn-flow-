@@ -271,5 +271,13 @@ $('labCopy').onclick=async()=>{try{await navigator.clipboard.writeText($('labIde
 void labIdentity();
 
 
-window.addEventListener('focus',()=>{if(!permissionSetupBusy)void refreshAccess();});window.addEventListener('pagehide',()=>reset('Отключено'));controls();
+window.addEventListener('focus',()=>{if(!permissionSetupBusy)void refreshAccess();});
+const tabID=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+let tabClosing=false;
+function tabEvent(action){
+ return fetch('/tab_lifecycle',{method:'POST',headers:{'Content-Type':'application/json','X-Home-Flow':LOCAL_TOKEN},body:JSON.stringify({id:tabID,action}),keepalive:true}).catch(()=>{});
+}
+void tabEvent('open');
+window.addEventListener('pageshow',()=>{if(tabClosing){tabClosing=false;void tabEvent('open');}});
+window.addEventListener('pagehide',()=>{tabClosing=true;void tabEvent('close');reset('Отключено');});controls();
 </script></body></html>

@@ -5,12 +5,13 @@ const {chromium}=require('playwright-core');
  try{
   const page=await browser.newPage({viewport:{width:390,height:844},colorScheme:'light'});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  let ax='denied',screen='denied',opened=[],checks=[];
+  let ax='denied',screen='denied',opened=[],checks=[],tabEvents=[];
   const html=fs.readFileSync(__dirname+'/index.html','utf8').replace('"__LOCAL_KEY__"','""').replace('"__LOCAL_TOKEN__"','"local-test"');
   await page.route('http://127.0.0.1:8766/**',async route=>{
    const req=route.request(),path=new URL(req.url()).pathname;
    if(path==='/')return route.fulfill({contentType:'text/html',body:html});
    let body={ok:true};const args=req.postDataJSON()||{};
+   if(path==='/tab_lifecycle'){tabEvents.push(args);return route.fulfill({status:204,body:''});}
    if(path==='/permission_state')body={ok:true,ax,screen};
    if(path==='/lab_tcc_report')body={ok:true,ax:'denied',screen:'denied',tcc_status:'Нет записей',finder:{ax_code:-25211},tcc_events:[]};
    if(path==='/lab_identity')body={ok:true,version:'22',architecture:'arm64',pid:42,path:'/Applications/Home Flow.app',signature:'Host 22.1'};
@@ -72,6 +73,15 @@ const {chromium}=require('playwright-core');
   await page.setViewportSize({width:320,height:800});assert.equal(await overflow(),false);
   await page.setViewportSize({width:1000,height:900});await page.emulateMedia({colorScheme:'dark'});assert.equal(await overflow(),false);
   await page.screenshot({path:'homeflow-dark.png'});
+  assert(tabEvents.some(x=>x.action==='open'&&/^[a-f0-9]{32}$/.test(x.id)));
+  const tabID=tabEvents.find(x=>x.action==='open').id;
+  await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+  await page.waitForFunction(()=>true);
+  for(let n=0;n<40&&!tabEvents.some(x=>x.action==='close'&&x.id===tabID);n++)await new Promise(r=>setTimeout(r,25));
+  assert(tabEvents.some(x=>x.action==='close'&&x.id===tabID));
+  await page.evaluate(()=>window.dispatchEvent(new Event('pageshow')));
+  for(let n=0;n<40&&tabEvents.filter(x=>x.action==='open'&&x.id===tabID).length<2;n++)await new Promise(r=>setTimeout(r,25));
+  assert.equal(tabEvents.filter(x=>x.action==='open'&&x.id===tabID).length,2);
   assert.deepEqual(errors,[]);
   console.log('PASS: real Chromium layout, hidden technical fields, permission recheck, voice confirmation cards, scenario list and no horizontal overflow');
  }finally{await browser.close()}
