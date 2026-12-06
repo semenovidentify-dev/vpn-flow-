@@ -103,6 +103,7 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
    return soundErr
  }) }
  page, _ := assets.ReadFile("index.html")
+ if schedulerCtx!=nil {page=loadVoiceUI(filepath.Join(stateDir,"UI","index.html"),page)}
 	tokenJSON, _ := json.Marshal(token)
  pageTemplate:=strings.Replace(string(page), `"__LOCAL_TOKEN__"`, string(tokenJSON), 1)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -174,6 +175,8 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
   }
   if r.URL.Path=="/lab_identity"{json.NewEncoder(w).Encode(diagnosticIdentity());return}
   if r.URL.Path=="/lab_control"||r.URL.Path=="/lab_screen"{if !labMu.TryLock(){json.NewEncoder(w).Encode(failure(fmt.Errorf("Проверка уже выполняется")));return};defer labMu.Unlock();ctx,cancel:=context.WithTimeout(r.Context(),42*time.Second);defer cancel();if r.URL.Path=="/lab_control"{json.NewEncoder(w).Encode(lab.run(ctx,host))}else{json.NewEncoder(w).Encode(diagnosticScreen(ctx))};return}
+  if r.URL.Path=="/permission_state"{ax,sc:=nativePermissionState();json.NewEncoder(w).Encode(ok(object{"ax":ax,"screen":sc}));return}
+  if r.URL.Path=="/permissions_verify"{var req struct{Kind string `json:"kind"`};dec:=json.NewDecoder(http.MaxBytesReader(w,r.Body,1024));dec.DisallowUnknownFields();if dec.Decode(&req)!=nil{json.NewEncoder(w).Encode(failure(fmt.Errorf("Неверный шаг")));return};ctx,cancel:=context.WithTimeout(r.Context(),18*time.Second);defer cancel();json.NewEncoder(w).Encode(permissionVerify(ctx,req.Kind));return}
   if r.URL.Path=="/permissions_step"{var req struct{Kind string `json:"kind"`};dec:=json.NewDecoder(http.MaxBytesReader(w,r.Body,1024));dec.DisallowUnknownFields();if dec.Decode(&req)!=nil{json.NewEncoder(w).Encode(failure(fmt.Errorf("Неверный шаг")));return};ctx,cancel:=context.WithTimeout(r.Context(),25*time.Second);defer cancel();json.NewEncoder(w).Encode(permissionStep(ctx,req.Kind));return}
   if r.URL.Path == "/permissions_setup" {
     var req struct{Kind string `json:"kind"`};dec:=json.NewDecoder(http.MaxBytesReader(w,r.Body,1024));dec.DisallowUnknownFields();if dec.Decode(&req)!=nil{json.NewEncoder(w).Encode(failure(fmt.Errorf("Неверное разрешение")));return};ctx,cancel:=context.WithTimeout(r.Context(),30*time.Second);defer cancel();json.NewEncoder(w).Encode(setupPermissions(ctx,req.Kind));return

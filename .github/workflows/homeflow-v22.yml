@@ -1,0 +1,67 @@
+name: Home Flow V22 candidate
+on:
+  push:
+    branches: [homeflow-v22]
+    paths:
+      - 'homeflow/**'
+      - '.github/workflows/homeflow-v22.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify-and-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: homeflow
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: homeflow/go.mod
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Go tests (AppleScript compilation skipped on Linux)
+        run: go test -count=1 -v ./... && go vet ./...
+      - name: Voice regressions
+        run: node test-voice.cjs
+      - name: Real browser interface tests
+        run: |
+          npm install --no-save --ignore-scripts --no-package-lock playwright-core@1.51.1
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium || true)"
+          test -n "$CHROME_BIN"
+          node test-ui.cjs
+      - name: Build ARM64 and verify app bundle
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/Home Flow 22.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp Info.plist "$APP/Contents/Info.plist"
+          python3 make_icon.py "$APP/Contents/Resources/HomeFlow.icns" "$APP/Contents/Resources/HomeFlow.iconset"
+          GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o "$APP/Contents/MacOS/HomeFlow" .
+          python3 -c 'import plistlib,sys; p=plistlib.load(open(sys.argv[1],"rb")); assert p["CFBundleVersion"]=="22"' "$APP/Contents/Info.plist"
+          file "$APP/Contents/MacOS/HomeFlow" | grep -E 'Mach-O.*arm64'
+          test -x "$APP/Contents/MacOS/HomeFlow"
+          bash -n install.command
+          cp index.html "$RUNNER_TEMP/Voice UI.html"
+          (cd "$RUNNER_TEMP" && shasum -a 256 "Voice UI.html" > "Voice UI.sha256")
+          cp install.command "$RUNNER_TEMP/Install Home Flow.command"
+          chmod +x "$RUNNER_TEMP/Install Home Flow.command"
+          (cd "$RUNNER_TEMP" && zip -q -r Home-Flow-22.zip "Home Flow 22.app" "Install Home Flow.command" "Voice UI.html" "Voice UI.sha256")
+          unzip -t "$RUNNER_TEMP/Home-Flow-22.zip"
+          shasum -a 256 "$RUNNER_TEMP/Home-Flow-22.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Home-Flow-22-Apple-Silicon
+          path: ${{ runner.temp }}/Home-Flow-22.zip
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Home-Flow-22-UI-Audit
+          path: homeflow/homeflow-*.png
+          if-no-files-found: error
+          retention-days: 7

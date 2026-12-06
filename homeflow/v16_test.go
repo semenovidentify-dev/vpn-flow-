@@ -28,7 +28,7 @@ func TestV16ProjectGrouping(t *testing.T){
  for n,dest:=range byName{b,e:=os.ReadFile(filepath.Join(root,dest,n));if e!=nil||string(b)!=n{t.Fatal(n,e)}}
  if _,e:=os.Stat(filepath.Join(root,"secret.pem"));e!=nil{t.Fatal("secret moved")}
  if _,e:=requestedProject("../x");e==nil{t.Fatal("path traversal")}
- if !oldHomeFlowName("Home Flow 15.app")||oldHomeFlowName("Home Flow 21.app")||oldHomeFlowName("Home Flow.app"){t.Fatal("version guard")}
+ if !oldHomeFlowName("Home Flow 15.app")||oldHomeFlowName("Home Flow 22.app")||oldHomeFlowName("Home Flow.app"){t.Fatal("version guard")}
 }
 func TestV16ProjectCollision(t *testing.T){
  root:=t.TempDir();d:=&downloadsManager{root:root,organization:"Разобранное"}

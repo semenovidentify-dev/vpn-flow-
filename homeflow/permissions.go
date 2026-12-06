@@ -5,6 +5,8 @@ import (
  "os/exec"
  "regexp"
  "runtime"
+ "os"
+ "path/filepath"
  "strings"
  "time"
 )
@@ -27,8 +29,8 @@ func macDiagnostic(ctxErr error,raw string)error{
 const axProbe=`tell application "System Events"
  if not (exists application process "Finder") then return "no_finder"
  tell application process "Finder"
-  set r to value of attribute "AXRole"
-  if r is "AXApplication" then return "ax_ok"
+  set n to count of windows
+  if n >= 0 then return "ax_ok"
  end tell
 end tell
 return "ax_unconfirmed"`
@@ -64,7 +66,7 @@ func permissionStatus(ctx context.Context,interactive bool)object{
  if !interactive{return permissionResult(items)}
  run:=func(script string)(string,error){c,cancel:=context.WithTimeout(ctx,6*time.Second);defer cancel();return macScript(c,script)}
  s,e:=run(axProbe)
- if e==nil&&s=="ax_ok"{items=append(items,permissionItem{"system_events","Управление интерфейсом через System Events","granted","Пробное чтение AXRole выполнено"})}else if e!=nil{
+ if e==nil&&s=="ax_ok"{items=append(items,permissionItem{"system_events","Управление интерфейсом через System Events","granted","Пробное чтение списка окон выполнено"})}else if e!=nil{
   state:="unknown";if strings.Contains(e.Error(),"(-1743)")||strings.Contains(e.Error(),"Универсальный доступ отклонён"){state="denied"}
   items=append(items,permissionItem{"system_events","Управление интерфейсом через System Events",state,e.Error()})
  }else{items=append(items,permissionItem{"system_events","Управление интерфейсом через System Events","unknown","Пробное чтение не подтверждено"})}
@@ -113,6 +115,27 @@ func setupPermissions(ctx context.Context,kind string)object{
 }
 func openPermissionSettings(ctx context.Context)object{return setupPermissions(ctx,"accessibility")}
 
+func copyInstalledAppPath(ctx context.Context)bool{
+ exe,e:=os.Executable();if e!=nil{return false}
+ path:=filepath.Clean(filepath.Join(filepath.Dir(exe),"../.."))
+ if filepath.Ext(path)!=".app"{return false}
+ c:=exec.CommandContext(ctx,"/usr/bin/pbcopy");c.Stdin=strings.NewReader(path);return c.Run()==nil
+}
+func permissionVerify(ctx context.Context,kind string)object{
+ if runtime.GOOS!="darwin"{return failure(errors.New("Требуется macOS"))}
+ ax,screen:=nativePermissionState()
+ result:=func(status,message string)object{return ok(object{"status":status,"message":message})}
+ switch kind{
+ case "accessibility":if ax=="granted"{return result("granted","Универсальный доступ подтверждён для запущенного приложения")};return result("pending","Универсальный доступ пока не подтверждён")
+ case "screen":if screen=="granted"{return result("granted","Запись экрана подтверждена")};return result("pending","Запись экрана пока не подтверждена")
+ case "system_events":
+  s,e:=macScript(ctx,axProbe);if e==nil&&s=="ax_ok"{return result("granted","Пробное чтение интерфейса выполнено")};if e!=nil{return result("pending",e.Error())};return result("pending","Проверка System Events не подтверждена")
+ case "chrome_js":
+  s,e:=macScript(ctx,chromeProbe);if e!=nil{return result("pending",e.Error())};if !strings.HasPrefix(s,"chrome_ok:")||s=="chrome_ok:0"{return result("pending","Открой окно Chrome")}
+  s,e=macScript(ctx,chromeJSProbe);if e==nil&&s=="homeflow-ok"{return result("granted","Управление Chrome работает")};if e!=nil{return result("pending",e.Error())};return result("pending","Проверка Chrome не подтверждена")
+ default:return failure(errors.New("Неизвестный шаг"))
+ }
+}
 func permissionStep(ctx context.Context,kind string)object{
  if runtime.GOOS!="darwin"{return failure(errors.New("Требуется macOS"))}
  ax,screen:=nativePermissionState()
@@ -123,10 +146,11 @@ func permissionStep(ctx context.Context,kind string)object{
   if ax=="granted"{return result("granted","Доступ подтверждён для запущенного процесса")}
   state:=nativePermissionRequest(kind)
   if state=="granted"{return result("granted","Доступ подтверждён")}
-  e:=permissionSettings(ctx,"Privacy_Accessibility");if e!=nil{return failure(e)}
+  copied:=copyInstalledAppPath(ctx);e:=permissionSettings(ctx,"Privacy_Accessibility");if e!=nil{return failure(e)}
+  if !copied{return result("requested","Включи Home Flow для текущего приложения в ~/Applications. Не удалось скопировать путь автоматически.")}
   return result("requested","Включи Home Flow для ~/Applications/Home Flow.app. Если запись включена, но доступ не подтверждается, выключи и снова включи именно эту запись или добавь текущий файл. Затем вернись и продолжи.")
  case "system_events":
-  s,e:=call(axProbe);if e==nil&&s=="ax_ok"{return result("granted","Пробное чтение AXRole выполнено")}
+  s,e:=call(axProbe);if e==nil&&s=="ax_ok"{return result("granted","Пробное чтение списка окон выполнено")}
   if e!=nil&&strings.Contains(e.Error(),"(-1743)"){_ = permissionSettings(ctx,"Privacy_Automation");return result("requested",e.Error()+". Включи System Events.")}
   if e!=nil{return result("unknown",e.Error()+"; причина не подтверждена, переходи к следующей проверке.")}
   return result("unknown","System Events не подтвердил пробное чтение: "+s)
@@ -139,7 +163,8 @@ func permissionStep(ctx context.Context,kind string)object{
  case "screen":
   if screen=="granted"{return result("granted","Запись экрана разрешена")}
   state:=nativePermissionRequest(kind);if state=="granted"{return result("granted","Запись экрана разрешена")}
-  if e:=permissionSettings(ctx,"Privacy_ScreenCapture");e!=nil{return failure(e)}
+  copied:=copyInstalledAppPath(ctx);if e:=permissionSettings(ctx,"Privacy_ScreenCapture");e!=nil{return failure(e)}
+  if !copied{return result("requested","Включи Home Flow в Записи экрана. Не удалось скопировать путь автоматически.")}
   return result("requested","Включи Home Flow в Записи экрана. macOS может попросить перезапустить приложение.")
  default:return failure(errors.New("Неизвестный шаг"))
  }
