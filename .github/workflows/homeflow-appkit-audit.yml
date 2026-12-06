@@ -62,6 +62,14 @@ jobs:
       - name: Actual LaunchServices reopen and bundle identity
         run: |
           python3 test-appkit-macos.py
+          bash -n diagnose-installed.command
+          bash diagnose-installed.command --no-log > "$RUNNER_TEMP/installed-diagnostic.txt"
+          grep -F 'Static verification: OK' "$RUNNER_TEMP/installed-diagnostic.txt"
+          grep -F 'CFBundleIdentifier: media.semenov.homeflow' "$RUNNER_TEMP/installed-diagnostic.txt"
+          grep -F '/permission_state:' "$RUNNER_TEMP/installed-diagnostic.txt" | grep -F '"ax":'
+          grep -F '/lab_identity:' "$RUNNER_TEMP/installed-diagnostic.txt" | grep -F '"pid":'
+          if grep -Eq 'LOCAL_TOKEN|LOCAL_KEY|TEST_KEY|AIza' "$RUNNER_TEMP/installed-diagnostic.txt"; then exit 1; fi
+          echo "PASS: read-only diagnostic on actual installed application"
           pkill -x HomeFlow || true
           for i in {1..50}; do pgrep -x HomeFlow >/dev/null || break; sleep .1; done
           if pgrep -x HomeFlow >/dev/null; then exit 1; fi

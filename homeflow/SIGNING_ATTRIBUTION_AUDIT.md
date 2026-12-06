@@ -16,3 +16,8 @@ https://support.apple.com/en-gb/guide/deployment/dep38df53c2a/web
 https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/
 https://developer.apple.com/documentation/security/code-signing-services/
 https://developer.apple.com/documentation/screencapturekit
+
+## Follow-up evidence
+Run 47628278403 passed live Security.framework validation: process and on-disk static CDHash matched, dynamic validity returned success, actual restart and reopen succeeded. Cross-process Finder probe remained blocked because the runner had no AX access. ScreenCapture also denied. No proof of granted cross-app control yet.
+
+Added diagnose-installed.command, a read-only collector compatible with V22.3 and the audit branch. It checks the installed bundle, active process/port owner, local permission and identity endpoints, and bounded Home Flow-specific TCC log entries. Never prints the page or token, never modifies permissions or app data. --no-log is used for a real macOS CI smoke test; the local historical log may be incomplete or privacy-redacted. A successful CI run is not evidence that the user's grant works.
