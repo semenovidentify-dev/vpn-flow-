@@ -168,8 +168,11 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
     if dec.Decode(&req)!=nil{json.NewEncoder(w).Encode(failure(fmt.Errorf("Неверный план")));return}
     json.NewEncoder(w).Encode(downloads.apply(req.ID));return
   }
+  if r.URL.Path == "/permissions_setup" {
+    var req struct{Kind string `json:"kind"`};dec:=json.NewDecoder(http.MaxBytesReader(w,r.Body,1024));dec.DisallowUnknownFields();if dec.Decode(&req)!=nil{json.NewEncoder(w).Encode(failure(fmt.Errorf("Неверное разрешение")));return};ctx,cancel:=context.WithTimeout(r.Context(),30*time.Second);defer cancel();json.NewEncoder(w).Encode(setupPermissions(ctx,req.Kind));return
+  }
   if r.URL.Path == "/permissions_check" {
-    ctx,cancel:=context.WithTimeout(r.Context(),15*time.Second);defer cancel()
+    ctx,cancel:=context.WithTimeout(r.Context(),24*time.Second);defer cancel()
     json.NewEncoder(w).Encode(permissionStatus(ctx,true));return
   }
   if r.URL.Path == "/permissions_open" {
@@ -317,15 +320,17 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	key := loadGeminiKey(filepath.Join(filepath.Dir(defaultMemory().path),"gemini.key"),filepath.Join(filepath.Dir(exe),"../Resources/gemini.key"),os.Getenv("GEMINI_API_KEY"))
+	stateDir:=filepath.Dir(defaultMemory().path)
+ if os.MkdirAll(stateDir,0700)==nil{logPath:=filepath.Join(stateDir,"startup.log");if st,e:=os.Stat(logPath);e==nil&&st.Size()>256*1024{_ = os.Remove(logPath)};if f,e:=os.OpenFile(logPath,os.O_CREATE|os.O_APPEND|os.O_WRONLY,0600);e==nil{defer f.Close();log.SetOutput(f)}}
+ key := loadGeminiKey(filepath.Join(stateDir,"gemini.key"),filepath.Join(filepath.Dir(exe),"../Resources/gemini.key"),os.Getenv("GEMINI_API_KEY"))
 	bytes := make([]byte, 32)
 	if _, err = rand.Read(bytes); err != nil {
 		log.Fatal(err)
 	}
 	token := hex.EncodeToString(bytes)
-	ln, err := net.Listen("tcp4", "127.0.0.1:0")
+	ln, err := net.Listen("tcp4", "127.0.0.1:8766")
 	if err != nil {
-		log.Fatal(err)
+		log.Fatal("Home Flow: локальный порт 8766 занят или недоступен: ",err)
 	}
 	host := ln.Addr().String()
 	srv := &http.Server{ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 50 * time.Second, IdleTimeout: 60 * time.Second}
