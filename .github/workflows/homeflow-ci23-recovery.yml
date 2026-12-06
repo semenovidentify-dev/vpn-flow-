@@ -1,0 +1,113 @@
+name: Home Flow exact CI23 recovery audit
+on:
+  push:
+    branches: [homeflow-appkit-audit]
+    paths:
+      - homeflow/recover-ci23.command
+      - .github/workflows/homeflow-ci23-recovery.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  recovery:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: e7bc166b0c87092b44cba582fc2250e57f88d71c
+          path: previous-version
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: previous-version/homeflow/go.mod
+          cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Home-Flow-V24-Diagnostic
+          run-id: 47654141649
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/original
+      - name: Verify the exact owner-tested CI23 host and prepare recovery
+        run: |
+          set -euo pipefail
+          ditto -x -k "$RUNNER_TEMP/original/Home-Flow-V24-Diagnostic.zip" "$RUNNER_TEMP/source"
+          P="$RUNNER_TEMP/source/Home-Flow-V24-CI23"
+          (cd "$P"; shasum -a 256 -c Package.sha256)
+          SRC="$P/Home Flow.host-bundle"
+          codesign --verify --strict --deep "$SRC"
+          codesign -dv --verbose=4 "$SRC" 2>&1 | grep -Fx 'CDHash=a5fd4762439af0398fc11790de1ae48d352ea980'
+          R="$RUNNER_TEMP/Home-Flow-CI23-Recovery"
+          mkdir "$R"
+          cp "$P/Voice UI.html" "$R/Voice UI.html"
+          cp homeflow/recover-ci23.command "$R/Восстановить Home Flow.command"
+          chmod +x "$R/Восстановить Home Flow.command"
+          bash -n "$R/Восстановить Home Flow.command"
+          (cd "$R"; shasum -a 256 "Voice UI.html" "Восстановить Home Flow.command" > Package.sha256)
+      - name: Reproduce actual dual-path owner state and adopt original host
+        run: |
+          set -euo pipefail
+          P="$RUNNER_TEMP/source/Home-Flow-V24-CI23"
+          R="$RUNNER_TEMP/Home-Flow-CI23-Recovery"
+          APP="$HOME/Applications/Home Flow.app"
+          SYS="/Applications/Home Flow.app"
+          STATE="$HOME/Library/Application Support/Home Flow"
+          test ! -e "$APP"
+          test ! -e "$SYS"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$STATE/UI" "$STATE/Backups"
+          cd previous-version/homeflow
+          cp Info.plist "$APP/Contents/Info.plist"
+          CGO_ENABLED=1 go build -trimpath -ldflags '-s -w' -o "$APP/Contents/MacOS/HomeFlow" .
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict "$APP"
+          install -m 600 index.html "$STATE/UI/index.html"
+          shasum -a 256 "$STATE/UI/index.html" | awk '{print $1}' > "$STATE/UI/index.html.sha256"
+          printf preserve > "$STATE/ci-state"
+          open "$APP"
+          for i in {1..50}; do
+            if curl --noproxy '*' -fsS --max-time 1 http://127.0.0.1:8766/ 2>/dev/null | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null; then break; fi
+            sleep .3
+          done
+          curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null
+          # Missing exact candidate must not stop or change the prior host.
+          if bash "$R/Восстановить Home Flow.command"; then exit 1; fi
+          curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null
+          ditto "$P/Home Flow.host-bundle" "$SYS"
+          codesign --verify --strict --deep "$SYS"
+          # Active installer must be refused without modifying either app.
+          mkdir "$STATE/install.lock"
+          printf 'pid=%s\nbuild=CI-23-1a8076ba83b5\n' "$$" > "$STATE/install.lock/owner.txt"
+          if bash "$R/Восстановить Home Flow.command"; then exit 1; fi
+          test -d "$APP"
+          test -d "$SYS"
+          rm "$STATE/install.lock/owner.txt"
+          rmdir "$STATE/install.lock"
+          bash "$R/Восстановить Home Flow.command"
+          test ! -e "$APP"
+          test -d "$SYS"
+          codesign -dv --verbose=4 "$SYS" 2>&1 | grep -Fx 'CDHash=a5fd4762439af0398fc11790de1ae48d352ea980'
+          grep -F 'SUCCESS: V24 CI23' "$STATE/last-install-status.txt"
+          test "$(cat "$STATE/ci-state")" = preserve
+          test ! -e "$STATE/PermissionRepair"
+          test ! -e "$STATE/install.lock"
+          find "$STATE/Backups" -name Previous.bundle-backup -type d | grep .
+          grep -F '/Applications/Home' "$HOME/Desktop/Открыть Home Flow.command"
+          curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V24 audit</title>' >/dev/null
+          echo 'PASS: actual previous V23 plus original CI23 in /Applications; recovery adopts existing exact signature, archives duplicate and starts native host'
+          bash "$R/Восстановить Home Flow.command"
+          codesign -dv --verbose=4 "$SYS" 2>&1 | grep -Fx 'CDHash=a5fd4762439af0398fc11790de1ae48d352ea980'
+          test ! -e "$STATE/install.lock"
+          echo 'PASS: repeated recovery retains original signature and data'
+      - name: Package exact-host recovery helper
+        run: |
+          ditto -c -k --keepParent "$RUNNER_TEMP/Home-Flow-CI23-Recovery" "$RUNNER_TEMP/Home-Flow-CI23-Recovery.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Home-Flow-CI23-Recovery
+          path: ${{ runner.temp }}/Home-Flow-CI23-Recovery.zip
+          retention-days: 7
+          if-no-files-found: error
+      - name: Cleanup test app
+        if: always()
+        run: pkill -x HomeFlow || true
