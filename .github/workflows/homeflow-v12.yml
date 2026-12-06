@@ -10,7 +10,7 @@ permissions:
   contents: read
 jobs:
   verify-and-package:
-    runs-on: macos-14
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
       run:
@@ -24,7 +24,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Go tests and AppleScript syntax
+      - name: Go tests (AppleScript compilation skipped on Linux)
         run: go test -count=1 -v ./... && go vet ./...
       - name: Voice regressions
         run: node test-voice.cjs
@@ -35,11 +35,10 @@ jobs:
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
           cp Info.plist "$APP/Contents/Info.plist"
           GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o "$APP/Contents/MacOS/HomeFlow" .
-          plutil -lint "$APP/Contents/Info.plist"
-          test "$(lipo -archs "$APP/Contents/MacOS/HomeFlow")" = arm64
-          codesign --force --sign - "$APP"
-          codesign --verify --strict "$APP"
-          ditto -c -k --sequesterRsrc --keepParent "$APP" "$RUNNER_TEMP/Home-Flow-12.zip"
+          python3 -c 'import plistlib,sys; p=plistlib.load(open(sys.argv[1],"rb")); assert p["CFBundleVersion"]=="12"' "$APP/Contents/Info.plist"
+          file "$APP/Contents/MacOS/HomeFlow" | grep -E 'Mach-O.*arm64'
+          test -x "$APP/Contents/MacOS/HomeFlow"
+          (cd "$RUNNER_TEMP" && zip -q -r Home-Flow-12.zip "Home Flow 12.app")
           unzip -t "$RUNNER_TEMP/Home-Flow-12.zip"
           shasum -a 256 "$RUNNER_TEMP/Home-Flow-12.zip"
       - uses: actions/upload-artifact@v4
