@@ -112,3 +112,22 @@ func TestLaunchAllowlist(t *testing.T) {
 		t.Fatal("arbitrary app")
 	}
 }
+
+func TestSensorProperties(t *testing.T) {
+	var d smartDevice
+	if json.Unmarshal([]byte(`{"id":"sensor","name":"Датчик","type":"devices.types.sensor","state":"online","properties":[{"type":"devices.properties.float","parameters":{"instance":"temperature","unit":"unit.temperature.celsius"},"state":{"instance":"temperature","value":22.4},"last_updated":1796500000}]}`), &d) != nil {
+		t.Fatal("parse")
+	}
+	p := summaryDevice(d, "")["properties"].([]object)[0]
+	if p["available"] != true || p["value"] != 22.4 || p["last_updated"] == nil {
+		t.Fatal(p)
+	}
+	d.State = "offline"
+	p = summaryDevice(d, "")["properties"].([]object)[0]
+	if p["available"] != false || p["value"] != nil {
+		t.Fatal(p)
+	}
+	if supportedSwitch(d) {
+		t.Fatal("sensor power")
+	}
+}
