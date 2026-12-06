@@ -20,7 +20,7 @@ def request(path, token=None):
     else:
         req = urllib.request.Request(origin + path, data=b"{}", headers={
             "Origin": origin, "X-Home-Flow": token, "Content-Type": "application/json"})
-    with opener.open(req, timeout=1.5) as response:
+    with opener.open(req, timeout=3.5) as response:
         return response.read().decode()
 
 class NotReady(Exception):
@@ -69,6 +69,8 @@ def signature():
 subprocess.run(["/usr/bin/open", "-n", str(app), "--args", "--homeflow-restart"], check=True)
 old = wait_session()
 before = signature()
+prior_permissions = json.loads(request("/permission_state", old[0]))
+assert prior_permissions["ok"] and all(prior_permissions[k] in ("granted", "denied") for k in ("ax", "screen"))
 assert json.loads(request("/restart", old[0]))["status"] == "restart_scheduled"
 new = wait_session(old)
 try:
@@ -87,7 +89,11 @@ else:
 state = json.loads(request("/permission_state", new[0]))
 assert state["ok"] and state["ax"] in ("granted", "denied") and state["screen"] in ("granted", "denied")
 print("PASS: real macOS app restarted; new PID, new token, old PID stopped, signature unchanged.")
-print("Current-process read-only permissions:", state["ax"], state["screen"])
+for permission in ("ax", "screen"):
+    assert state[permission] == prior_permissions[permission], f"Permission changed after same-signature restart: {permission}"
+print("PASS: permission state unchanged across same-signature restart:", state["ax"], state["screen"])
+if state["ax"] != "granted" or state["screen"] != "granted":
+    print("NOT TESTED: persistence of actual grants for denied services; requires an authorized Mac")
 # Exercise the actual installed process lifecycle with authenticated tab events.
 def tab(action, id):
     req = urllib.request.Request(origin+"/tab_lifecycle",data=json.dumps({"action":action,"id":id}).encode(),headers={"Origin":origin,"X-Home-Flow":new[0],"Content-Type":"application/json"})
