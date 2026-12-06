@@ -93,6 +93,32 @@ jobs:
           chmod +x "$P/"*.command
           (cd "$P"; shasum -a 256 "Voice UI.html" "Install Home Flow.command" "Открыть Home Flow.command" "Home Flow.host-bundle/Contents/MacOS/HomeFlow" "Home Flow.host-bundle/Contents/Info.plist" "Home Flow.host-bundle/Contents/Resources/HomeFlow.icns" > Package.sha256)
           bash "$P/Install Home Flow.command" --check
+          # Real negative migration: old binary with candidate metadata must fail
+          # readiness and restore the old signed app and exact UI bytes.
+          BAD="$RUNNER_TEMP/audit-bad-package"
+          ditto "$P" "$BAD"
+          cp "$APP/Contents/MacOS/HomeFlow" "$BAD/Home Flow.host-bundle/Contents/MacOS/HomeFlow"
+          (cd "$BAD"; shasum -a 256 "Voice UI.html" "Install Home Flow.command" "Открыть Home Flow.command" "Home Flow.host-bundle/Contents/MacOS/HomeFlow" "Home Flow.host-bundle/Contents/Info.plist" "Home Flow.host-bundle/Contents/Resources/HomeFlow.icns" > Package.sha256)
+          cp "$STATE/UI/index.html" "$RUNNER_TEMP/old-ui"
+          cp "$STATE/UI/index.html.sha256" "$RUNNER_TEMP/old-ui-sha"
+          if bash "$BAD/Install Home Flow.command" --install > "$RUNNER_TEMP/negative-migration.log" 2>&1; then
+            echo "Unexpected acceptance of incompatible old binary"; exit 1
+          fi
+          cat "$RUNNER_TEMP/negative-migration.log"
+          grep -F 'Последняя проверка:' "$RUNNER_TEMP/negative-migration.log"
+          grep -F 'Прежние файлы восстановлены' "$RUNNER_TEMP/negative-migration.log"
+          codesign --verify --deep --strict "$APP"
+          codesign -dv --verbose=4 "$APP" 2>&1 | grep '^CDHash=' | cmp - "$RUNNER_TEMP/old-hash"
+          cmp "$STATE/UI/index.html" "$RUNNER_TEMP/old-ui"
+          cmp "$STATE/UI/index.html.sha256" "$RUNNER_TEMP/old-ui-sha"
+          test "$(cat "$STATE/ci-state")" = preserve
+          test ! -e "$STATE/PermissionRepair"
+          for i in {1..50}; do
+            if curl --noproxy '*' -fsS --max-time 1 http://127.0.0.1:8766/ 2>/dev/null | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null; then break; fi
+            sleep .3
+          done
+          curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null
+          echo "PASS: failed candidate migration restores old host, UI, state and launch"
           if ! bash "$P/Install Home Flow.command" --install; then
             bash diagnose-installed.command --no-log || true
             exit 1

@@ -33,7 +33,20 @@ fi
 mkdir -p "$UI" "$HOME/Applications" "$BACKUPS"
 chmod 700 "$UI"
 STAGE=""; TMP=""; UI_BACKUP=""; APP_BACKUP=""
-cleanup(){ [ -z "$STAGE" ] || rm -rf "$STAGE"; [ -z "$TMP" ] || rm -rf "$TMP"; }
+ROLLBACK=0; HOST_MOVED=0; HOST_PLACED=0; UI_CHANGED=0; HAD_APP=0
+cleanup(){
+ local status=$?
+ trap - EXIT
+ if [ "$status" -ne 0 ] && [ "$ROLLBACK" = 1 ]; then
+  if ! rollback_install; then
+   printf 'Автоматическое восстановление не завершено. Резерв хоста: %s; резерв интерфейса: %s.\n' "$APP_BACKUP" "$UI_BACKUP" >&2
+   exit "$status"
+  fi
+ fi
+ [ -z "$STAGE" ] || rm -rf "$STAGE"
+ [ -z "$TMP" ] || rm -rf "$TMP"
+ exit "$status"
+}
 trap cleanup EXIT
 LAUNCHER_OK=1
 if [ -L "$LAUNCHER" ] || { [ -e "$LAUNCHER" ] && ! grep -Fq 'HOME FLOW MANAGED LAUNCHER v1' "$LAUNCHER" 2>/dev/null; }; then
@@ -41,6 +54,7 @@ if [ -L "$LAUNCHER" ] || { [ -e "$LAUNCHER" ] && ! grep -Fq 'HOME FLOW MANAGED L
  printf 'Существующий ярлык не принадлежит Home Flow; оставляю без изменений.\n' >&2
 fi
 if [ -e "$APP" ] && ! known "$APP"; then fail "По пути установки находится другое приложение. Не изменяю его."; fi
+[ ! -e "$APP" ] || HAD_APP=1
 printf '\nHome Flow V24 audit\n'
 REPLACE=0
 if compatible "$APP"; then
@@ -66,46 +80,56 @@ for name in index.html index.html.sha256; do [ ! -f "$UI/$name" ] || cp -p "$UI/
 # Migrate only when the permanent key is absent. Never print it.
 migrate(){ if [ ! -s "$STATE/gemini.key" ] && [ -s "$1/Contents/Resources/gemini.key" ]; then install -m 600 "$1/Contents/Resources/gemini.key" "$STATE/gemini.key"; fi; }
 migrate "$APP"
+LSR="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+stop_host(){
+ pkill -u "$(id -u)" -x HomeFlow 2>/dev/null || true
+ for i in {1..40}; do pgrep -u "$(id -u)" -x HomeFlow >/dev/null || break; sleep .1; done
+ if pgrep -u "$(id -u)" -x HomeFlow >/dev/null; then return 1; fi
+ return 0
+}
+restore_ui(){
+ for name in index.html index.html.sha256; do
+  if [ -f "$UI_BACKUP/$name" ]; then cp -p "$UI_BACKUP/$name" "$UI/" || return 1
+  else rm -f "$UI/$name" || return 1; fi
+ done
+}
+rollback_install(){
+ printf 'Установка не подтверждена; восстанавливаю прежнее состояние.\n' >&2
+ stop_host || return 1
+ if [ "$HOST_PLACED" = 1 ]; then
+  known "$APP" || return 1
+  local failed
+  failed="$(mktemp -d "$BACKUPS/Failed.XXXXXX")" || return 1
+  mv "$APP" "$failed/Home Flow.bundle-backup" || return 1
+ fi
+ if [ "$HOST_MOVED" = 1 ]; then
+  [ ! -e "$APP" ] && [ ! -L "$APP" ] || return 1
+  mv "$APP_BACKUP" "$APP" || return 1
+ fi
+ if [ "$UI_CHANGED" = 1 ]; then restore_ui || return 1; fi
+ if [ "$HAD_APP" = 1 ]; then
+  known "$APP" || return 1
+  if [ -x "$LSR" ]; then "$LSR" -f "$APP" >/dev/null 2>&1 || true; fi
+  open "$APP" || return 1
+ fi
+ printf 'Прежние файлы восстановлены; запуск предыдущей версии запрошен, если она была установлена.\n' >&2
+}
 printf 'Останавливаю прежние процессы Home Flow…\n'
-pkill -u "$(id -u)" -x HomeFlow 2>/dev/null || true
-for i in {1..40}; do pgrep -u "$(id -u)" -x HomeFlow >/dev/null || break; sleep .1; done
-if pgrep -u "$(id -u)" -x HomeFlow >/dev/null; then fail "Не удалось остановить прежний Home Flow."; fi
+stop_host || fail "Не удалось остановить прежний Home Flow."
+ROLLBACK=1
 if [ "$REPLACE" = 1 ]; then
- if [ -e "$APP" ]; then APP_BACKUP="$BACKUPS/Host-$(date +%Y%m%d-%H%M%S)-$$.bundle-backup"; mv "$APP" "$APP_BACKUP"; fi
- if ! mv "$NEW" "$APP"; then [ -z "$APP_BACKUP" ] || mv "$APP_BACKUP" "$APP"; fail "Не удалось установить хост."; fi
+ if [ "$HAD_APP" = 1 ]; then
+  APP_BACKUP="$BACKUPS/Host-$(date +%Y%m%d-%H%M%S)-$$.bundle-backup"
+  mv "$APP" "$APP_BACKUP"
+  HOST_MOVED=1
+ fi
+ mv "$NEW" "$APP" || fail "Не удалось установить хост."
+ HOST_PLACED=1
 fi
-restore_ui(){ for name in index.html index.html.sha256; do if [ -f "$UI_BACKUP/$name" ]; then cp -p "$UI_BACKUP/$name" "$UI/"; else rm -f "$UI/$name"; fi; done; }
+UI_CHANGED=1
 if ! mv -f "$TMP/index.html" "$UI/index.html" || ! mv -f "$TMP/index.html.sha256" "$UI/index.html.sha256"; then
- restore_ui
- if [ -n "$APP_BACKUP" ]; then mv "$APP" "$BACKUPS/Failed-$$.bundle-backup"; mv "$APP_BACKUP" "$APP"; fi
  fail "Не удалось обновить интерфейс."
 fi
-LSR="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
-ARCHIVE="$(mktemp -d "$BACKUPS/Old-versions.XXXXXX")"
-COUNT=0; SKIPPED=0
-archive_old(){
- local old="$1" target
- [ "$old" != "$APP" ] || return 0
- known "$old" || return 0
- migrate "$old"
- target="$ARCHIVE/$(basename "$old" .app)-$COUNT.bundle-backup"
- if [ -x "$LSR" ]; then "$LSR" -u "$old" >/dev/null 2>&1 || true; fi
- if mv "$old" "$target" 2>/dev/null; then COUNT=$((COUNT+1)); printf 'Старая копия сохранена: %s\n' "$old"
- else SKIPPED=$((SKIPPED+1)); printf 'Не удалось перенести (оставлена): %s\n' "$old" >&2
-  if [ -x "$LSR" ]; then "$LSR" -f "$old" >/dev/null 2>&1 || true; fi
- fi
-}
-# Scan only known Home Flow names in Applications and previous release folders.
-# A matching CFBundleIdentifier is mandatory; no unrelated files or downloads are deleted.
-for root in "$HOME/Applications" /Applications "$HOME/Downloads"; do
- for old in "$root"/Home\ Flow*.app "$root"/HomeFlow*.app "$root"/Home-Flow*.app; do archive_old "$old"; done
-done
-for root in "$HOME"/Downloads/Home-Flow* "$HOME"/Downloads/Home\ Flow*; do
- [ -d "$root" ] && [ ! -L "$root" ] || continue
- case "$root" in *.app) continue;; esac
- for old in "$root"/Home\ Flow*.app "$root"/HomeFlow*.app "$root"/Home-Flow*.app; do archive_old "$old"; done
-done
-printf 'Старые копии перенесены в резерв: %s. Не удалось перенести: %s.\n' "$COUNT" "$SKIPPED"
 if [ -x "$LSR" ]; then "$LSR" -f "$APP" >/dev/null 2>&1 || true; fi
 codesign --verify --deep --strict "$APP" || fail "Подпись хоста не подтверждена."
 if [ "$REPLACE" = 0 ]; then [ "$BEFORE" = "$(digest "$APP")" ] || fail "Подпись хоста неожиданно изменилась."; fi
@@ -120,11 +144,6 @@ if [ "$MODE" = --repair-access ]; then
   if /usr/bin/tccutil reset "$service" "$ID"; then touch "$marker"
   else printf 'Не удалось сбросить %s для Home Flow. Остальные программы не затронуты.\n' "$service" >&2; fi
  done
-fi
-if [ "$LAUNCHER_OK" = 1 ]; then
- if mkdir -p "$HOME/Desktop" && install -m 755 "$HERE/Открыть Home Flow.command" "$LAUNCHER" && [ -x "$LAUNCHER" ]; then
-  xattr -d com.apple.quarantine "$LAUNCHER" 2>/dev/null || true
- else LAUNCHER_OK=0; printf 'Ярлык на рабочем столе создать не удалось.\n' >&2; fi
 fi
 if ! open "$APP"; then fail "macOS не приняла запуск."; fi
 EXPECTED_HASH="$(digest "$APP" | sed 's/^CDHash=//')"
@@ -178,6 +197,38 @@ for i in {1..30}; do if ready; then STARTED=1; break; fi; sleep .3; done
 if [ "$STARTED" = 0 ]; then
  printf 'Последняя проверка: %s\n' "$READY_REASON" >&2
  fail "Не подтверждены PID, подпись, путь или готовность нового хоста. Журнал: $STATE/startup.log."
+fi
+# Do not move other copies or replace the launcher until the new host is verified.
+ROLLBACK=0
+ARCHIVE="$(mktemp -d "$BACKUPS/Old-versions.XXXXXX")"
+COUNT=0; SKIPPED=0
+archive_old(){
+ local old="$1" target
+ [ "$old" != "$APP" ] || return 0
+ known "$old" || return 0
+ migrate "$old"
+ target="$ARCHIVE/$(basename "$old" .app)-$COUNT.bundle-backup"
+ if [ -x "$LSR" ]; then "$LSR" -u "$old" >/dev/null 2>&1 || true; fi
+ if mv "$old" "$target" 2>/dev/null; then COUNT=$((COUNT+1)); printf 'Старая копия сохранена: %s\n' "$old"
+ else SKIPPED=$((SKIPPED+1)); printf 'Не удалось перенести (оставлена): %s\n' "$old" >&2
+  if [ -x "$LSR" ]; then "$LSR" -f "$old" >/dev/null 2>&1 || true; fi
+ fi
+}
+# Scan only known Home Flow names in Applications and previous release folders.
+# A matching CFBundleIdentifier is mandatory; no unrelated files or downloads are deleted.
+for root in "$HOME/Applications" /Applications "$HOME/Downloads"; do
+ for old in "$root"/Home\ Flow*.app "$root"/HomeFlow*.app "$root"/Home-Flow*.app; do archive_old "$old"; done
+done
+for root in "$HOME"/Downloads/Home-Flow* "$HOME"/Downloads/Home\ Flow*; do
+ [ -d "$root" ] && [ ! -L "$root" ] || continue
+ case "$root" in *.app) continue;; esac
+ for old in "$root"/Home\ Flow*.app "$root"/HomeFlow*.app "$root"/Home-Flow*.app; do archive_old "$old"; done
+done
+printf 'Старые копии перенесены в резерв: %s. Не удалось перенести: %s.\n' "$COUNT" "$SKIPPED"
+if [ "$LAUNCHER_OK" = 1 ]; then
+ if mkdir -p "$HOME/Desktop" && install -m 755 "$HERE/Открыть Home Flow.command" "$LAUNCHER" && [ -x "$LAUNCHER" ]; then
+  xattr -d com.apple.quarantine "$LAUNCHER" 2>/dev/null || true
+ else LAUNCHER_OK=0; printf 'Ярлык на рабочем столе создать не удалось.\n' >&2; fi
 fi
 printf '\nHome Flow V24 audit: подтверждены запуск, подпись и идентичность процесса.\n'
 if [ "$LAUNCHER_OK" = 1 ]; then printf 'Ярлык: %s\n' "$LAUNCHER"; fi
