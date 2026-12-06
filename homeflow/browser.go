@@ -85,6 +85,7 @@ type ytResult struct{
  URL string `json:"url"`
  Title string `json:"title"`
  Results []ytCandidate `json:"results"`
+ Page string `json:"page"`
 }
 func youtubeJS(ctx context.Context,code string)(ytResult,error){
  var r ytResult
@@ -121,8 +122,8 @@ func youtubeSelectionJS(q string,channel bool)string{
  }
  if(matches.size===1){const x=matches.values().next().value;return out('matched',x.url,x.title);}
  if(matches.size===0&&partial.size===1){const x=partial.values().next().value;return out('matched',x.url,x.title);}
- if(matches.size>1||partial.size>1)return JSON.stringify({status:'ambiguous',results:[...(matches.size?matches:partial).values()].slice(0,8)});
- return JSON.stringify({status:rows.length?'no_exact_match':'loading',results:[...all.values()].slice(0,8)});
+ if(matches.size>1||partial.size>1)return JSON.stringify({status:'ambiguous',page:location.href,results:[...(matches.size?matches:partial).values()].slice(0,8)});
+ return JSON.stringify({status:rows.length?'no_exact_match':'loading',page:location.href,results:[...all.values()].slice(0,8)});
  })()`
 }
 func validYouTubeTarget(raw string,channel bool)bool{
@@ -138,15 +139,15 @@ func youtubeSelect(ctx context.Context,q string,channel bool) object {
  deadline:=time.Now().Add(5*time.Second)
  code:=youtubeSelectionJS(q,channel)
  for time.Now().Before(deadline){
-  select{case <-ctx.Done():return failure(errors.New("Поиск открыт, выбор не подтверждён"));case <-time.After(500*time.Millisecond):}
+  select{case <-ctx.Done():return failure(errors.New("Поиск открыт, выбор не подтверждён"));case <-time.After(220*time.Millisecond):}
   r,e:=youtubeJS(ctx,code);if e!=nil{return object{"ok":false,"error":e.Error(),"search_opened":true}}
   switch r.Status{
   case "matched":
    if !validYouTubeTarget(r.URL,channel){return failure(errors.New("Небезопасный адрес результата"))}
    if e=openChromeURL(ctx,r.URL);e!=nil{return failure(e)}
    return ok(object{"status":"opened","title":short(r.Title,200),"url":r.URL,"note":"Chrome принял адрес; воспроизведение ещё не подтверждено"})
-  case "ambiguous":return object{"ok":false,"error":"Есть несколько подходящих результатов; предложи варианты или выбери по явной просьбе пользователя","search_opened":true,"results":publicYTCandidates(r.Results)}
-  case "no_exact_match":if len(r.Results)>0{return object{"ok":false,"error":"Точного или однозначного частичного совпадения нет; предложи варианты","search_opened":true,"results":publicYTCandidates(r.Results)}}
+  case "ambiguous":if !channel&&isYouTubePage(r.Page){recentYouTube.save(r.Page,r.Results)};return object{"ok":false,"error":"Есть несколько подходящих результатов; предложи варианты или выбери по явной просьбе пользователя","search_opened":true,"results":publicYTCandidates(r.Results)}
+  case "no_exact_match":if len(r.Results)>0{if !channel&&isYouTubePage(r.Page){recentYouTube.save(r.Page,r.Results)};return object{"ok":false,"error":"Точного или однозначного частичного совпадения нет; предложи варианты","search_opened":true,"results":publicYTCandidates(r.Results)}}
   case "loading","wrong_page","not_youtube","no_window":continue
   default:return object{"ok":false,"error":"Результаты открыты, точное совпадение не подтверждено","search_opened":true}
   }
@@ -158,7 +159,7 @@ func youtubePlayerJS(action string,perform bool,expectedVideo string)string{
  return `(()=>{const a=`+string(a)+`,perform=`+p+`,expected=`+string(expected)+`;const out=status=>JSON.stringify({status});
  if(!['www.youtube.com','youtube.com'].includes(location.hostname)||location.protocol!=='https:'||location.pathname!=='/watch')return out('not_youtube');
  if(expected&&new URLSearchParams(location.search).get('v')!==expected)return out('wrong_video');
- const player=document.querySelector('#movie_player'),v=player?.querySelector('video.html5-main-video');if(!v)return out('no_video');
+ const player=document.querySelector('#movie_player'),v=player?.querySelector('video.html5-main-video');if(!v)return out('no_video');if(player.classList?.contains('ad-showing'))return out('ad_playing');
  if(a==='video_play'||a==='video_pause'){
   const want=a==='video_play';if(v.paused!==want)return out('confirmed');
   if(perform){if(want){try{Promise.resolve(v.play()).catch(()=>{});}catch{}}else v.pause();}
@@ -175,8 +176,8 @@ func youtubePlayerJS(action string,perform bool,expectedVideo string)string{
 }
 func youtubePlayer(ctx context.Context,action,expectedVideo string)object{
  r,e:=youtubeJS(ctx,youtubePlayerJS(action,true,expectedVideo));if e!=nil{return failure(e)}
- for i:=0;i<5&&(r.Status=="pending"||(expectedVideo!=""&&(r.Status=="no_video"||r.Status=="wrong_video"||r.Status=="not_youtube")));i++{
-  select{case <-ctx.Done():return failure(errors.New("Действие видео не подтверждено"));case <-time.After(300*time.Millisecond):}
+ for i:=0;i<6&&(r.Status=="pending"||(expectedVideo!=""&&(r.Status=="no_video"||r.Status=="wrong_video"||r.Status=="not_youtube")));i++{
+  select{case <-ctx.Done():return failure(errors.New("Действие видео не подтверждено"));case <-time.After(200*time.Millisecond):}
   // Only issue the mutation after the expected video appears; once issued, only poll.
   perform:=expectedVideo!=""&&(r.Status=="no_video"||r.Status=="wrong_video"||r.Status=="not_youtube")
   r,e=youtubeJS(ctx,youtubePlayerJS(action,perform,expectedVideo));if e!=nil{return failure(e)}
@@ -210,7 +211,7 @@ func browserCommand(ctx context.Context,a map[string]string)object{
   r:=youtubeSelect(ctx,strings.TrimSpace(a["query"]),action=="youtube_channel")
   if action=="youtube_play"&&r["ok"]==true{
    // Give Chrome a short chance to load. Failure to play must not be reported as success.
-   select{case <-ctx.Done():r["playback_confirmed"]=false;return r;case <-time.After(750*time.Millisecond):}
+   select{case <-ctx.Done():r["playback_confirmed"]=false;return r;case <-time.After(150*time.Millisecond):}
    targetURL,_:=url.Parse(r["url"].(string))
    p:=youtubePlayer(ctx,"video_play",targetURL.Query().Get("v"));r["playback_confirmed"]=p["ok"]==true
    if p["ok"]==true{r["note"]="Воспроизведение подтверждено"}else{r["note"]="Видео открыто, воспроизведение не подтверждено"}
@@ -219,7 +220,7 @@ func browserCommand(ctx context.Context,a map[string]string)object{
  case "video_play","video_pause","video_fullscreen","video_exit_fullscreen":return youtubePlayer(ctx,action,"")
  case "tab_next","tab_previous":
   status,e:=macScript(ctx,chromeTabScript,action);if e!=nil{return failure(e)};if status!="switched"{return failure(errors.New("Не удалось переключить вкладку"))};return ok(object{"status":"switched"})
- default:return browserV14(ctx,a)
+ default:return browserV15(ctx,a)
  }
  if e!=nil{return failure(e)}
  if e=openChromeURL(ctx,target);e!=nil{return failure(e)}

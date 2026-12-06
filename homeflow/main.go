@@ -208,6 +208,8 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
     json.NewEncoder(w).Encode(browserCommand(ctx,req.Args))
    } else if req.Name=="downloads" {
     if req.Args["action"]=="preview"{json.NewEncoder(w).Encode(downloads.preview(false))}else if req.Args["action"]=="open"{json.NewEncoder(w).Encode(downloads.open(ctx))}else{json.NewEncoder(w).Encode(failure(fmt.Errorf("Доступны open и preview; перемещение подтверждается только в интерфейсе")))}
+   } else if req.Name=="desktop_context"{
+    json.NewEncoder(w).Encode(desktopContext(ctx))
    } else if req.Name=="permissions_status"{
     json.NewEncoder(w).Encode(permissionStatus(ctx,false))
    } else if req.Name == "close_app" {

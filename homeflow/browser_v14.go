@@ -75,29 +75,48 @@ end run`
 
 const youtubePageActions=`(()=>{const a=ACTION,index=INDEX;const out=(status,extra={})=>JSON.stringify({status,...extra});
  if(!['www.youtube.com','youtube.com'].includes(location.hostname)||location.protocol!=='https:')return out('not_youtube');
- if(a==='scroll_down'||a==='scroll_up'||a==='page_top'||a==='page_bottom'){
-  const before=scrollY,limit=Math.max(0,document.documentElement.scrollHeight-innerHeight);
-  const target=a==='page_top'?0:a==='page_bottom'?limit:Math.max(0,Math.min(limit,before+(a==='scroll_down'?1:-1)*Math.round(innerHeight*.8)));
-  scrollTo({top:target,behavior:'instant'});return out(Math.abs(scrollY-target)<3?'confirmed':'accepted');
+ const page=location.href;
+ const clean=s=>String(s||'').replace(/\s+/g,' ').trim().slice(0,180);
+ const channel=location.pathname.match(/^\/(@[^/]+|channel\/[^/]+|c\/[^/]+|user\/[^/]+)(?:\/.*)?$/);
+ if(a==='youtube_current'){
+  const title=clean(document.querySelector?.('ytd-watch-metadata h1 yt-formatted-string,ytd-watch-metadata h1,#title h1')?.textContent||document.querySelector?.('yt-page-header-view-model h1,ytd-channel-name #text,#channel-header-container #channel-name')?.textContent||document.title?.replace(/\s*-\s*YouTube$/,''));
+  return out('current',{title,page});
  }
- if(a==='youtube_channel_videos'){
-  const m=location.pathname.match(/^\/(@[^/]+|channel\/[^/]+|c\/[^/]+|user\/[^/]+)(?:\/.*)?$/);
-  return m?out('matched',{url:location.origin+'/'+m[1]+'/videos'}):out('not_channel');
- }
- const links=document.querySelectorAll('ytd-video-renderer a#video-title[href],ytd-rich-item-renderer a#video-title-link[href],ytd-grid-video-renderer a#video-title[href],ytd-compact-video-renderer a#video-title[href],yt-lockup-view-model a[href^="/watch"],ytd-rich-grid-media a#video-title-link[href]');
+ if(a==='youtube_channel_videos')return channel?out('matched',{url:location.origin+'/'+channel[1]+'/videos',page}):out('not_channel');
+ const links=document.querySelectorAll('a#video-title[href],a#video-title-link[href],a.yt-lockup-metadata-view-model__title[href],h3 a[href^="/watch"],yt-lockup-metadata-view-model a[href^="/watch"]');
  const rows=[],seen=new Set();
+ const useful=s=>s&&!/^(?:\d{1,3}:){1,2}\d{2}$/.test(s)&&!/^(?:\d+\s*(?:мин(?:ут[аы]?)?|сек(?:унд[аы]?)?|час(?:а|ов)?|minutes?|seconds?|hours?)\s*)+$/i.test(s);
  for(const l of links){
   let u;try{u=new URL(l.href,location.href)}catch{continue}
   const id=u.searchParams.get('v');
   if(u.origin!==location.origin||u.pathname!=='/watch'||!/^[A-Za-z0-9_-]{11}$/.test(id||'')||seen.has(id))continue;
-  const title=(l.getAttribute('title')||l.getAttribute('aria-label')||l.textContent||'').trim().slice(0,180);
+  const card=l.closest?.('ytd-rich-item-renderer,ytd-video-renderer,ytd-grid-video-renderer,yt-lockup-view-model,ytd-compact-video-renderer');
+  if(card?.querySelector('ytd-ad-slot-renderer,ytd-promoted-sparkles-web-renderer'))continue;
+  // Use heading and explicit title before accessibility label; thumbnail duration never counts.
+  const heading=l.querySelector?.('yt-formatted-string,.yt-core-attributed-string')?.textContent;
+  const title=[l.getAttribute('title'),heading,l.textContent,l.getAttribute('aria-label')].map(clean).find(useful);
   if(!title)continue;
   seen.add(id);rows.push({title,url:location.origin+'/watch?v='+id});if(rows.length>=12)break;
  }
- if(a==='youtube_pick'){
-  const v=rows[index-1];return v?out('matched',v):out('invalid_index');
+ // Modern YouTube can render metadata separately from thumbnail links.
+ if(rows.length<12){
+  const cards=document.querySelectorAll('yt-lockup-view-model,ytd-rich-grid-media,ytd-rich-item-renderer,ytd-video-renderer,ytd-grid-video-renderer');
+  for(const card of cards){
+   const heading=card.querySelector?.('h3 a,a#video-title-link,a#video-title,.yt-lockup-metadata-view-model__title');
+   if(!heading)continue;
+   const a=heading.matches?.('a[href]')?heading:(heading.closest?.('a[href]')||card.querySelector?.('a#thumbnail[href],a.yt-lockup-view-model__content-image[href]'));
+   if(!a)continue;
+   const title=[heading.getAttribute('title'),heading.textContent,heading.getAttribute('aria-label')].map(clean).find(useful);
+   let u;try{u=new URL(a.href,location.href)}catch{continue}
+   const id=u.searchParams.get('v');
+   if(!title||u.origin!==location.origin||u.pathname!=='/watch'||!/^[A-Za-z0-9_-]{11}$/.test(id||'')||seen.has(id))continue;
+   seen.add(id);rows.push({title,url:location.origin+'/watch?v='+id});if(rows.length>=12)break;
+  }
  }
- return out(rows.length?'listed':'no_results',{results:rows});
+ if(a==='youtube_pick'){
+  const r=rows[index-1];return r?out('matched',{...r,page}):out('invalid_index',{page});
+ }
+ return out(rows.length?'listed':'no_results',{results:rows,page});
 })()`
 func youtubePageJS(action string,index int)string{
  a,_:=json.Marshal(action)
@@ -145,7 +164,7 @@ func browserV14(ctx context.Context,a map[string]string)object{
    if action!="youtube_pick"||!validYouTubeTarget(r.URL,false){return failure(errors.New("Не подтверждён адрес видео"))}
    if e=openChromeURL(ctx,r.URL);e!=nil{return failure(e)}
    u,_:=url.Parse(r.URL)
-   select{case <-ctx.Done():return ok(object{"status":"opened","playback_confirmed":false});case <-time.After(750*time.Millisecond):}
+   select{case <-ctx.Done():return ok(object{"status":"opened","playback_confirmed":false});case <-time.After(150*time.Millisecond):}
    p:=youtubePlayer(ctx,"video_play",u.Query().Get("v"))
    return ok(object{"status":"opened","title":short(r.Title,180),"playback_confirmed":p["ok"]==true})
   default:return failure(errors.New("Открой нужную страницу YouTube; действие или результаты пока не доступны"))
