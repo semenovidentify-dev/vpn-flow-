@@ -361,25 +361,37 @@ func main() {
 	srv := &http.Server{ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 50 * time.Second, IdleTimeout: 60 * time.Second}
 	schedulerCtx, stopScheduler := context.WithCancel(context.Background())
  defer stopScheduler()
- srv.Handler = handlerWithAlarms(host, token, key, nativeCommand, func() {
+ var shutdownOnce sync.Once
+ shutdown:=func(){shutdownOnce.Do(func(){
   stopScheduler()
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		defer cancel()
-		_ = srv.Shutdown(ctx)
- },schedulerCtx, scheduleAppRestart)
+  ctx,cancel:=context.WithTimeout(context.Background(),3*time.Second)
+  defer cancel()
+  if e:=srv.Shutdown(ctx);e!=nil{_ = srv.Close()}
+ })}
+ srv.Handler=handlerWithAlarms(host,token,key,nativeCommand,shutdown,schedulerCtx,scheduleAppRestart)
 	// Keep the Mac awake, not the display. Automatically released when Home Flow exits.
 	keep := exec.Command("/usr/bin/caffeinate", "-i", "-w", fmt.Sprint(os.Getpid()))
 	if keep.Start() == nil {
 		defer keep.Process.Kill()
 		go keep.Wait()
 	}
-	url := "http://" + host + "/"
-	if !restartedWithoutBrowser(os.Args){go func() {
-		if exec.Command("/usr/bin/open", "-a", "Google Chrome", url).Run() != nil {
-			_ = exec.Command("/usr/bin/open", url).Run()
-		}
-	}()}
-	if err = srv.Serve(ln); err != nil && err != http.ErrServerClosed {
-		log.Fatal(err)
-	}
+ url:="http://"+host+"/"
+ openBrowser:=func(){
+  ctx,cancel:=context.WithTimeout(context.Background(),8*time.Second);defer cancel()
+  if e:=exec.CommandContext(ctx,"/usr/bin/open","-a","Google Chrome",url).Run();e!=nil{
+   log.Print("Chrome launch failed: ",e)
+   if e=exec.CommandContext(ctx,"/usr/bin/open",url).Run();e!=nil{log.Print("Browser launch failed: ",e)}
+  }
+ }
+ serveResult:=make(chan error,1)
+ go func(){
+  serveResult<-srv.Serve(ln)
+  stopNativeApplication()
+ }()
+ // AppKit runs on the initial OS thread. LaunchServices reopen events
+ // are handled by the actual signed app, not by a second local server.
+ runNativeApplication(!restartedWithoutBrowser(os.Args),openBrowser,shutdown)
+ shutdown()
+ err=<-serveResult
+ if err!=nil&&err!=http.ErrServerClosed{log.Print(err)}
 }

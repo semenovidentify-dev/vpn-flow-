@@ -51,7 +51,9 @@ func diagnosticRow(name,state,detail string)object{return object{"name":name,"st
 func diagnosticIdentity()object{
  exe,e:=os.Executable();if e!=nil{exe="unknown"}
  path:=filepath.Clean(filepath.Join(filepath.Dir(exe),"../.."))
- return ok(object{"version":homeFlowVersion,"pid":os.Getpid(),"path":path,"architecture":runtime.GOARCH,"signature":"Стабильный хост 22.3 · интерфейс обновляется отдельно; права проверяются непосредственно в процессе"})
+ id:=ok(object{"version":homeFlowVersion,"pid":os.Getpid(),"path":path,"architecture":runtime.GOARCH,"signature":"Хост AppKit · разрешения проверяются непосредственно в процессе"})
+ for k,v:=nativeApplicationIdentity(){id[k]=v}
+ return id
 }
 const diagnosticChromeScript=`on run argv
 set expectedURL to item 1 of argv

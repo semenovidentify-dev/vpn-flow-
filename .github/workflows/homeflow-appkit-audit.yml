@@ -1,0 +1,72 @@
+name: Home Flow AppKit lifecycle audit
+on:
+  push:
+    branches: [homeflow-appkit-audit]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: homeflow
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: homeflow/go.mod
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: go test -count=1 ./... && go vet ./...
+      - run: node test-voice.cjs
+      - run: |
+          npm install --no-save --ignore-scripts --no-package-lock playwright-core@1.51.1
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium || true)"
+          test -n "$CHROME_BIN"
+          node test-ui.cjs
+  macos-appkit:
+    runs-on: macos-15
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: homeflow
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: homeflow/go.mod
+          cache: false
+      - name: Native SDK and static checks
+        run: |
+          test "$(uname -m)" = arm64
+          export CGO_ENABLED=1
+          go test -count=1 -v ./...
+          go vet ./...
+      - name: Build signed actual application
+        run: |
+          set -euo pipefail
+          APP="$HOME/Applications/Home Flow.app"
+          test ! -e "$APP"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp Info.plist "$APP/Contents/Info.plist"
+          python3 make_icon.py "$APP/Contents/Resources/HomeFlow.icns" "$APP/Contents/Resources/HomeFlow.iconset"
+          iconutil -c icns "$APP/Contents/Resources/HomeFlow.iconset" -o "$APP/Contents/Resources/HomeFlow.icns"
+          rm -r "$APP/Contents/Resources/HomeFlow.iconset"
+          CGO_ENABLED=1 go build -trimpath -ldflags '-s -w' -o "$APP/Contents/MacOS/HomeFlow" .
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict "$APP"
+      - name: Actual LaunchServices reopen and bundle identity
+        run: |
+          python3 test-appkit-macos.py
+          pkill -x HomeFlow || true
+          for i in {1..50}; do pgrep -x HomeFlow >/dev/null || break; sleep .1; done
+          if pgrep -x HomeFlow >/dev/null; then exit 1; fi
+      - name: Actual AppKit process restart and session rotation
+        run: python3 test-restart-macos.py
+      - name: Cleanup test app processes
+        if: always()
+        run: pkill -x HomeFlow || true
