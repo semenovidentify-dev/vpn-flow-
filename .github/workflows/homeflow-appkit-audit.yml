@@ -31,7 +31,7 @@ jobs:
   macos-appkit:
     needs: regression
     runs-on: macos-15
-    timeout-minutes: 12
+    timeout-minutes: 18
     defaults:
       run:
         working-directory: homeflow
@@ -108,18 +108,33 @@ jobs:
           codesign -dv --verbose=4 "$APP" 2>&1 | grep '^CDHash=' | cmp - "$RUNNER_TEMP/old-hash"
           curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null
           echo "PASS: tampered sealed bundle rejected before stopping prior host"
-          # The hosted runner does not have the owner's signing key. Refuse
-          # safely instead of silently reverting to ad hoc signing.
-          if security find-identity -v -p codesigning | grep -F ' "Home Flow Local Code Signing"' >/dev/null; then
-            echo "Unexpected personal identity on hosted runner"; exit 1
-          fi
-          if bash "$P/Install Home Flow.command" --local-sign; then
-            echo "Unexpected local signing without identity"; exit 1
-          fi
+          # Real local signing using the exact installer path. Dedicated password
+          # is generated for CI only, not a user credential. No login keychain use.
+          security list-keychains -d user > "$RUNNER_TEMP/keychains-before"
+          security default-keychain -d user > "$RUNNER_TEMP/default-before"
+          CI_SIGN_PASS="$(openssl rand -hex 24)"
+          printf '::add-mask::%s\n' "$CI_SIGN_PASS"
+          printf '%s\n%s\nYES\n' "$CI_SIGN_PASS" "$CI_SIGN_PASS" | bash "$P/Install Home Flow.command" --local-sign-check
+          test -s "$STATE/Signing/identity.sha1"
+          cp "$STATE/Signing/identity.sha1" "$RUNNER_TEMP/identity-before"
+          security list-keychains -d user > "$RUNNER_TEMP/keychains-after"
+          cmp "$RUNNER_TEMP/keychains-before" "$RUNNER_TEMP/keychains-after"
+          security default-keychain -d user | cmp - "$RUNNER_TEMP/default-before"
           codesign -dv --verbose=4 "$APP" 2>&1 | grep '^CDHash=' | cmp - "$RUNNER_TEMP/old-hash"
           curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null
-          grep -F 'FAILED: Нужен ровно один действующий сертификат' "$STATE/last-install-status.txt"
-          echo "PASS: local signing missing identity leaves old app running unchanged and records preflight failure"
+          echo "PASS: actual certificate signing and designated requirement with isolated keychain, old host unchanged"
+          if printf '%s\n' 'ci-deliberately-wrong-password' | bash "$P/Install Home Flow.command" --local-sign-check; then
+            echo "Unexpected acceptance of wrong dedicated password"; exit 1
+          fi
+          grep -F 'Пароль отдельной связки Home Flow не подошёл' "$STATE/last-install-status.txt"
+          codesign -dv --verbose=4 "$APP" 2>&1 | grep '^CDHash=' | cmp - "$RUNNER_TEMP/old-hash"
+          curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null
+          printf '%s\nYES\n' "$CI_SIGN_PASS" | bash "$P/Install Home Flow.command" --local-sign-check
+          cmp "$STATE/Signing/identity.sha1" "$RUNNER_TEMP/identity-before"
+          security list-keychains -d user | cmp - "$RUNNER_TEMP/keychains-before"
+          security default-keychain -d user | cmp - "$RUNNER_TEMP/default-before"
+          unset CI_SIGN_PASS
+          echo "PASS: wrong password safely refused; same dedicated signing identity successfully reused"
           # A concurrent installer must not stop the running old host,
           # change its signature, or overwrite the active transaction status.
           mkdir "$STATE/install.lock"

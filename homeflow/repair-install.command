@@ -11,7 +11,7 @@ ID="media.semenov.homeflow"
 BACKUPS="$STATE/Backups"
 LAUNCHER="$HOME/Desktop/Открыть Home Flow.command"
 MODE="${1:---install}"
-[[ "$MODE" = --repair-access || "$MODE" = --install || "$MODE" = --check || "$MODE" = --local-sign ]] || { echo "Неизвестный режим."; exit 1; }
+[[ "$MODE" = --repair-access || "$MODE" = --install || "$MODE" = --check || "$MODE" = --local-sign || "$MODE" = --local-sign-check ]] || { echo "Неизвестный режим."; exit 1; }
 # Record rejected preflight attempts too, rather than leaving a stale success.
 # --check is always read-only; never follow a state-directory or result symlink.
 INSTALL_RESULT="$STATE/last-install-status.txt"
@@ -59,11 +59,106 @@ grep -Fq '<title>Home Flow V24 audit</title>' "$HERE/Voice UI.html" || fail "Н�
 verify_package_host "$SRC" || fail "Подпись хоста в пакете не подтверждена. Ничего не установлено."
 PACKAGE_HASH="$(digest "$SRC")"
 LOCAL_ID=""
-if [ "$MODE" = --local-sign ]; then
- LOCAL_ID="$(security find-identity -v -p codesigning | awk '/ "Home Flow Local Code Signing"[[:space:]]*$/ {print $2}')"
- [[ "$LOCAL_ID" =~ ^[0-9A-Fa-f]{40}$ ]] || fail "Нужен ровно один действующий сертификат Home Flow Local Code Signing. Ничего не установлено."
+SIGN_DIR="$STATE/Signing"
+SIGN_KC="$SIGN_DIR/HomeFlow.keychain-db"
+SIGN_PIN="$SIGN_DIR/identity.sha1"
+SIGN_TMP=""
+SIGN_TOUCHED=0
+# Explicit dedicated keychain. No fallback to the login keychain.
+# A dedicated, non-account password is read with echo disabled and is never
+# stored. security's password-taking CLI briefly receives it as an argument.
+sign_limit(){ /usr/bin/perl -e 'alarm shift; exec @ARGV or die "exec failed: $!"' "$@"; }
+# security create-keychain may add its new file to the user's search list.
+# Remove only this new entry, preserving every other entry and its order.
+detach_sign_keychain(){
+ local row path found=0
+ local -a keep=()
+ while IFS= read -r row; do
+  [ -n "$row" ] || continue
+  path="$(printf '%s\n' "$row" | sed -E 's/^[[:space:]]*"//;s/"[[:space:]]*$//')"
+  case "$path" in "$SIGN_KC"|"${SIGN_KC%-db}") found=1;; *) keep+=("$path");; esac
+ done < <(security list-keychains -d user)
+ if [ "$found" = 1 ]; then
+  [ "${#keep[@]}" -gt 0 ] || return 1
+  security list-keychains -d user -s "${keep[@]}" >/dev/null
+ fi
+}
+prepare_local_identity(){
+ local password confirm fresh=0 fingerprint answer p12_password
+ [ ! -L "$SIGN_DIR" ] && [ ! -L "$SIGN_KC" ] && [ ! -L "$SIGN_PIN" ] || fail "Небезопасный путь отдельной связки."
+ if [ -e "$SIGN_DIR" ]; then
+  [ -d "$SIGN_DIR" ] && [ "$(stat -f %u "$SIGN_DIR")" = "$(id -u)" ] || fail "Неверный владелец папки подписи."
+ else mkdir -m 700 "$SIGN_DIR" || fail "Не удалось создать папку подписи."; fi
+ chmod 700 "$SIGN_DIR"
+ if [ -e "$SIGN_KC" ]; then
+  [ -f "$SIGN_KC" ] && [ -f "$SIGN_PIN" ] && [ "$(stat -f %u "$SIGN_KC")" = "$(id -u)" ] || fail "Отдельная связка не завершена или повреждена. Не создаю новый ключ поверх старого."
+  printf '\nВведи пароль ОТДЕЛЬНОЙ связки Home Flow (не пароль Mac): ' >&2
+  IFS= read -r -s password || fail "Ввод пароля отменён."
+  printf '\n' >&2
+ else
+  [ ! -e "$SIGN_PIN" ] || fail "Прежняя связка отсутствует. Не меняю идентичность автоматически."
+  if known "$APP" && ! signature_kind "$APP" | grep -Fx 'Signature=adhoc' >/dev/null; then fail "Установленная версия уже подписана сертификатом. Новая идентичность не создаётся автоматически."; fi
+  fresh=1
+  printf '\nПридумай НОВЫЙ пароль только для Home Flow (минимум 12 символов). Сохрани его у себя.\nПароль: ' >&2
+  IFS= read -r -s password || fail "Ввод пароля отменён."
+  printf '\nПовтори пароль: ' >&2
+  IFS= read -r -s confirm || fail "Ввод пароля отменён."
+  printf '\n' >&2
+  [ "${#password}" -ge 12 ] && [ "$password" = "$confirm" ] || fail "Пароли не совпадают или короче 12 символов."
+  unset confirm
+  security create-keychain -p "$password" "$SIGN_KC" >/dev/null 2>&1 || fail "Не удалось создать отдельную связку."
+  SIGN_TOUCHED=1
+  detach_sign_keychain || fail "Не удалось отделить новую связку от списка поиска."
+  [ -f "$SIGN_KC" ] && [ ! -L "$SIGN_KC" ] || fail "Не подтверждён файл отдельной связки."
+ fi
+ SIGN_TOUCHED=1
+ security lock-keychain "$SIGN_KC" >/dev/null 2>&1 || fail "Не удалось закрыть отдельную связку перед проверкой."
+ security unlock-keychain -p "$password" "$SIGN_KC" >/dev/null 2>&1 || fail "Пароль отдельной связки Home Flow не подошёл. Старая версия не изменена."
+ if [ "$fresh" = 1 ]; then
+  SIGN_TMP="$(mktemp -d "$SIGN_DIR/.create.XXXXXX")" || fail "Не удалось создать временную папку."
+  p12_password="$(openssl rand -hex 32)" || fail "Не удалось получить случайный пароль."
+  export HF_P12_PASS="$p12_password"
+  cat > "$SIGN_TMP/cert.cnf" <<'CERT'
+[req]
+distinguished_name=dn
+prompt=no
+x509_extensions=ext
+[dn]
+CN=Home Flow Isolated Signing
+[ext]
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature
+extendedKeyUsage=codeSigning
+CERT
+  openssl req -new -x509 -newkey rsa:3072 -sha256 -days 1825 -config "$SIGN_TMP/cert.cnf" -keyout "$SIGN_TMP/key.pem" -out "$SIGN_TMP/cert.pem" -passout env:HF_P12_PASS >/dev/null 2>&1 || fail "Не удалось создать локальный сертификат."
+  openssl pkcs12 -export -inkey "$SIGN_TMP/key.pem" -in "$SIGN_TMP/cert.pem" -out "$SIGN_TMP/identity.p12" -passin env:HF_P12_PASS -passout env:HF_P12_PASS -keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1 >/dev/null 2>&1 || fail "Не удалось подготовить зашифрованный импорт."
+  security import "$SIGN_TMP/identity.p12" -k "$SIGN_KC" -f pkcs12 -P "$p12_password" -T /usr/bin/codesign >/dev/null 2>&1 || fail "Не удалось импортировать ключ в отдельную связку."
+  unset HF_P12_PASS p12_password
+  rm -f "$SIGN_TMP/key.pem" "$SIGN_TMP/identity.p12"
+  fingerprint="$(openssl x509 -in "$SIGN_TMP/cert.pem" -noout -fingerprint -sha1 | sed 's/^[^=]*=//;s/://g')"
+  [[ "$fingerprint" =~ ^[0-9A-Fa-f]{40}$ ]] || fail "Не определён отпечаток нового сертификата."
+  printf '%s\n' "$fingerprint" > "$SIGN_PIN"
+  chmod 600 "$SIGN_PIN"
+ fi
+ # Apply only to the dedicated signing keychain. Repeat permits recovery
+ # if initial import succeeded but ACL setup was interrupted.
+ security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$SIGN_KC" >/dev/null 2>&1 || fail "Не удалось разрешить codesign доступ к отдельному ключу."
+ unset password
+ fingerprint="$(cat "$SIGN_PIN")"
+ [[ "$fingerprint" =~ ^[0-9A-Fa-f]{40}$ ]] || fail "Повреждён отпечаток сертификата."
+ if [ -z "$SIGN_TMP" ]; then SIGN_TMP="$(mktemp -d "$SIGN_DIR/.verify.XXXXXX")"; fi
+ security find-certificate -c "Home Flow Isolated Signing" -p "$SIGN_KC" > "$SIGN_TMP/public.pem" || fail "Сертификат в отдельной связке не найден."
+ [ "$(openssl x509 -in "$SIGN_TMP/public.pem" -noout -fingerprint -sha1 | sed 's/^[^=]*=//;s/://g')" = "$fingerprint" ] || fail "Сертификат отличается от сохранённой идентичности."
+ if ! security find-identity -v -p codesigning "$SIGN_KC" | awk '/ "Home Flow Isolated Signing"[[:space:]]*$/ {print $2}' | grep -Fxi "$fingerprint" >/dev/null; then
+  printf '\nДля локальной подписи нужно доверие этому конкретному сертификату ТОЛЬКО для Code Signing в текущей учётной записи.\nНе меняются системные корни, Gatekeeper, пароль входа или другие сертификаты. macOS может отдельно запросить подтверждение доверия.\nРазрешить доверие сертификату %s? Введи YES: ' "$fingerprint" >&2
+  IFS= read -r answer || fail "Подтверждение доверия отменено."
+  [ "$answer" = YES ] || fail "Доверие не разрешено. Старая версия не изменена."
+  sign_limit 90 /usr/bin/security add-trusted-cert -r trustRoot -p codeSign -k "$SIGN_KC" "$SIGN_TMP/public.pem" || fail "macOS не подтвердила доверие отдельному сертификату. Старая версия не изменена."
+ fi
+ LOCAL_ID="$(security find-identity -v -p codesigning "$SIGN_KC" | awk '/ "Home Flow Isolated Signing"[[:space:]]*$/ {print $2}')"
+ [[ "$LOCAL_ID" =~ ^[0-9A-Fa-f]{40}$ ]] && [ "$LOCAL_ID" = "$fingerprint" ] || fail "В отдельной связке не подтверждена ровно одна ожидаемая identity."
  LOCAL_REQUIREMENT="identifier \"$ID\" and certificate leaf = H\"$LOCAL_ID\""
-fi
+}
 if [ "$MODE" = --check ]; then
  known "$SRC" || fail "В архиве отсутствует корректный хост."
  test "$(plist "$SRC" HomeFlowHostProtocol)" = 24.1
@@ -89,6 +184,9 @@ cleanup(){
   record_result "FAILED: V24 не установлена, предыдущие файлы восстановлены. Причина: $READY_REASON" || true
   printf '\nV24 НЕ УСТАНОВЛЕНА. Предыдущая версия восстановлена. Причина: %s\n' "$READY_REASON" >&2
  fi
+ if [ "$SIGN_TOUCHED" = 1 ]; then security lock-keychain "$SIGN_KC" >/dev/null 2>&1 || true; fi
+ unset HF_P12_PASS
+ [ -z "$SIGN_TMP" ] || rm -rf "$SIGN_TMP"
  [ -z "$STAGE" ] || rm -rf "$STAGE"
  [ -z "$TMP" ] || rm -rf "$TMP"
  if [ "$LOCK_HELD" = 1 ]; then
@@ -120,6 +218,9 @@ if [ -e "$APP" ] && ! known "$APP"; then fail "По пути установки 
 [ ! -e "$APP" ] || HAD_APP=1
 printf '\nHome Flow V24 audit\n'
 REPLACE=0
+if [ "$MODE" = --local-sign ] || [ "$MODE" = --local-sign-check ]; then
+ prepare_local_identity
+fi
 if [ -n "$LOCAL_ID" ]; then
  # Verify the original package seal, sign only a staging copy, then use
  # its actual signed hash. The user's private key stays in Keychain.
@@ -128,10 +229,14 @@ if [ -n "$LOCAL_ID" ]; then
  ditto "$SRC" "$NEW"
  verify_package_host "$NEW" || fail "Подпись скопированного пакета не подтверждена."
  [ "$PACKAGE_HASH" = "$(digest "$NEW")" ] || fail "Копия пакета отличается от проверенного оригинала."
- codesign --force --sign "$LOCAL_ID" --timestamp=none -r="designated => $LOCAL_REQUIREMENT" "$NEW" || fail "Локальная подпись не удалась. Прежняя версия не изменена."
+ sign_limit 60 /usr/bin/codesign --force --keychain "$SIGN_KC" --sign "$LOCAL_ID" --timestamp=none -r="designated => $LOCAL_REQUIREMENT" "$NEW" || fail "Локальная подпись не удалась. Прежняя версия не изменена."
  codesign --verify --deep --strict -R="$LOCAL_REQUIREMENT" "$NEW" || fail "Локальная подпись не прошла проверку. Прежняя версия не изменена."
  PACKAGE_HASH="$(digest "$NEW")"
  printf 'Локальная подпись временной копии подтверждена.\n'
+ if [ "$MODE" = --local-sign-check ]; then
+  record_result "CHECK: локальная подпись подтверждена; версия не изменена"
+  printf 'Проверка отдельной связки успешна. Приложение не изменено.\n'; exit 0
+ fi
 fi
 if compatible "$APP" && [ "$(digest "$APP")" = "$PACKAGE_HASH" ] && { [ -z "$LOCAL_ID" ] || codesign --verify --strict -R="$LOCAL_REQUIREMENT" "$APP"; }; then
  BEFORE="$(digest "$APP")"; printf 'Эта сборка уже установлена. Сохраняю подпись без изменений.\n'
