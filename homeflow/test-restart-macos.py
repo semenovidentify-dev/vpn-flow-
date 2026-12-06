@@ -23,26 +23,43 @@ def request(path, token=None):
     with opener.open(req, timeout=1.5) as response:
         return response.read().decode()
 
+class NotReady(Exception):
+    pass
+
 def session():
     html = request("/")
     assert "<title>Home Flow V24 audit</title>" in html
     token = re.search(r'const LOCAL_TOKEN="([a-f0-9]{64})";', html).group(1)
     info = json.loads(request("/lab_identity", token))
-    assert info["ok"] and info["version"] == "24" and info["host_protocol"] == "24.1" and info["appkit_ready"]
-    assert pathlib.Path(info["path"]).resolve() == app.resolve()
+    # HTTP starts before the AppKit delegate finishes launching. This is a
+    # documented startup phase in main.go/native_lifecycle_darwin.go, not a
+    # ready session. Keep all other identity checks strict and never log token.
+    assert info.get("ok") is True, "Identity endpoint failed"
+    assert info.get("version") == "24", "Unexpected host version"
+    assert info.get("host_protocol") == "24.1", "Unexpected host protocol"
+    assert pathlib.Path(info["path"]).resolve() == app.resolve(), "Unexpected app path"
+    assert type(info.get("appkit_ready")) is bool, "Invalid AppKit readiness type"
+    if not info["appkit_ready"]:
+        raise NotReady("HTTP started before AppKit finished launching")
+    assert info.get("bundle_id") == "media.semenov.homeflow", "Unexpected main bundle ID"
+    assert info.get("running_bundle_id") == "media.semenov.homeflow", "Unexpected running bundle ID"
     return token, int(info["pid"])
 
 def wait_session(old=None):
     until = time.monotonic() + 22
+    reason = "no HTTP session"
     while time.monotonic() < until:
         try:
             token, pid = session()
             if old is None or (token != old[0] and pid != old[1]):
                 return token, pid
-        except (OSError, ValueError, AttributeError, KeyError):
-            pass
+            reason = "old PID or token still active"
+        except NotReady as error:
+            reason = str(error)
+        except (OSError, ValueError, AttributeError, KeyError) as error:
+            reason = type(error).__name__
         time.sleep(.25)
-    raise AssertionError("Expected new application session did not appear")
+    raise AssertionError("Expected new application session did not appear: " + reason)
 
 def signature():
     return subprocess.check_output(["/usr/bin/codesign", "-dv", "--verbose=4", str(app)],
