@@ -55,7 +55,7 @@ if [ -f "$HERE/BUILD.txt" ] && grep -F '  BUILD.txt' "$HERE/Package.sha256" >/de
 fi
 printf 'Пакет: Home Flow V24 (%s)\n' "$BUILD_LABEL"
 grep -Fq '<meta name="homeflow-host" content="24.1">' "$HERE/Voice UI.html" || fail "Интерфейс несовместим."
-grep -Fq '<title>Home Flow V24 audit</title>' "$HERE/Voice UI.html" || fail "Неверная версия интерфейса."
+grep -Fq '<title>Home Flow 24.1</title>' "$HERE/Voice UI.html" || fail "Неверная версия интерфейса."
 verify_package_host "$SRC" || fail "Подпись хоста в пакете не подтверждена. Ничего не установлено."
 PACKAGE_HASH="$(digest "$SRC")"
 LOCAL_ID=""

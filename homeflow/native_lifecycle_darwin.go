@@ -3,6 +3,7 @@
 package main
 
 /*
+#cgo CFLAGS: -fblocks
 #cgo LDFLAGS: -framework AppKit -framework Foundation -framework ApplicationServices -framework CoreGraphics
 #include <stdlib.h>
 void homeflow_run_app(void);
@@ -13,6 +14,7 @@ char *homeflow_running_bundle_id(void);
 int homeflow_probe_finder(int*,int*,long*,int*,int*);
 int homeflow_frontmost_pid(void);
 char *homeflow_app_name(int);
+char *homeflow_app_bundle_id(int);
 */
 import "C"
 
@@ -36,8 +38,9 @@ var showAtLaunch bool
 func runNativeApplication(show bool,openBrowser,shutdown func()){
  nativeOpenBrowser=openBrowser;nativeShutdown=shutdown;showAtLaunch=show
  C.homeflow_run_app()
+ appKitReady.Store(false)
 }
-func stopNativeApplication(){C.homeflow_stop_app()}
+func stopNativeApplication(){appKitReady.Store(false);C.homeflow_stop_app()}
 func openNativeBrowser(){
  if nativeOpenBrowser==nil||!browserLaunching.CompareAndSwap(false,true){return}
  go func(){defer browserLaunching.Store(false);nativeOpenBrowser()}()
@@ -64,7 +67,7 @@ func nativeApplicationIdentity()object{
 }
 
 // These AppKit queries do not launch subprocesses or ask for permissions.
-func nativeFrontmostPID()int32{return int32(C.homeflow_frontmost_pid())}
+func nativeFrontmostPID()int32{if !appKitReady.Load(){return 0};return int32(C.homeflow_frontmost_pid())}
 func nativeAppName(pid int32)string{return nativeString(C.homeflow_app_name(C.int(pid)))}
 func nativeFinderProbe()object{
  var pid,code,before,after C.int
@@ -86,3 +89,6 @@ func nativeFinderProbe()object{
  }
  return ok(r)
 }
+
+func nativeAppBundleID(pid int32)string{return nativeString(C.homeflow_app_bundle_id(C.int(pid)))}
+

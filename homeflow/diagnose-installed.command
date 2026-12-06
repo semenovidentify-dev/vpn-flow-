@@ -5,6 +5,26 @@ set -u
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 STATE="$HOME/Library/Application Support/Home Flow"
 URL="http://127.0.0.1:8766"
+# A double-click retains a private report and copies it for support.
+# --no-log/--report remain noninteractive diagnostic modes.
+if [ "$#" = 0 ]; then
+ REPORTS="$STATE/Diagnostics"
+ [ ! -L "$STATE" ] && [ ! -L "$REPORTS" ] || exit 1
+ umask 077
+ [ "$(uname -s)" = Darwin ] || exit 1
+ mkdir -p "$REPORTS" || exit 1
+ chmod 700 "$REPORTS" || exit 1
+ REPORT="$(mktemp "$REPORTS/report.XXXXXX")" || exit 1
+ /bin/bash "$0" --report > "$REPORT" 2>&1
+ RC=$?
+ cat "$REPORT"
+ if [ "$RC" = 0 ] && /usr/bin/pbcopy < "$REPORT"; then
+  printf '\nОтчёт скопирован. Файл: %s\n' "$REPORT"
+ else
+  printf '\nОтчёт сохранён. Файл: %s\n' "$REPORT"
+ fi
+ exit "$RC"
+fi
 printf '%s\n' '=== Home Flow: read-only diagnostic ==='
 if [ "$(uname -s)" != Darwin ]; then echo "macOS required"; exit 1; fi
 sw_vers
@@ -61,7 +81,7 @@ else echo 'UI directory not present'; fi
 printf '\n=== Existing Home Flow server (authenticated, read-only) ===\n'
 TOKEN="$(curl --noproxy '*' -fsS --max-time 3 "$URL/" 2>/dev/null | sed -nE 's/^const LOCAL_TOKEN="([[:xdigit:]]{64})";$/\1/p' | head -n 1)"
 if [[ "$TOKEN" =~ ^[[:xdigit:]]{64}$ ]]; then
- for endpoint in /lab_identity /permission_state; do
+ for endpoint in /lab_identity /lab_code_identity /permission_state; do
   printf '%s: ' "$endpoint"
   printf 'header = "X-Home-Flow: %s"\n' "$TOKEN" | curl --config - --noproxy '*' -fsS --max-time 5 -H "Origin: $URL" -H 'Content-Type: application/json' --data '{}' "$URL$endpoint" || echo 'request failed'
   printf '\n'
@@ -79,3 +99,4 @@ fi
 printf '\n=== Home Flow TCC entries (last 2 hours) ===\n'
 /usr/bin/log show --last 2h --info --debug --style compact --predicate 'subsystem == "com.apple.TCC" AND eventMessage CONTAINS[c] "media.semenov.homeflow"' 2>&1 | tail -n 60
 printf '\nNo permissions, settings, app files or saved data were changed.\n'
+

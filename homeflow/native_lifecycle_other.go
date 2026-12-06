@@ -11,3 +11,6 @@ func nativeFinderProbe()object{return ok(object{"status":"unavailable","message"
 
 func nativeFrontmostPID()int32{return 0}
 func nativeAppName(int32)string{return ""}
+
+func nativeAppBundleID(int32)string{return ""}
+

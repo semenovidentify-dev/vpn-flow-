@@ -1,4 +1,4 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="homeflow-host" content="24.1"><title>Home Flow V24 audit</title><style>
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="homeflow-host" content="24.1"><title>Home Flow 24.1</title><style>
 :root{color-scheme:light dark;--bg:#f4f3f1;--panel:#fff;--fg:#242424;--sub:#73736f;--muted:#f2f1ef;--line:#e4e0dd;--accent:#ff563f}
 *{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--fg);font:15px -apple-system,BlinkMacSystemFont,Arial,sans-serif;line-height:1.45;min-height:100vh;padding:24px 16px}
 main{width:min(100%,480px);margin:0 auto;background:var(--panel);border-radius:28px;padding:24px;box-shadow:0 12px 50px #0000000c}
@@ -19,7 +19,7 @@ pre,.report{font:13px -apple-system,BlinkMacSystemFont,Arial,sans-serif;white-sp
 @media(max-width:380px){body{padding:10px}main{padding:18px;border-radius:22px}.row>*{flex-basis:100%}.orb{width:128px;height:128px;min-height:128px}}
 @media(prefers-color-scheme:dark){:root{--bg:#181818;--panel:#242424;--fg:#f5f5f5;--sub:#aaa;--muted:#353535;--line:#444}}
 .onboarding{background:var(--muted);padding:16px;border:0;border-radius:16px;margin:18px 0 0}.onboarding summary{font-size:16px}.onboarding .report{max-height:none}.onboarding button{background:var(--panel)}.onboarding #permissionsCheck,.onboarding #permissionsNext{background:var(--accent);color:white}.permission-row{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)}.permission-row>div{flex:1;min-width:0}.permission-row button{width:auto;min-width:100px;max-width:45%;font-size:13px}.permission-row p{margin:4px 0 0}.permission-row strong{font-size:13px}.onboarding #permissionsRestart{margin-top:8px}.onboarding #permissionsStatus{font-size:13px}</style></head><body><main>
-<header><div><h1>Home Flow</h1><span>Соня · V24</span></div><button id="settingsToggle" class="gear secondary" aria-label="Настройки" title="Настройки">⚙</button></header>
+<header><div><h1>Home Flow</h1><span id="appBuild">Соня · 24.1</span></div><button id="settingsToggle" class="gear secondary" aria-label="Настройки" title="Настройки">⚙</button></header>
 <details id="permissionPanel" class="onboarding" hidden><summary>Настройка доступа к Mac</summary><p id="permissionStep">Разрешения нужны для управления приложениями и просмотра экрана. Голос работает и без них.</p>
 <div class="permission-row"><div><strong>Управление компьютером</strong><p id="axState">Проверяю…</p></div><button id="grantAX">Открыть настройки</button></div>
 <div class="permission-row"><div><strong>Просмотр экрана</strong><p id="screenState">Проверяю…</p></div><button id="grantScreen">Открыть настройки</button></div>
@@ -256,7 +256,7 @@ $('permissionsRestart').onclick=async()=>{
 };
 $('reloadSession').onclick=()=>window.location.reload();void refreshAccess();
 let labBusy=false;
-async function labIdentity(){try{const r=await desktopPost('/lab_identity');if(r.ok)$('labIdentity').textContent='V24 · хост V'+r.version+' · '+r.architecture+' · PID '+r.pid+'\n'+r.path+'\n'+r.signature+(r.bundle_id?'\nBundle ID: '+r.bundle_id+'\nAppKit: '+(r.appkit_ready?'готов':'не готов'):'');}catch(e){$('labIdentity').textContent=safe(e.message);}}
+async function labIdentity(){try{const r=await desktopPost('/lab_identity');if(r.ok){$('appBuild').textContent='Соня · '+(r.app_version||r.version)+(r.build_id?' · '+r.build_id:'');$('labIdentity').textContent='Home Flow '+(r.app_version||r.version)+' · '+(r.build_id||'сборка не указана')+' · '+r.architecture+' · PID '+r.pid+'\n'+r.path+'\n'+r.signature+(r.bundle_id?'\nBundle ID: '+r.bundle_id+'\nAppKit: '+(r.appkit_ready?'готов':'не готов'):'');}}catch(e){$('labIdentity').textContent=safe(e.message);}}
 async function labRun(path){if(labBusy)return;labBusy=true;const el=$('labResult');el.textContent='Проверяю…';for(const id of ['labRun','labScreen','labMic'])$(id).disabled=true;
  try{const r=await desktopPost(path);if(!r.ok)throw Error(r.error);const lines=(r.rows||[]).map(x=>(x.state==='pass'?'✓ ':'✕ ')+x.name+'\n'+x.detail).join('\n\n')||'Нет результатов';el.textContent=lines;}catch(e){el.textContent=safe(e.message);}finally{labBusy=false;for(const id of ['labRun','labScreen','labMic'])$(id).disabled=false;}
 }
@@ -281,3 +281,4 @@ void tabEvent('open');
 window.addEventListener('pageshow',()=>{if(tabClosing){tabClosing=false;void tabEvent('open');}});
 window.addEventListener('pagehide',()=>{tabClosing=true;void tabEvent('close');reset('Отключено');});controls();
 </script></body></html>
+

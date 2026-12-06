@@ -176,7 +176,7 @@ func nativeAXLabFind(ctx context.Context,expectedTitle string)(string,string,str
  app,pid,e:=p.visibleApp(ctx);if e!=nil{return "","","",0,e};defer p.release(app)
  win,e:=p.focusedWindow(ctx,app);if e!=nil{return "","","",0,e};defer p.release(win)
  name,title:=p.appName(app,pid),p.text(win,"AXTitle")
- if !strings.EqualFold(name,"Google Chrome")||!strings.Contains(title,expectedTitle){return name,strconv.Itoa(int(pid)),title,0,errors.New("Тестовое окно Chrome не подтверждено")}
+ if nativeAppBundleID(pid)!="com.google.Chrome"||!strings.Contains(title,expectedTitle){return name,strconv.Itoa(int(pid)),title,0,errors.New("Тестовое окно Chrome не подтверждено")}
  hits:=0
  e=p.walk(ctx,win,func(el uintptr,role string)bool{if role=="AXButton"&&p.labLabel(el){hits++};return true})
  return name,strconv.Itoa(int(pid)),title,hits,e
@@ -214,7 +214,7 @@ func nativeAXPressInternal(ctx context.Context,app,pid,window,role,label string,
  win,e:=p.focusedWindow(ctx,a);if e!=nil{return "",e};defer p.release(win)
  if window==""||p.text(win,"AXTitle")!=window{return "",errors.New("Окно изменилось")}
  if lab{
- if !strings.EqualFold(app,"Google Chrome")||!strings.HasPrefix(window,"Home Flow Lab ")||role!="AXButton"||label!="Home Flow Test Button"{return "",errors.New("Неверное тестовое окно")}
+ if nativeAppBundleID(int32(id))!="com.google.Chrome"||!strings.HasPrefix(window,"Home Flow Lab ")||role!="AXButton"||label!="Home Flow Test Button"{return "",errors.New("Неверное тестовое окно")}
  }else if protectedScreenApp(app)||protectedScreenApp(window)||protectedControl(label){return "",errors.New("Чувствительное действие выполняется вручную")}
  hits:=0;var chosen uintptr
  defer func(){if chosen!=0{p.release(chosen)}}()
@@ -224,7 +224,9 @@ func nativeAXPressInternal(ctx context.Context,app,pid,window,role,label string,
  if ctx.Err()!=nil{return "",ctx.Err()}
  current,e:=p.focusedWindow(ctx,a);if e!=nil{return "",e};defer p.release(current)
  if p.text(current,"AXTitle")!=window||!matches(chosen)||!p.enabled(chosen){return "",errors.New("Элемент или окно изменились")}
+ if lab&&nativeFrontmostPID()!=int32(id){return "",errors.New("Тестовое окно больше не активно")}
  action:=p.cfString(0,"AXPress",0x08000100);if action==0{return "",errors.New("AXPress недоступен")};defer p.release(action)
  if code:=p.press(chosen,action);code!=0{return "",axError(code)}
  return "press_accepted",nil
 }
+

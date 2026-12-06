@@ -49,7 +49,7 @@ jobs:
         run: |
           test "$(uname -m)" = arm64
           export CGO_ENABLED=1
-          go test -count=1 -v ./...
+          go test -timeout 90s -count=1 -v ./...
           go vet ./...
       - name: Build and install actual V22.3 host with old UI
         run: |
@@ -242,6 +242,7 @@ jobs:
       - name: Actual LaunchServices reopen and bundle identity
         run: |
           python3 test-appkit-macos.py
+          python3 test-foreground-macos.py
           bash -n diagnose-installed.command
           bash diagnose-installed.command --no-log > "$RUNNER_TEMP/installed-diagnostic.txt"
           grep -F 'Static verification: OK' "$RUNNER_TEMP/installed-diagnostic.txt"

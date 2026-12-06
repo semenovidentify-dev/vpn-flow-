@@ -6,6 +6,10 @@
 #import <Foundation/Foundation.h>
 #import <dispatch/dispatch.h>
 #include <string.h>
+#include <stdatomic.h>
+#include <stdbool.h>
+
+static atomic_bool HFWorkspaceReady = false;
 
 extern void HomeFlowDidLaunch(void);
 extern void HomeFlowDidReopen(void);
@@ -72,16 +76,21 @@ extern void HomeFlowDidRequestQuit(void);
 void homeflow_run_app(void) {
     @autoreleasepool {
         NSApplication *app = [NSApplication sharedApplication];
+        // Create the notification-backed singleton on the main run loop.
+        [NSWorkspace sharedWorkspace];
+        atomic_store(&HFWorkspaceReady, true);
         [app setActivationPolicy:NSApplicationActivationPolicyAccessory];
         HFApplicationDelegate *delegate = [[HFApplicationDelegate alloc] init];
         app.delegate = delegate;
         [app run];
+        atomic_store(&HFWorkspaceReady, false);
         app.delegate = nil;
         [delegate release];
     }
 }
 static void stop_on_main(void *unused) {
     @autoreleasepool {
+        atomic_store(&HFWorkspaceReady, false);
         [NSApp stop:nil];
         // stop: exits after AppKit processes an event; wake a quiet event loop.
         NSEvent *event = [NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0];
@@ -141,10 +150,40 @@ int homeflow_probe_finder(int *outPid, int *outCode, long *outWindows, int *trus
     }
 }
 
-int homeflow_frontmost_pid(void) {
+static void frontmost_on_main(void *result) {
     @autoreleasepool {
         NSRunningApplication *app = NSWorkspace.sharedWorkspace.frontmostApplication;
-        return app && !app.terminated ? app.processIdentifier : 0;
+        *(int *)result = app && !app.terminated ? app.processIdentifier : 0;
+    }
+}
+int homeflow_frontmost_pid(void) {
+    // NSWorkspace observes activation notifications on the thread where its
+    // singleton is created. HTTP goroutines have no Cocoa run loop: creating
+    // it there left frontmostApplication permanently stuck on the first app.
+    int pid = 0;
+    // HTTP can be queried before launch; unit tests have no AppKit run loop.
+    if (!atomic_load(&HFWorkspaceReady)) return 0;
+    if ([NSThread isMainThread]) frontmost_on_main(&pid);
+    else {
+        // The AppKit run loop can be stopping or busy in a permission dialog.
+        // Never block a server goroutine indefinitely, and never leave a
+        // pointer to a returned stack frame in the main queue.
+        __block int sampledPID = 0;
+        dispatch_group_t group = dispatch_group_create();
+        dispatch_group_async(group, dispatch_get_main_queue(), ^{
+            if (atomic_load(&HFWorkspaceReady)) frontmost_on_main(&sampledPID);
+        });
+        long status = dispatch_group_wait(group, dispatch_time(DISPATCH_TIME_NOW, 1500 * NSEC_PER_MSEC));
+        if (status == 0) pid = sampledPID;
+        dispatch_release(group);
+    }
+    return pid;
+}
+char *homeflow_app_bundle_id(int pid) {
+    @autoreleasepool {
+        NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+        NSString *s = app && !app.terminated ? app.bundleIdentifier : nil;
+        return s ? strdup(s.UTF8String) : NULL;
     }
 }
 char *homeflow_app_name(int pid) {
@@ -155,3 +194,4 @@ char *homeflow_app_name(int pid) {
         return name ? strdup(name.UTF8String) : NULL;
     }
 }
+

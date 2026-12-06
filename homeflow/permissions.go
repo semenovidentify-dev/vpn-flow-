@@ -108,6 +108,7 @@ func permissionStepWith(ctx context.Context,kind string,a permissionActions)obje
   if e:=a.open(ctx,pane);e!=nil{return failure(e)}
   message:="Включи Home Flow в открытом разделе macOS. Если Home Flow отсутствует, нажми «+» и выбери приложение в папке ~/Applications."
   if copied{message="Включи Home Flow в открытом разделе. Если его нет, нажми «+», затем ⌘⇧G и ⌘V. Путь действующего приложения уже скопирован."}
+  message+=" Если переключатель уже включён, а Home Flow сообщает об отказе, удали только старую запись Home Flow кнопкой «−» и добавь действующее приложение заново: после обновления подпись могла измениться."
   if kind=="screen"{message+=" Если macOS предложит завершить приложение, согласись и запусти Home Flow снова."}
   return result("requested",message)
  case "automation_settings":
@@ -151,3 +152,4 @@ func permissionVerify(ctx context.Context,kind string)object{
  switch kind{case "accessibility":state=ax;case "screen":state=screen;case "chrome","chrome_js","system_events":return ok(object{"status":"unchecked","message":"Для проверки нажми отдельную кнопку приложения"});default:return failure(errors.New("Неизвестное разрешение"))}
  return ok(object{"status":state,"message":permissionWord(state)})
 }
+

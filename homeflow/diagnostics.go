@@ -13,6 +13,7 @@ import (
  "time"
 )
 const homeFlowVersion="24"
+var homeFlowBuildID="24.1-audit.3"
 type diagnosticSession struct{
  mu sync.Mutex
  id string
@@ -51,7 +52,7 @@ func diagnosticRow(name,state,detail string)object{return object{"name":name,"st
 func diagnosticIdentity()object{
  exe,e:=os.Executable();if e!=nil{exe="unknown"}
  path:=filepath.Clean(filepath.Join(filepath.Dir(exe),"../.."))
- id:=ok(object{"version":homeFlowVersion,"host_protocol":voiceHostProtocol,"pid":os.Getpid(),"path":path,"architecture":runtime.GOARCH,"signature":"Хост AppKit · разрешения проверяются непосредственно в процессе"})
+ id:=ok(object{"version":homeFlowVersion,"app_version":"24.1","build_id":homeFlowBuildID,"host_protocol":voiceHostProtocol,"pid":os.Getpid(),"path":path,"architecture":runtime.GOARCH,"signature":"Хост AppKit · разрешения проверяются непосредственно в процессе"})
  for k,v:=range nativeApplicationIdentity(){id[k]=v}
  return id
 }
@@ -189,3 +190,4 @@ func diagnosticTCC(ctx context.Context)object{
  if len(events)==0{result["tcc_status"]="Совпадающих записей за 2 минуты нет; это не подтверждает разрешение или отказ"}else{result["tcc_status"]="Найдены записи Home Flow; исходные сообщения не включены в отчёт"}
  return result
 }
+

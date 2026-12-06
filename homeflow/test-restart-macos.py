@@ -28,7 +28,8 @@ class NotReady(Exception):
 
 def session():
     html = request("/")
-    assert "<title>Home Flow V24 audit</title>" in html
+    if "<title>Home Flow 24.1</title>" not in html:
+        raise NotReady("Another listener answered during Home Flow restart")
     token = re.search(r'const LOCAL_TOKEN="([a-f0-9]{64})";', html).group(1)
     info = json.loads(request("/lab_identity", token))
     # HTTP starts before the AppKit delegate finishes launching. This is a
@@ -111,3 +112,4 @@ while time.monotonic()<until:
 else: raise AssertionError("Process still alive after last tab close")
 assert signature()==before
 print("PASS: actual host exits after last tab closes, survives reload and other open tab; signature unchanged.")
+

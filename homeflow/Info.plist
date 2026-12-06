@@ -15,9 +15,10 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.0.24</string>
+	<string>24.1</string>
 	<key>CFBundleVersion</key>
-	<string>24</string>
+	<string>24.1.3</string>
+	<key>HomeFlowBuildID</key><string>24.1-audit.3</string>
 	<key>HomeFlowHostProtocol</key>
 	<string>24.1</string>
 	<key>LSMinimumSystemVersion</key>
@@ -28,3 +29,4 @@
 <key>NSScreenCaptureUsageDescription</key><string>Home Flow создаёт снимок только по вашей команде, чтобы помочь с текущим экраном.</string>
 </dict>
 </plist>
+
