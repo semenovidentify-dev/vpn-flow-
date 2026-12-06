@@ -1,0 +1,172 @@
+package main
+import (
+ "context"
+ "crypto/rand"
+ "encoding/hex"
+ "errors"
+ "io"
+ "os"
+ "os/exec"
+ "path/filepath"
+ "runtime"
+ "strings"
+ "sync"
+ "time"
+ "unicode"
+)
+type workstationStore struct{
+ mu sync.Mutex
+ root string
+ screenshotDir string
+ screenshot string
+ commandID string
+ commandText string
+ commandUntil time.Time
+}
+func newWorkstation()*workstationStore{
+ home,_:=os.UserHomeDir()
+ return &workstationStore{root:filepath.Join(home,"Downloads"),screenshotDir:filepath.Join(home,"Library","Application Support","Home Flow","Screenshots")}
+}
+func permissionPane(ctx context.Context,action string)object{
+ var pane string
+ switch action{
+ case "settings_accessibility":pane="Privacy_Accessibility"
+ case "settings_automation":pane="Privacy_Automation"
+ default:return failure(errors.New("Неизвестный раздел"))
+ }
+ if runtime.GOOS!="darwin"{return failure(errors.New("Требуется macOS"))}
+ if e:=exec.CommandContext(ctx,"/usr/bin/open","x-apple.systempreferences:com.apple.preference.security?"+pane).Run();e!=nil{return failure(errors.New("Не удалось открыть настройки"))}
+ return ok(object{"status":"opened","note":"Раздел открыт. macOS требует, чтобы пользователь сам подтвердил разрешение."})
+}
+func (s *workstationStore) capture(ctx context.Context)object{
+ if runtime.GOOS!="darwin"{return failure(errors.New("Требуется macOS"))}
+ s.mu.Lock();defer s.mu.Unlock()
+ if e:=os.MkdirAll(s.screenshotDir,0700);e!=nil{return failure(errors.New("Не удалось создать папку снимков"))}
+ st,e:=os.Lstat(s.screenshotDir);if e!=nil||!st.IsDir()||st.Mode()&os.ModeSymlink!=0{return failure(errors.New("Папка снимков недоступна"))}
+ f,e:=os.CreateTemp(s.screenshotDir,"screen-*.png");if e!=nil{return failure(errors.New("Не удалось создать снимок"))}
+ path:=f.Name();_ = f.Close()
+ if e=exec.CommandContext(ctx,"/usr/sbin/screencapture","-x","-m","-t","png",path).Run();e!=nil{_ = os.Remove(path);return failure(errors.New("Снимок не создан; проверь разрешение Запись экрана в macOS"))}
+ st,e=os.Stat(path);if e!=nil||st.Size()<100{_ = os.Remove(path);return failure(errors.New("Снимок не подтверждён"))}
+ _ = os.Chmod(path,0600);s.screenshot=path
+ // No image bytes or path go to the model.
+ return ok(object{"status":"saved","note":"Снимок основного экрана сохранён локально. Попроси показать последний снимок в Finder; отправка не выполнялась."})
+}
+func (s *workstationStore) revealScreenshot(ctx context.Context)object{
+ s.mu.Lock();path:=s.screenshot;s.mu.Unlock()
+ if path==""{return failure(errors.New("В текущем сеансе снимок ещё не создавался"))}
+ if st,e:=os.Lstat(path);e!=nil||!st.Mode().IsRegular(){return failure(errors.New("Снимок недоступен"))}
+ if e:=exec.CommandContext(ctx,"/usr/bin/open","-R",path).Run();e!=nil{return failure(errors.New("Finder не открыл снимок"))}
+ return ok(object{"status":"revealed","note":"Снимок выделен в Finder. Можно вручную прикрепить к нужному чату."})
+}
+func findArchive(root,q string)(string,error){
+ q=strings.TrimSpace(q)
+ if q==""||len([]rune(q))>180||strings.ContainsAny(q,"/\\\x00\r\n"){return "",errors.New("Укажи название ZIP без пути")}
+ st,e:=os.Lstat(root);if e!=nil||!st.IsDir()||st.Mode()&os.ModeSymlink!=0{return "",errors.New("Загрузки недоступны")}
+ entries,e:=os.ReadDir(root);if e!=nil{return "",errors.New("Нет доступа к Загрузкам")}
+ key:=strings.ToLower(q);if !strings.HasSuffix(key,".zip"){key+=".zip"}
+ if len([]rune(projectKey(strings.TrimSuffix(key,".zip"))))<3{return "",errors.New("Укажи более точное название ZIP")}
+ exact,partial:=[]string{},[]string{}
+ for _,v:=range entries{
+  n:=v.Name()
+  if !strings.EqualFold(filepath.Ext(n),".zip")||strings.HasPrefix(n,"."){continue}
+  info,e:=v.Info();if e!=nil||!info.Mode().IsRegular(){continue}
+  if strings.EqualFold(n,key){exact=append(exact,n)}else if strings.Contains(projectKey(strings.TrimSuffix(n,filepath.Ext(n))),projectKey(strings.TrimSuffix(key,".zip"))){partial=append(partial,n)}
+ }
+ if len(exact)==1{return filepath.Join(root,exact[0]),nil}
+ if len(exact)>1||len(partial)>1{return "",errors.New("Несколько подходящих ZIP; уточни имя или номер версии")}
+ if len(partial)==1{return filepath.Join(root,partial[0]),nil}
+ return "",errors.New("ZIP не найден в верхнем уровне Загрузок")
+}
+func (s *workstationStore) revealArchive(ctx context.Context,q string)object{
+ path,e:=findArchive(s.root,q);if e!=nil{return failure(e)}
+ if runtime.GOOS!="darwin"{return failure(errors.New("Требуется macOS"))}
+ if e=exec.CommandContext(ctx,"/usr/bin/open","-R",path).Run();e!=nil{return failure(errors.New("Finder не открыл архив"))}
+ return ok(object{"status":"revealed","note":"ZIP выделен в Finder. Не распакован и не запущен."})
+}
+func safePasteText(text string)bool{
+ if strings.TrimSpace(text)==""||len(text)>8192{return false}
+ // A pasted newline, ESC or other control character might execute shell input.
+ for _,r:=range text{if unicode.IsControl(r)||unicode.In(r,unicode.Cf,unicode.Zl,unicode.Zp){return false}}
+ return true
+}
+func clipboardText(ctx context.Context)(string,error){
+ if runtime.GOOS!="darwin"{return "",errors.New("Требуется macOS")}
+ cmd:=exec.CommandContext(ctx,"/usr/bin/pbpaste","-Prefer","txt")
+ pipe,e:=cmd.StdoutPipe();if e!=nil{return "",errors.New("Буфер недоступен")}
+ if e=cmd.Start();e!=nil{return "",errors.New("Буфер недоступен")}
+ b,e:=io.ReadAll(io.LimitReader(pipe,8193));if e!=nil||len(b)>8192{_ = cmd.Process.Kill();_ = cmd.Wait();return "",errors.New("Текст слишком длинный")}
+ if e=cmd.Wait();e!=nil{return "",errors.New("Не удалось прочитать буфер")}
+ text:=string(b)
+ if !safePasteText(text){return "",errors.New("Вставка разрешена только для одной строки без управляющих символов. Многострочные команды вставляй вручную.")}
+ return text,nil
+}
+func (s *workstationStore) previewCommand(ctx context.Context)object{
+ text,e:=clipboardText(ctx);if e!=nil{return failure(e)}
+ raw:=make([]byte,16);if _,e=rand.Read(raw);e!=nil{return failure(errors.New("Не удалось создать план"))}
+ s.mu.Lock();defer s.mu.Unlock()
+ s.commandID=hex.EncodeToString(raw);s.commandText=text;s.commandUntil=time.Now().Add(2*time.Minute)
+ // Only the authenticated local GUI route returns the preview; never /tool.
+ return ok(object{"id":s.commandID,"preview":text})
+}
+const terminalPasteScript=`on run argv
+tell application "Terminal"
+ activate
+ set newTab to do script ""
+ set newWindow to front window
+ delay 0.4
+ if selected tab of newWindow is not newTab then return "changed"
+end tell
+tell application "System Events"
+ if not (exists application process "Terminal") then return "changed"
+ if frontmost of application process "Terminal" is not true then return "changed"
+end tell
+return "terminal_ready"
+end run`
+func (s *workstationStore) pasteCommand(ctx context.Context,id string)object{
+ s.mu.Lock()
+ if id==""||id!=s.commandID||time.Now().After(s.commandUntil){s.mu.Unlock();return failure(errors.New("План устарел"))}
+ expected:=s.commandText;s.commandID="";s.commandText="";s.mu.Unlock()
+ text,e:=clipboardText(ctx);if e!=nil{return failure(e)}
+ if text!=expected||!safePasteText(text){return failure(errors.New("Буфер изменился. Подготовь команду заново."))}
+ // Do not inject a shell command; the user performs the paste and execution.
+ status,e:=macScript(ctx,terminalPasteScript)
+ if e!=nil{return failure(e)}
+ if status!="terminal_ready"{return failure(errors.New("Вставка не подтверждена; не повторяю автоматически"))}
+ return ok(object{"status":"terminal_ready","note":"Новое окно Терминала готово. Нажми ⌘V, проверь текст и нажми Enter самостоятельно."})
+}
+func (s *workstationStore) command(ctx context.Context,a map[string]string)object{
+ switch a["action"]{
+ case "settings_accessibility","settings_automation":return permissionPane(ctx,a["action"])
+ case "screenshot":return s.capture(ctx)
+ case "screenshot_reveal":return s.revealScreenshot(ctx)
+ case "archive_reveal":return s.revealArchive(ctx,a["query"])
+ case "command_prepare":return ok(object{"status":"local_preview_requested","note":"Открываю локальный предварительный просмотр. Не выполняю и не читаю команду модели."})
+ default:return failure(errors.New("Неизвестное действие"))
+ }
+}
+
+const chatGPTWebScript=`on run argv
+set fixedScript to item 1 of argv
+if application "Google Chrome" is not running then return "not_running"
+tell application "Google Chrome"
+ if (count of windows) is 0 then return "no_window"
+ set t to active tab of front window
+ if URL of t does not start with "https://chatgpt.com/" then return "not_chatgpt"
+ return execute t javascript fixedScript
+end tell
+end run`
+const chatGPTWebReadJS=`(()=>{if(location.origin!=='https://chatgpt.com')return 'not_chatgpt';
+ const messages=[...document.querySelectorAll('[data-message-author-role="assistant"]')];
+ if(!messages.length)return 'missing_reply';
+ const msg=messages[messages.length-1],turn=msg.closest('article,[data-testid^="conversation-turn-"]')||msg;
+ const match=b=>{const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('data-testid')].filter(Boolean).join(' ').toLowerCase();return /read[ _-]?aloud|прочитать вслух|читать вслух|озвучить/.test(label)&&!/stop|остановить/.test(label)};
+ const candidates=[...turn.querySelectorAll('button')].filter(b=>match(b)&&!b.disabled&&b.getClientRects().length);
+ if(candidates.length!==1)return candidates.length?'ambiguous':'missing_button';
+ candidates[0].click();return 'press_accepted';
+})()`
+func chatGPTWebRead(ctx context.Context)object{
+ status,e:=macScript(ctx,chatGPTWebScript,chatGPTWebReadJS)
+ if e!=nil{return failure(errors.New("Кнопка в приложении ChatGPT не найдена. Проверка веб-версии: "+e.Error()))}
+ if status=="press_accepted"{return ok(object{"status":"button_pressed","note":"Нажатие на последнем ответе веб-версии принято; звук не проверен"})}
+ return failure(errors.New("Кнопка озвучивания не найдена в доступном интерфейсе ChatGPT ("+short(status,60)+"). Это не обязательно проблема разрешений. Открой нужный ответ; если используешь веб-версию, оставь её активной."))
+}

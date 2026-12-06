@@ -53,3 +53,6 @@ Performance: compact system instructions, 400ms server VAD silence, unchanged de
 
 ## V16
 Managed Chrome tabs by site, same-tab YouTube navigation, native fullscreen button focus + layout-independent Space/Escape; verify actual HTML fullscreen state. Visible YouTube thumbnail progress where available, not complete account history. Project-aware local file grouping and consent-based move plan. Opt-in/out local aggregate habits; no raw conversation history or continuous screen capture. Stable installer and durable API key. Native AppleScript runtime still needs Mac testing.
+
+## V17
+Bounded reconnect for transient socket closure while wake or microphone was enabled, no retry after auth/quota/policy failures or manual stop; no replay of commands. Local workstation actions: exact permission panes, user-requested screenshot, ZIP reveal, local clipboard preview and reviewed single-line clipboard preview and confirmed fresh Terminal window; paste and execution manual. No arbitrary shell execution or automatic uploading. Artist aliases and current-information guidance. Native GUI requires testing on Mac.

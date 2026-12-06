@@ -9,7 +9,7 @@ import (
 )
 
 // Only fixed app names; no arbitrary commands, arguments, or paths.
-var macApps = map[string][]string{"telegram": {"Telegram", "Telegram Desktop"}, "chrome": {"Google Chrome"}, "safari": {"Safari"}, "finder": {"Finder"}, "notes": {"Notes"}, "calendar": {"Calendar"}, "calculator": {"Calculator"}, "settings": {"System Settings"}, "photoshop": {"Adobe Photoshop 2026", "Adobe Photoshop 2025", "Adobe Photoshop"}, "figma": {"Figma"}, "chatgpt": {"ChatGPT", "ChatGPT Classic"}}
+var macApps = map[string][]string{"telegram": {"Telegram", "Telegram Desktop"}, "chrome": {"Google Chrome"}, "safari": {"Safari"}, "finder": {"Finder"}, "notes": {"Notes"}, "calendar": {"Calendar"}, "calculator": {"Calculator"}, "terminal": {"Terminal"}, "settings": {"System Settings"}, "photoshop": {"Adobe Photoshop 2026", "Adobe Photoshop 2025", "Adobe Photoshop"}, "figma": {"Figma"}, "chatgpt": {"ChatGPT", "ChatGPT Classic"}}
 
 func launchMac(ctx context.Context, name string, run func(context.Context, string) error) object {
 	apps := macApps[strings.ToLower(strings.TrimSpace(name))]

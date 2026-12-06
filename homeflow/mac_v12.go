@@ -202,5 +202,5 @@ func chatGPTRead(ctx context.Context) object {
   status,e:=macScript(ctx,chatReadScript,app);if e!=nil{return failure(e)}
   switch status{case "not_running","no_window":continue;case "press_accepted":return ok(object{"status":"button_pressed","note":"Нажатие кнопки принято macOS; звук не проверен"});case "missing_button":continue;case "ambiguous":return failure(errors.New("Найдено несколько кнопок озвучивания, но не удалось определить видимую. Прокрути к нужному ответу"));default:return failure(errors.New("В этом интерфейсе ChatGPT доступная кнопка озвучивания не найдена"))}
  }
- return failure(errors.New("Кнопка озвучивания не найдена. Открой нужный ответ ChatGPT; если кнопка скрыта в меню, этот интерфейс пока не поддержан"))
+ return chatGPTWebRead(ctx)
 }

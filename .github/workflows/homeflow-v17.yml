@@ -1,0 +1,52 @@
+name: Home Flow V17 candidate
+on:
+  push:
+    branches: [homeflow-v17]
+    paths:
+      - 'homeflow/**'
+      - '.github/workflows/homeflow-v17.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify-and-package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: homeflow
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: homeflow/go.mod
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Go tests (AppleScript compilation skipped on Linux)
+        run: go test -count=1 -v ./... && go vet ./...
+      - name: Voice regressions
+        run: node test-voice.cjs
+      - name: Build ARM64 and verify app bundle
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/Home Flow 17.app"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp Info.plist "$APP/Contents/Info.plist"
+          GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o "$APP/Contents/MacOS/HomeFlow" .
+          python3 -c 'import plistlib,sys; p=plistlib.load(open(sys.argv[1],"rb")); assert p["CFBundleVersion"]=="17"' "$APP/Contents/Info.plist"
+          file "$APP/Contents/MacOS/HomeFlow" | grep -E 'Mach-O.*arm64'
+          test -x "$APP/Contents/MacOS/HomeFlow"
+          bash -n install.command
+          cp install.command "$RUNNER_TEMP/Install Home Flow.command"
+          chmod +x "$RUNNER_TEMP/Install Home Flow.command"
+          (cd "$RUNNER_TEMP" && zip -q -r Home-Flow-17.zip "Home Flow 17.app" "Install Home Flow.command")
+          unzip -t "$RUNNER_TEMP/Home-Flow-17.zip"
+          shasum -a 256 "$RUNNER_TEMP/Home-Flow-17.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Home-Flow-17-Apple-Silicon
+          path: ${{ runner.temp }}/Home-Flow-17.zip
+          if-no-files-found: error
+          retention-days: 7
