@@ -179,6 +179,8 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
 				json.NewEncoder(w).Encode(scenarios.command(ctx, req.Args, runStep))
 			} else if req.Name == "display" {
     if !validStep(scenarioStep{Tool:"display",Args:req.Args}) { json.NewEncoder(w).Encode(failure(fmt.Errorf("Нужна команда on или off"))) } else { json.NewEncoder(w).Encode(runStep(ctx,scenarioStep{Tool:"display",Args:req.Args})) }
+   } else if req.Name == "browser" {
+    json.NewEncoder(w).Encode(browserCommand(ctx,req.Args))
    } else if req.Name == "close_app" {
     json.NewEncoder(w).Encode(closeMac(ctx,req.Args["app"]))
    } else if req.Name == "window_app" {
