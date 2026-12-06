@@ -10,7 +10,9 @@ void homeflow_stop_app(void);
 char *homeflow_main_bundle_id(void);
 char *homeflow_main_bundle_path(void);
 char *homeflow_running_bundle_id(void);
-int homeflow_probe_finder(int*,int*,long*);
+int homeflow_probe_finder(int*,int*,long*,int*,int*);
+int homeflow_frontmost_pid(void);
+char *homeflow_app_name(int);
 */
 import "C"
 
@@ -57,17 +59,30 @@ func nativeApplicationIdentity()object{
   "bundle_id":nativeString(C.homeflow_main_bundle_id()),
   "bundle_path":nativeString(C.homeflow_main_bundle_path()),
   "running_bundle_id":nativeString(C.homeflow_running_bundle_id()),
+  "frontmost_pid":nativeFrontmostPID(),
  }
 }
 
+// These AppKit queries do not launch subprocesses or ask for permissions.
+func nativeFrontmostPID()int32{return int32(C.homeflow_frontmost_pid())}
+func nativeAppName(pid int32)string{return nativeString(C.homeflow_app_name(C.int(pid)))}
 func nativeFinderProbe()object{
- var pid,code C.int
+ var pid,code,before,after C.int
  var windows C.long
- state:=C.homeflow_probe_finder(&pid,&code,&windows)
+ state:=C.homeflow_probe_finder(&pid,&code,&windows,&before,&after)
+ r:=object{"trust_before":before!=0,"trust_after":after!=0,"attempted":state!=2}
  switch state{
- case 0:return ok(object{"status":"pass","pid":int(pid),"ax_code":int(code),"windows":int(windows),"message":"Finder ответил на прямой запрос Accessibility. Содержимое окон не читалось."})
- case 1:return ok(object{"status":"blocked","message":"macOS не подтверждает универсальный доступ для текущего процесса. Запрос к Finder не выполнялся."})
- case 2:return ok(object{"status":"unavailable","message":"Finder не найден однозначно; проверка не выполнена."})
- default:return ok(object{"status":"failed","pid":int(pid),"ax_code":int(code),"message":"Разрешение есть, но прямой запрос к Finder не подтверждён."})
+ case 0:
+  r["status"]="pass";r["pid"]=int(pid);r["ax_code"]=int(code);r["windows"]=int(windows)
+  r["message"]="Finder ответил на прямой запрос Accessibility. Содержимое окон не читалось."
+ case 1:
+  r["status"]="blocked";r["pid"]=int(pid);r["ax_code"]=int(code)
+  r["message"]="macOS отклонила реальный запрос к Finder (AX API disabled)."
+ case 2:
+  r["status"]="unavailable";r["message"]="Finder не найден однозначно; межпроцессная проверка не выполнена."
+ default:
+  r["status"]="failed";r["pid"]=int(pid);r["ax_code"]=int(code)
+  r["message"]="Прямой запрос к Finder не подтверждён; код AX нужно оценить отдельно от статуса разрешения."
  }
+ return ok(r)
 }

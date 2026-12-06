@@ -9,8 +9,6 @@ import (
  "strings"
  "sync"
  "time"
- "os/exec"
- "path/filepath"
  "github.com/ebitengine/purego"
 )
 type axDirectAPI struct{
@@ -87,8 +85,7 @@ func(p axDirectAPI) text(el uintptr,key string)string{
 }
 func(p axDirectAPI) appName(app uintptr,pid int32)string{
  if s:=p.text(app,"AXTitle");s!=""{return s}
- b,e:=exec.Command("/bin/ps","-p",strconv.Itoa(int(pid)),"-o","comm=").Output();if e==nil{if s:=screenClean(filepath.Base(strings.TrimSpace(string(b))));s!=""&&s!="."{return s}}
- return ""
+ return screenClean(nativeAppName(pid))
 }
 func(p axDirectAPI) label(el uintptr)string{
  first:=""
@@ -99,15 +96,13 @@ func(p axDirectAPI) enabled(el uintptr)bool{
  v,_:=p.attr(el,"AXEnabled");if v==0{return false};defer p.release(v)
  return p.typeID(v)==p.boolID()&&p.boolValue(v)
 }
-// NSWorkspace is independent of AXFocusedApplication and does not request
-// Automation permission. This fixed, read-only JXA query returns only a PID.
-const frontmostPIDScript="ObjC.import('AppKit'); String($.NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier)"
+// NSWorkspace fallback stays inside the same AppKit process. It does
+// not spawn osascript, change focus or require Apple Events permission.
 func frontmostPID(ctx context.Context)(int32,error){
- c,cancel:=context.WithTimeout(ctx,2500*time.Millisecond);defer cancel()
- b,e:=exec.CommandContext(c,"/usr/bin/osascript","-l","JavaScript","-e",frontmostPIDScript).Output()
- if e!=nil{return 0,errors.New("NSWorkspace не подтвердил активное приложение")}
- id,e:=strconv.ParseInt(strings.TrimSpace(string(b)),10,32);if e!=nil||id<=0{return 0,errors.New("NSWorkspace не вернул PID")}
- return int32(id),nil
+ if e:=ctx.Err();e!=nil{return 0,e}
+ id:=nativeFrontmostPID()
+ if id<=0{return 0,errors.New("NSWorkspace не подтвердил PID активного приложения")}
+ return id,nil
 }
 func(p axDirectAPI) visibleApp(ctx context.Context)(uintptr,int32,error){
  sys:=p.system();if sys==0{return 0,0,errors.New("Системный AX-объект недоступен")};defer p.release(sys)

@@ -111,22 +111,26 @@ char *homeflow_running_bundle_id(void) {
 // Read-only cross-process probe. The Finder PID is selected by its exact
 // system bundle identifier rather than whatever window happens to be active.
 // Never enumerate titles, file names, or window content.
-int homeflow_probe_finder(int *outPid, int *outCode, long *outWindows) {
+int homeflow_probe_finder(int *outPid, int *outCode, long *outWindows, int *trustedBefore, int *trustedAfter) {
     @autoreleasepool {
         *outPid = 0; *outCode = 0; *outWindows = -1;
-        if (!AXIsProcessTrusted()) return 1;
+        // Explicit diagnostic only. The OS remains the authorization boundary.
+        // Do not infer the result of a real AX request from a separate status API.
+        *trustedBefore = AXIsProcessTrusted() ? 1 : 0;
+        *trustedAfter = *trustedBefore;
         NSArray<NSRunningApplication *> *apps = [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.apple.finder"];
         if (apps.count != 1) return 2;
         NSRunningApplication *finder = apps.firstObject;
         *outPid = finder.processIdentifier;
         if (*outPid <= 0 || finder.terminated) return 2;
         AXUIElementRef target = AXUIElementCreateApplication(*outPid);
-        if (!target) return 3;
+        if (!target) { *outCode = kAXErrorFailure; return 3; }
         AXUIElementSetMessagingTimeout(target, 1.5f);
         CFTypeRef value = NULL;
         AXError err = AXUIElementCopyAttributeValue(target, kAXWindowsAttribute, &value);
         *outCode = err;
-        int result = 3;
+        *trustedAfter = AXIsProcessTrusted() ? 1 : 0;
+        int result = err == kAXErrorAPIDisabled ? 1 : 3;
         if (err == kAXErrorSuccess && value && CFGetTypeID(value) == CFArrayGetTypeID()) {
             *outWindows = CFArrayGetCount((CFArrayRef)value);
             result = 0;
@@ -134,5 +138,20 @@ int homeflow_probe_finder(int *outPid, int *outCode, long *outWindows) {
         if (value) CFRelease(value);
         CFRelease(target);
         return result;
+    }
+}
+
+int homeflow_frontmost_pid(void) {
+    @autoreleasepool {
+        NSRunningApplication *app = NSWorkspace.sharedWorkspace.frontmostApplication;
+        return app && !app.terminated ? app.processIdentifier : 0;
+    }
+}
+char *homeflow_app_name(int pid) {
+    @autoreleasepool {
+        if (pid <= 0) return NULL;
+        NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+        NSString *name = app && !app.terminated ? app.localizedName : nil;
+        return name ? strdup(name.UTF8String) : NULL;
     }
 }

@@ -39,7 +39,8 @@ after=wait(lambda v:v["reopen_events"]>before["reopen_events"])
 assert before["pid"]==after["pid"],"Duplicate host launched"
 print("PASS: AppKit ready, exact NSBundle and running-app identity, actual reopen event handled by same PID")
 
-# Direct cross-process read-only probe must not attempt access when denied.
+# Explicit read-only query checks real IPC independently of the reported trust.
+# The result cannot be counted as a cross-app success unless AX responds.
 with opener.open(origin + "/", timeout=2) as response:
     html = response.read().decode()
 token = re.search(r'const LOCAL_TOKEN="([a-f0-9]{64})";', html).group(1)
@@ -49,15 +50,23 @@ def post(path):
         return json.load(response)
 permission = post("/permission_state")
 probe = post("/lab_ax_probe")
-assert probe["ok"]
-if permission["ax"] == "denied":
-    assert probe["status"] == "blocked" and "pid" not in probe, probe
-    print("BLOCKED: cross-app AX permission denied; no Finder query attempted.")
+assert probe["ok"] and isinstance(probe["trust_before"],bool) and isinstance(probe["trust_after"],bool), probe
+assert probe["status"] in ("pass","blocked","failed","unavailable"), probe
+assert isinstance(after["frontmost_pid"],int) and after["frontmost_pid"] >= 0, after
+if probe["status"] == "pass":
+    assert probe["attempted"] and probe["ax_code"] == 0 and probe["windows"] >= 0, probe
+    print("PASS: actual Finder AX read succeeded; trust:",probe["trust_before"],probe["trust_after"])
+elif probe["status"] == "blocked":
+    assert probe["attempted"] and probe["ax_code"] == -25211, probe
+    print("BLOCKED: real Finder AX request returned -25211; trust:",probe["trust_before"],probe["trust_after"])
+elif probe["status"] == "failed":
+    assert probe["attempted"] and isinstance(probe["ax_code"],int), probe
+    print("NOT CONFIRMED: real Finder AX query returned",probe["ax_code"],"; trust:",probe["trust_before"],probe["trust_after"])
 else:
-    assert probe["status"] in ("pass","failed","unavailable"), probe
-    print("Finder IPC probe:", probe["status"], probe.get("ax_code"))
-print("PASS: real permission-state and independent Finder diagnostic are consistent.")
-
+    assert not probe["attempted"], probe
+    print("NOT TESTED: Finder is unavailable")
+print("Permission snapshot:",permission["ax"],permission["screen"],"; direct AppKit frontmost PID:",after["frontmost_pid"])
+print("PASS: diagnostic classifies actual AX response separately from trust state.")
 # Verify the actual signed app with Apple's Security.framework and codesign.
 identity = post("/lab_code_identity")
 assert identity["ok"] and identity["self_status"] == 0, identity
