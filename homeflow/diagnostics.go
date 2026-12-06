@@ -132,7 +132,7 @@ func diagnosticScreen(ctx context.Context)object{
  if e=exec.CommandContext(ctx,"/usr/sbin/screencapture","-x","-m","-t","jpg",path).Run();e!=nil{return ok(object{"rows":[]object{diagnosticRow("Запись экрана","fail","screencapture завершился ошибкой")}})}
  b,e:=os.ReadFile(path)
  if e!=nil||len(b)<100||b[0]!=255||b[1]!=216{return ok(object{"rows":[]object{diagnosticRow("Запись экрана","fail","JPEG не подтверждён")}})}
- return ok(object{"rows":[]object{diagnosticRow("Запись экрана","pass","JPEG создан, проверен и удалён; содержимое не отправлено. Корректность изображения визуально не проверена")}}})
+ return ok(object{"rows":[]object{diagnosticRow("Запись экрана","pass","JPEG создан, проверен и удалён; содержимое не отправлено. Корректность изображения визуально не проверена")}})
 }
 func diagnosticText(r object)string{
  var lines []string
