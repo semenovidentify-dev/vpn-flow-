@@ -54,6 +54,28 @@ func handler(host, token, key string, run commandRunner, exit func()) http.Handl
 	memory := defaultMemory()
 	music := defaultMusic()
 	smart := defaultSmart()
+	scenarios := defaultScenarios(memory)
+	runStep := func(ctx context.Context, st scenarioStep) object {
+		a := st.Args
+		switch st.Tool {
+		case "display":
+			mu.Lock()
+			defer mu.Unlock()
+			if e := run(ctx, a["action"]); e != nil {
+				return failure(e)
+			}
+			return ok(object{"status": "command_accepted"})
+		case "music":
+			return music.command(ctx, a["action"], a["value"])
+		case "smart_home":
+			return smart.command(ctx, a["action"], a["target"])
+		case "open_app":
+			return launchMac(ctx, a["app"], openMac)
+		case "minimize_app":
+			return minimizeMac(ctx, a["app"])
+		}
+		return failure(fmt.Errorf("Недопустимый шаг"))
+	}
 	page, _ := assets.ReadFile("index.html")
 	keyJSON, _ := json.Marshal(key)
 	tokenJSON, _ := json.Marshal(token)
@@ -127,12 +149,20 @@ func handler(host, token, key string, run commandRunner, exit func()) http.Handl
 				json.NewEncoder(w).Encode(failure(fmt.Errorf("Недопустимый запрос")))
 				return
 			}
-			ctx, cancel := context.WithTimeout(r.Context(), 16*time.Second)
+			limit := 16 * time.Second
+			if req.Name == "scenario" {
+				limit = 45 * time.Second
+			}
+			ctx, cancel := context.WithTimeout(r.Context(), limit)
 			defer cancel()
 			if req.Name == "music" {
 				json.NewEncoder(w).Encode(music.command(ctx, req.Args["action"], req.Args["value"]))
 			} else if req.Name == "smart_home" {
 				json.NewEncoder(w).Encode(smart.command(ctx, req.Args["action"], req.Args["target"]))
+			} else if req.Name == "scenario" {
+				json.NewEncoder(w).Encode(scenarios.command(ctx, req.Args, runStep))
+			} else if req.Name == "minimize_app" {
+				json.NewEncoder(w).Encode(minimizeMac(ctx, req.Args["app"]))
 			} else if req.Name == "open_app" {
 				json.NewEncoder(w).Encode(launchMac(ctx, req.Args["app"], openMac))
 			} else {
@@ -188,7 +218,7 @@ func main() {
 		log.Fatal(err)
 	}
 	host := ln.Addr().String()
-	srv := &http.Server{ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second}
+	srv := &http.Server{ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 50 * time.Second, IdleTimeout: 60 * time.Second}
 	srv.Handler = handler(host, token, key, nativeCommand, func() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
