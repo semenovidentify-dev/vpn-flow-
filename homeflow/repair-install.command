@@ -12,7 +12,23 @@ BACKUPS="$STATE/Backups"
 LAUNCHER="$HOME/Desktop/Открыть Home Flow.command"
 MODE="${1:---install}"
 [[ "$MODE" = --repair-access || "$MODE" = --install || "$MODE" = --check || "$MODE" = --local-sign ]] || { echo "Неизвестный режим."; exit 1; }
-fail(){ printf '\nHome Flow: %s\n' "$*" >&2; exit 1; }
+# Record rejected preflight attempts too, rather than leaving a stale success.
+# --check is always read-only; never follow a state-directory or result symlink.
+INSTALL_RESULT="$STATE/last-install-status.txt"
+BUILD_LABEL=unlabelled
+record_result(){
+ [ "$MODE" != --check ] && [ -d "$STATE" ] && [ ! -L "$STATE" ] && [ ! -L "$INSTALL_RESULT" ] || return 0
+ local report
+ report="$(mktemp "$STATE/.install-result.XXXXXX")" || return 1
+ if ! printf '%s\nbuild=%s\n' "$1" "$BUILD_LABEL" > "$report" || ! mv -f "$report" "$INSTALL_RESULT"; then
+  rm -f "$report"; return 1
+ fi
+}
+fail(){
+ printf '\nHome Flow: %s\n' "$*" >&2
+ if [ "${ROLLBACK:-0}" != 1 ]; then record_result "FAILED: $*" || true; fi
+ exit 1
+}
 [ "$(uname -s)" = Darwin ] || fail "Требуется macOS."
 [ "$(uname -m)" = arm64 ] || fail "Требуется Mac с Apple Silicon."
 plist(){ /usr/libexec/PlistBuddy -c "Print $2" "$1/Contents/Info.plist" 2>/dev/null; }
@@ -29,6 +45,11 @@ signature_kind(){ codesign -dv --verbose=4 "$1" 2>&1; }
 designated_requirement(){ codesign -d -r- "$1" 2>&1 | sed -nE 's/^(# )?designated => //p'; }
 
 (cd "$HERE" && shasum -a 256 -c "Package.sha256") || fail "Архив повреждён."
+if [ -f "$HERE/BUILD.txt" ] && grep -F '  BUILD.txt' "$HERE/Package.sha256" >/dev/null; then
+ BUILD_LABEL="$(cat "$HERE/BUILD.txt")"
+ [[ "$BUILD_LABEL" =~ ^CI-[0-9]+-[0-9a-f]{12}$ ]] || fail "Неверная метка сборки."
+fi
+printf 'Пакет: Home Flow V24 (%s)\n' "$BUILD_LABEL"
 grep -Fq '<meta name="homeflow-host" content="24.1">' "$HERE/Voice UI.html" || fail "Интерфейс несовместим."
 grep -Fq '<title>Home Flow V24 audit</title>' "$HERE/Voice UI.html" || fail "Неверная версия интерфейса."
 verify_package_host "$SRC" || fail "Подпись хоста в пакете не подтверждена. Ничего не установлено."
@@ -59,10 +80,10 @@ cleanup(){
  if [ "$status" -ne 0 ] && [ "$ROLLBACK" = 1 ]; then
   if ! rollback_install; then
    printf 'Автоматическое восстановление не завершено. Резерв хоста: %s; резерв интерфейса: %s.\n' "$APP_BACKUP" "$UI_BACKUP" >&2
-   printf 'FAILED: восстановление не подтверждено. Причина: %s\n' "$READY_REASON" > "$INSTALL_RESULT" || true
+   record_result "FAILED: восстановление не подтверждено. Причина: $READY_REASON" || true
    exit "$status"
   fi
-  printf 'FAILED: V24 не установлена, предыдущие файлы восстановлены. Причина: %s\n' "$READY_REASON" > "$INSTALL_RESULT" || true
+  record_result "FAILED: V24 не установлена, предыдущие файлы восстановлены. Причина: $READY_REASON" || true
   printf '\nV24 НЕ УСТАНОВЛЕНА. Предыдущая версия восстановлена. Причина: %s\n' "$READY_REASON" >&2
  fi
  [ -z "$STAGE" ] || rm -rf "$STAGE"
@@ -70,6 +91,8 @@ cleanup(){
  exit "$status"
 }
 trap cleanup EXIT
+trap 'READY_REASON="Установка прервана пользователем"; exit 130' INT
+trap 'READY_REASON="Установка прервана"; exit 143' TERM
 LAUNCHER_OK=1
 if [ -L "$LAUNCHER" ] || { [ -e "$LAUNCHER" ] && ! grep -Fq 'HOME FLOW MANAGED LAUNCHER v1' "$LAUNCHER" 2>/dev/null; }; then
  LAUNCHER_OK=0
@@ -159,6 +182,12 @@ restore_ui(){
 rollback_install(){
  printf 'Установка не подтверждена; восстанавливаю прежнее состояние.\n' >&2
  stop_host || return 1
+ # During Finder transfer the user may have finished the atomic move just
+ # before an interruption. Only recognize an exact verified candidate.
+ if [ "$HOST_PLACED" = 0 ] && [ "$REPLACE" = 1 ] && { [ "$HOST_MOVED" = 1 ] || [ "$HAD_APP" = 0 ]; } && known "$APP" &&
+    verify_package_host "$APP" >/dev/null 2>&1 && [ "$(digest "$APP")" = "$PACKAGE_HASH" ]; then
+  HOST_PLACED=1
+ fi
  if [ "$HOST_PLACED" = 1 ]; then
   known "$APP" || return 1
   local failed
@@ -186,8 +215,29 @@ if [ "$REPLACE" = 1 ]; then
   mv "$APP" "$APP_BACKUP"
   HOST_MOVED=1
  fi
- mv "$NEW" "$APP" || fail "Не удалось установить хост."
- HOST_PLACED=1
+ if [ -n "$LOCAL_ID" ]; then
+  # Apple's documented mitigation for AppTranslocation is a user move
+  # using Finder. Never strip quarantine or bypass Gatekeeper.
+  READY_REASON="Ожидание перемещения через Finder"
+  printf '\nВ Finder выбрано новое приложение Home Flow.app.\n'
+  printf 'Перемести его в папку %s (⌘C, затем ⌘⇧G, введи путь, ⌥⌘V).\n' "$HOME/Applications"
+  printf 'Старая версия уже в резерве. Не закрывай установщик. Если передумал, нажми Ctrl+C.\n'
+  open -R "$NEW" || fail "Не удалось показать новую версию в Finder."
+  moved=0
+  for i in {1..300}; do
+   if [ ! -e "$NEW" ] && known "$APP"; then
+    if verify_package_host "$APP" && [ "$(digest "$APP")" = "$PACKAGE_HASH" ]; then
+     HOST_PLACED=1; moved=1; break
+    fi
+    READY_REASON="В Finder перемещена не та сборка"; fail "$READY_REASON"
+   fi
+   sleep 1
+  done
+  [ "$moved" = 1 ] || fail "Перемещение не подтверждено. Восстанавливаю предыдущую версию."
+ else
+  mv "$NEW" "$APP" || fail "Не удалось установить хост."
+  HOST_PLACED=1
+ fi
 fi
 UI_CHANGED=1
 if ! mv -f "$TMP/index.html" "$UI/index.html" || ! mv -f "$TMP/index.html.sha256" "$UI/index.html.sha256"; then
@@ -304,7 +354,7 @@ printf '\nHome Flow V24 audit: подтверждены запуск, подпи
 if [ "$LAUNCHER_OK" = 1 ]; then printf 'Ярлык: %s\n' "$LAUNCHER"; fi
 printf 'Приложение: %s\n' "$APP"
 printf 'Разрешения и управление другими приложениями требуют отдельной проверки.\n'
-printf 'SUCCESS: V24, CDHash=%s, mode=%s\n' "$EXPECTED_HASH" "$MODE" > "$INSTALL_RESULT"
+record_result "SUCCESS: V24, CDHash=$EXPECTED_HASH, mode=$MODE"
 # Show the browser only after the installed native identity is verified.
 # Reopen is an AppKit event, not an additional process.
 open "$APP" || printf 'Home Flow установлен; не удалось открыть интерфейс. Используй ярлык на рабочем столе.\n' >&2

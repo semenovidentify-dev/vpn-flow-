@@ -118,7 +118,8 @@ jobs:
           fi
           codesign -dv --verbose=4 "$APP" 2>&1 | grep '^CDHash=' | cmp - "$RUNNER_TEMP/old-hash"
           curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null
-          echo "PASS: local signing missing identity leaves old app running unchanged"
+          grep -F 'FAILED: Нужен ровно один действующий сертификат' "$STATE/last-install-status.txt"
+          echo "PASS: local signing missing identity leaves old app running unchanged and records preflight failure"
           # Real negative migration: old binary with candidate metadata must fail
           # readiness and restore the old signed app and exact UI bytes.
           BAD="$RUNNER_TEMP/audit-bad-package"
@@ -212,7 +213,13 @@ jobs:
           chmod +x "$P/Диагностика Home Flow.command"
           (cd "$P"; shasum -a 256 "Диагностика Home Flow.command" >> Package.sha256)
           test ! -e "$P/Home Flow.host-bundle/Contents/Resources/gemini.key"
-          ditto -c -k --keepParent "$P" "$RUNNER_TEMP/Home-Flow-V24-Diagnostic.zip"
+          # Distinct Finder folder per build, so repeated downloads cannot
+          # silently reuse the previous audit-package directory.
+          printf 'CI-%s-%.12s\n' "$GITHUB_RUN_NUMBER" "$GITHUB_SHA" > "$P/BUILD.txt"
+          (cd "$P"; shasum -a 256 BUILD.txt >> Package.sha256; shasum -a 256 -c Package.sha256)
+          LABELLED="$RUNNER_TEMP/Home-Flow-V24-CI$GITHUB_RUN_NUMBER"
+          mv "$P" "$LABELLED"
+          ditto -c -k --keepParent "$LABELLED" "$RUNNER_TEMP/Home-Flow-V24-Diagnostic.zip"
       - name: Upload diagnostic candidate (not production)
         uses: actions/upload-artifact@v4
         with:
