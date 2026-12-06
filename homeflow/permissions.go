@@ -8,7 +8,6 @@ import (
  "os"
  "path/filepath"
  "strings"
- "time"
 )
 var appleErrorCode=regexp.MustCompile(`\((-?\d+)\)`)
 func macDiagnostic(ctxErr error,raw string)error{
@@ -59,113 +58,96 @@ func permissionResult(items []permissionItem)object{
  }
  return ok(object{"items":items,"next":next,"message":strings.Join(lines,"\n")})
 }
+// Status is read-only. No Apple Events, prompts or opening panes, even
+// through legacy routes. Automation is tested only by a specific user action.
 func permissionStatus(ctx context.Context,interactive bool)object{
  if runtime.GOOS!="darwin"{return failure(errors.New("Требуется macOS"))}
  ax,screen:=nativePermissionState()
- items:=[]permissionItem{{"accessibility","Универсальный доступ Home Flow",ax,"Проверка непосредственно в процессе приложения"},{"screen","Запись экрана",screen,"Проверка непосредственно в процессе приложения"}}
- if !interactive{return permissionResult(items)}
- run:=func(script string)(string,error){c,cancel:=context.WithTimeout(ctx,6*time.Second);defer cancel();return macScript(c,script)}
- s,e:=run(axProbe)
- if e==nil&&s=="ax_ok"{items=append(items,permissionItem{"system_events","Управление интерфейсом через System Events","granted","Пробное чтение списка окон выполнено"})}else if e!=nil{
-  state:="unknown";if strings.Contains(e.Error(),"(-1743)")||strings.Contains(e.Error(),"Универсальный доступ отклонён"){state="denied"}
-  items=append(items,permissionItem{"system_events","Управление интерфейсом через System Events",state,e.Error()})
- }else{items=append(items,permissionItem{"system_events","Управление интерфейсом через System Events","unknown","Пробное чтение не подтверждено"})}
- s,e=run(chromeProbe)
- if e==nil&&strings.HasPrefix(s,"chrome_ok:"){
-  items=append(items,permissionItem{"chrome","Автоматизация Chrome","granted",""})
-  if s=="chrome_ok:0"{items=append(items,permissionItem{"chrome_js","JavaScript Chrome","unchecked","Нет открытого окна"})}else{
-   s,e=run(chromeJSProbe)
-   if e==nil&&s=="homeflow-ok"{items=append(items,permissionItem{"chrome_js","JavaScript Chrome","granted",""})}else{
-    detail:="Пробный JavaScript не подтверждён";state:="unknown"
-    if e!=nil{detail=e.Error();if strings.Contains(detail,"Chrome не разрешает JavaScript"){state="blocked"}}
-    items=append(items,permissionItem{"chrome_js","JavaScript Chrome",state,detail})
-   }
-  }
- }else if e!=nil{state:="unknown";if strings.Contains(e.Error(),"(-1743)"){state="denied"};items=append(items,permissionItem{"chrome","Автоматизация Chrome",state,e.Error()})}else{items=append(items,permissionItem{"chrome","Автоматизация Chrome","unchecked","Chrome не запущен"})}
- // Put accessibility and working UI automation first; screen capture is optional.
- items=append(append([]permissionItem{items[0]},items[2:]...),items[1])
- return permissionResult(items)
+ return permissionResult([]permissionItem{
+  {"accessibility","Универсальный доступ",ax,"Проверка текущего процесса"},
+  {"screen","Запись экрана",screen,"Проверка текущего процесса"},
+  {"chrome","Управление Chrome","unchecked","Проверяется отдельно"},
+  {"system_events","Управление приложениями","unchecked","Проверяется отдельно"},
+ })
 }
 func permissionSettings(ctx context.Context,pane string)error{
+ switch pane{case "Privacy_Accessibility","Privacy_ScreenCapture","Privacy_Automation":default:return errors.New("Неизвестный раздел")}
  return exec.CommandContext(ctx,"/usr/bin/open","x-apple.systempreferences:com.apple.preference.security?"+pane).Run()
 }
-func setupPermissions(ctx context.Context,kind string)object{
- if runtime.GOOS!="darwin"{return failure(errors.New("Требуется macOS"))}
- if kind==""{
-  ax,screen:=nativePermissionState()
-  if ax!="granted"{kind="accessibility"}else if screen!="granted"{kind="screen"}else{kind="automation"}
- }
- switch kind{
- case "accessibility":
-  state:=nativePermissionRequest(kind)
-  if state!="granted"{_ = permissionSettings(ctx,"Privacy_Accessibility")}
-  return ok(object{"status":state,"message":"Запрос универсального доступа вызван. Если macOS открыла настройки, включи Home Flow и вернись для проверки. Никаких сбросов."})
- case "screen":
-  state:=nativePermissionRequest(kind)
-  if state!="granted"{_ = permissionSettings(ctx,"Privacy_ScreenCapture")}
-  return ok(object{"status":state,"message":"Запрос записи экрана вызван. Подтверди его в macOS; иногда нужен перезапуск приложения."})
- case "system_events","chrome","automation":
-  r:=permissionStatus(ctx,true)
-  if r["next"]=="system_events"||r["next"]=="chrome"{_ = permissionSettings(ctx,"Privacy_Automation")}
-  return r
- case "chrome_js":
-  return ok(object{"message":"Chrome → Вид → Разработчик → Разрешить JavaScript из событий Apple. Это отдельное разрешение Chrome."})
- default:return failure(errors.New("Неизвестный тип разрешения"))
- }
-}
-func openPermissionSettings(ctx context.Context)object{return setupPermissions(ctx,"accessibility")}
-
-func copyInstalledAppPath(ctx context.Context)bool{
- exe,e:=os.Executable();if e!=nil{return false}
+func runningBundlePath()(string,error){
+ exe,e:=os.Executable();if e!=nil{return "",e}
  path:=filepath.Clean(filepath.Join(filepath.Dir(exe),"../.."))
- if filepath.Ext(path)!=".app"{return false}
+ if filepath.Ext(path)!=".app"{return "",errors.New("Home Flow запущен не из приложения")}
+ if _,e=os.Stat(filepath.Join(path,"Contents","Info.plist"));e!=nil{return "",e}
+ return path,nil
+}
+func copyInstalledAppPath(ctx context.Context)bool{
+ path,e:=runningBundlePath();if e!=nil{return false}
  c:=exec.CommandContext(ctx,"/usr/bin/pbcopy");c.Stdin=strings.NewReader(path);return c.Run()==nil
 }
-func permissionVerify(ctx context.Context,kind string)object{
- if runtime.GOOS!="darwin"{return failure(errors.New("Требуется macOS"))}
- ax,screen:=nativePermissionState()
+type permissionActions struct{
+ state func()(string,string)
+ copyPath func(context.Context)bool
+ open func(context.Context,string)error
+ probe func(context.Context,string)(string,error)
+}
+func permissionDependencies()permissionActions{
+ return permissionActions{nativePermissionState,copyInstalledAppPath,permissionSettings,func(ctx context.Context,s string)(string,error){return macScript(ctx,s)}}
+}
+// A single explicit action may open one settings pane OR send one target's
+// Apple Event. Never request a native prompt and open a settings pane together.
+func permissionStepWith(ctx context.Context,kind string,a permissionActions)object{
  result:=func(status,message string)object{return ok(object{"status":status,"message":message})}
  switch kind{
- case "accessibility":if ax=="granted"{return result("granted","Универсальный доступ подтверждён для запущенного приложения")};return result("pending","Универсальный доступ пока не подтверждён")
- case "screen":if screen=="granted"{return result("granted","Запись экрана подтверждена")};return result("pending","Запись экрана пока не подтверждена")
+ case "accessibility","screen":
+  ax,screen:=a.state()
+  state,pane,title:=ax,"Privacy_Accessibility","Универсальный доступ"
+  if kind=="screen"{state,pane,title=screen,"Privacy_ScreenCapture","Запись экрана"}
+  if state=="granted"{return result("granted",title+": разрешено")}
+  copied:=a.copyPath(ctx)
+  if e:=a.open(ctx,pane);e!=nil{return failure(e)}
+  message:="Включи Home Flow в открытом разделе macOS. Если Home Flow отсутствует, нажми «+» и выбери приложение в папке ~/Applications."
+  if copied{message="Включи Home Flow в открытом разделе. Если его нет, нажми «+», затем ⌘⇧G и ⌘V. Путь действующего приложения уже скопирован."}
+  if kind=="screen"{message+=" Если macOS предложит завершить приложение, согласись и запусти Home Flow снова."}
+  return result("requested",message)
+ case "automation_settings":
+  if e:=a.open(ctx,"Privacy_Automation");e!=nil{return failure(e)}
+  return result("requested","В открытом разделе Автоматизация включи необходимые приложения у Home Flow. Если записи ещё нет, сначала нажми соответствующую кнопку проверки.")
  case "system_events":
-  s,e:=macScript(ctx,axProbe);if e==nil&&s=="ax_ok"{return result("granted","Пробное чтение интерфейса выполнено")};if e!=nil{return result("pending",e.Error())};return result("pending","Проверка System Events не подтверждена")
- case "chrome_js":
-  s,e:=macScript(ctx,chromeProbe);if e!=nil{return result("pending",e.Error())};if !strings.HasPrefix(s,"chrome_ok:")||s=="chrome_ok:0"{return result("pending","Открой окно Chrome")}
-  s,e=macScript(ctx,chromeJSProbe);if e==nil&&s=="homeflow-ok"{return result("granted","Управление Chrome работает")};if e!=nil{return result("pending",e.Error())};return result("pending","Проверка Chrome не подтверждена")
- default:return failure(errors.New("Неизвестный шаг"))
+  s,e:=a.probe(ctx,axProbe)
+  if e!=nil{return result("pending",e.Error())}
+  if s=="ax_ok"{return result("granted","System Events отвечает")}
+  return result("unknown","System Events не подтвердил чтение окон")
+ case "chrome","chrome_js":
+  // Only one Apple Event target. The second query is issued only when
+  // Chrome has already answered the first one successfully.
+  s,e:=a.probe(ctx,chromeProbe)
+  if e!=nil{return result("pending",e.Error())}
+  if !strings.HasPrefix(s,"chrome_ok:")||s=="chrome_ok:0"{return result("pending","Открой окно Chrome и повтори")}
+  s,e=a.probe(ctx,chromeJSProbe)
+  if e!=nil{return result("pending",e.Error())}
+  if s=="homeflow-ok"{return result("granted","Управление Chrome работает")}
+  return result("unknown","Chrome не подтвердил JavaScript. Проверь меню Вид → Разработчик.")
+ default:return failure(errors.New("Неизвестный тип разрешения"))
  }
 }
 func permissionStep(ctx context.Context,kind string)object{
  if runtime.GOOS!="darwin"{return failure(errors.New("Требуется macOS"))}
- ax,screen:=nativePermissionState()
- call:=func(script string)(string,error){c,cancel:=context.WithTimeout(ctx,7*time.Second);defer cancel();return macScript(c,script)}
- result:=func(status,message string)object{return ok(object{"status":status,"message":message})}
- switch kind{
- case "accessibility":
-  if ax=="granted"{return result("granted","Доступ подтверждён для запущенного процесса")}
-  state:=nativePermissionRequest(kind)
-  if state=="granted"{return result("granted","Доступ подтверждён")}
-  copied:=copyInstalledAppPath(ctx);e:=permissionSettings(ctx,"Privacy_Accessibility");if e!=nil{return failure(e)}
-  if !copied{return result("requested","Включи Home Flow для текущего приложения в ~/Applications. Не удалось скопировать путь автоматически.")}
-  return result("requested","Включи Home Flow для ~/Applications/Home Flow.app. Если запись включена, но доступ не подтверждается, выключи и снова включи именно эту запись или добавь текущий файл. Затем вернись и продолжи.")
- case "system_events":
-  s,e:=call(axProbe);if e==nil&&s=="ax_ok"{return result("granted","Пробное чтение списка окон выполнено")}
-  if e!=nil&&strings.Contains(e.Error(),"(-1743)"){_ = permissionSettings(ctx,"Privacy_Automation");return result("requested",e.Error()+". Включи System Events.")}
-  if e!=nil{return result("unknown",e.Error()+"; причина не подтверждена, переходи к следующей проверке.")}
-  return result("unknown","System Events не подтвердил пробное чтение: "+s)
- case "chrome_js":
-  s,e:=call(chromeProbe);if e!=nil{if strings.Contains(e.Error(),"(-1743)"){_ = permissionSettings(ctx,"Privacy_Automation")};return result("unknown",e.Error())}
-  if !strings.HasPrefix(s,"chrome_ok:")||s=="chrome_ok:0"{return result("unknown","Открой окно Chrome")}
-  s,e=call(chromeJSProbe);if e==nil&&s=="homeflow-ok"{return result("granted","JavaScript работает")}
-  if e!=nil{return result("unknown",e.Error()+". Проверь Chrome → Вид → Разработчик → Разрешить JavaScript из событий Apple.")}
-  return result("unknown","JavaScript не подтверждён")
- case "screen":
-  if screen=="granted"{return result("granted","Запись экрана разрешена")}
-  state:=nativePermissionRequest(kind);if state=="granted"{return result("granted","Запись экрана разрешена")}
-  copied:=copyInstalledAppPath(ctx);if e:=permissionSettings(ctx,"Privacy_ScreenCapture");e!=nil{return failure(e)}
-  if !copied{return result("requested","Включи Home Flow в Записи экрана. Не удалось скопировать путь автоматически.")}
-  return result("requested","Включи Home Flow в Записи экрана. macOS может попросить перезапустить приложение.")
- default:return failure(errors.New("Неизвестный шаг"))
+ return permissionStepWith(ctx,kind,permissionDependencies())
+}
+func setupPermissions(ctx context.Context,kind string)object{
+ if kind==""{
+  ax,screen:=nativePermissionState()
+  if ax!="granted"{kind="accessibility"}else if screen!="granted"{kind="screen"}else{kind="automation_settings"}
  }
+ if kind=="automation"{kind="automation_settings"}
+ return permissionStep(ctx,kind)
+}
+func openPermissionSettings(ctx context.Context)object{return permissionStep(ctx,"accessibility")}
+func permissionVerify(ctx context.Context,kind string)object{
+ if runtime.GOOS!="darwin"{return failure(errors.New("Требуется macOS"))}
+ ax,screen:=nativePermissionState()
+ state:="unknown"
+ switch kind{case "accessibility":state=ax;case "screen":state=screen;case "chrome","chrome_js","system_events":return ok(object{"status":"unchecked","message":"Для проверки нажми отдельную кнопку приложения"});default:return failure(errors.New("Неизвестное разрешение"))}
+ return ok(object{"status":state,"message":permissionWord(state)})
 }

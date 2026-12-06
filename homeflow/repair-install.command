@@ -17,14 +17,14 @@ fail(){ printf '\nHome Flow: %s\n' "$*" >&2; exit 1; }
 [ "$(uname -m)" = arm64 ] || fail "Требуется Mac с Apple Silicon."
 plist(){ /usr/libexec/PlistBuddy -c "Print $2" "$1/Contents/Info.plist" 2>/dev/null; }
 known(){ [ -d "$1" ] && [ ! -L "$1" ] && [ "$(plist "$1" CFBundleIdentifier || true)" = "$ID" ]; }
-compatible(){ known "$1" && [ "$(plist "$1" HomeFlowHostProtocol || true)" = 22.1 ] && [ -x "$1/Contents/MacOS/HomeFlow" ] && codesign --verify --deep --strict "$1" 2>/dev/null; }
+compatible(){ known "$1" && [ "$(plist "$1" HomeFlowHostProtocol || true)" = 22.3 ] && [ -x "$1/Contents/MacOS/HomeFlow" ] && codesign --verify --deep --strict "$1" 2>/dev/null; }
 digest(){ codesign -dv --verbose=4 "$1" 2>&1 | grep '^CDHash='; }
 (cd "$HERE" && shasum -a 256 -c "Package.sha256") || fail "Архив повреждён."
-grep -Fq '<meta name="homeflow-host" content="22.1">' "$HERE/Voice UI.html" || fail "Интерфейс несовместим."
-grep -Fq '<title>Home Flow V22.2</title>' "$HERE/Voice UI.html" || fail "Неверная версия интерфейса."
+grep -Fq '<meta name="homeflow-host" content="22.3">' "$HERE/Voice UI.html" || fail "Интерфейс несовместим."
+grep -Fq '<title>Home Flow V22.3 candidate</title>' "$HERE/Voice UI.html" || fail "Неверная версия интерфейса."
 if [ "$MODE" = --check ]; then
  known "$SRC" || fail "В архиве отсутствует корректный хост."
- test "$(plist "$SRC" HomeFlowHostProtocol)" = 22.1
+ test "$(plist "$SRC" HomeFlowHostProtocol)" = 22.3
  file "$SRC/Contents/MacOS/HomeFlow" | grep -E 'Mach-O.*arm64'
  bash -n "$HERE/Открыть Home Flow.command"
  printf 'Проверка пакета успешна. Ничего не установлено.\n'; exit
@@ -38,7 +38,7 @@ trap cleanup EXIT
 [ ! -L "$LAUNCHER" ] || fail "Ярлык является символической ссылкой. Не изменяю его."
 if [ -e "$LAUNCHER" ] && ! grep -Fq 'HOME FLOW MANAGED LAUNCHER v1' "$LAUNCHER" 2>/dev/null; then fail "На рабочем столе уже существует другой файл «Открыть Home Flow.command». Не перезаписываю его."; fi
 if [ -e "$APP" ] && ! known "$APP"; then fail "По пути установки находится другое приложение. Не изменяю его."; fi
-printf '\nHome Flow V22.2\n'
+printf '\nHome Flow V22.3 candidate\n'
 REPLACE=0
 if compatible "$APP"; then
  BEFORE="$(digest "$APP")"; printf 'Системный модуль уже установлен. Оставляю его без изменений.\n'
@@ -48,7 +48,7 @@ else
  STAGE="$(mktemp -d "$HOME/Applications/.homeflow-stage.XXXXXX")"
  NEW="$STAGE/Home Flow.app"
  ditto "$SRC" "$NEW"
- test "$(plist "$NEW" HomeFlowHostProtocol)" = 22.1
+ test "$(plist "$NEW" HomeFlowHostProtocol)" = 22.3
  test -x "$NEW/Contents/MacOS/HomeFlow"
  xattr -dr com.apple.quarantine "$NEW" 2>/dev/null || true
  codesign --force --deep --sign - "$NEW"
@@ -108,11 +108,11 @@ codesign --verify --deep --strict "$APP" || fail "Подпись хоста не
 if [ "$REPLACE" = 0 ]; then [ "$BEFORE" = "$(digest "$APP")" ] || fail "Подпись хоста неожиданно изменилась."; fi
 # User-requested repair: reset ONLY Home Flow's two problematic TCC services.
 # Mark each successful reset by host CDHash; never repeat on normal UI updates.
-if [ "$MODE" = --repair-access ]; then
+if [ "$MODE" = --repair-access ] || [ "$REPLACE" = 1 ]; then
  mkdir -p "$STATE/PermissionRepair"
  HASH="$(digest "$APP" | sed 's/^CDHash=//')"
  [[ "$HASH" =~ ^[0-9a-fA-F]+$ ]] || fail "Не удалось определить подпись."
- for service in Accessibility ScreenCapture; do
+ for service in Accessibility ScreenCapture AppleEvents; do
   marker="$STATE/PermissionRepair/$service-$HASH"
   if [ -f "$marker" ]; then printf '%s: сброс уже выполнен для этой подписи.\n' "$service"
   elif /usr/bin/tccutil reset "$service" "$ID"; then touch "$marker"
@@ -122,12 +122,12 @@ fi
 install -m 755 "$HERE/Открыть Home Flow.command" "$LAUNCHER"
 xattr -d com.apple.quarantine "$LAUNCHER" 2>/dev/null || true
 if ! open "$APP"; then fail "macOS не приняла запуск. Открой ярлык на рабочем столе после проверки."; fi
-ready(){ curl --noproxy '*' -fsS --max-time 1 http://127.0.0.1:8766/ 2>/dev/null | grep -F '<title>Home Flow V22.2</title>' >/dev/null; }
+ready(){ curl --noproxy '*' -fsS --max-time 1 http://127.0.0.1:8766/ 2>/dev/null | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null; }
 STARTED=0
 for i in {1..30}; do if ready; then STARTED=1; break; fi; sleep .3; done
-if [ "$STARTED" = 0 ]; then fail "Не получен ответ V22.2. Журнал: $STATE/startup.log. Не выдаю установку за успешную."; fi
-printf '\nHome Flow V22.2 установлен и отвечает.\n'
+if [ "$STARTED" = 0 ]; then fail "Не получен ответ V22.3 candidate. Журнал: $STATE/startup.log. Не выдаю установку за успешную."; fi
+printf '\nHome Flow V22.3 candidate установлен и отвечает.\n'
 printf 'Запуск в дальнейшем: рабочий стол → Открыть Home Flow.command\n'
 printf 'Единственное приложение: %s\n' "$APP"
-printf 'Старые вкладки Home Flow в Chrome закрой; используй новую V22.2.\n'
+printf 'Старые вкладки Home Flow в Chrome закрой; используй новую V22.3 candidate.\n'
 printf 'В новой вкладке разреши управление компьютером и просмотр экрана, затем нажми «Проверить доступ».\n'

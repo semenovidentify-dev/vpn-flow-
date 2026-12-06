@@ -1,4 +1,4 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="homeflow-host" content="22.1"><title>Home Flow V22.2</title><style>
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="homeflow-host" content="22.3"><title>Home Flow V22.3 candidate</title><style>
 :root{color-scheme:light dark;--bg:#f4f3f1;--panel:#fff;--fg:#242424;--sub:#73736f;--muted:#f2f1ef;--line:#e4e0dd;--accent:#ff563f}
 *{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;background:var(--bg);color:var(--fg);font:15px -apple-system,BlinkMacSystemFont,Arial,sans-serif;line-height:1.45;min-height:100vh;padding:24px 16px}
 main{width:min(100%,480px);margin:0 auto;background:var(--panel);border-radius:28px;padding:24px;box-shadow:0 12px 50px #0000000c}
@@ -19,14 +19,14 @@ pre,.report{font:13px -apple-system,BlinkMacSystemFont,Arial,sans-serif;white-sp
 @media(max-width:380px){body{padding:10px}main{padding:18px;border-radius:22px}.row>*{flex-basis:100%}.orb{width:128px;height:128px;min-height:128px}}
 @media(prefers-color-scheme:dark){:root{--bg:#181818;--panel:#242424;--fg:#f5f5f5;--sub:#aaa;--muted:#353535;--line:#444}}
 .onboarding{background:var(--muted);padding:16px;border:0;border-radius:16px;margin:18px 0 0}.onboarding summary{font-size:16px}.onboarding .report{max-height:none}.onboarding button{background:var(--panel)}.onboarding #permissionsCheck,.onboarding #permissionsNext{background:var(--accent);color:white}.permission-row{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)}.permission-row>div{flex:1;min-width:0}.permission-row button{width:auto;min-width:100px;max-width:45%;font-size:13px}.permission-row p{margin:4px 0 0}.permission-row strong{font-size:13px}.onboarding #permissionsRestart{margin-top:8px}.onboarding #permissionsStatus{font-size:13px}</style></head><body><main>
-<header><div><h1>Home Flow</h1><span>Соня · V22.2</span></div><button id="settingsToggle" class="gear secondary" aria-label="Настройки" title="Настройки">⚙</button></header>
+<header><div><h1>Home Flow</h1><span>Соня · V22.3</span></div><button id="settingsToggle" class="gear secondary" aria-label="Настройки" title="Настройки">⚙</button></header>
 <details id="permissionPanel" class="onboarding" hidden><summary>Настройка доступа к Mac</summary><p id="permissionStep">Разрешения нужны для управления приложениями и просмотра экрана. Голос работает и без них.</p>
-<div class="permission-row"><div><strong>Управление компьютером</strong><p id="axState">Проверяю…</p></div><button id="grantAX">Разрешить</button></div>
-<div class="permission-row"><div><strong>Просмотр экрана</strong><p id="screenState">Проверяю…</p></div><button id="grantScreen">Разрешить</button></div>
+<div class="permission-row"><div><strong>Управление компьютером</strong><p id="axState">Проверяю…</p></div><button id="grantAX">Открыть настройки</button></div>
+<div class="permission-row"><div><strong>Просмотр экрана</strong><p id="screenState">Проверяю…</p></div><button id="grantScreen">Открыть настройки</button></div>
 <div id="permissionsStatus" class="report" role="status"></div>
 <div class="row"><button id="permissionsCheck" class="primary">Проверить доступ</button><button id="permissionsSkip">Позже</button></div>
-<button id="permissionsRestart" hidden>Закрыть для перезапуска</button><div hidden><button id="permissionsNext"></button><button id="permissionsRetry"></button><button id="permissionsCancel"></button></div>
-<details><summary>Управление Chrome и приложениями</summary><div class="row"><button id="grantChrome">Проверить Chrome</button><button id="grantEvents">Проверить приложения</button></div></details></details><div id="sessionNotice" hidden class="onboarding"><p>Эта вкладка устарела после перезапуска Home Flow.</p><button id="reloadSession" class="primary">Обновить страницу</button></div><div class="voice"><button id="primaryVoice" class="orb" aria-label="Включить Соню" data-mode="off"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 23 24 9l16 14M12 20v20h24V20M24 24v9m-6-12 6 6 6-6"/><circle cx="18" cy="21" r="2" fill="currentColor"/><circle cx="30" cy="21" r="2" fill="currentColor"/></svg></button><h2 id="voiceTitle">Включить Соню</h2><div id="status" role="status">Не подключено</div><p id="voiceHint">Нажми один раз, затем обращайся по имени.</p><div id="reconnectStatus" role="status" class="muted"></div></div>
+<button id="permissionsRestart" hidden>Перезапустить Home Flow</button><div hidden><button id="permissionsNext"></button><button id="permissionsRetry"></button><button id="permissionsCancel"></button></div>
+<details><summary>Управление Chrome и приложениями</summary><div class="row"><button id="grantChrome">Проверить Chrome</button><button id="grantEvents">Проверить приложения</button><button id="grantAutomation">Настройки автоматизации</button></div></details></details><div id="sessionNotice" hidden class="onboarding"><p>Эта вкладка устарела после перезапуска Home Flow.</p><button id="reloadSession" class="primary">Обновить страницу</button></div><div class="voice"><button id="primaryVoice" class="orb" aria-label="Включить Соню" data-mode="off"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 23 24 9l16 14M12 20v20h24V20M24 24v9m-6-12 6 6 6-6"/><circle cx="18" cy="21" r="2" fill="currentColor"/><circle cx="30" cy="21" r="2" fill="currentColor"/></svg></button><h2 id="voiceTitle">Включить Соню</h2><div id="status" role="status">Не подключено</div><p id="voiceHint">Нажми один раз, затем обращайся по имени.</p><div id="reconnectStatus" role="status" class="muted"></div></div>
 <div class="row"><button id="mic" disabled>Начать говорить</button><button id="silence" disabled hidden>Стоп</button><button id="stop" disabled hidden>Отключить</button></div><div hidden><button id="connect">Подключить</button><button id="wake" disabled>Ждать «Соня»</button></div><div id="transcript" aria-live="polite"></div>
 <div id="accessNotice" hidden><p id="accessSummary">Для управления Mac нужны разрешения.</p><button id="accessStart">Настроить доступ</button></div>
 <section id="screenTools" class="pending" hidden><h2 id="screenHeading">Подтверждение действия</h2><div id="screenStatus" class="report" role="status"></div><pre id="screenProposal"></pre><img id="screenImage" class="screen-image" alt="Снимок основного экрана" hidden><div class="row"><button id="screenPress" class="primary" disabled hidden>Нажать кнопку</button><button id="screenSend" class="primary" disabled hidden>Передать снимок Gemini</button><button id="screenDiscard">Отмена</button></div></section>
@@ -203,23 +203,47 @@ $('habitsClear').onclick=()=>{if(window.confirm('Очистить и отклю�
 $('downloadsCancel').onclick=()=>{downloadsPlanID='';$('downloadsApply').disabled=true;$('desktopTools').hidden=true;};$('commandCancel').onclick=()=>{commandPlanID='';$('commandPaste').disabled=true;$('commandPreview').textContent='';$('desktopTools').hidden=true;};
 $('downloadsApply').onclick=async()=>{if(!downloadsPlanID||!window.confirm('Переместить только перечисленные файлы? Ничего не удаляется.'))return;const id=downloadsPlanID;downloadsPlanID='';$('downloadsApply').disabled=true;try{const r=await desktopPost('/downloads_apply',{id});$('downloadsPlan').textContent=r.ok?'Перемещено: '+r.moved+'. Пропущено: '+r.skipped:r.error;}catch(e){$('downloadsPlan').textContent=safe(e.message);}};
 let permissionSetupBusy=false,accessDeferred=false,accessSeen=false,lastPermissionState=null,stalePage=false;
-const permissionButtons=['permissionsCheck','permissionsSkip','permissionsRestart','grantAX','grantScreen','grantChrome','grantEvents'];
+const permissionButtons=['permissionsCheck','permissionsSkip','permissionsRestart','grantAX','grantScreen','grantChrome','grantEvents','grantAutomation'];
 function permissionLabel(s){return s==='granted'?'Разрешено':s==='denied'?'Нет доступа':'Не удалось проверить';}
 function showPermissionPanel(){accessSeen=true;accessDeferred=false;$('accessNotice').hidden=true;$('permissionPanel').hidden=false;$('permissionPanel').open=true;}
-function displayPermissionState(r){lastPermissionState=r;$('axState').textContent=permissionLabel(r.ax);$('screenState').textContent=permissionLabel(r.screen);$('grantAX').textContent=r.ax==='granted'?'Разрешено':'Разрешить';$('grantScreen').textContent=r.screen==='granted'?'Разрешено':'Разрешить';$('grantAX').disabled=r.ax==='granted';$('grantScreen').disabled=r.screen==='granted';const missing=r.ax!=='granted'||r.screen!=='granted';if(missing&&!accessDeferred&&!accessSeen)showPermissionPanel();$('permissionsSkip').textContent=missing?'Позже':'Готово';if(!missing){$('accessNotice').hidden=true;$('permissionsRestart').hidden=true;if(!accessSeen)$('permissionPanel').hidden=true;}else if(accessDeferred){$('accessNotice').hidden=false;$('accessSummary').textContent='Управление Mac ограничено. Голос доступен.';}}
-async function refreshAccess(showMessage=false){try{const r=await desktopPost('/permission_state');if(!r.ok||!r.ax)throw Error(r.error||'Нет ответа от системного модуля');displayPermissionState(r);if(showMessage){$('permissionsStatus').textContent=r.ax==='granted'&&r.screen==='granted'?'Оба разрешения подтверждены. Можно пользоваться Соней.':'Если переключатель macOS уже включён, а здесь нет доступа, закрой Home Flow и снова открой ярлык на рабочем столе. При необходимости убери старую запись в macOS и добавь действующую.';$('permissionsRestart').hidden=r.ax==='granted'&&r.screen==='granted';}}catch(e){if(showMessage)$('permissionsStatus').textContent=safe(e.message);}}
+function displayPermissionState(r){lastPermissionState=r;$('axState').textContent=permissionLabel(r.ax);$('screenState').textContent=permissionLabel(r.screen);$('grantAX').textContent=r.ax==='granted'?'Разрешено':'Открыть настройки';$('grantScreen').textContent=r.screen==='granted'?'Разрешено':'Открыть настройки';$('grantAX').disabled=r.ax==='granted';$('grantScreen').disabled=r.screen==='granted';const missing=r.ax!=='granted'||r.screen!=='granted';if(missing&&!accessDeferred&&!accessSeen)showPermissionPanel();$('permissionsSkip').textContent=missing?'Позже':'Готово';if(!missing){$('accessNotice').hidden=true;$('permissionsRestart').hidden=true;if(!accessSeen)$('permissionPanel').hidden=true;}else if(accessDeferred){$('accessNotice').hidden=false;$('accessSummary').textContent='Управление Mac ограничено. Голос доступен.';}}
+async function refreshAccess(showMessage=false){try{const r=await desktopPost('/permission_state');if(!r.ok||!r.ax)throw Error(r.error||'Нет ответа от системного модуля');displayPermissionState(r);if(showMessage){$('permissionsStatus').textContent=r.ax==='granted'&&r.screen==='granted'?'Оба разрешения подтверждены. Можно пользоваться Соней.':'Если переключатель macOS включён, а доступ ещё не подтверждён, перезапусти Home Flow кнопкой ниже.';$('permissionsRestart').hidden=r.ax==='granted'&&r.screen==='granted';}}catch(e){if(showMessage)$('permissionsStatus').textContent=safe(e.message);}}
 async function grantPermission(kind){if(permissionSetupBusy)return;permissionSetupBusy=true;showPermissionPanel();for(const id of permissionButtons)$(id).disabled=true;
  try{$('permissionsStatus').textContent='Открываю настройки macOS…';const r=await desktopPost('/permissions_step',{kind});if(!r.ok)throw Error(r.error);$('permissionsStatus').textContent=r.message+(r.status==='granted'?'':'\nПосле изменения вернись сюда и нажми «Проверить доступ».');await refreshAccess();}
  catch(e){$('permissionsStatus').textContent=safe(e.message);}
  finally{permissionSetupBusy=false;for(const id of permissionButtons)$(id).disabled=false;if(lastPermissionState){$('grantAX').disabled=lastPermissionState.ax==='granted';$('grantScreen').disabled=lastPermissionState.screen==='granted';}}
 }
-$('grantAX').onclick=()=>grantPermission('accessibility');$('grantScreen').onclick=()=>grantPermission('screen');$('grantChrome').onclick=()=>grantPermission('chrome_js');$('grantEvents').onclick=()=>grantPermission('system_events');
+$('grantAX').onclick=()=>grantPermission('accessibility');$('grantScreen').onclick=()=>grantPermission('screen');$('grantChrome').onclick=()=>grantPermission('chrome_js');$('grantEvents').onclick=()=>grantPermission('system_events');$('grantAutomation').onclick=()=>grantPermission('automation_settings');
 $('permissionsCheck').onclick=()=>refreshAccess(true);$('accessSettings').onclick=()=>{showPermissionPanel();void refreshAccess(true);};$('accessStart').onclick=$('accessSettings').onclick;
 $('permissionsSkip').onclick=()=>{accessDeferred=true;$('permissionPanel').hidden=true;void refreshAccess();};
-$('permissionsRestart').onclick=async()=>{if(permissionSetupBusy)return;reset('Завершено');try{const r=await desktopPost('/exit');if(!r.ok)throw Error(r.error);$('permissionStep').textContent='Home Flow закрыт';$('permissionsStatus').textContent='Открой ярлык «Открыть Home Flow» на рабочем столе. Настройки и разрешения не сбрасываются.';for(const id of permissionButtons)$(id).hidden=true;$('primaryVoice').disabled=true;}catch(e){$('permissionsStatus').textContent=safe(e.message);}};
+let restartingApp=false;
+async function waitForRestart(){
+ for(let n=0;n<40;n++){
+  await new Promise(resolve=>setTimeout(resolve,300));
+  try{
+   const r=await fetch('/permission_state',{method:'POST',headers:{'Content-Type':'application/json','X-Home-Flow':LOCAL_TOKEN},body:'{}'});
+   // A new server uses a new random token. Only then reload the old tab.
+   if(r.status===403){window.location.reload();return true;}
+  }catch{}
+ }
+ return false;
+}
+$('permissionsRestart').onclick=async()=>{
+ if(permissionSetupBusy||restartingApp)return;
+ restartingApp=true;permissionSetupBusy=true;
+ for(const id of permissionButtons)$(id).disabled=true;
+ $('permissionsStatus').textContent='Перезапускаю Home Flow…';
+ try{
+  const r=await desktopPost('/restart');
+  if(!r.ok||r.status!=='restart_scheduled')throw Error(r.error||'Перезапуск не принят');
+  reset('Перезапуск…');$('primaryVoice').disabled=true;
+  if(!await waitForRestart())throw Error('Новый сеанс не подтвердился. Открой Home Flow из Finder → Applications в домашней папке.');
+ }catch(e){$('permissionsStatus').textContent=safe(e.message);$('primaryVoice').disabled=false;}
+ finally{restartingApp=false;permissionSetupBusy=false;for(const id of permissionButtons)$(id).disabled=false;if(lastPermissionState)displayPermissionState(lastPermissionState);}
+};
 $('reloadSession').onclick=()=>window.location.reload();void refreshAccess();
 let labBusy=false;
-async function labIdentity(){try{const r=await desktopPost('/lab_identity');if(r.ok)$('labIdentity').textContent='V22.2 · хост V'+r.version+' · '+r.architecture+' · PID '+r.pid+'\n'+r.path+'\n'+r.signature;}catch(e){$('labIdentity').textContent=safe(e.message);}}
+async function labIdentity(){try{const r=await desktopPost('/lab_identity');if(r.ok)$('labIdentity').textContent='V22.3 · хост V'+r.version+' · '+r.architecture+' · PID '+r.pid+'\n'+r.path+'\n'+r.signature;}catch(e){$('labIdentity').textContent=safe(e.message);}}
 async function labRun(path){if(labBusy)return;labBusy=true;const el=$('labResult');el.textContent='Проверяю…';for(const id of ['labRun','labScreen','labMic'])$(id).disabled=true;
  try{const r=await desktopPost(path);if(!r.ok)throw Error(r.error);const lines=(r.rows||[]).map(x=>(x.state==='pass'?'✓ ':'✕ ')+x.name+'\n'+x.detail).join('\n\n')||'Нет результатов';el.textContent=lines;}catch(e){el.textContent=safe(e.message);}finally{labBusy=false;for(const id of ['labRun','labScreen','labMic'])$(id).disabled=false;}
 }

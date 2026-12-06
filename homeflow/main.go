@@ -52,8 +52,10 @@ func nativeCommand(ctx context.Context, action string) error {
 func handler(host, token, key string, run commandRunner, exit func()) http.Handler {
  return handlerWithAlarms(host,token,key,run,exit,nil)
 }
-func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), schedulerCtx context.Context) http.Handler {
+func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), schedulerCtx context.Context, restart ...func() error) http.Handler {
 	var mu sync.Mutex
+ var restartMu sync.Mutex
+ restartAccepted:=false
 	memory := defaultMemory()
 	music := defaultMusic()
  downloads:=newDownloadsManager()
@@ -129,6 +131,18 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
+  if r.URL.Path=="/restart"{
+   restartMu.Lock()
+   defer restartMu.Unlock()
+   if restartAccepted{json.NewEncoder(w).Encode(failure(fmt.Errorf("Перезапуск уже выполняется")));return}
+   if len(restart)!=1||restart[0]==nil{json.NewEncoder(w).Encode(failure(fmt.Errorf("Перезапуск недоступен")));return}
+   if e:=restart[0]();e!=nil{json.NewEncoder(w).Encode(failure(e));return}
+   restartAccepted=true
+   json.NewEncoder(w).Encode(ok(object{"status":"restart_scheduled"}))
+   if f,ok:=w.(http.Flusher);ok{f.Flush()}
+   go exit()
+   return
+  }
 		if r.URL.Path == "/exit" {
 			io.WriteString(w, `{"ok":true}`)
 			go exit()
@@ -326,6 +340,7 @@ func main() {
 	if runtime.GOOS != "darwin" {
 		log.Fatal("Home Flow требует macOS")
 	}
+	if handled,e:=runRestartSupervisor(os.Args);handled{if e!=nil{log.Fatal(e)};return}
 	exe, err := os.Executable()
 	if err != nil {
 		log.Fatal(err)
@@ -351,7 +366,7 @@ func main() {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
 		_ = srv.Shutdown(ctx)
- },schedulerCtx)
+ },schedulerCtx, scheduleAppRestart)
 	// Keep the Mac awake, not the display. Automatically released when Home Flow exits.
 	keep := exec.Command("/usr/bin/caffeinate", "-i", "-w", fmt.Sprint(os.Getpid()))
 	if keep.Start() == nil {
@@ -359,11 +374,11 @@ func main() {
 		go keep.Wait()
 	}
 	url := "http://" + host + "/"
-	go func() {
+	if !restartedWithoutBrowser(os.Args){go func() {
 		if exec.Command("/usr/bin/open", "-a", "Google Chrome", url).Run() != nil {
 			_ = exec.Command("/usr/bin/open", url).Run()
 		}
-	}()
+	}()}
 	if err = srv.Serve(ln); err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)
 	}

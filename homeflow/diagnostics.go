@@ -12,7 +12,7 @@ import (
  "sync"
  "time"
 )
-const homeFlowVersion="22"
+const homeFlowVersion="23"
 type diagnosticSession struct{
  mu sync.Mutex
  id string
@@ -51,7 +51,7 @@ func diagnosticRow(name,state,detail string)object{return object{"name":name,"st
 func diagnosticIdentity()object{
  exe,e:=os.Executable();if e!=nil{exe="unknown"}
  path:=filepath.Clean(filepath.Join(filepath.Dir(exe),"../.."))
- return ok(object{"version":homeFlowVersion,"pid":os.Getpid(),"path":path,"architecture":runtime.GOARCH,"signature":"Стабильный хост 22.1 · интерфейс обновляется отдельно; права проверяются непосредственно в процессе"})
+ return ok(object{"version":homeFlowVersion,"pid":os.Getpid(),"path":path,"architecture":runtime.GOARCH,"signature":"Стабильный хост 22.3 · интерфейс обновляется отдельно; права проверяются непосредственно в процессе"})
 }
 const diagnosticChromeScript=`on run argv
 set expectedURL to item 1 of argv

@@ -9,7 +9,7 @@ import (
  "path/filepath"
  "strings"
 )
-const voiceHostProtocol="22.1"
+const voiceHostProtocol="22.3"
 const uiMaxBytes=2*1024*1024
 func privateUIFile(path string,limit int64)([]byte,error){
  info,e:=os.Lstat(path)
