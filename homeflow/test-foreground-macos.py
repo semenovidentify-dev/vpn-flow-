@@ -44,26 +44,42 @@ with tempfile.TemporaryDirectory(prefix="hf-foreground-") as directory:
     subprocess.run(["/usr/bin/clang", "-framework", "AppKit", str(path / "probe.m"),
                     "-o", str(path / "probe")], check=True, timeout=30)
     owner = state()["pid"]
-    seen = []
-    for bundle in ("com.google.Chrome", "com.apple.finder", "com.google.Chrome"):
-        subprocess.run(["/usr/bin/open", "-b", bundle], check=True, timeout=12)
-        deadline = time.monotonic() + 15
-        actual = None
-        reported = None
-        while time.monotonic() < deadline:
-            try:
-                line = subprocess.check_output([str(path / "probe")], text=True, timeout=3)
-                actual, active = line.strip().split(maxsplit=1)
-                result = state()
-                reported = result["frontmost_pid"]
-                assert result["pid"] == owner, "Home Flow process unexpectedly changed"
-                if active == bundle and reported == int(actual):
-                    seen.append(reported)
-                    break
-            except (OSError, ValueError, AttributeError, KeyError, subprocess.SubprocessError):
-                pass
-            time.sleep(.2)
-        else:
-            raise AssertionError(f"Foreground transition not confirmed: {bundle}; reference={actual}; host={reported}")
-    assert seen[0] == seen[2] and seen[0] != seen[1], seen
-    print("PASS: actual Chrome -> Finder -> Chrome foreground transitions observed by same AppKit host")
+    # Hosted macOS images do not always have Google Chrome registered.
+    # The AppKit regression is browser-independent; mandatory transitions
+    # use the OS applications. Test Chrome additionally when installed.
+    chrome = pathlib.Path("/Applications/Google Chrome.app")
+    routes = [
+        [("com.apple.TextEdit", "/System/Applications/TextEdit.app"),
+         ("com.apple.finder", "/System/Library/CoreServices/Finder.app"),
+         ("com.apple.TextEdit", "/System/Applications/TextEdit.app")],
+    ]
+    if chrome.is_dir():
+        routes.append([("com.google.Chrome", str(chrome)),
+                       ("com.apple.finder", "/System/Library/CoreServices/Finder.app"),
+                       ("com.google.Chrome", str(chrome))])
+    else:
+        print("NOT TESTED: Chrome foreground transitions; Chrome not installed in CI")
+    for route in routes:
+        seen = []
+        for bundle, app_path in route:
+            subprocess.run(["/usr/bin/open", "-a", app_path], check=True, timeout=12)
+            deadline = time.monotonic() + 15
+            actual = None
+            reported = None
+            while time.monotonic() < deadline:
+                try:
+                    line = subprocess.check_output([str(path / "probe")], text=True, timeout=3)
+                    actual, active = line.strip().split(maxsplit=1)
+                    result = state()
+                    reported = result["frontmost_pid"]
+                    assert result["pid"] == owner, "Home Flow process unexpectedly changed"
+                    if active == bundle and reported == int(actual):
+                        seen.append(reported)
+                        break
+                except (OSError, ValueError, AttributeError, KeyError, subprocess.SubprocessError):
+                    pass
+                time.sleep(.2)
+            else:
+                raise AssertionError(f"Foreground transition not confirmed: {bundle}; reference={actual}; host={reported}")
+        assert seen[0] == seen[2] and seen[0] != seen[1], seen
+        print("PASS: actual foreground transitions observed by same AppKit host:", " -> ".join(bundle for bundle, _ in route))
