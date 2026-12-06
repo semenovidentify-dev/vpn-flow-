@@ -29,6 +29,7 @@ jobs:
           test -n "$CHROME_BIN"
           node test-ui.cjs
   macos-appkit:
+    needs: regression
     runs-on: macos-15
     timeout-minutes: 12
     defaults:
