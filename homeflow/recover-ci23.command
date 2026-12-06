@@ -115,7 +115,7 @@ if [ "$INSTALL_NEW" = 1 ]; then
  ditto "$SRC" "$STAGE/Home Flow.app"
  exact "$STAGE/Home Flow.app" || fail "Копия не соответствует проверенной подписи."
 fi
-printf 'pid=%s\nbuild=CI23-recovery\nhost_backup=%s\nui_backup=%s\n' "$" "$REC/Previous.bundle-backup" "$REC" > "$LOCK/owner.txt"
+printf 'pid=%s\nbuild=CI23-recovery\nhost_backup=%s\nui_backup=%s\n' "${BASHPID}" "$REC/Previous.bundle-backup" "$REC" > "$LOCK/owner.txt"
 chmod 600 "$LOCK/owner.txt"
 for name in index.html index.html.sha256; do
  [ ! -L "$UI/$name" ] || fail "Небезопасный путь интерфейса."

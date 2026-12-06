@@ -71,21 +71,23 @@ jobs:
           chmod 755 "$STATE" "$STATE/UI" "$STATE/Backups"
           # Start the MusicFlow-like wildcard listener BEFORE Home Flow, matching the owner's machine.
           python3 - <<'PY' > "$RUNNER_TEMP/musicflow-fixture.log" 2>&1 &
-          import socket
+          import os, socket
           s = socket.socket()
           s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
           s.bind(("0.0.0.0", 8766))
           s.listen(8)
+          with open(os.path.join(os.environ["RUNNER_TEMP"], "musicflow-fixture.pid"), "w") as f:
+              f.write(str(os.getpid()))
           while True:
               c, _ = s.accept()
               c.close()
           PY
-          MUSICFLOW_PID=$!
-          trap 'kill "$MUSICFLOW_PID" 2>/dev/null || true' EXIT
           for i in {1..50}; do
-            if /usr/sbin/lsof -nP -a -p "$MUSICFLOW_PID" -iTCP:8766 -sTCP:LISTEN -t 2>/dev/null | grep -Fx "$MUSICFLOW_PID" >/dev/null; then break; fi
+            [ -s "$RUNNER_TEMP/musicflow-fixture.pid" ] && break
             sleep .1
           done
+          MUSICFLOW_PID="$(cat "$RUNNER_TEMP/musicflow-fixture.pid")"
+          trap 'kill "$MUSICFLOW_PID" 2>/dev/null || true' EXIT
           /usr/sbin/lsof -nP -a -p "$MUSICFLOW_PID" -iTCP:8766 -sTCP:LISTEN
           open "$APP"
           for i in {1..50}; do
