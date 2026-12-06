@@ -45,3 +45,5 @@ User has not yet accepted V12. Preserve V12 branch. Fix missing string parameter
 
 ## V14 candidate
 Browser module: partial YouTube matches, candidate lists, current-page selection, native tab controls, navigation, scroll and Yandex Music global search fallback (no playback claim). Explicit downloads preview and user click to apply; no delete/overwrite, regular top-level files only, no symlinks. Permission diagnostics and Settings shortcut; cannot grant TCC automatically. Native ChatGPT read aloud is a best-effort last accessible matching control, not guaranteed. No arbitrary shell/JS tool, no new paid AI service. Mac tests pending.
+
+V14 additional audit: fixed video keyboard fallback guarded by origin, expected video, desired state, focused player and foreground Chrome; no blind retries. Permissions UI also checks Chrome JavaScript setting. ChatGPT prefers lowest visible matching accessible control; native runtime behavior remains unverified. Spoken Russian numbers map to Roman numerals for track matching.

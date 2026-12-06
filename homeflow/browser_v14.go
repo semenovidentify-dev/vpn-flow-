@@ -179,3 +179,55 @@ func browserScroll(ctx context.Context,action string)object{
  if s=="confirmed"||s=="accepted"{return ok(object{"status":s})}
  return failure(errors.New("Прокрутка недоступна на этой странице"))
 }
+
+const chromeYoutubeShortcutScript=`on run argv
+set fixedScript to item 1 of argv
+set expectedKey to item 2 of argv
+if expectedKey is not in {"k", "f"} then return "unsupported"
+tell application "Google Chrome"
+ if (count of windows) is 0 then return "no_window"
+ set w to front window
+ set t to active tab of w
+ set beforeID to id of t
+ set beforeURL to URL of t
+ if beforeURL does not start with "https://www.youtube.com/watch?" and beforeURL does not start with "https://youtube.com/watch?" then return "unsupported"
+ activate
+ delay 0.1
+ if id of active tab of front window is not beforeID then return "changed"
+ if URL of active tab of front window is not beforeURL then return "changed"
+ set checked to execute t javascript fixedScript
+ if checked is not "ready" then return checked
+end tell
+tell application "System Events"
+ if not (exists application process "Google Chrome") then return "changed"
+ if frontmost of application process "Google Chrome" is not true then return "changed"
+ keystroke expectedKey
+end tell
+return "sent"
+end run`
+func youtubeShortcutJS(action,expectedVideo string)string{
+ a,_:=json.Marshal(action);v,_:=json.Marshal(expectedVideo)
+ return `(()=>{const a=`+string(a)+`,expected=`+string(v)+`;
+ if(!['www.youtube.com','youtube.com'].includes(location.hostname)||location.protocol!=='https:'||location.pathname!=='/watch')return 'unsupported';
+ if(expected&&new URLSearchParams(location.search).get('v')!==expected)return 'changed';
+ const player=document.querySelector('#movie_player'),video=player?.querySelector('video.html5-main-video');
+ if(!video||player.classList.contains('ad-showing'))return 'unsupported';
+ const active=document.activeElement;
+ if(active&&(active.matches?.('input,textarea,select,[contenteditable=true]')||active.isContentEditable))return 'focused_input';
+ if(a==='video_play'||a==='video_pause'){
+  if(video.paused!==(a==='video_play'))return 'already';
+ }else if(a==='video_fullscreen'||a==='video_exit_fullscreen'){
+  const full=Boolean(document.fullscreenElement||document.webkitFullscreenElement||player.classList.contains('ytp-fullscreen'));
+  if(full===(a==='video_fullscreen'))return 'already';
+ }else{return 'unsupported'}
+ const surface=player.querySelector('.ytp-play-button')||player;
+ surface.focus({preventScroll:true});
+ if(!player.contains(document.activeElement)&&document.activeElement!==player)return 'unsupported';
+ return 'ready';
+ })()`
+}
+func nativeYoutubeShortcut(ctx context.Context,action,expected string)bool{
+ k:="";switch action{case "video_play","video_pause":k="k";case "video_fullscreen","video_exit_fullscreen":k="f";default:return false}
+ s,e:=macScript(ctx,chromeYoutubeShortcutScript,youtubeShortcutJS(action,expected),k)
+ return e==nil&&(s=="sent"||s=="already")
+}

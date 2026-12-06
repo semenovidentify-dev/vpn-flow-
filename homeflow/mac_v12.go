@@ -91,7 +91,7 @@ tell application "System Events"
   repeat with itemRef in controlsList
    set uiItem to contents of itemRef
    try
-    if role of uiItem is "AXButton" then
+    if role of uiItem is "AXButton" or role of uiItem is "AXMenuItem" then
      set labels to {}
      try
       set end of labels to (name of uiItem as text)
@@ -114,7 +114,7 @@ tell application "System Events"
      set found to false
      repeat with oneLabel in labels
       ignoring case
-       if (oneLabel as text) contains "read aloud" or (oneLabel as text) contains "read-aloud" or (oneLabel as text) contains "read_aloud" or (oneLabel as text) contains "прочитать вслух" or (oneLabel as text) contains "читать вслух" or (oneLabel as text) is in {"Озвучить", "Озвучить ответ"} then
+       if (oneLabel as text) contains "read aloud" or (oneLabel as text) contains "read-aloud" or (oneLabel as text) contains "read_aloud" or (oneLabel as text) contains "readaloud" or (oneLabel as text) contains "прочитать вслух" or (oneLabel as text) contains "читать вслух" or (oneLabel as text) is in {"Озвучить", "Озвучить ответ"} then
         if (oneLabel as text) does not contain "stop" and (oneLabel as text) does not contain "остановить" then set found to true
        end if
       end ignoring
@@ -124,9 +124,30 @@ tell application "System Events"
    end try
   end repeat
   if (count of candidates) is 0 then return "missing_button"
-  -- If multiple reply controls are accessible, choose the last one in traversal order.
-  -- This is a best-effort latest-reply heuristic, not a guarantee of screen order.
-  set targetButton to last item of candidates
+  -- Prefer the lowest visible matching control in this window; no arbitrary click.
+  set targetButton to missing value
+  set bestY to -100000
+  try
+   set winPosition to position of front window
+   set winSize to size of front window
+   set topY to item 2 of winPosition
+   set bottomY to topY + (item 2 of winSize)
+   repeat with candidateRef in candidates
+    set candidate to contents of candidateRef
+    try
+     set candidatePosition to position of candidate
+     set candidateY to item 2 of candidatePosition
+     if candidateY >= topY and candidateY < bottomY and candidateY > bestY then
+      set bestY to candidateY
+      set targetButton to candidate
+     end if
+    end try
+   end repeat
+  end try
+  if targetButton is missing value then
+   if (count of candidates) is not 1 then return "ambiguous"
+   set targetButton to item 1 of candidates
+  end if
   perform action "AXPress" of targetButton
   return "press_accepted"
  end tell
@@ -179,7 +200,7 @@ func createAppleNote(ctx context.Context,title,text string) object {
 func chatGPTRead(ctx context.Context) object {
  for _,app:=range []string{"ChatGPT","ChatGPT Classic"}{
   status,e:=macScript(ctx,chatReadScript,app);if e!=nil{return failure(e)}
-  switch status{case "not_running","no_window":continue;case "press_accepted":return ok(object{"status":"button_pressed","note":"Нажатие кнопки принято macOS; звук не проверен"});case "missing_button":continue;default:return failure(errors.New("В этом интерфейсе ChatGPT доступная кнопка озвучивания не найдена"))}
+  switch status{case "not_running","no_window":continue;case "press_accepted":return ok(object{"status":"button_pressed","note":"Нажатие кнопки принято macOS; звук не проверен"});case "missing_button":continue;case "ambiguous":return failure(errors.New("Найдено несколько кнопок озвучивания, но не удалось определить видимую. Прокрути к нужному ответу"));default:return failure(errors.New("В этом интерфейсе ChatGPT доступная кнопка озвучивания не найдена"))}
  }
  return failure(errors.New("Кнопка озвучивания не найдена. Открой нужный ответ ChatGPT; если кнопка скрыта в меню, этот интерфейс пока не поддержан"))
 }

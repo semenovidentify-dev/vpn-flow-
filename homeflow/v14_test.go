@@ -71,7 +71,31 @@ func TestV14PageJS(t *testing.T){
 }
 func TestV14NativeScripts(t *testing.T){
  if runtime.GOOS!="darwin"{t.Skip("requires macOS")}
- for name,s:=range map[string]string{"navigation":chromeNavigationScript,"scroll":chromeScrollScript}{
+ for name,s:=range map[string]string{"navigation":chromeNavigationScript,"scroll":chromeScrollScript,"shortcut":chromeYoutubeShortcutScript}{
   t.Run(name,func(t *testing.T){b,e:=exec.Command("/usr/bin/osacompile","-o",filepath.Join(t.TempDir(),"test.scpt"),"-e",s).CombinedOutput();if e!=nil{t.Fatalf("%v: %s",e,b)}})
  }
+}
+
+func TestV14YoutubeNativePreflight(t *testing.T){
+ if _,e:=exec.LookPath("node");e!=nil{t.Skip("Node required")}
+ runner:=`
+ const vm=require('node:vm'),assert=require('node:assert/strict');
+ const code=process.argv[1];
+ const location={hostname:'www.youtube.com',protocol:'https:',pathname:'/watch',search:'?v=abcdefghijk'};
+ const document={activeElement:null};
+ const video={paused:true};
+ const button={focus(){document.activeElement=this}};
+ const player={querySelector:s=>s.includes('video')?video:button,classList:{contains:()=>false},contains:x=>x===button};
+ document.querySelector=()=>player;
+ const ctx={document,location,URLSearchParams};const run=()=>vm.runInNewContext(code,ctx);
+ assert.equal(run(),'ready');
+ video.paused=false;assert.equal(run(),'already');
+ video.paused=true;document.activeElement={isContentEditable:true};assert.equal(run(),'focused_input');
+ document.activeElement=null;location.search='?v=zyxwvutsrqp';assert.equal(run(),'changed');
+ `
+ b,e:=exec.Command("node","-e",runner,youtubeShortcutJS("video_play","abcdefghijk")).CombinedOutput()
+ if e!=nil{t.Fatalf("%v: %s",e,b)}
+}
+func TestV14SpokenMusicNumber(t *testing.T){
+ if musicWords("Гуф Маугли два")!=musicWords("Guf Маугли II"){t.Fatal("spoken number")}
 }

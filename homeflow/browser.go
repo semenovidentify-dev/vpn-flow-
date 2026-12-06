@@ -182,6 +182,19 @@ func youtubePlayer(ctx context.Context,action,expectedVideo string)object{
   r,e=youtubeJS(ctx,youtubePlayerJS(action,perform,expectedVideo));if e!=nil{return failure(e)}
  }
  if r.Status=="confirmed"{return ok(object{"status":"confirmed","action":action})}
+ if (r.Status=="pending"||r.Status=="unsupported")&&ctx.Err()==nil{
+  // Chrome may require a genuine input gesture. Try one guarded native shortcut,
+  // then observe the result; never send blind keyboard toggles.
+  if nativeYoutubeShortcut(ctx,action,expectedVideo){
+   for i:=0;i<5;i++{
+    select{case <-ctx.Done():return failure(errors.New("Команда отправлена, состояние видео не подтверждено"));case <-time.After(250*time.Millisecond):}
+    check,e:=youtubeJS(ctx,youtubePlayerJS(action,false,expectedVideo))
+    if e!=nil{break}
+    if check.Status=="confirmed"{return ok(object{"status":"confirmed","action":action,"method":"native_shortcut"})}
+    if check.Status!="pending"{break}
+   }
+  }
+ }
  if r.Status=="not_youtube"||r.Status=="no_video"||r.Status=="no_window"{return failure(errors.New("Открой видео на активной вкладке YouTube"))}
  return failure(errors.New("YouTube не подтвердил действие; браузер может требовать ручной клик"))
 }

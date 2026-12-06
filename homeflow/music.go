@@ -229,7 +229,7 @@ func musicWords(s string) string {
  s=strings.ReplaceAll(strings.ToLower(s),"ё","е")
  s=strings.Map(func(r rune) rune { if unicode.IsLetter(r)||unicode.IsDigit(r) { return r };return ' ' },s)
  fields:=strings.Fields(s)
- for i,w:=range fields { switch w {case "ii","іі":fields[i]="2";case "iii","ііі":fields[i]="3";case "iv":fields[i]="4";case "гуф":fields[i]="guf"} }
+ for i,w:=range fields { switch w {case "ii","іі","два":fields[i]="2";case "iii","ііі","три":fields[i]="3";case "iv","четыре":fields[i]="4";case "гуф":fields[i]="guf"} }
  return strings.Join(fields," ")
 }
 func sameMusicTrack(a,b musicTrack) bool {
