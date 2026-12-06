@@ -1,0 +1,30 @@
+name: Home Flow voice engine experiment
+on:
+  push:
+    branches: [homeflow-voice-engine-audit]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  voice-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: homeflow
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: homeflow/go.mod
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: go test -count=1 ./... && go vet ./...
+      - run: node test-voice.cjs
+      - run: |
+          npm install --no-save --ignore-scripts --no-package-lock playwright-core@1.51.1
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium || true)"
+          test -n "$CHROME_BIN"
+          node test-ui.cjs
