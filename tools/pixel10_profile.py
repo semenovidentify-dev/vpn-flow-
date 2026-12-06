@@ -74,6 +74,28 @@ def frame_counts(output):
 def graphics_pid(output, package):
     return first_int(r"^\*\* Graphics info for pid (\d+) \[" + re.escape(package) + r"\] \*\*\s*$", output)
 
+def screen_status(power_output, display_output):
+    wake = re.search(r"mWakefulness=(Awake|Asleep|Dozing)", power_output, re.I)
+    states = re.findall(r"mScreenState=(ON|OFF)", display_output, re.I)
+    if not states:
+        states = re.findall(r"\\bstate=(ON|OFF)\\b", display_output, re.I)
+    if not wake or not states:
+        return "unknown"
+    if all(state.upper() == "OFF" for state in states) and wake.group(1).lower() in ("asleep", "dozing"):
+        return "off"
+    if any(state.upper() == "ON" for state in states) or wake.group(1).lower() == "awake":
+        return "on"
+    return "unknown"
+
+
+def thread_snapshot(pid):
+    names = shell("sh", "-c",
+                  f'for f in /proc/{pid}/task/*/comm; do [ -r "$f" ] && cat "$f"; done').splitlines()
+    names = [name.strip() for name in names if name.strip()]
+    runtime = sum(bool(re.search(r"tokio|ghostlane|xray|olcrtc|rust", name, re.I))
+                  for name in names)
+    return len(names), runtime, ";".join(sorted(set(names)))
+
 
 def self_test():
     assert memory(" TOTAL PSS: 12,345 TOTAL RSS: 23,456") == (12345, 23456)
@@ -105,6 +127,10 @@ def self_test():
     assert graphics_pid("** Graphics info for pid 123 [" + lab + "] **\n", lab) == 123
     assert graphics_pid("** Graphics info for pid 123 [" + PACKAGE + "] **\n", lab) is None
     assert graphics_pid("No process found", lab) is None
+    assert screen_status("mWakefulness=Asleep", "mScreenState=OFF") == "off"
+    assert screen_status("mWakefulness=Awake", "mScreenState=ON") == "on"
+    assert screen_status("mWakefulness=Asleep", "mScreenState=ON") == "unknown"
+    assert screen_status("unknown", "unknown") == "unknown"
     print("Parser self-test passed")
 
 def main():
@@ -149,7 +175,8 @@ def main():
             sys.exit("Installed APK hash does not match the requested candidate")
     fields = ["label", "sample", "elapsed_s", "model", "sdk", "abi",
               "build_id", "security_patch", "page_size", "package", "version_code", "revision",
-              "verified_base_apk_sha256", "memory_pid", "pss_kib", "rss_kib", "native_heap_pss_kib",
+              "verified_base_apk_sha256", "screen_state", "memory_pid", "thread_count",
+              "runtime_named_thread_count", "thread_names", "pss_kib", "rss_kib", "native_heap_pss_kib",
               "cpu_percent_recent", "thermal_status", "graphics_pid", "frames_total", "janky_frames",
               "activity_objects", "view_root_objects", "app_context_objects"]
     start = time.monotonic()
@@ -164,6 +191,12 @@ def main():
                 time.sleep(max(0, start + i * args.interval - time.monotonic()))
             mem = shell("dumpsys", "meminfo", package)
             mem_pid = memory_pid(mem, package)
+            screen = screen_status(shell("dumpsys", "power"), shell("dumpsys", "display"))
+            if args.label == "screen-off" and screen != "off":
+                sys.exit(f"Screen-off sample refused: display/wakefulness state is {screen}, not verified off")
+            thread_count, runtime_threads, thread_names_value = (
+                thread_snapshot(mem_pid) if mem_pid is not None else (None, None, None)
+            )
             pss, rss = memory(mem) if mem_pid is not None else (None, None)
             native_pss = native_heap_pss(mem) if mem_pid is not None else None
             activities, roots, contexts = activity_objects(mem) if mem_pid is not None else (None, None, None)
@@ -175,7 +208,8 @@ def main():
             writer.writerow(dict(zip(fields, [
                 args.label, i + 1, round(time.monotonic() - start, 1),
                 model, sdk, abi, build_id, patch_level, page_size, package, version, args.revision,
-                installed_digest, mem_pid, pss, rss, native_pss, recent_cpu, thermal, pid, frames, jank,
+                installed_digest, screen, mem_pid, thread_count, runtime_threads, thread_names_value,
+                pss, rss, native_pss, recent_cpu, thermal, pid, frames, jank,
                 activities, roots, contexts
             ])))
             out.flush()
