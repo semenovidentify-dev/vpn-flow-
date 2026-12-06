@@ -93,7 +93,10 @@ jobs:
           chmod +x "$P/"*.command
           (cd "$P"; shasum -a 256 "Voice UI.html" "Install Home Flow.command" "Открыть Home Flow.command" "Home Flow.host-bundle/Contents/MacOS/HomeFlow" "Home Flow.host-bundle/Contents/Info.plist" "Home Flow.host-bundle/Contents/Resources/HomeFlow.icns" > Package.sha256)
           bash "$P/Install Home Flow.command" --check
-          bash "$P/Install Home Flow.command" --install
+          if ! bash "$P/Install Home Flow.command" --install; then
+            bash diagnose-installed.command --no-log || true
+            exit 1
+          fi
           test "$(/usr/libexec/PlistBuddy -c 'Print HomeFlowHostProtocol' "$APP/Contents/Info.plist")" = 24.1
           test "$(cat "$STATE/ci-state")" = preserve
           test -x "$HOME/Desktop/Открыть Home Flow.command"

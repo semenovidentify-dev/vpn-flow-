@@ -360,6 +360,7 @@ func main() {
 		log.Fatal("Home Flow: локальный порт 8766 занят или недоступен: ",err)
 	}
 	host := ln.Addr().String()
+ log.Printf("Home Flow: host protocol=%s pid=%d listener=%s",voiceHostProtocol,os.Getpid(),host)
 	srv := &http.Server{ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 50 * time.Second, IdleTimeout: 60 * time.Second}
 	schedulerCtx, stopScheduler := context.WithCancel(context.Background())
  defer stopScheduler()

@@ -131,30 +131,54 @@ EXPECTED_HASH="$(digest "$APP" | sed 's/^CDHash=//')"
 # A title match cannot prove that the correct native app is running.
 # Use the actual authenticated local endpoint. Never echo the token or HTML.
 post(){ printf 'header = "X-Home-Flow: %s"\n' "$TOKEN" | curl --config - --noproxy '*' -fsS --max-time 3 -H 'Origin: http://127.0.0.1:8766' -H 'Content-Type: application/json' --data '{}' "http://127.0.0.1:8766/$1" 2>/dev/null; }
-field(){ printf '%s' "$1" | /usr/bin/plutil -extract "$2" raw -o - - 2>/dev/null; }
+# Use an explicit private temporary JSON file with plutil, rather than a
+# pipe whose stdin behavior differs between system versions.
+field(){
+ local f result
+ f="$(mktemp "$TMP/ready-json.XXXXXX")" || return 1
+ printf '%s' "$1" > "$f"
+ result="$(/usr/bin/plutil -extract "$2" raw -o - "$f" 2>/dev/null)" || { rm -f "$f"; return 1; }
+ rm -f "$f"
+ printf '%s' "$result"
+}
+READY_REASON=initial
+reject(){ READY_REASON="$1"; return 1; }
+expect(){
+ local value
+ value="$(field "$1" "$2")" || { reject "JSON: $2 недоступно"; return 1; }
+ [ "$value" = "$3" ] || { reject "JSON: $2 не совпадает (значение: $value)"; return 1; }
+}
 ready(){
  local TOKEN identity code pid actualpath
- TOKEN="$(curl --noproxy '*' -fsS --max-time 1 http://127.0.0.1:8766/ 2>/dev/null | sed -nE 's/^const LOCAL_TOKEN="([[:xdigit:]]{64})";$/\1/p' | head -n 1)" || return 1
- [[ "$TOKEN" =~ ^[[:xdigit:]]{64}$ ]] || return 1
- identity="$(post lab_identity)" || return 1
- [ "$(field "$identity" host_protocol)" = 24.1 ] || return 1
- [ "$(field "$identity" appkit_ready)" = true ] || return 1
- [ "$(field "$identity" bundle_id)" = "$ID" ] || return 1
- [ "$(field "$identity" running_bundle_id)" = "$ID" ] || return 1
- actualpath="$(field "$identity" bundle_path)" || return 1
- [ "$actualpath" = "$APP" ] || return 1
- pid="$(field "$identity" pid)" || return 1
- [[ "$pid" =~ ^[0-9]+$ ]] || return 1
- /usr/sbin/lsof -nP -a -p "$pid" -iTCP:8766 -sTCP:LISTEN -t 2>/dev/null | grep -Fxq "$pid" || return 1
- code="$(post lab_code_identity)" || return 1
- [ "$(field "$code" dynamic_validity)" = 0 ] || return 1
- [ "$(field "$code" disk_validity)" = 0 ] || return 1
- [ "$(field "$code" static_identity_matches_disk)" = true ] || return 1
- [ "$(field "$code" self_static.cdhash)" = "$EXPECTED_HASH" ] || return 1
+ TOKEN="$(curl --noproxy '*' -fsS --max-time 1 http://127.0.0.1:8766/ 2>/dev/null | sed -nE 's/^const LOCAL_TOKEN="([[:xdigit:]]{64})";$/\1/p' | head -n 1)" || { reject "HTTP: интерфейс не отвечает"; return 1; }
+ [[ "$TOKEN" =~ ^[[:xdigit:]]{64}$ ]] || { reject "HTTP: сессия не распознана"; return 1; }
+ identity="$(post lab_identity)" || { reject "HTTP: lab_identity не отвечает"; return 1; }
+ expect "$identity" host_protocol 24.1 || return 1
+ expect "$identity" appkit_ready true || return 1
+ expect "$identity" bundle_id "$ID" || return 1
+ expect "$identity" running_bundle_id "$ID" || return 1
+ actualpath="$(field "$identity" bundle_path)" || { reject "JSON: путь недоступен"; return 1; }
+ [ "$actualpath" = "$APP" ] || { reject "Путь приложения: $actualpath"; return 1; }
+ pid="$(field "$identity" pid)" || { reject "JSON: PID недоступен"; return 1; }
+ [[ "$pid" =~ ^[0-9]+$ ]] || { reject "PID не распознан"; return 1; }
+ # Do not combine grep -q with pipefail: early pipe closure can turn a valid
+ # listener into an error. Read the bounded lsof response before matching.
+ local listeners
+ listeners="$(/usr/sbin/lsof -nP -a -p "$pid" -iTCP:8766 -sTCP:LISTEN -t 2>/dev/null)" || { reject "lsof: процесс $pid не подтверждён как владелец порта"; return 1; }
+ printf '%s\n' "$listeners" | grep -Fx "$pid" >/dev/null || { reject "lsof: PID не совпадает"; return 1; }
+ code="$(post lab_code_identity)" || { reject "HTTP: lab_code_identity не отвечает"; return 1; }
+ expect "$code" dynamic_validity 0 || return 1
+ expect "$code" disk_validity 0 || return 1
+ expect "$code" static_identity_matches_disk true || return 1
+ expect "$code" self_static.cdhash "$EXPECTED_HASH" || return 1
+ READY_REASON=ok
 }
 STARTED=0
 for i in {1..30}; do if ready; then STARTED=1; break; fi; sleep .3; done
-if [ "$STARTED" = 0 ]; then fail "Не подтверждены PID, подпись, путь или готовность нового хоста. Журнал: $STATE/startup.log."; fi
+if [ "$STARTED" = 0 ]; then
+ printf 'Последняя проверка: %s\n' "$READY_REASON" >&2
+ fail "Не подтверждены PID, подпись, путь или готовность нового хоста. Журнал: $STATE/startup.log."
+fi
 printf '\nHome Flow V24 audit: подтверждены запуск, подпись и идентичность процесса.\n'
 if [ "$LAUNCHER_OK" = 1 ]; then printf 'Ярлык: %s\n' "$LAUNCHER"; fi
 printf 'Приложение: %s\n' "$APP"
