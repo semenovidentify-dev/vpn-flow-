@@ -1,0 +1,105 @@
+name: Home Flow V22.2 repair candidate
+on:
+  push:
+    branches: [homeflow-v22-repair]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regressions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: homeflow
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: homeflow/go.mod
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: go test -count=1 ./... && go vet ./...
+      - run: node test-voice.cjs
+      - run: |
+          npm install --no-save --ignore-scripts --no-package-lock playwright-core@1.51.1
+          export CHROME_BIN="$(command -v google-chrome || command -v chromium || true)"
+          test -n "$CHROME_BIN"
+          node test-ui.cjs
+  package-macos:
+    needs: regressions
+    runs-on: macos-15
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: homeflow
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: homeflow/go.mod
+          cache: false
+      - name: Native compile and tests
+        run: |
+          test "$(uname -m)" = arm64
+          go test -count=1 ./...
+          go vet ./...
+          swiftc native-probe.swift -o "$RUNNER_TEMP/probe"
+          "$RUNNER_TEMP/probe"
+      - name: Package and verify actual macOS installer
+        run: |
+          set -euo pipefail
+          P="$RUNNER_TEMP/package"
+          APP="$P/Home Flow.host-bundle"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp Info.plist "$APP/Contents/Info.plist"
+          python3 make_icon.py "$APP/Contents/Resources/HomeFlow.icns" "$APP/Contents/Resources/HomeFlow.iconset"
+          iconutil -c icns "$APP/Contents/Resources/HomeFlow.iconset" -o "$APP/Contents/Resources/HomeFlow.icns"
+          rm -r "$APP/Contents/Resources/HomeFlow.iconset"
+          GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o "$APP/Contents/MacOS/HomeFlow" .
+          cp index.html "$P/Voice UI.html"
+          cp repair-install.command "$P/Install Home Flow.command"
+          cp launch-homeflow.command "$P/Открыть Home Flow.command"
+          chmod +x "$P/"*.command
+          bash -n "$P/Install Home Flow.command" "$P/Открыть Home Flow.command"
+          cd "$P"
+          shasum -a 256 "Voice UI.html" "Install Home Flow.command" "Открыть Home Flow.command" "Home Flow.host-bundle/Contents/MacOS/HomeFlow" "Home Flow.host-bundle/Contents/Info.plist" "Home Flow.host-bundle/Contents/Resources/HomeFlow.icns" > Package.sha256
+          bash "Install Home Flow.command" --check
+          cp -R "Home Flow.host-bundle" "$RUNNER_TEMP/Home Flow.app"
+          codesign --force --deep --sign - "$RUNNER_TEMP/Home Flow.app"
+          codesign --verify --deep --strict "$RUNNER_TEMP/Home Flow.app"
+          zip -q -r "$RUNNER_TEMP/Home-Flow-22.2.zip" .
+          unzip -t "$RUNNER_TEMP/Home-Flow-22.2.zip"
+      - name: End-to-end clean install and repeat update on macOS
+        run: |
+          set -euo pipefail
+          P="$RUNNER_TEMP/package"
+          mkdir -p "$HOME/Applications" "$HOME/Downloads/Home-Flow-Old" "$HOME/Library/Application Support/Home Flow"
+          test ! -e "$HOME/Applications/Home Flow.app"
+          cp -R "$P/Home Flow.host-bundle" "$HOME/Applications/Home Flow 18.app"
+          cp -R "$P/Home Flow.host-bundle" "$HOME/Downloads/Home-Flow-Old/Home Flow 20.app"
+          cp -R "$P/Home Flow.host-bundle" "$HOME/Applications/Home Flow unrelated.app"
+          /usr/libexec/PlistBuddy -c 'Set CFBundleIdentifier com.example.unrelated-fixture' "$HOME/Applications/Home Flow unrelated.app/Contents/Info.plist"
+          printf 'preserve' > "$HOME/Library/Application Support/Home Flow/ci-state"
+          bash "$P/Install Home Flow.command" --install
+          test -d "$HOME/Applications/Home Flow.app"
+          test ! -e "$HOME/Applications/Home Flow 18.app"
+          test ! -e "$HOME/Downloads/Home-Flow-Old/Home Flow 20.app"
+          test -d "$HOME/Applications/Home Flow unrelated.app"
+          test -x "$HOME/Desktop/Открыть Home Flow.command"
+          BEFORE="$(codesign -dv --verbose=4 "$HOME/Applications/Home Flow.app" 2>&1 | grep '^CDHash=')"
+          bash "$P/Install Home Flow.command" --install
+          AFTER="$(codesign -dv --verbose=4 "$HOME/Applications/Home Flow.app" 2>&1 | grep '^CDHash=')"
+          test "$BEFORE" = "$AFTER"
+          test "$(cat "$HOME/Library/Application Support/Home Flow/ci-state")" = preserve
+          curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V22.2</title>' >/dev/null
+          bash "$HOME/Desktop/Открыть Home Flow.command"
+          pkill -x HomeFlow || true
+          echo "PASS: actual first install, old bundle archival, unrelated app preservation, live server, launcher and CDHash preserved across update"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Home-Flow-22.2-Apple-Silicon
+          path: ${{ runner.temp }}/Home-Flow-22.2.zip
+          if-no-files-found: error
