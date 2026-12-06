@@ -52,3 +52,12 @@ func TestExtraTool(t *testing.T) {
 		t.Fatal("unknown tool")
 	}
 }
+
+func TestPastWeather(t *testing.T) {
+ v:=object{"current":map[string]any{"time":"2026-12-06T09:15"},"hourly":map[string]any{"time":[]any{"2026-12-05T09:00","2026-12-06T09:00"},"temperature_2m":[]any{-5.0,-2.0}}}
+ c:=compareWeather(v);if c["difference_c"]!=3.0{t.Fatal(c)}
+ v["hourly"]=map[string]any{"time":[]any{"2026-12-06T09:00"},"temperature_2m":[]any{-2.0}};if compareWeather(v)!=nil{t.Fatal("missing yesterday")}
+}
+func TestTavilyParsing(t *testing.T){
+ a:=parseTavily([]byte(`{"results":[{"title":"New","url":"https://example.org","content":"source excerpt","published_date":"2026-12-06"},{"title":"Bad","url":"javascript:bad"}]}`));if len(a)!=1||a[0].Snippet!="source excerpt"||a[0].Date!="2026-12-06"{t.Fatal(a)}
+}
