@@ -4,6 +4,7 @@ Use a separate fresh AppKit process as a reference. No Accessibility grants,
 no window titles, no Apple Events, no session token logging.
 """
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -53,12 +54,25 @@ with tempfile.TemporaryDirectory(prefix="hf-foreground-") as directory:
          ("com.apple.finder", "/System/Library/CoreServices/Finder.app"),
          ("com.apple.TextEdit", "/System/Applications/TextEdit.app")],
     ]
+    # A registered app bundle is not proof that LaunchServices can launch it.
+    # Only the optional Chrome route may be skipped on hosted CI, and only
+    # for the observed launch failure. Locally Chrome remains mandatory.
+    hosted = os.environ.get("GITHUB_ACTIONS") == "true"
     if chrome.is_dir():
-        routes.append([("com.google.Chrome", str(chrome)),
-                       ("com.apple.finder", "/System/Library/CoreServices/Finder.app"),
-                       ("com.google.Chrome", str(chrome))])
-    else:
+        launch = subprocess.run(["/usr/bin/open", "-a", str(chrome)],
+                                capture_output=True, text=True, timeout=12)
+        if launch.returncode == 0:
+            routes.append([("com.google.Chrome", str(chrome)),
+                           ("com.apple.finder", "/System/Library/CoreServices/Finder.app"),
+                           ("com.google.Chrome", str(chrome))])
+        elif hosted and "-10673" in launch.stderr:
+            print("NOT TESTED: Chrome foreground transitions; hosted LaunchServices error -10673")
+        else:
+            raise RuntimeError("Chrome launch failed: " + launch.stderr.strip())
+    elif hosted:
         print("NOT TESTED: Chrome foreground transitions; Chrome not installed in CI")
+    else:
+        raise AssertionError("Chrome not installed at the expected application path")
     for route in routes:
         seen = []
         for bundle, app_path in route:
