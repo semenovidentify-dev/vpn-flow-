@@ -1,6 +1,6 @@
 #!/bin/bash
-# Adopt the exact previously tested CI23 host in place. No keychain, signing,
-# TCC reset, installer privilege, or user filesystem transfer.
+# Install or adopt the exact previously tested CI23 host. No keychain,
+# signing, TCC reset, sudo, or manual filesystem transfer.
 set -euo pipefail
 umask 077
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
@@ -15,11 +15,12 @@ SYSTEM_APP="/Applications/Home Flow.app"
 EXPECTED=a5fd4762439af0398fc11790de1ae48d352ea980
 ID=media.semenov.homeflow
 LSR="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
-TARGET=""; OLD=""; REC=""; HELD=0; CHANGED=0; UI_CHANGED=0; SUCCESS=0
+TARGET=""; OLD=""; REC=""; STAGE=""; HELD=0; CHANGED=0; UI_CHANGED=0; SUCCESS=0; INSTALL_NEW=0
+SRC="$HERE/Home Flow.host-bundle"
 fail(){ printf '\nHome Flow: %s\n' "$*" >&2; exit 1; }
 [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = arm64 ] || fail "Требуется Mac с Apple Silicon."
 [ ! -L "$STATE" ] && [ ! -L "$UI" ] && [ ! -L "$BACKUPS" ] && [ ! -L "$LOCK" ] && [ ! -L "$STATUS" ] || fail "Небезопасный путь. Ничего не изменено."
-[ -d "$STATE" ] && [ -d "$UI" ] && [ -d "$BACKUPS" ] || fail "Данные прежней установки отсутствуют."
+[ ! -L "$HOME/Applications" ] || fail "Небезопасный путь домашней папки Программы."
 (cd "$HERE" && shasum -a 256 -c Package.sha256 >/dev/null) || fail "Пакет повреждён."
 plist(){ /usr/libexec/PlistBuddy -c "Print $2" "$1/Contents/Info.plist" 2>/dev/null; }
 known(){ [ -d "$1" ] && [ ! -L "$1" ] && [ "$(plist "$1" CFBundleIdentifier || true)" = "$ID" ] && codesign --verify --strict --deep -R="identifier \"$ID\"" "$1" 2>/dev/null; }
@@ -31,11 +32,26 @@ done
 # Prefer the system copy whose actual launch is documented on the owner's Mac.
 if exact "$SYSTEM_APP"; then TARGET="$SYSTEM_APP"; OLD="$USER_APP"
 elif exact "$USER_APP"; then TARGET="$USER_APP"; OLD="$SYSTEM_APP"
-else fail "Точная проверенная V24 CI23 не найдена. Текущая версия оставлена без изменений."; fi
+else
+ exact "$SRC" || fail "Проверенная V24 отсутствует в пакете. Ничего не изменено."
+ INSTALL_NEW=1
+ # Use the system Applications folder if writable and free, matching the
+ # owner's earlier successful native launch. Otherwise use ~/Applications.
+ if [ ! -e "$SYSTEM_APP" ] && [ -w /Applications ]; then
+  TARGET="$SYSTEM_APP"; OLD="$USER_APP"
+ elif [ ! -e "$USER_APP" ]; then
+  TARGET="$USER_APP"; OLD="$SYSTEM_APP"
+ elif [ ! -e "$SYSTEM_APP" ]; then
+  TARGET="$USER_APP"; OLD="$USER_APP"
+ else
+  fail "Две разные старые копии. Автоматическая замена не подтверждена; данные сохранены."
+ fi
+fi
 if [ -d "$OLD" ]; then
  [ -w "$(dirname "$OLD")" ] || fail "Нет доступа для сохранения старой копии. Ничего не изменено."
  if ! codesign -dv --verbose=4 "$OLD" 2>&1 | grep -Fx 'Signature=adhoc' >/dev/null; then fail "Другая копия имеет отдельный сертификат. Автоматически не заменяю."; fi
 else OLD=""; fi
+mkdir -p "$STATE" "$UI" "$BACKUPS" "$HOME/Applications"
 # Do not reclaim an unknown transaction. A dead CI23 lock can be retained as
 # evidence only when the original verified V23 is already restored at its path.
 if [ -d "$LOCK" ]; then
@@ -60,6 +76,9 @@ finish(){
   printf '\nВозвращаю предыдущее состояние.\n' >&2
   stop || good=0
   if [ "$good" = 1 ]; then
+   if [ "$INSTALL_NEW" = 1 ] && exact "$TARGET"; then
+    mv "$TARGET" "$REC/Failed-candidate.bundle-backup" || good=0
+   fi
    if [ -n "$OLD" ] && [ -d "$REC/Previous.bundle-backup" ]; then
     [ ! -e "$OLD" ] && [ ! -L "$OLD" ] && mv "$REC/Previous.bundle-backup" "$OLD" || good=0
    fi
@@ -69,13 +88,14 @@ finish(){
      else rm -f "$UI/$name" || good=0; fi
     done
    fi
-   if [ -n "$OLD" ] && known "$OLD"; then launch "$OLD" || good=0; else launch "$TARGET" || good=0; fi
+   if [ -n "$OLD" ] && known "$OLD"; then launch "$OLD" || good=0; elif [ "$INSTALL_NEW" = 0 ] && exact "$TARGET"; then launch "$TARGET" || good=0; fi
   fi
   if [ "$good" != 1 ]; then record "FAILED: восстановление не подтверждено; резерв: $REC" || true; exit "$rc"; fi
   record "FAILED: запуск V24 не подтверждён; прежние файлы восстановлены" || true
  elif [ "$SUCCESS" != 1 ]; then
   record "FAILED: восстановление остановлено до изменения приложения" || true
  fi
+ if [ -n "$STAGE" ]; then rm -rf "$STAGE"; fi
  if [ "$HELD" = 1 ]; then rm -f "$LOCK/owner.txt"; rmdir "$LOCK" || true; fi
  exit "$rc"
 }
@@ -84,6 +104,11 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 REC="$(mktemp -d "$BACKUPS/Recovery.XXXXXX")"
+if [ "$INSTALL_NEW" = 1 ]; then
+ STAGE="$(mktemp -d "$(dirname "$TARGET")/.homeflow-install.XXXXXX")"
+ ditto "$SRC" "$STAGE/Home Flow.app"
+ exact "$STAGE/Home Flow.app" || fail "Копия не соответствует проверенной подписи."
+fi
 printf 'pid=%s\nbuild=CI23-recovery\nhost_backup=%s\nui_backup=%s\n' "$$" "$REC/Previous.bundle-backup" "$REC" > "$LOCK/owner.txt"
 for name in index.html index.html.sha256; do
  [ ! -L "$UI/$name" ] || fail "Небезопасный путь интерфейса."
@@ -95,7 +120,7 @@ shasum -a 256 "$REC/new.html" | awk '{print $1}' > "$REC/new.sha256"
 if [ ! -s "$STATE/gemini.key" ] && [ -n "$OLD" ] && [ -f "$OLD/Contents/Resources/gemini.key" ] && [ ! -L "$OLD/Contents/Resources/gemini.key" ] && [ ! -e "$STATE/gemini.key" ] && [ ! -L "$STATE/gemini.key" ]; then
  install -m 600 "$OLD/Contents/Resources/gemini.key" "$STATE/gemini.key"
 fi
-record "IN_PROGRESS: восстановление существующей V24"
+record "IN_PROGRESS: установка проверенной V24"
 printf 'Проверенная V24: %s\n' "$TARGET"
 CHANGED=1
 stop || fail "Не удалось остановить прежний Home Flow."
@@ -103,10 +128,15 @@ if [ -n "$OLD" ]; then
  if [ -x "$LSR" ]; then "$LSR" -u "$OLD" >/dev/null 2>&1 || true; fi
  mv "$OLD" "$REC/Previous.bundle-backup" || fail "Не удалось сохранить старое приложение."
 fi
+if [ "$INSTALL_NEW" = 1 ]; then
+ [ ! -e "$TARGET" ] && [ ! -L "$TARGET" ] || fail "Путь назначения занят."
+ mv "$STAGE/Home Flow.app" "$TARGET" || fail "Не удалось установить приложение."
+fi
 UI_CHANGED=1
 mv -f "$REC/new.html" "$UI/index.html"
 mv -f "$REC/new.sha256" "$UI/index.html.sha256"
 exact "$TARGET" || fail "Подпись V24 изменилась."
+if [ -x "$LSR" ]; then "$LSR" -f "$TARGET" >/dev/null 2>&1 || true; fi
 printf 'Запускаю V24. Подтверди системное окно, если macOS его покажет. Пароль связки не требуется.\n'
 if ! /usr/bin/perl -e 'alarm shift; exec @ARGV or die "exec failed: $!"' 15 /usr/bin/open -n "$TARGET" --args --homeflow-restart; then
  printf 'macOS не подтвердила первый запуск. Ожидаю разрешённого пользователем открытия приложения.\n' >&2
@@ -142,6 +172,6 @@ if [ ! -L "$launcher" ] && { [ ! -e "$launcher" ] || grep -Fq 'HOME FLOW MANAGED
   mv -f "$tmp" "$launcher"
  fi
 fi
-printf '\nV24 запущена. Старое приложение сохранено в резерве. Подпись не менялась.\n'
+printf '\nV24 запущена: %s. Старое приложение (если было) сохранено в резерве. Подпись не менялась.\n' "$TARGET"
 printf 'В Соне открой Настройки → Разрешения macOS. Нужные разрешения предоставляются только тобой.\n'
 /usr/bin/open "$TARGET" || true

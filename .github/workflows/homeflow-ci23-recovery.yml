@@ -41,6 +41,7 @@ jobs:
           R="$RUNNER_TEMP/Home-Flow-CI23-Recovery"
           mkdir "$R"
           cp "$P/Voice UI.html" "$R/Voice UI.html"
+          ditto "$SRC" "$R/Home Flow.host-bundle"
           cp homeflow/recover-ci23.command "$R/Восстановить Home Flow.command"
           chmod +x "$R/Восстановить Home Flow.command"
           bash -n "$R/Восстановить Home Flow.command"
@@ -70,8 +71,10 @@ jobs:
             sleep .3
           done
           curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null
-          # Missing exact candidate must not stop or change the prior host.
+          # Missing package payload must not stop or change the prior host.
+          mv "$R/Home Flow.host-bundle" "$RUNNER_TEMP/held-payload"
           if bash "$R/Восстановить Home Flow.command"; then exit 1; fi
+          mv "$RUNNER_TEMP/held-payload" "$R/Home Flow.host-bundle"
           curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null
           ditto "$P/Home Flow.host-bundle" "$SYS"
           codesign --verify --strict --deep "$SYS"
@@ -99,6 +102,40 @@ jobs:
           codesign -dv --verbose=4 "$SYS" 2>&1 | grep -Fx 'CDHash=a5fd4762439af0398fc11790de1ae48d352ea980'
           test ! -e "$STATE/install.lock"
           echo 'PASS: repeated recovery retains original signature and data'
+          # Owner now reports deleting the /Applications copy. Reproduce
+          # actual removal, then restore V23 from the recovery backup.
+          pkill -x HomeFlow || true
+          for i in {1..50}; do pgrep -x HomeFlow >/dev/null || break; sleep .1; done
+          mv "$SYS" "$RUNNER_TEMP/deleted-v24.bundle-backup"
+          previous="$(find "$STATE/Backups" -name Previous.bundle-backup -type d | head -n 1)"
+          test -d "$previous"
+          ditto "$previous" "$APP"
+          cp index.html "$STATE/UI/index.html"
+          shasum -a 256 "$STATE/UI/index.html" | awk '{print $1}' > "$STATE/UI/index.html.sha256"
+          open "$APP"
+          for i in {1..50}; do
+            if curl --noproxy '*' -fsS --max-time 1 http://127.0.0.1:8766/ 2>/dev/null | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null; then break; fi
+            sleep .3
+          done
+          curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null
+          bash "$R/Восстановить Home Flow.command"
+          test ! -e "$APP"
+          codesign -dv --verbose=4 "$SYS" 2>&1 | grep -Fx 'CDHash=a5fd4762439af0398fc11790de1ae48d352ea980'
+          grep -F 'SUCCESS: V24 CI23' "$STATE/last-install-status.txt"
+          test "$(cat "$STATE/ci-state")" = preserve
+          echo 'PASS: deleted V24 restored automatically from original payload, V23 preserved in backup'
+          # Neither app exists: installation must not depend on old app/launcher.
+          pkill -x HomeFlow || true
+          for i in {1..50}; do pgrep -x HomeFlow >/dev/null || break; sleep .1; done
+          mv "$SYS" "$RUNNER_TEMP/deleted-again.bundle-backup"
+          rm -f "$HOME/Desktop/Открыть Home Flow.command"
+          bash "$R/Восстановить Home Flow.command"
+          test ! -e "$APP"
+          test -x "$HOME/Desktop/Открыть Home Flow.command"
+          codesign -dv --verbose=4 "$SYS" 2>&1 | grep -Fx 'CDHash=a5fd4762439af0398fc11790de1ae48d352ea980'
+          test "$(cat "$STATE/ci-state")" = preserve
+          test ! -e "$STATE/install.lock"
+          echo 'PASS: no installed app or launcher; original V24 installed and launched without manual transfer'
       - name: Package exact-host recovery helper
         run: |
           ditto -c -k --keepParent "$RUNNER_TEMP/Home-Flow-CI23-Recovery" "$RUNNER_TEMP/Home-Flow-CI23-Recovery.zip"
