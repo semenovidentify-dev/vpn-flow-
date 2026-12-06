@@ -87,18 +87,33 @@ jobs:
           iconutil -c icns "$SRC/Contents/Resources/HomeFlow.iconset" -o "$SRC/Contents/Resources/HomeFlow.icns"
           rm -r "$SRC/Contents/Resources/HomeFlow.iconset"
           CGO_ENABLED=1 go build -trimpath -ldflags '-s -w' -o "$SRC/Contents/MacOS/HomeFlow" .
+          codesign --force --sign - "$SRC"
+          codesign --verify --deep --strict "$SRC"
+          codesign -dv --verbose=4 "$SRC" 2>&1 | grep '^CDHash=' > "$RUNNER_TEMP/package-hash"
           cp index.html "$P/Voice UI.html"
           cp repair-install.command "$P/Install Home Flow.command"
           cp launch-homeflow.command "$P/Открыть Home Flow.command"
           chmod +x "$P/"*.command
-          (cd "$P"; shasum -a 256 "Voice UI.html" "Install Home Flow.command" "Открыть Home Flow.command" "Home Flow.host-bundle/Contents/MacOS/HomeFlow" "Home Flow.host-bundle/Contents/Info.plist" "Home Flow.host-bundle/Contents/Resources/HomeFlow.icns" > Package.sha256)
+          (cd "$P"; shasum -a 256 "Voice UI.html" "Install Home Flow.command" "Открыть Home Flow.command" "Home Flow.host-bundle/Contents/MacOS/HomeFlow" "Home Flow.host-bundle/Contents/Info.plist" "Home Flow.host-bundle/Contents/Resources/HomeFlow.icns" "Home Flow.host-bundle/Contents/_CodeSignature/CodeResources" > Package.sha256)
           bash "$P/Install Home Flow.command" --check
+          # Reject an altered sealed resource even if package checksums are recalculated.
+          TAMPER="$RUNNER_TEMP/audit-tampered-package"
+          ditto "$P" "$TAMPER"
+          printf tampered >> "$TAMPER/Home Flow.host-bundle/Contents/Resources/HomeFlow.icns"
+          (cd "$TAMPER"; shasum -a 256 "Voice UI.html" "Install Home Flow.command" "Открыть Home Flow.command" "Home Flow.host-bundle/Contents/MacOS/HomeFlow" "Home Flow.host-bundle/Contents/Info.plist" "Home Flow.host-bundle/Contents/Resources/HomeFlow.icns" "Home Flow.host-bundle/Contents/_CodeSignature/CodeResources" > Package.sha256)
+          if bash "$TAMPER/Install Home Flow.command" --install; then
+            echo "Unexpected acceptance of tampered signed bundle"; exit 1
+          fi
+          codesign -dv --verbose=4 "$APP" 2>&1 | grep '^CDHash=' | cmp - "$RUNNER_TEMP/old-hash"
+          curl --noproxy '*' -fsS --max-time 3 http://127.0.0.1:8766/ | grep -F '<title>Home Flow V22.3 candidate</title>' >/dev/null
+          echo "PASS: tampered sealed bundle rejected before stopping prior host"
           # Real negative migration: old binary with candidate metadata must fail
           # readiness and restore the old signed app and exact UI bytes.
           BAD="$RUNNER_TEMP/audit-bad-package"
           ditto "$P" "$BAD"
           cp "$APP/Contents/MacOS/HomeFlow" "$BAD/Home Flow.host-bundle/Contents/MacOS/HomeFlow"
-          (cd "$BAD"; shasum -a 256 "Voice UI.html" "Install Home Flow.command" "Открыть Home Flow.command" "Home Flow.host-bundle/Contents/MacOS/HomeFlow" "Home Flow.host-bundle/Contents/Info.plist" "Home Flow.host-bundle/Contents/Resources/HomeFlow.icns" > Package.sha256)
+          codesign --force --sign - "$BAD/Home Flow.host-bundle"
+          (cd "$BAD"; shasum -a 256 "Voice UI.html" "Install Home Flow.command" "Открыть Home Flow.command" "Home Flow.host-bundle/Contents/MacOS/HomeFlow" "Home Flow.host-bundle/Contents/Info.plist" "Home Flow.host-bundle/Contents/Resources/HomeFlow.icns" "Home Flow.host-bundle/Contents/_CodeSignature/CodeResources" > Package.sha256)
           cp "$STATE/UI/index.html" "$RUNNER_TEMP/old-ui"
           cp "$STATE/UI/index.html.sha256" "$RUNNER_TEMP/old-ui-sha"
           if bash "$BAD/Install Home Flow.command" --install > "$RUNNER_TEMP/negative-migration.log" 2>&1; then
@@ -128,6 +143,8 @@ jobs:
           test -x "$HOME/Desktop/Открыть Home Flow.command"
           codesign -dv --verbose=4 "$APP" 2>&1 | grep '^CDHash=' > "$RUNNER_TEMP/new-hash"
           if cmp -s "$RUNNER_TEMP/old-hash" "$RUNNER_TEMP/new-hash"; then exit 1; fi
+          cmp "$RUNNER_TEMP/package-hash" "$RUNNER_TEMP/new-hash"
+          echo "PASS: installed host retains exact build-time signature"
           bash "$P/Install Home Flow.command" --install
           codesign -dv --verbose=4 "$APP" 2>&1 | grep '^CDHash=' | cmp - "$RUNNER_TEMP/new-hash"
           test "$(cat "$STATE/ci-state")" = preserve

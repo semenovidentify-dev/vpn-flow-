@@ -19,9 +19,20 @@ plist(){ /usr/libexec/PlistBuddy -c "Print $2" "$1/Contents/Info.plist" 2>/dev/n
 known(){ [ -d "$1" ] && [ ! -L "$1" ] && [ "$(plist "$1" CFBundleIdentifier || true)" = "$ID" ]; }
 compatible(){ known "$1" && [ "$(plist "$1" HomeFlowHostProtocol || true)" = 24.1 ] && [ -x "$1/Contents/MacOS/HomeFlow" ] && codesign --verify --deep --strict "$1" 2>/dev/null; }
 digest(){ codesign -dv --verbose=4 "$1" 2>&1 | grep '^CDHash='; }
+# The audit package is sealed at build time. Never repair its signature by
+# overwriting it with ad hoc signing on the user's Mac.
+verify_package_host(){
+ known "$1" && [ -f "$1/Contents/_CodeSignature/CodeResources" ] &&
+ codesign --verify --deep --strict -R="identifier \"$ID\"" "$1"
+}
+signature_kind(){ codesign -dv --verbose=4 "$1" 2>&1; }
+designated_requirement(){ codesign -d -r- "$1" 2>&1 | sed -n 's/^designated => //p'; }
+
 (cd "$HERE" && shasum -a 256 -c "Package.sha256") || fail "Архив повреждён."
 grep -Fq '<meta name="homeflow-host" content="24.1">' "$HERE/Voice UI.html" || fail "Интерфейс несовместим."
 grep -Fq '<title>Home Flow V24 audit</title>' "$HERE/Voice UI.html" || fail "Неверная версия интерфейса."
+verify_package_host "$SRC" || fail "Подпись хоста в пакете не подтверждена. Ничего не установлено."
+PACKAGE_HASH="$(digest "$SRC")"
 if [ "$MODE" = --check ]; then
  known "$SRC" || fail "В архиве отсутствует корректный хост."
  test "$(plist "$SRC" HomeFlowHostProtocol)" = 24.1
@@ -67,9 +78,18 @@ else
  ditto "$SRC" "$NEW"
  test "$(plist "$NEW" HomeFlowHostProtocol)" = 24.1
  test -x "$NEW/Contents/MacOS/HomeFlow"
- xattr -dr com.apple.quarantine "$NEW" 2>/dev/null || true
- codesign --force --deep --sign - "$NEW"
- codesign --verify --deep --strict "$NEW"
+ verify_package_host "$NEW" || fail "Подпись скопированного хоста не подтверждена."
+ [ "$PACKAGE_HASH" = "$(digest "$NEW")" ] || fail "Идентичность хоста изменилась при копировании."
+ if [ "$HAD_APP" = 1 ]; then
+  OLD_SIGN="$(signature_kind "$APP")" || fail "Не удалось определить прежнюю подпись. Обновление остановлено."
+  if ! printf '%s\n' "$OLD_SIGN" | grep -Fx 'Signature=adhoc' >/dev/null; then
+   # Do not silently downgrade an existing certificate-signed installation
+   # or replace it with a different signing identity.
+   OLD_REQUIREMENT="$(designated_requirement "$APP")"
+   [ -n "$OLD_REQUIREMENT" ] || fail "Не определено требование прежней подписи."
+   codesign --verify --deep --strict -R="$OLD_REQUIREMENT" "$NEW" || fail "Новый хост не соответствует прежней подписи. Обновление остановлено."
+  fi
+ fi
 fi
 TMP="$(mktemp -d "$UI/.update.XXXXXX")"
 install -m 600 "$HERE/Voice UI.html" "$TMP/index.html"
@@ -132,7 +152,11 @@ if ! mv -f "$TMP/index.html" "$UI/index.html" || ! mv -f "$TMP/index.html.sha256
 fi
 if [ -x "$LSR" ]; then "$LSR" -f "$APP" >/dev/null 2>&1 || true; fi
 codesign --verify --deep --strict "$APP" || fail "Подпись хоста не подтверждена."
-if [ "$REPLACE" = 0 ]; then [ "$BEFORE" = "$(digest "$APP")" ] || fail "Подпись хоста неожиданно изменилась."; fi
+if [ "$REPLACE" = 0 ]; then
+ [ "$BEFORE" = "$(digest "$APP")" ] || fail "Подпись хоста неожиданно изменилась."
+else
+ [ "$PACKAGE_HASH" = "$(digest "$APP")" ] || fail "Идентичность установленного хоста отличается от пакета."
+fi
 # Reset only when explicitly requested. Updating alone must not destroy TCC evidence.
 # A repair request must not be silently skipped due to an old marker.
 if [ "$MODE" = --repair-access ]; then
