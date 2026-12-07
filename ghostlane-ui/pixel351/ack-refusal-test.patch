@@ -1,0 +1,61 @@
+diff --git a/olc/olc-vp8channel/src/lane.rs b/olc/olc-vp8channel/src/lane.rs
+--- a/olc/olc-vp8channel/src/lane.rs
++++ b/olc/olc-vp8channel/src/lane.rs
+@@ -609,2 +609,55 @@
+-    #[test]
+-    fn go_durations() {
++    #[test]
++    fn pixel351_ack_refusal_retries_exact_sample() {
++        let baseline = std::env::var_os("VPNFLOW_ACK_BASELINE").is_some();
++        for batch in [1, 64] {
++            let mut pl = data_plane(Instant::now());
++            let mut lane = DataLane::new("data");
++            let p = LaneParams::new(1_000_000_000 / 30, batch, 512);
++            let mut ack = epoch_header(1, 2, 3).to_vec();
++            ack.extend(crate::segment::tests::seg(crate::segment::CMD_ACK, 1, 0));
++            ack.extend([0; 4]);
++            for _ in 0..if batch == 1 { 1 } else { 3 } {
++                pl.acks.as_mut().unwrap().push_back(Packet { data: ack.clone(), queued: 0 });
++            }
++            let mut rejected = Vec::new();
++            let first = lane.send_acks(&mut pl, &p, &mut |s| {
++                rejected = s.to_vec();
++                false
++            });
++            assert!(!rejected.is_empty());
++            assert_eq!(first, baseline);
++            let mut retries = 0;
++            let second = lane.send_acks(&mut pl, &p, &mut |s| {
++                assert_eq!(s, rejected.as_slice());
++                retries += 1;
++                false
++            });
++            assert!(!second);
++            let third = lane.send_acks(&mut pl, &p, &mut |s| {
++                assert_eq!(s, rejected.as_slice());
++                retries += 1;
++                true
++            });
++            assert_eq!(third, !baseline);
++            assert_eq!(retries, if baseline { 0 } else { 2 });
++            assert!(!lane.send_acks(&mut pl, &p, &mut |_| panic!("duplicate ACK")));
++            println!("ACK_REFUSAL baseline={baseline} batch={batch} retries={retries}");
++        }
++    }
++
++    #[test]
++    fn pixel351_ack_retry_does_not_cross_reset() {
++        let mut pl = data_plane(Instant::now());
++        let mut lane = DataLane::new("data");
++        let p = params();
++        for _ in 0..3 {
++            pl.acks.as_mut().unwrap().push_back(pk(28, 0));
++        }
++        lane.send_acks(&mut pl, &p, &mut |_| false);
++        lane.release(&mut pl);
++        pl.acks.as_mut().unwrap().clear();
++        assert!(!lane.send_acks(&mut pl, &p, &mut |_| panic!("old epoch ACK")));
++    }
++
++    #[test]
++    fn go_durations() {
