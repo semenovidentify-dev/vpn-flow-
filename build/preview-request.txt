@@ -1,6 +1,6 @@
 reviewed_base=08f4eac25b9b8d34629f99e23d414a2c2327dc0c
-batch=V35.4 UDP Admission Lab - reserve before receive copy on V35.3
-version_name=35.4.0
+batch=V35.5 ICE TCP Buffer Lab - deferred send buffer compaction on V35.4
+version_name=35.5.0
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
