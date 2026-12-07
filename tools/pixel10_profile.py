@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 PACKAGE = "org.proofkit.app.vpnflowtheme"
-TARGETS = {"normal": PACKAGE, "lab": "org.proofkit.app.vpnflowprofile"}
+TARGETS = {"normal": PACKAGE, "lab": "org.proofkit.app.vpnflowprofile", "lab341": "org.proofkit.app.vpnflowlab341"}
 
 def shell(*args):
     return subprocess.run(
@@ -122,6 +122,10 @@ def self_test():
     assert cpu("unavailable") is None
     assert frame_counts("Total frames rendered: 120\nJanky frames: 4 (3%)") == (120, 4)
     lab = TARGETS["lab"]
+    lab341 = TARGETS["lab341"]
+    assert lab341 == "org.proofkit.app.vpnflowlab341"
+    assert cpu("  3% 123/" + lab341 + ": 3% user", lab341) == 3
+    assert cpu("  3% 123/" + PACKAGE + ": 3% user", lab341) is None
     assert cpu("  3% 123/" + lab + ": 3% user", lab) == 3
     assert cpu("  3% 123/" + PACKAGE + ": 3% user", lab) is None
     assert graphics_pid("** Graphics info for pid 123 [" + lab + "] **\n", lab) == 123
@@ -138,7 +142,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--label", choices=["idle", "connected-idle", "connected-load", "ui", "screen-off"])
-    parser.add_argument("--target", choices=TARGETS, default="normal", help="Normal VPN Flow or isolated profiling Lab")
+    parser.add_argument("--target", choices=TARGETS, default="normal", help="Normal VPN Flow, isolated profiling Lab, or V34.1 Lab")
     parser.add_argument("--samples", type=int, default=6)
     parser.add_argument("--interval", type=int, default=30)
     parser.add_argument("--revision", help="Git commit of the installed APK")
