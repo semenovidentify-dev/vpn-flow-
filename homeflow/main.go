@@ -257,13 +257,8 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
 			return
 		}
 		if r.URL.Path == "/tool" {
-			var req struct {
-				Name string            `json:"name"`
-				Args map[string]string `json:"args"`
-			}
-			dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
-			dec.DisallowUnknownFields()
-			if dec.Decode(&req) != nil {
+			req, err := decodeVoiceToolRequest(http.MaxBytesReader(w, r.Body, 8192))
+			if err != nil {
 				w.WriteHeader(400)
 				json.NewEncoder(w).Encode(failure(fmt.Errorf("Недопустимый запрос")))
 				return
