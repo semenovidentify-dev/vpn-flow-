@@ -78,7 +78,7 @@ jobs:
           node -e 'const fs=require("node:fs"),vm=require("node:vm");const s=fs.readFileSync("index.html","utf8");const blocks=[...s.matchAll(/<script>([\s\S]*?)<\/script>/g)];if(!blocks.length)throw Error("missing script");for(const b of blocks)new vm.Script(b[1]);'
           node test-voice.cjs
           node test-module-capabilities.cjs
-      - name: Create read-only verification archive (no installer)
+      - name: Validate verification archive locally on runner (no upload or installer)
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/HomeFlow-ARM64-check"
@@ -113,9 +113,8 @@ jobs:
           shasum -a 256 -c SHA256SUMS
           cd "$RUNNER_TEMP"
           ditto -c -k --keepParent HomeFlow-ARM64-check HomeFlow-ARM64-check.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: HomeFlow-Intel-cross-verification-ARM64
-          path: ${{ runner.temp }}/HomeFlow-ARM64-check.zip
-          if-no-files-found: error
-          retention-days: 7
+      - name: Confirm verification archive stays on ephemeral runner
+        run: |
+          set -euo pipefail
+          test -s "$RUNNER_TEMP/HomeFlow-ARM64-check.zip"
+          echo 'ARM64 compilation and Intel execution verified; no binary uploaded.'
