@@ -4,4 +4,4 @@ package main
 
 import "context"
 
-func nativeMinimizeMatchingWindow(context.Context, string) int { return 7 }
+func nativeSetMatchingWindow(context.Context, string, int) int { return 7 }
