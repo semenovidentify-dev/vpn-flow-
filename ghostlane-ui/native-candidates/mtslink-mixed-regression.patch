@@ -1,0 +1,107 @@
+diff --git a/olc/olc-mtslink/src/session.rs b/olc/olc-mtslink/src/session.rs
+index efac4e1..b3ef80d 100644
+--- a/olc/olc-mtslink/src/session.rs
++++ b/olc/olc-mtslink/src/session.rs
+@@ -2092,6 +2092,102 @@ mod tests {
+         .await;
+     }
+ 
++    // Run on a current-thread runtime: between a prefill and tick, the SFU driver
++    // cannot drain the real str0m queue. Wall time is used only between ticks.
++    #[tokio::test]
++    async fn vpnflow_mixed_admission() {
++        use olc_rtc::media::SEND_BACKLOG_PACKETS;
++        use olc_vp8channel::wire::{split_datagram_batch_payload, split_datagram_payload, EPOCH_HDR_LEN};
++        use olc_vp8channel::{Channel, Config, Options};
++
++        let fake = Fake::start().await;
++        let s = fake.session();
++        s.connect().await.unwrap();
++        let peer = current_peer(&s);
++        let backlog = || locked(&s.media).line.as_ref().unwrap().backlog(&peer).unwrap();
++        let legacy = std::env::var_os("VPNFLOW_COMPARE_V33").is_some();
++        const COUNT: usize = 128;
++        const BYTES: usize = 1200;
++        for pressure in [false, true] {
++            let start = Instant::now();
++            let cfg = Config {
++                channel_id: "mixed".into(), room_url: "local".into(),
++                options: Options::with_defaults(30, 64), constrained: true, carrier: Carrier::Vp9,
++            };
++            let mut ch = Channel::with_epoch(&cfg, start, 7);
++            ch.connect(start);
++            ch.send(b"stream request", start).unwrap();
++            for id in 0..COUNT {
++                let mut payload = [0; BYTES];
++                payload[..4].copy_from_slice(&(id as u32).to_be_bytes());
++                ch.send_datagram(&payload).unwrap();
++            }
++            let mut accepted = Vec::new();
++            let mut waits = Vec::new();
++            let mut data_tick = None;
++            let mut max_rtp = 0;
++            let mut hidden = 0;
++            let mut numbering_changed = false;
++            for tick in 0..8 {
++                until("empty sender", || backlog() == 0).await;
++                // Two RTP slots remain over two ticks. The KCP message fits;
++                // a full UDP batch cannot enter until tick 2.
++                if pressure && tick < 2 {
++                    for _ in 0..SEND_BACKLOG_PACKETS - 2 {
++                        assert!(s.write_sample(&[1]));
++                    }
++                }
++                let now = start + Duration::from_nanos(tick * 1_000_000_000 / 30);
++                ch.update(now);
++                ch.tick(now, &mut |sample| {
++                    let before = peer.rtp_refused();
++                    let next_packet = || locked(&s.media).packetizer.clone().packetize(b"probe", s.frame_ns);
++                    let probe = next_packet();
++                    let ok = s.write_sample(sample);
++                    let refused = peer.rtp_refused() != before;
++                    max_rtp = max_rtp.max(backlog());
++                    if refused {
++                        hidden += usize::from(ok);
++                        numbering_changed |= probe != next_packet();
++                    } else {
++                        let frame = vp9::undress(sample).unwrap();
++                        let body = &frame[EPOCH_HDR_LEN..];
++                        let mut record = |packet: &[u8]| {
++                            let data = split_datagram_payload(packet).unwrap();
++                            assert_eq!(data.len(), BYTES);
++                            let seq = u32::from_be_bytes(data[..4].try_into().unwrap());
++                            accepted.push(seq as usize);
++                            waits.push(tick);
++                        };
++                        if let Some(batch) = split_datagram_batch_payload(body) {
++                            for packet in batch { record(packet); }
++                        } else if split_datagram_payload(body).is_some() {
++                            record(body);
++                        } else if !body.is_empty() {
++                            data_tick.get_or_insert(tick);
++                        }
++                    }
++                    ok
++                });
++            }
++            let pct = |p: usize| waits[(waits.len() * p).div_ceil(100) - 1];
++            let end = waits.last().copied().unwrap() + 1;
++            let missing = COUNT - accepted.len();
++            assert!(accepted.windows(2).all(|p| p[0] < p[1]));
++            println!("pressure={pressure} accepted={} lost={missing} p50/95/99={}/{}/{} ticks goodput={:.3}Mbps KCP_tick={data_tick:?} peak_RTP={max_rtp} false_success={hidden} refused_changed_RTP={numbering_changed}",
++                accepted.len(), pct(50), pct(95), pct(99), (accepted.len()*BYTES*8*30) as f64 / (end*1_000_000) as f64);
++            assert!(data_tick.is_some());
++            if legacy && pressure {
++                assert!(missing > 0 && hidden > 0 && numbering_changed);
++            } else {
++                assert_eq!(accepted, (0..COUNT).collect::<Vec<_>>());
++                assert_eq!((hidden, numbering_changed), (0, false));
++                assert_eq!(data_tick, Some(0));
++            }
++        }
++        s.close().await;
++    }
++
+     // TestSessionJoinsPublishesAndHearsTheRelay.
+     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+     async fn a_session_joins_publishes_and_hears_the_relay() {

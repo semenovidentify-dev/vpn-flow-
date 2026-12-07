@@ -2,7 +2,7 @@ name: VPNFlow Android interface preview
 on:
   # Build only when a reviewed batch explicitly requests a new APK.
   push:
-    branches: ['audit/pixel-idle', 'audit/v33-network-stability']
+    branches: ['audit/pixel-idle', 'audit/v33-network-stability', 'audit/v34-performance-stability']
     paths:
       - 'build/preview-request.txt'
   workflow_dispatch:
@@ -58,6 +58,13 @@ jobs:
         if: github.ref == 'refs/heads/audit/v33-network-stability'
         working-directory: upstream
         run: bash ../ghostlane-ui/native-candidates/check-mapped-udp.sh
+      - name: Apply pinned V33 mapped UDP fix for V34
+        if: github.ref == 'refs/heads/audit/v34-performance-stability'
+        working-directory: upstream
+        run: |
+          git apply --include='androidApp/src/main/jni/hev-socks5-tunnel/src/hev-socks5-session-udp.c' ../ghostlane-ui/native-candidates/hev-mapdns-udp.patch
+          git diff --exit-code --quiet -- androidApp/src/main/jni/hev-socks5-tunnel/src/hev-socks5-session-udp.c && exit 1
+          git diff --check
       - name: Enable R8 for consolidated preview
         run: |
           set -euo pipefail
@@ -106,7 +113,7 @@ jobs:
             stock)
               echo "cache_suffix=-arm64" >> "$GITHUB_OUTPUT"
               ;;
-            vp8-single-datagram|vp8-two-datagram|vp8-pending-order|vp8-queue-optimized|vp8-network-stability)
+            vp8-single-datagram|vp8-two-datagram|vp8-pending-order|vp8-queue-optimized|vp8-network-stability|vp8-mtslink-stability)
               patch="$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/$candidate.patch"
               digest="$(sha256sum "$patch" | cut -d ' ' -f 1)"
               echo "VPNFLOW_NATIVE_PATCH=$patch" >> "$GITHUB_ENV"
@@ -194,6 +201,10 @@ jobs:
           if [ -n "${VPNFLOW_NATIVE_PATCH_SHA256:-}" ]; then
             grep -Fx "VPNFLOW_PATCH_SHA256 $VPNFLOW_NATIVE_PATCH_SHA256" out/core/report.txt
             grep -Fx "VPNFLOW_VP8_TESTS PASS" out/core/report.txt
+            if [[ "$(basename "$VPNFLOW_NATIVE_PATCH")" == vp8-mtslink-stability.patch ]]; then
+              fixture="$(dirname "$VPNFLOW_NATIVE_PATCH")/mtslink-mixed-regression.patch"
+              grep -Fx "VPNFLOW_MTSLINK_TEST PASS $(sha256sum "$fixture" | cut -d ' ' -f 1)" out/core/report.txt
+            fi
           fi
       - name: Save verified native core before UI tests
         if: steps.finished-core.outputs.cache-hit != 'true'
@@ -377,7 +388,7 @@ jobs:
           PY
           unzip -Z1 VPNFlow-theme-arm64.apk > entries.txt
           grep -Fx 'lib/arm64-v8a/libghostlane_core.so' entries.txt
-          if grep -qx 'native_candidate=vp8-network-stability' ../build/preview-request.txt; then
+          if grep -Eq '^native_candidate=(vp8-network-stability|vp8-mtslink-stability)$' ../build/preview-request.txt; then
             test -s r8-mapping.txt
             for profile in baseline.prof baseline.profm; do
               unzip -p VPNFlow-theme-arm64.apk "assets/dexopt/$profile" > "$RUNNER_TEMP/$profile"

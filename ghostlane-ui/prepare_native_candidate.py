@@ -5,6 +5,7 @@ The source pin, release flags and ABI checks remain upstream's. This script
 does not apply the native patch until the builder has verified the core pin.
 """
 from pathlib import Path
+import hashlib
 import sys
 
 p = Path(sys.argv[1]) / "scripts/build-ghostlane-core-android.sh"
@@ -29,6 +30,9 @@ git -C "$src" diff --quiet
 git -C "$src" apply --check "$VPNFLOW_NATIVE_PATCH"
 git -C "$src" apply "$VPNFLOW_NATIVE_PATCH"
 case "$(basename "$VPNFLOW_NATIVE_PATCH")" in
+    vp8-mtslink-stability.patch)
+        expected_native_files="$(printf '%s\\n' olc/olc-mtslink/src/session.rs olc/olc-vp8channel/src/channel.rs olc/olc-vp8channel/src/vp9.rs olc/olc-vp8channel/src/wire.rs olc/olc-vp8channel/src/writer.rs)"
+        ;;
     vp8-queue-optimized.patch|vp8-network-stability.patch)
         expected_native_files="$(printf '%s\\n' olc/olc-vp8channel/src/channel.rs olc/olc-vp8channel/src/wire.rs olc/olc-vp8channel/src/writer.rs)"
         ;;
@@ -47,4 +51,18 @@ say "VPNFLOW_PATCH_SHA256 $patch_sha"
 (cd "$src" && $cargo_ test --locked -p olc-vp8channel) 2>&1 | tee -a "$cargo_log"
 say "VPNFLOW_VP8_TESTS PASS"
 ''')
+# Include the fixture digest in the generated builder identity (and cache stamp).
+fixture = Path(__file__).parent / "native-candidates/mtslink-mixed-regression.patch"
+digest = hashlib.sha256(fixture.read_bytes()).hexdigest()
+replace('say "VPNFLOW_VP8_TESTS PASS"\n', '''say "VPNFLOW_VP8_TESTS PASS"
+if [[ "$(basename "$VPNFLOW_NATIVE_PATCH")" == vp8-mtslink-stability.patch ]]; then
+    fixture="$(dirname "$VPNFLOW_NATIVE_PATCH")/mtslink-mixed-regression.patch"
+    test "$(sha256sum "$fixture" | cut -d ' ' -f 1)" = "FIXTURE_DIGEST"
+    git -C "$src" apply "$fixture"
+    (cd "$src" && $cargo_ test --locked -p olc-mtslink --lib vpnflow_mixed_admission -- --nocapture) 2>&1 | tee -a "$cargo_log"
+    grep -Fx "test session::tests::vpnflow_mixed_admission ... ok" "$cargo_log"
+    git -C "$src" apply -R "$fixture"
+    say "VPNFLOW_MTSLINK_TEST PASS FIXTURE_DIGEST"
+fi
+'''.replace("FIXTURE_DIGEST", digest))
 p.write_text(s)
