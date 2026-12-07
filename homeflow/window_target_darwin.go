@@ -6,7 +6,7 @@ package main
 #cgo LDFLAGS: -framework AppKit -framework Foundation -framework ApplicationServices
 #include <stdlib.h>
 #include <stdint.h>
-int homeflow_minimize_matching_window(const char *names, uintptr_t handle);
+int homeflow_set_matching_window(const char *names, int operation, uintptr_t handle);
 */
 import "C"
 
@@ -24,7 +24,7 @@ func HomeFlowWindowCancelled(handle C.uintptr_t) C.int {
 	return 0
 }
 
-func nativeMinimizeMatchingWindow(ctx context.Context, names string) int {
+func nativeSetMatchingWindow(ctx context.Context, names string, operation int) int {
 	if !appKitReady.Load() {
 		return 7
 	}
@@ -33,5 +33,5 @@ func nativeMinimizeMatchingWindow(ctx context.Context, names string) int {
 	// The native call is synchronous; it never stores the handle.
 	h := cgo.NewHandle(ctx)
 	defer h.Delete()
-	return int(C.homeflow_minimize_matching_window(p, C.uintptr_t(h)))
+	return int(C.homeflow_set_matching_window(p, C.int(operation), C.uintptr_t(h)))
 }
