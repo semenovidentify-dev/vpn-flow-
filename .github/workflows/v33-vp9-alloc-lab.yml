@@ -4,6 +4,8 @@ on:
     branches: ['lab/v33.1-vp9-alloc']
     paths:
       - 'ghostlane-ui/native-candidates/vp9-alloc-lab.patch'
+      - 'ghostlane-ui/native-candidates/vp9-alloc-measure.rs'
+      - 'ghostlane-ui/native-candidates/compare-vp9-alloc.py'
       - '.github/workflows/v33-vp9-alloc-lab.yml'
 permissions:
   contents: read
@@ -15,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Fetch pinned core and apply V33 plus isolated candidate
+      - name: Fetch pinned core and apply V33
         run: |
           set -euo pipefail
           pin=b51b37cbe3cb19332cae0e3a7e1c57b81fa19546
@@ -23,13 +25,19 @@ jobs:
           git -C core fetch --depth 1 https://github.com/ghostlane-project/xray-rust.git "$pin"
           git -C core checkout --detach FETCH_HEAD
           test "$(git -C core rev-parse HEAD)" = "$pin"
-          git -C core apply --check "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/vp8-network-stability.patch"
           git -C core apply "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/vp8-network-stability.patch"
-          git -C core apply --check "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/vp9-alloc-lab.patch"
-          git -C core apply "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/vp9-alloc-lab.patch"
-          git -C core diff --check
-      - name: Full VP8 and VP9 crate regression
+          cp ghostlane-ui/native-candidates/vp9-alloc-measure.rs core/olc/olc-vp8channel/tests/vpnflow_alloc_measure.rs
+          rustup toolchain install 1.96.0 --profile minimal
+      - name: Measure V33 and Lab in the same release profile
         working-directory: core
         run: |
-          rustup toolchain install 1.96.0 --profile minimal
-          cargo +1.96.0 test --locked -p olc-vp8channel
+          set -euo pipefail
+          cargo +1.96.0 test --release --locked -p olc-vp8channel --test vpnflow_alloc_measure -- --nocapture --test-threads=1 | tee "$RUNNER_TEMP/alloc-v33.txt"
+          git apply --check "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/vp9-alloc-lab.patch"
+          git apply "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/vp9-alloc-lab.patch"
+          git diff --check
+          cargo +1.96.0 test --release --locked -p olc-vp8channel --test vpnflow_alloc_measure -- --nocapture --test-threads=1 | tee "$RUNNER_TEMP/alloc-lab.txt"
+          python3 "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/compare-vp9-alloc.py" "$RUNNER_TEMP/alloc-v33.txt" "$RUNNER_TEMP/alloc-lab.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Full VP8 and VP9 crate regression
+        working-directory: core
+        run: cargo +1.96.0 test --release --locked -p olc-vp8channel
