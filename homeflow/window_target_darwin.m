@@ -32,7 +32,7 @@ static BOOL HFWindowHasPID(AXUIElementRef window, pid_t pid) {
            AXUIElementGetPid(window, &actual) == kAXErrorSuccess && actual == pid;
 }
 
-// -1 is unknown, 0 is not minimized, 1 is minimized.
+// -1 is unknown, 0 is false, 1 is true for the requested AX attribute.
 static int HFWindowBoolean(AXUIElementRef window, CFStringRef attribute) {
     CFTypeRef value = NULL;
     AXError err = AXUIElementCopyAttributeValue(window, attribute, &value);
@@ -100,9 +100,27 @@ int homeflow_set_matching_window(const char *raw, int operation, uintptr_t handl
         if (HomeFlowWindowCancelled(handle)) { result = 8; goto done; }
         // Full-screen transitions on a minimized or unreadable window are
         // not attempted. Restore/minimize use an explicit state, never toggle.
+        if (operation != 0 && target.hidden) goto done;
         if (operation >= 2 && HFWindowBoolean(window, kAXMinimizedAttribute) != 0) goto done;
         int before = HFWindowBoolean(window, attribute);
-        if (before == desired) { result = 0; goto done; }
+        if (before == desired) {
+            // A visible focused window does not prove which of several
+            // minimized windows the user meant to restore.
+            if (operation == 1 && usedFocus) {
+                CFTypeRef all = NULL;
+                AXError allErr = AXUIElementCopyAttributeValue(ax, kAXWindowsAttribute, &all);
+                BOOL sole = allErr == kAXErrorSuccess && all &&
+                    CFGetTypeID(all) == CFArrayGetTypeID() &&
+                    CFArrayGetCount((CFArrayRef)all) == 1 &&
+                    CFEqual(CFArrayGetValueAtIndex((CFArrayRef)all, 0), window);
+                if (all) CFRelease(all);
+                if (!sole) { result = 5; goto done; }
+            }
+            if (HomeFlowWindowCancelled(handle)) { result = 8; goto done; }
+            if (target.terminated || (operation != 0 && target.hidden)) goto done;
+            result = 0;
+            goto done;
+        }
         if (before < 0) goto done;
         Boolean writable = false;
         if (AXUIElementIsAttributeSettable(window, attribute, &writable) != kAXErrorSuccess || !writable) goto done;
@@ -121,7 +139,7 @@ int homeflow_set_matching_window(const char *raw, int operation, uintptr_t handl
             }
         }
         if (current) CFRelease(current);
-        if (!same || !AXIsProcessTrusted() || target.terminated ||
+        if (!same || !AXIsProcessTrusted() || target.terminated || (operation != 0 && target.hidden) ||
             ![target isEqual:[NSRunningApplication runningApplicationWithProcessIdentifier:pid]] ||
             !HFWindowHasPID(window, pid)) goto done;
         if (HomeFlowWindowCancelled(handle)) { result = 8; goto done; }
@@ -130,6 +148,7 @@ int homeflow_set_matching_window(const char *raw, int operation, uintptr_t handl
         // macOS may animate a full-screen transition. Poll only the same AX
         // element, bounded, and do not replay a write on timeout.
         for (int attempt = 0; attempt < 6; attempt++) {
+            if (target.terminated || (operation != 0 && target.hidden)) break;
             if (HFWindowBoolean(window, attribute) == desired) { result = 0; break; }
             if (HomeFlowWindowCancelled(handle) || target.terminated) break;
             [NSThread sleepForTimeInterval:0.1];
