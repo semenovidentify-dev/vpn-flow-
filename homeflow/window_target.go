@@ -48,9 +48,32 @@ func (g windowActionGate) run(ctx context.Context, raw string, action func(conte
 	return action(ctx, raw)
 }
 
-var minimizeWindowGate = make(windowActionGate, 1)
+var nativeWindowGate = make(windowActionGate, 1)
 
 func minimizeRunningWindow(ctx context.Context, query string) object {
+	return runNativeWindowAction(ctx, query, "minimize")
+}
+
+func windowActionSpec(action string) (int, string, bool) {
+	switch action {
+	case "minimize":
+		return 0, "minimized", true
+	case "restore":
+		return 1, "visible", true
+	case "fullscreen":
+		return 2, "fullscreen_changed", true
+	case "unfullscreen":
+		return 3, "fullscreen_changed", true
+	default:
+		return 0, "", false
+	}
+}
+
+func runNativeWindowAction(ctx context.Context, query, action string) object {
+	operation, confirmed, supported := windowActionSpec(action)
+	if !supported {
+		return failure(errors.New("Неподдерживаемая операция с окном"))
+	}
 	names, err := windowTargetNames(query)
 	if err != nil {
 		return failure(err)
@@ -62,10 +85,12 @@ func minimizeRunningWindow(ctx context.Context, query string) object {
 	if err != nil {
 		return failure(err)
 	}
-	status := minimizeWindowGate.run(ctx, string(raw), nativeMinimizeMatchingWindow)
+	status := nativeWindowGate.run(ctx, string(raw), func(c context.Context, names string) int {
+		return nativeSetMatchingWindow(c, names, operation)
+	})
 	switch status {
 	case 0:
-		return ok(object{"app": query, "status": "minimized"})
+		return ok(object{"app": query, "status": confirmed})
 	case 1:
 		return failure(errors.New("Универсальный доступ не подтверждён для текущего Home Flow"))
 	case 2:
@@ -77,7 +102,7 @@ func minimizeRunningWindow(ctx context.Context, query string) object {
 	case 5:
 		return failure(errors.New("Несколько окон без однозначной цели; выбери нужное окно"))
 	case 6:
-		return failure(errors.New("Сворачивание окна не подтверждено"))
+		return failure(errors.New("Изменение состояния окна не подтверждено"))
 	case 8:
 		return failure(errors.New("Команда отменена до изменения окна"))
 	default:
