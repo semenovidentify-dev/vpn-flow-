@@ -1,0 +1,121 @@
+name: Home Flow Intel to ARM64 verification
+on:
+  push:
+    branches: [homeflow-library25-codex-audit]
+    paths: ['.github/workflows/homeflow-intel-cross-verify.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: homeflow-intel-cross-verify
+  cancel-in-progress: false
+jobs:
+  cross-audit:
+    name: Intel macOS to ARM64 (verification only)
+    runs-on: macos-15-intel
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: homeflow
+    env:
+      CGO_ENABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: homeflow/go.mod
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Confirm Intel runner and Apple SDK
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          go version
+          sw_vers
+          xcrun --sdk macosx --show-sdk-version
+      - name: Cross-build ARM64 host and compile-only tests
+        env:
+          GOOS: darwin
+          GOARCH: arm64
+        run: |
+          set -euo pipefail
+          sdk="$(xcrun --sdk macosx --show-sdk-path)"
+          export CC="$(xcrun --sdk macosx --find clang) -arch arm64 -isysroot $sdk"
+          export CXX="$(xcrun --sdk macosx --find clang++) -arch arm64 -isysroot $sdk"
+          export CGO_CFLAGS="-arch arm64 -isysroot $sdk"
+          export CGO_LDFLAGS="-arch arm64 -isysroot $sdk"
+          out="$RUNNER_TEMP/HomeFlow-ARM64-check"
+          mkdir -p "$out/tests"
+          go build -trimpath -o "$out/HomeFlow-verify" .
+          test "$(lipo -archs "$out/HomeFlow-verify")" = arm64
+          file "$out/HomeFlow-verify"
+          go test -c -o "$out/tests/" ./...
+          test -n "$(find "$out/tests" -type f -name '*.test' -print -quit)"
+          find "$out/tests" -type f -name '*.test' -print | while IFS= read -r p; do
+            test "$(lipo -archs "$p")" = arm64
+            file "$p"
+          done
+          go vet ./...
+          printf 'commit=%s\nbuilder=x86_64\ntarget=darwin/arm64\nARM64_tests=compiled_not_executed\n' "$GITHUB_SHA" > "$out/BUILD.txt"
+          xcrun --sdk macosx --show-sdk-version >> "$out/BUILD.txt"
+      - name: Execute regression suite on Intel macOS only
+        env:
+          GOOS: darwin
+          GOARCH: amd64
+        run: |
+          set -euo pipefail
+          go test -timeout 120s -count=1 -v ./...
+          go vet ./...
+      - name: Check installer and embedded voice regression
+        run: |
+          set -euo pipefail
+          bash -n repair-install.command
+          bash -n '../homeflow-core-module-05/Permission Snapshot.command'
+          node -e 'const fs=require("node:fs"),vm=require("node:vm");const s=fs.readFileSync("index.html","utf8");const blocks=[...s.matchAll(/<script>([\s\S]*?)<\/script>/g)];if(!blocks.length)throw Error("missing script");for(const b of blocks)new vm.Script(b[1]);'
+          node test-voice.cjs
+          node test-module-capabilities.cjs
+      - name: Create read-only verification archive (no installer)
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/HomeFlow-ARM64-check"
+          cat > README.txt <<'EOF'
+          Verification only. NOT an installer or release.
+          Host and test executables cross-compiled for ARM64; ARM64 tests not executed.
+          Intel macOS regression, static checks and embedded UI regression passed.
+          Do not start the host or run test executables on a personal Mac until their runtime side effects have been audited.
+          The Check ARM64.command script only checks file hashes and binary architecture.
+          It does not launch Home Flow, modify TCC, install software, or contact the network.
+          EOF
+          cat > 'Check ARM64.command' <<'EOF'
+          #!/bin/bash
+          set -euo pipefail
+          cd "$(dirname "$0")"
+          test "$(uname -s)" = Darwin
+          test "$(uname -m)" = arm64
+          /usr/bin/shasum -a 256 -c SHA256SUMS
+          test "$(/usr/bin/lipo -archs HomeFlow-verify)" = arm64
+          find tests -type f -name '*.test' -print | while IFS= read -r p; do
+            test "$(/usr/bin/lipo -archs "$p")" = arm64
+          done
+          printf '\nIntegrity and architecture OK. Runtime not tested. No installation performed.\n'
+          EOF
+          chmod 755 'Check ARM64.command'
+          bash -n 'Check ARM64.command'
+          printf 'Intel_tests=passed\n' >> BUILD.txt
+          {
+            shasum -a 256 HomeFlow-verify BUILD.txt README.txt 'Check ARM64.command'
+            find tests -type f -name '*.test' -print | LC_ALL=C sort | while IFS= read -r p; do shasum -a 256 "$p"; done
+          } > SHA256SUMS
+          shasum -a 256 -c SHA256SUMS
+          cd "$RUNNER_TEMP"
+          ditto -c -k --keepParent HomeFlow-ARM64-check HomeFlow-ARM64-check.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HomeFlow-Intel-cross-verification-ARM64
+          path: ${{ runner.temp }}/HomeFlow-ARM64-check.zip
+          if-no-files-found: error
+          retention-days: 7
