@@ -23,3 +23,7 @@ The installed V33 vs V32 source delta is restricted to VP8 epoch cleanup/frame s
 |61440|52|105|53|63010|62849|
 
 All 512 iterations per size, zero realloc calls for Lab, unchanged fragment counts. 59 unit + 9 integration + 1 allocation test passed. https://github.com/semenovidentify-dev/vpn-flow-/actions/runs/47877499893 . This is only the VP9 payloader, not total runtime allocation or physical Pixel energy. V34 already independently includes per-fragment reservation; do not claim these gains again on top of V34. The residual exact outer-list reservation did not reduce observed allocation counts for these sizes; no need to merge it on this evidence alone. Preserve V34 as a separate branch.
+
+## Receive-side candidate (independent, not in V34)
+
+When a duplicate RTP packet arrives while a gap holds the original, the pinned reader obtains another buffer and replaces the old packet. The isolated candidate reuses the already-held normal-size buffer if it fits, preserving the latest-copy rule, marker, payload type, gap age handling, window and fallback for larger buffers. Two regression tests assert actual pointer reuse with no free buffer and verify fallback/expiry. No wire/timing/config changes. This can only save allocation work on matching duplicates; common in-order traffic and device heat remain unmeasured. Do not merge before CI and review.

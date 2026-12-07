@@ -5,6 +5,7 @@ on:
     paths:
       - 'ghostlane-ui/native-candidates/vp9-alloc-lab.patch'
       - 'ghostlane-ui/native-candidates/vp9-alloc-measure.rs'
+      - 'ghostlane-ui/native-candidates/rtp-duplicate-reuse-lab.patch'
       - 'ghostlane-ui/native-candidates/compare-vp9-alloc.py'
       - '.github/workflows/v33-vp9-alloc-lab.yml'
 permissions:
@@ -41,3 +42,11 @@ jobs:
       - name: Full VP8 and VP9 crate regression
         working-directory: core
         run: cargo +1.96.0 test --release --locked -p olc-vp8channel
+      - name: Apply isolated receive-side candidate and rerun regressions
+        working-directory: core
+        run: |
+          set -euo pipefail
+          git apply --check "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/rtp-duplicate-reuse-lab.patch"
+          git apply "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/rtp-duplicate-reuse-lab.patch"
+          git diff --check
+          cargo +1.96.0 test --release --locked -p olc-vp8channel

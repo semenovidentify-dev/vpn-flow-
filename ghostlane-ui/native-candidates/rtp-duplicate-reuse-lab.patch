@@ -1,0 +1,134 @@
+diff --git a/olc/olc-vp8channel/src/rtp_reader.rs b/olc/olc-vp8channel/src/rtp_reader.rs
+--- a/olc/olc-vp8channel/src/rtp_reader.rs
++++ b/olc/olc-vp8channel/src/rtp_reader.rs
+@@ -210,37 +210,51 @@
+         if seq_less(seq, self.next_seq) {
+             return;
+         }
+-        let mut pkt = self.free.pop().unwrap_or_default();
+-        pkt.seq = seq;
+-        pkt.marker = marker;
+-        pkt.payload_type = payload_type;
+-        pkt.payload.clear();
+-        if pkt.payload.capacity() < payload.len() {
+-            // A buffer of the size every kept one has, whatever this
+-            // payload's length: one that grew to fit would have twice the
+-            // capacity of the last (a vector's rule) and be kept. A longer
+-            // payload gets its own length and is not kept.
+-            pkt.payload = Vec::with_capacity(payload.len().max(MAX_RETAINED_PAYLOAD));
+-        }
+-        pkt.payload.extend_from_slice(payload);
+-        let next = self.next_seq;
+-        let ahead = |s: u16| s.wrapping_sub(next);
+-        let place = self
+-            .pkts
+-            .binary_search_by_key(&ahead(seq), |p| ahead(p.seq));
+-        match place {
+-            // The same number again: the later copy takes its place.
+-            Ok(i) => {
+-                let old = std::mem::replace(&mut self.pkts[i], pkt);
+-                self.recycle(old);
+-            }
+-            Err(i) => {
+-                if self.pkts.len() == self.pkts.capacity() {
+-                    self.pkts.reserve_exact(more_slots(self.pkts.len()));
+-                }
+-                self.pkts.insert(i, pkt);
+-            }
+-        }
++        let next = self.next_seq;
++        let ahead = |s: u16| s.wrapping_sub(next);
++        let place = self.pkts.binary_search_by_key(&ahead(seq), |p| ahead(p.seq));
++        // A duplicate held behind a gap normally fits the existing pooled
++        // buffer. Update it in place instead of obtaining a second buffer.
++        // Keep the original fallback for larger/unusual payload capacities.
++        let reusable = match place {
++            Ok(i) if self.pkts[i].payload.capacity() <= MAX_RETAINED_PAYLOAD
++                && self.pkts[i].payload.capacity() >= payload.len() => Some(i),
++            _ => None,
++        };
++        if let Some(i) = reusable {
++            let pkt = &mut self.pkts[i];
++            pkt.marker = marker;
++            pkt.payload_type = payload_type;
++            pkt.payload.clear();
++            pkt.payload.extend_from_slice(payload);
++        } else {
++            let mut pkt = self.free.pop().unwrap_or_default();
++            pkt.seq = seq;
++            pkt.marker = marker;
++            pkt.payload_type = payload_type;
++            pkt.payload.clear();
++            if pkt.payload.capacity() < payload.len() {
++                // A buffer of the size every kept one has, whatever this
++                // payload's length: one that grew to fit would have twice the
++                // capacity of the last (a vector's rule) and be kept. A longer
++                // payload gets its own length and is not kept.
++                pkt.payload = Vec::with_capacity(payload.len().max(MAX_RETAINED_PAYLOAD));
++            }
++            pkt.payload.extend_from_slice(payload);
++            match place {
++                // The same number again: the later copy takes its place.
++                Ok(i) => {
++                    let old = std::mem::replace(&mut self.pkts[i], pkt);
++                    self.recycle(old);
++                }
++                Err(i) => {
++                    if self.pkts.len() == self.pkts.capacity() {
++                        self.pkts.reserve_exact(more_slots(self.pkts.len()));
++                    }
++                    self.pkts.insert(i, pkt);
++                }
++            }
++        }
+         let aged = self
+             .gap_since
+             .is_some_and(|since| now.saturating_duration_since(since) > REORDER_HOLD);
+@@ -1004,6 +1018,47 @@
+         assert_eq!(b.held(), 2);
+     }
+ 
++    #[test]
++    fn held_duplicate_reuses_buffer_and_delivers_latest_copy() {
++        let t0 = Instant::now();
++        let mut b = ReorderBuffer::new();
++        let mut got = Vec::new();
++        let mut deliver = |p: &Received| got.push(p.clone());
++        b.push(0, false, 96, &[0; 1200], t0, &mut deliver);
++        b.push(2, false, 96, &[1; 1200], t0, &mut deliver);
++        assert!(b.free.is_empty());
++        let ptr = b.pkts[0].payload.as_ptr();
++        let held = b.held_bytes();
++        b.push(2, true, 97, &[2; 1100], t0, &mut deliver);
++        assert_eq!(b.pkts[0].payload.as_ptr(), ptr);
++        assert_eq!(b.held_bytes(), held);
++        assert!(b.free.is_empty());
++        b.push(1, false, 96, &[3], t0, &mut deliver);
++        assert_eq!(got.iter().map(|p| p.seq).collect::<Vec<_>>(), [0, 1, 2]);
++        assert_eq!(got[2].payload, [2; 1100]);
++        assert!(got[2].marker);
++        assert_eq!(got[2].payload_type, 97);
++    }
++
++    #[test]
++    fn duplicate_still_expires_gap_and_uses_large_payload_fallback() {
++        let t0 = Instant::now();
++        let mut b = ReorderBuffer::new();
++        let mut got = Vec::new();
++        let mut deliver = |p: &Received| got.push(p.clone());
++        b.push(10, false, 96, &[0], t0, &mut deliver);
++        b.push(12, false, 96, &[1], t0, &mut deliver);
++        let large = vec![3; MAX_RETAINED_PAYLOAD + 1];
++        b.push(12, true, 97, &large, t0, &mut deliver);
++        assert_eq!(b.pkts[0].payload, large);
++        b.push(12, true, 98, &[4; 32], t0 + REORDER_HOLD + Duration::from_millis(1), &mut deliver);
++        assert_eq!(got.iter().map(|p| p.seq).collect::<Vec<_>>(), [10, 12]);
++        assert_eq!(got[1].payload, [4; 32]);
++        assert_eq!(got[1].payload_type, 98);
++        assert_eq!(b.held(), 0);
++        assert!(b.held_bytes() <= REORDER_IDLE);
++    }
++
+     /// The free list is the gap's, not the reader's: once nothing waits it
+     /// keeps [`FREE_KEPT`] buffers.
+     #[test]
