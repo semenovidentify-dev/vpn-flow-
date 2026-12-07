@@ -1,6 +1,6 @@
-reviewed_base=8029402629811d7c5d5d676cc499a877dae1e42f
-batch=V34 Connection Latency Test: scoped gateway HTTPS reuse and verified Android readiness
-version_name=34.0.1
+reviewed_base=08f4eac25b9b8d34629f99e23d414a2c2327dc0c
+batch=V35 Pixel Edition Lab - event-driven idle KCP on V34.0.1 Connection
+version_name=35.0.0
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false

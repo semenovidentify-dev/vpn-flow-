@@ -80,4 +80,29 @@ git -C "$src" diff --check
     replace('say "VPNFLOW_PATCH_SHA256 $patch_sha"\n', '''say "VPNFLOW_PATCH_SHA256 $patch_sha"
 say "VPNFLOW_CONNECTION_SHA256 CONNECTION_DIGEST"
 '''.replace("CONNECTION_DIGEST", connection_sha))
+# Every overlay and test digest is part of the generated builder's cache identity.
+if os.environ.get("VPNFLOW_PIXEL35") == "1":
+    pixel = Path(__file__).parent / "pixel35"
+    wake_patch = pixel.parent / "native-candidates/kcp-read-wake-lab.patch"
+    idle_patch = pixel / "kcp-idle.patch"
+    idle_test = pixel / "idle_timer_test.rs"
+    for file in (wake_patch, idle_patch, idle_test):
+        if not file.is_file():
+            raise SystemExit(f"Missing V35 input {file.name}")
+    digests = {f.name: hashlib.sha256(f.read_bytes()).hexdigest() for f in (wake_patch, idle_patch, idle_test)}
+    anchor = 'git -C "$src" apply "$VPNFLOW_CONNECTION_PATCH"\n'
+    replace(anchor, anchor + '''candidate_dir="$(dirname "$VPNFLOW_NATIVE_PATCH")"
+pixel_dir="$candidate_dir/../pixel35"
+test "$(sha256sum "$candidate_dir/kcp-read-wake-lab.patch" | cut -d ' ' -f 1)" = "WAKE_SHA"
+test "$(sha256sum "$pixel_dir/kcp-idle.patch" | cut -d ' ' -f 1)" = "IDLE_SHA"
+test "$(sha256sum "$pixel_dir/idle_timer_test.rs" | cut -d ' ' -f 1)" = "TEST_SHA"
+git -C "$src" apply "$candidate_dir/kcp-read-wake-lab.patch"
+git -C "$src" apply "$pixel_dir/kcp-idle.patch"
+cp "$pixel_dir/idle_timer_test.rs" "$src/olc/olc-vp8channel/tests/pixel35_idle.rs"
+'''.replace("WAKE_SHA", digests[wake_patch.name]).replace("IDLE_SHA", digests[idle_patch.name]).replace("TEST_SHA", digests[idle_test.name]))
+    replace('say "VPNFLOW_VP8_TESTS PASS"\n', '''say "VPNFLOW_VP8_TESTS PASS"
+grep -Fx "test idle_timers_and_first_send ... ok" "$cargo_log"
+(cd "$src" && $cargo_ test --locked -p olc-kcp) 2>&1 | tee -a "$cargo_log"
+say "VPNFLOW_PIXEL35_SHA256 IDLE_SHA"
+'''.replace("IDLE_SHA", digests[idle_patch.name]))
 p.write_text(s)
