@@ -1,0 +1,35 @@
+name: VPN Flow V34.1 receive efficiency lab
+on:
+  push:
+    branches: ['lab/v34.1-receive-efficiency']
+    paths:
+      - 'ghostlane-ui/native-candidates/rtp-duplicate-reuse-lab.patch'
+      - '.github/workflows/v34-receive-lab.yml'
+permissions:
+  contents: read
+jobs:
+  host-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch pinned core and apply V34 and receive candidate
+        run: |
+          set -euo pipefail
+          pin=b51b37cbe3cb19332cae0e3a7e1c57b81fa19546
+          git init core
+          git -C core fetch --depth 1 https://github.com/ghostlane-project/xray-rust.git "$pin"
+          git -C core checkout --detach FETCH_HEAD
+          test "$(git -C core rev-parse HEAD)" = "$pin"
+          for patch in vp8-mtslink-stability rtp-duplicate-reuse-lab mtslink-mixed-regression; do
+            git -C core apply --check "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/$patch.patch"
+            git -C core apply "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/$patch.patch"
+          done
+          git -C core diff --check
+          rustup toolchain install 1.96.0 --profile minimal
+      - name: Test combined V34 and Lab without building APK
+        working-directory: core
+        run: |
+          cargo +1.96.0 test --locked -p olc-vp8channel -p olc-mtslink
