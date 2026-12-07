@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestWindowTargetNamesGeneric(t *testing.T) {
@@ -39,4 +40,48 @@ func TestWindowTargetCancelled(t *testing.T) {
 	if r := minimizeRunningWindow(ctx, "My Unlisted Utility"); r["ok"] != false {
 		t.Fatal("cancelled command accepted", r)
 	}
+}
+
+func TestWindowActionGateCancelledWait(t *testing.T) {
+	gate := make(windowActionGate, 1)
+	gate <- struct{}{}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	started := make(chan struct{})
+	done := make(chan int, 1)
+	called := make(chan struct{}, 1)
+	go func() {
+		close(started)
+		done <- gate.run(ctx, "target", func(context.Context, string) int {
+			called <- struct{}{}
+			return 0
+		})
+	}()
+	<-started
+	cancel()
+	select {
+	case status := <-done:
+		if status != 8 { t.Fatalf("status %d", status) }
+	case <-time.After(time.Second):
+		t.Fatal("cancelled request failed to return")
+	}
+	if len(called) != 0 { t.Fatal("cancelled action invoked") }
+	<-gate
+	if status := gate.run(context.Background(), "fresh", func(_ context.Context, raw string) int {
+		if raw != "fresh" { t.Fatal(raw) }
+		return 0
+	}); status != 0 { t.Fatal(status) }
+}
+
+func TestWindowActionGatePreservesNativeOutcome(t *testing.T) {
+	gate := make(windowActionGate, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	got := gate.run(ctx, "target", func(c context.Context, _ string) int {
+		cancel()
+		if c.Err() == nil { t.Fatal("native context not propagated") }
+		// If a write already completed, cancellation is not an undo.
+		return 0
+	})
+	if got != 0 { t.Fatal(got) }
 }
