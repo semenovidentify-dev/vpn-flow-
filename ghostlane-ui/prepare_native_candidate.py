@@ -169,4 +169,21 @@ git -C "$src" diff --check
 grep -Fx "test transport::wake_lab_tests::pixel353_idle_clock_preserves_carrier_and_wakes_datagram ... ok" "$cargo_log"
 say "VPNFLOW_PIXEL353_SHA256 CLOCK_SHA"
 '''.replace("CLOCK_SHA", clock_sha))
+# V35.4: digest-bound UDP ingress admission, already host-tested.
+if os.environ.get("VPNFLOW_PIXEL354") == "1":
+    if os.environ.get("VPNFLOW_PIXEL353") != "1":
+        raise SystemExit("V35.4 requires the V35.3 stack")
+    udp = Path(__file__).parent / "pixel354/prepare_udp_admission.py"
+    udp_sha = hashlib.sha256(udp.read_bytes()).hexdigest()
+    replace('python3 "$clock_file" "$src"\n', '''python3 "$clock_file" "$src"
+udp_file="$candidate_dir/../pixel354/prepare_udp_admission.py"
+test "$(sha256sum "$udp_file" | cut -d ' ' -f 1)" = "UDP_SHA"
+python3 "$udp_file" "$src"
+git -C "$src" diff --check
+'''.replace("UDP_SHA", udp_sha))
+    replace('say "VPNFLOW_VP8_TESTS PASS"\n', '''say "VPNFLOW_VP8_TESTS PASS"
+(cd "$src" && $cargo_ test --locked -p olc-rtc --lib) 2>&1 | tee -a "$cargo_log"
+grep -F "pixel354_ingress_copies_only_admitted_datagrams ... ok" "$cargo_log"
+say "VPNFLOW_PIXEL354_SHA256 UDP_SHA"
+'''.replace("UDP_SHA", udp_sha))
 p.write_text(s)
