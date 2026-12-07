@@ -1,0 +1,7 @@
+# Independent V34 lazy RTP admission lab
+
+Base: V34 8029402629811d7c5d5d676cc499a877dae1e42f plus verified receive and KCP notification candidates. Work energy branch has no new commits at inspection; do not merge duplicate implementations.
+
+The preceding KCP A/B run 47893142893 passed: 100+100 idle reader wake callbacks on baseline versus 0+0 with candidate, and 173 combined regression tests. This is not hardware wake or energy measurement.
+
+New experimental change: exact VP9 fragment count without allocation; SendLine::write_lazy checks available slots under the same authoritative RTC lock before invoking the packet factory, preserves refusal accounting, and checks iterator length before any writes. Existing eager callers delegate with already-constructed packets. MTS Link commits packetizer state exactly as V34, including the absent-stream case; rejected nonempty samples do not advance it. The factory is never invoked on full queue, with unit coverage; boundary tests check fragment count and existing V34 mixed-admission regression checks ordering, data delivery and RTP state. No wire or queue policy changes. Important tradeoff: on admitted traffic, packetization now runs under the RTC lock, potentially increasing lock hold time. Do not ship without comparing uncontended/contended CPU and latency; no device gain claimed. CI host tests only, installed V34 and Work branch untouched.

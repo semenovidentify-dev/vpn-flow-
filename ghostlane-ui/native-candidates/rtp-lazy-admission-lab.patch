@@ -1,0 +1,189 @@
+diff --git a/olc/olc-rtc/src/media.rs b/olc/olc-rtc/src/media.rs
+--- a/olc/olc-rtc/src/media.rs
++++ b/olc/olc-rtc/src/media.rs
+@@ -352,9 +352,24 @@
+         I: IntoIterator<Item = RtpOut>,
+         I::IntoIter: ExactSizeIterator,
+     {
+-        let packets = packets.into_iter();
+-        let offered = packets.len();
+-        let (pt, mut last) = (self.pt, self.last);
++        let packets = packets.into_iter();
++        let offered = packets.len();
++        self.write_lazy(peer, wallclock, offered, || packets)
++    }
++
++    /// Admit a known-size batch before constructing its packets. The factory
++    /// runs under the RTC lock only on admission; callers must keep it bounded
++    /// and must not re-enter the peer. The exact iterator length is checked
++    /// before any packet is queued.
++    pub fn write_lazy<I, F>(
++        &mut self, peer: &Peer, wallclock: Instant, offered: usize, make: F,
++    ) -> Option<usize>
++    where
++        I: IntoIterator<Item = RtpOut>,
++        I::IntoIter: ExactSizeIterator,
++        F: FnOnce() -> I,
++    {
++        let (pt, mut last) = (self.pt, self.last);
+         let written = peer.with_rtc(|rtc| {
+             let mut api = rtc.direct_api();
+             let tx = api.stream_tx_by_mid(self.mid, self.rid)?;
+@@ -361,9 +376,13 @@
+             // Before anything is queued: what the stream holds already.
+-            if tx.queued_packets() + offered > SEND_BACKLOG_PACKETS {
+-                return Some(0);
+-            }
+-            let mut n = 0;
+-            for p in packets {
++            if offered > SEND_BACKLOG_PACKETS.saturating_sub(tx.queued_packets()) {
++                return Some(0);
++            }
++            let packets = make().into_iter();
++            if packets.len() != offered {
++                return Some(0);
++            }
++            let mut n = 0;
++            for p in packets {
+                 if p.payload.len() > SEND_PACKET_MAX {
+                     continue;
+                 }
+@@ -545,8 +564,13 @@
+             // Up to the bound, in three batches.
+             assert_eq!(line.write(&a, Instant::now(), many(0, 200)), Some(200));
+             assert_eq!(line.write(&a, Instant::now(), many(200, 50)), Some(50));
+-            // Seven would pass it: none of them goes.
+-            assert_eq!(line.write(&a, Instant::now(), many(250, 7)), Some(0));
++            // Seven would pass it: no factory or allocations on refusal.
++            let mut calls = 0;
++            assert_eq!(line.write_lazy(&a, Instant::now(), 7, || {
++                calls += 1;
++                many(250, 7)
++            }), Some(0));
++            assert_eq!(calls, 0);
+             assert_eq!((line.backlog(&a), a.rtp_refused()), (Some(250), 7));
+             // Six fit, to the packet.
+             assert_eq!(line.write(&a, Instant::now(), many(257, 6)), Some(6));
+@@ -553,3 +577,7 @@
+-            assert_eq!(line.write(&a, Instant::now(), many(257, 6)), Some(6));
++            assert_eq!(line.write_lazy(&a, Instant::now(), 6, || {
++                calls += 1;
++                many(257, 6)
++            }), Some(6));
++            assert_eq!(calls, 1);
+             assert_eq!(line.backlog(&a), Some(SEND_BACKLOG_PACKETS));
+             assert_eq!(line.write(&a, Instant::now(), many(263, 1)), Some(0));
+             // A batch larger than the bound never fits, on an empty stream
+diff --git a/olc/olc-vp8channel/src/vp9.rs b/olc/olc-vp8channel/src/vp9.rs
+--- a/olc/olc-vp8channel/src/vp9.rs
++++ b/olc/olc-vp8channel/src/vp9.rs
+@@ -86,8 +86,19 @@
+     picture_id: u16,
+ }
+ 
+-impl Payloader {
+-    /// `newVP9Payloader`: a random first picture id.
++/// The exact number of fragments produced by the VP9 payloader, without
++/// constructing payloads or changing the picture ID.
++#[must_use]
++pub fn fragment_count(mtu: usize, len: usize) -> usize {
++    if len == 0 || mtu <= DESCRIPTOR_LEN + STRUCTURE_LEN {
++        return 0;
++    }
++    let first = mtu - DESCRIPTOR_LEN - STRUCTURE_LEN;
++    1 + len.saturating_sub(first).div_ceil(mtu - DESCRIPTOR_LEN)
++}
++
++impl Payloader {
++    /// `newVP9Payloader`: a random first picture id.
+     #[must_use]
+     pub fn new() -> Self {
+         Self::with_picture_id(rand::random::<u16>())
+@@ -114,7 +125,7 @@
+         }
+         let id = self.picture_id;
+         self.picture_id = (self.picture_id + 1) & 0x7fff;
+-        let mut packets = Vec::with_capacity(sample.len() / mtu + 1);
++        let mut packets = Vec::with_capacity(fragment_count(mtu, sample.len()));
+         let mut rest = sample;
+         let mut first = true;
+         while !rest.is_empty() {
+@@ -149,9 +160,28 @@
+ }
+ 
+ #[cfg(test)]
+-mod tests {
+-    use super::*;
+-    use crate::wire::{epoch_header, parse_epoch_header};
++mod tests {
++    use super::*;
++    use crate::wire::{epoch_header, parse_epoch_header};
++
++    #[test]
++    fn exact_fragment_count_matches_payload_across_boundaries() {
++        for mtu in [0, 8, 9, 64, 256, 1188, 1200, 1500] {
++            for len in [0, 1, 7, 8, 55, 56, 57, 1180, 1181, 1188, 1189, 2365, 2366, 2500, 61440, 61500] {
++                let mut p = Payloader::with_picture_id(0x7fff);
++                let bytes = vec![0x5a; len];
++                assert_eq!(fragment_count(mtu, len), p.payload(mtu, &bytes).len(), "mtu={mtu} len={len}");
++            }
++        }
++        let mtu = 1188;
++        let mut p = Payloader::with_picture_id(0);
++        for n in 1..=53 {
++            let boundary = mtu - 8 + (n - 1) * (mtu - 3);
++            for len in [boundary - 1, boundary, boundary + 1] {
++                assert_eq!(fragment_count(mtu, len), p.payload(mtu, &vec![0; len]).len());
++            }
++        }
++    }
+ 
+     #[test]
+     fn dress_and_undress_round_trip() {
+diff --git a/olc/olc-mtslink/src/session.rs b/olc/olc-mtslink/src/session.rs
+--- a/olc/olc-mtslink/src/session.rs
++++ b/olc/olc-mtslink/src/session.rs
+@@ -1482,23 +1482,26 @@
+         }
+         // A full str0m queue rejects the whole sample. Advance the RTP sequence,
+         // timestamp and VP9 picture ID only once the write is committed.
+-        let mut next = m.packetizer.clone();
+-        let packets = next.packetize(sample, self.frame_ns);
+-        let nonempty = !packets.is_empty();
+-        let written = line.write(
+-            peer,
+-            Instant::now(),
+-            packets.into_iter().map(|p| RtpOut {
+-                seq: p.seq,
+-                timestamp: p.timestamp,
+-                marker: p.marker,
+-                payload: p.payload,
+-            }),
+-        );
+-        if nonempty && written == Some(0) {
+-            return false;
+-        }
+-        m.packetizer = next;
++        let mut next = m.packetizer.clone();
++        let offered = olc_vp8channel::vp9::fragment_count(
++            olc_vp8channel::rtp::PAYLOAD_MTU, sample.len());
++        let written = line.write_lazy(peer, Instant::now(), offered, || {
++            next.packetize(sample, self.frame_ns).into_iter().map(|p| RtpOut {
++                seq: p.seq,
++                timestamp: p.timestamp,
++                marker: p.marker,
++                payload: p.payload,
++            })
++        });
++        if offered != 0 && written == Some(0) {
++            return false;
++        }
++        // Preserve V34's missing-stream state advancement; the lazy factory
++        // was not invoked when there was no stream.
++        if written.is_none() {
++            let _ = next.packetize(sample, self.frame_ns);
++        }
++        m.packetizer = next;
+         true
+     }
+ 
