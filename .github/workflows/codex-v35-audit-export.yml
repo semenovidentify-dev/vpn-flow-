@@ -1,0 +1,60 @@
+name: Offline Codex V35 source audit bundle
+on:
+  push:
+    branches: ['lab/codex-v35-audit-export']
+    paths: ['.github/workflows/codex-v35-audit-export.yml']
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Export pinned sources and exact native candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          pack="$RUNNER_TEMP/VPNFlow-Codex-Audit"
+          mkdir -p "$pack/native" "$pack/android-upstream" "$pack/vpnflow-overlays"
+          git archive e275cfc0732a2f43b08dc7b8edef21e35defcac3 ghostlane-ui tools docs build .github/workflows | tar -xf - -C "$pack/vpnflow-overlays"
+          pin=b51b37cbe3cb19332cae0e3a7e1c57b81fa19546
+          git -C "$pack/native" init
+          git -C "$pack/native" fetch --depth 1 https://github.com/ghostlane-project/xray-rust.git "$pin"
+          git -C "$pack/native" checkout --detach FETCH_HEAD
+          test "$(git -C "$pack/native" rev-parse HEAD)" = "$pin"
+          for patch in native-candidates/vp8-mtslink-stability.patch connection/gateway.patch native-candidates/kcp-read-wake-lab.patch pixel35/kcp-idle.patch; do
+            git -C "$pack/native" apply --check "$GITHUB_WORKSPACE/ghostlane-ui/$patch"
+            git -C "$pack/native" apply "$GITHUB_WORKSPACE/ghostlane-ui/$patch"
+          done
+          cp ghostlane-ui/pixel35/idle_timer_test.rs "$pack/native/olc/olc-vp8channel/tests/pixel35_idle.rs"
+          for patch in pixel351/ack-retry.patch pixel351/ack-refusal-test.patch pixel352/pacing-refusal.patch pixel352/pacing-refusal-test.patch; do
+            git -C "$pack/native" apply --unidiff-zero --check "$GITHUB_WORKSPACE/ghostlane-ui/$patch"
+            git -C "$pack/native" apply --unidiff-zero "$GITHUB_WORKSPACE/ghostlane-ui/$patch"
+          done
+          git -C "$pack/native" diff --check
+          git -C "$pack/native" diff --binary > "$pack/native-effective.diff"
+          rm -rf "$pack/native/.git"
+          android=9bde5e4c023a96cabc04d43f3a111f9c5d7b433c
+          git init "$RUNNER_TEMP/android-source"
+          git -C "$RUNNER_TEMP/android-source" fetch --depth 1 https://github.com/ghostlane-project/ghostlane.git "$android"
+          git -C "$RUNNER_TEMP/android-source" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/android-source" rev-parse HEAD)" = "$android"
+          git -C "$RUNNER_TEMP/android-source" archive HEAD | tar -xf - -C "$pack/android-upstream"
+          cat > "$pack/README-AUDIT.txt" <<'EOF'
+          VPN Flow offline source review.
+          native/: pinned xray-rust b51b37cbe3cb19332cae0e3a7e1c57b81fa19546 with V35 Connection, KCP wake/idle, V35.1 ACK and V35.2 pacing overlays and fixtures already applied. V35.2 is experimental; do not assume its tests have finished.
+          android-upstream/: pristine Ghostlane Android pin 9bde5e4c023a96cabc04d43f3a111f9c5d7b433c. Not the effective Android tree; inspect vpnflow-overlays/ghostlane-ui/apply_polish.py, connection/android.patch, and Android preview workflow for exact overlays.
+          vpnflow-overlays/: tracked source patches, tooling, workflows, audit documents from e275cfc0732a2f43b08dc7b8edef21e35defcac3.
+          native-effective.diff: changes to tracked native files relative to the upstream pin.
+          No dependency cache, git history, device traces, APKs or production runtime credentials are intentionally included. Git submodule contents, if any, are not guaranteed. No claim that offline compilation is possible. Review source without networking; if deps are unavailable, write test cases and mark them unrun. Never fabricate results.
+          EOF
+          (cd "$pack" && find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VPNFlow-Codex-V35-source-audit
+          path: ${{ runner.temp }}/VPNFlow-Codex-Audit/
+          if-no-files-found: error
+          retention-days: 7
