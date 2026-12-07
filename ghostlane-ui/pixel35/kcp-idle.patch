@@ -1,0 +1,171 @@
+diff --git a/olc/olc-kcp/src/kcp.rs b/olc/olc-kcp/src/kcp.rs
+index db392e8..40bcb78 100644
+--- a/olc/olc-kcp/src/kcp.rs
++++ b/olc/olc-kcp/src/kcp.rs
+@@ -1116,6 +1116,15 @@ impl Kcp {
+         ]
+     }
+ 
++    /// Whether a timed full flush can send anything or update protocol state.
++    /// Receive queues alone need an application read; that read can set ASK_TELL.
++    #[must_use]
++    pub fn needs_timed_flush(&self) -> bool {
++        !self.snd_queue.is_empty() || !self.snd_buf.is_empty() || !self.acklist.is_empty()
++            || self.probe != 0 || self.rmt_wnd == 0 || self.probe_wait != 0
++            || self.ts_probe != 0 || (self.nocwnd == 0 && self.cwnd == 0)
++    }
++
+     /// Segments held per queue: (snd_queue, snd_buf, rcv_buf, rcv_queue).
+     #[must_use]
+     pub fn queue_lens(&self) -> (usize, usize, usize, usize) {
+@@ -1149,3 +1158,42 @@ impl Kcp {
+         self.pool.trim();
+     }
+ }
++
++#[cfg(test)]
++mod pixel_idle_tests {
++    use super::*;
++
++    #[test]
++    fn timer_parks_only_after_protocol_work_is_done() {
++        let mut k = Kcp::new(1);
++        assert!(k.needs_timed_flush()); // initial congestion window
++        k.flush(FlushType::Full, 0, &mut |_| {});
++        assert!(!k.needs_timed_flush());
++        k.acklist.push((0, 0));
++        assert!(k.needs_timed_flush());
++        let mut commands = Vec::new();
++        k.flush(FlushType::Full, 1, &mut |p| commands.push(p[4]));
++        assert_eq!(commands, [IKCP_CMD_ACK]);
++        assert!(!k.needs_timed_flush());
++        k.rmt_wnd = 0;
++        assert!(k.needs_timed_flush());
++        k.flush(FlushType::Full, 2, &mut |_| {});
++        let due = k.ts_probe;
++        assert!(k.needs_timed_flush());
++        k.flush(FlushType::Full, due, &mut |p| commands.push(p[4]));
++        assert_eq!(commands.last(), Some(&IKCP_CMD_WASK));
++        k.rmt_wnd = 128;
++        assert!(k.needs_timed_flush()); // clears probe backoff on reopen
++        k.flush(FlushType::Full, due + 1, &mut |_| {});
++        assert!(!k.needs_timed_flush());
++        k.probe = IKCP_ASK_TELL;
++        assert!(k.needs_timed_flush());
++        k.flush(FlushType::Full, due + 2, &mut |p| commands.push(p[4]));
++        assert_eq!(commands.last(), Some(&IKCP_CMD_WINS));
++        assert!(!k.needs_timed_flush());
++        k.send(b"pending");
++        assert!(k.needs_timed_flush());
++        k.flush(FlushType::Full, due + 3, &mut |_| {});
++        assert!(k.needs_timed_flush()); // RTO / fast retransmit on in-flight data
++    }
++}
+diff --git a/olc/olc-vp8channel/src/transport.rs b/olc/olc-vp8channel/src/transport.rs
+index d4a41c4..728d6ec 100644
+--- a/olc/olc-vp8channel/src/transport.rs
++++ b/olc/olc-vp8channel/src/transport.rs
+@@ -11,6 +11,7 @@
+ 
+ use std::future::Future;
+ use std::pin::pin;
++use std::sync::atomic::{AtomicBool, Ordering};
+ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+ use std::time::{Duration, Instant};
+ 
+@@ -64,6 +65,8 @@ struct Inner {
+     control_read: Notify,
+     /// The task's schedule changed (a restart, a close).
+     wake: Notify,
++    // Accessed under the channel mutex; only one idle-to-active kick is needed.
++    kcp_parked: AtomicBool,
+     events: mpsc::Sender<Event>,
+ }
+ 
+@@ -119,6 +122,7 @@ impl Transport {
+             data_read: Notify::new(),
+             control_read: Notify::new(),
+             wake: Notify::new(),
++            kcp_parked: AtomicBool::new(false),
+             events,
+         });
+         let task = tokio::spawn(run(Arc::clone(&inner)));
+@@ -134,16 +138,21 @@ impl Transport {
+ 
+     /// Runs `f` on the channel under the lock (tests, stats).
+     pub fn with_channel<R>(&self, f: impl FnOnce(&mut Channel) -> R) -> R {
+-        f(&mut self.core())
++        let mut c = self.core();
++        let result = f(&mut c);
++        if self.inner.kcp_parked.load(Ordering::Relaxed) && timed_work(&c) {
++            self.inner.kcp_parked.store(false, Ordering::Relaxed);
++            self.inner.wake.notify_one();
++        }
++        result
+     }
+ 
+     /// `handleIncomingFrame`: a frame the track reader assembled.
+     pub fn handle_incoming_frame(&self, frame: &[u8]) -> Inbound {
+-        let (verdict, reconnect) = {
+-            let mut c = self.core();
++        let (verdict, reconnect) = self.with_channel(|c| {
+             let v = c.handle_incoming_frame(frame, now());
+             (v, c.take_reconnect())
+-        };
++        });
+         if matches!(verdict, Inbound::Data) {
+             self.inner.data.notify_waiters();
+             self.inner.data_read.notify_waiters();
+@@ -184,7 +193,7 @@ impl Transport {
+         loop {
+             let mut n = pin!(notify.notified());
+             n.as_mut().enable();
+-            match f(&mut self.core()) {
++            match self.with_channel(&mut f) {
+                 Err(SendError::WouldBlock) => {}
+                 other => return other,
+             }
+@@ -211,14 +220,9 @@ impl Transport {
+         loop {
+             let mut n = pin!(notify.notified());
+             n.as_mut().enable();
+-            {
+-                let mut c = self.core();
+-                if let Some(m) = f(&mut c) {
+-                    return Some(m);
+-                }
+-                if c.is_closed() {
+-                    return None;
+-                }
++            let (msg, closed) = self.with_channel(|c| (f(c), c.is_closed()));
++            if msg.is_some() || closed {
++                return msg;
+             }
+             n.await;
+         }
+@@ -312,6 +316,15 @@ impl Transport {
+     }
+ }
+ 
++/// Keep both original deadlines whenever either session has protocol work.
++fn timed_work(c: &Channel) -> bool {
++    [&c.data, &c.control].into_iter().any(|plane| {
++        plane.rt.as_ref().is_some_and(|rt| {
++            rt.sess.kcp().needs_timed_flush() || rt.sess.peek_output().is_some()
++        })
++    })
++}
++
+ /// The writer and the KCP timers.
+ async fn run(inner: Arc<Inner>) {
+     let mut ticker = tokio::time::interval(inner.frame_interval);
+@@ -322,7 +335,8 @@ async fn run(inner: Arc<Inner>) {
+             if c.is_closed() {
+                 return;
+             }
+-            let next = c.update(now());
++            let next = if timed_work(&c) { c.update(now()) } else { None };
++            inner.kcp_parked.store(next.is_none(), Ordering::Relaxed);
+             // A blocked writer cannot progress until its KCP window opens.
+             // Preserve the periodic fallback for direct Channel mutation and
+             // notify on missing planes so wait_send can return Closed.
