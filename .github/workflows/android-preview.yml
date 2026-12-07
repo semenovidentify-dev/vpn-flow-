@@ -1,8 +1,8 @@
-name: VPN Flow V35 Pixel Edition Lab
+name: VPN Flow V35.1 Pixel Kernel Lab
 on:
   # Build only when a reviewed batch explicitly requests a new APK.
   push:
-    branches: ['audit/v35-pixel-energy']
+    branches: ['lab/v35.1-pixel-kernel']
     paths:
       - 'build/preview-request.txt'
   workflow_dispatch:
@@ -19,6 +19,7 @@ jobs:
       publish: ${{ steps.personal-signing.outputs.publish }}
     env:
       VPNFLOW_PIXEL35: "1"
+      VPNFLOW_PIXEL351: "1"
       VPNFLOW_CONNECTION_PATCH: ${{ github.workspace }}/ghostlane-ui/connection/gateway.patch
       UPSTREAM_COMMIT: '9bde5e4c023a96cabc04d43f3a111f9c5d7b433c'
       ANDROID_NDK_VERSION: '28.2.13676358'
@@ -63,7 +64,7 @@ jobs:
         working-directory: upstream
         run: bash ../ghostlane-ui/native-candidates/check-mapped-udp.sh
       - name: Apply pinned V33 mapped UDP fix for V34
-        if: github.ref == 'refs/heads/audit/v35-pixel-energy'
+        if: github.ref == 'refs/heads/lab/v35.1-pixel-kernel'
         working-directory: upstream
         run: |
           git apply --include='androidApp/src/main/jni/hev-socks5-tunnel/src/hev-socks5-session-udp.c' ../ghostlane-ui/native-candidates/hev-mapdns-udp.patch
@@ -80,7 +81,7 @@ jobs:
           s = p.read_text()
           old = 'applicationIdSuffix = ".vpnflowtheme"'
           assert s.count(old) == 1
-          p.write_text(s.replace(old, 'applicationIdSuffix = ".vpnflowpixel35"'))
+          p.write_text(s.replace(old, 'applicationIdSuffix = ".vpnflowpixel351"'))
           PY
       - name: Enable R8 for consolidated preview
         run: |
@@ -136,7 +137,7 @@ jobs:
               echo "VPNFLOW_NATIVE_PATCH=$patch" >> "$GITHUB_ENV"
               echo "VPNFLOW_NATIVE_PATCH_SHA256=$digest" >> "$GITHUB_ENV"
               extra="$(sha256sum "$VPNFLOW_CONNECTION_PATCH" | cut -d ' ' -f 1)"
-              pixel="$(sha256sum ghostlane-ui/native-candidates/kcp-read-wake-lab.patch ghostlane-ui/pixel35/{kcp-idle.patch,idle_timer_test.rs} | sha256sum | cut -d ' ' -f 1)"
+              pixel="$(sha256sum ghostlane-ui/native-candidates/kcp-read-wake-lab.patch ghostlane-ui/pixel35/{kcp-idle.patch,idle_timer_test.rs} ghostlane-ui/pixel351/{ack-retry.patch,ack-refusal-test.patch} | sha256sum | cut -d ' ' -f 1)"
               echo "cache_suffix=-vp8-$digest-$extra-$pixel-arm64" >> "$GITHUB_OUTPUT"
               python3 ghostlane-ui/prepare_native_candidate.py upstream
               bash -n upstream/scripts/build-ghostlane-core-android.sh
@@ -221,6 +222,7 @@ jobs:
             grep -Fx "VPNFLOW_PATCH_SHA256 $VPNFLOW_NATIVE_PATCH_SHA256" out/core/report.txt
             grep -Fx "VPNFLOW_VP8_TESTS PASS" out/core/report.txt
             grep -Fx "VPNFLOW_PIXEL35_SHA256 $(sha256sum ../ghostlane-ui/pixel35/kcp-idle.patch | cut -d ' ' -f 1)" out/core/report.txt
+            grep -Fx "VPNFLOW_PIXEL351_SHA256 $(sha256sum ../ghostlane-ui/pixel351/ack-retry.patch | cut -d ' ' -f 1)" out/core/report.txt
             grep -Fx "VPNFLOW_CONNECTION_SHA256 $(sha256sum "$VPNFLOW_CONNECTION_PATCH" | cut -d ' ' -f 1)" out/core/report.txt
             if [[ "$(basename "$VPNFLOW_NATIVE_PATCH")" == vp8-mtslink-stability.patch ]]; then
               fixture="$(dirname "$VPNFLOW_NATIVE_PATCH")/mtslink-mixed-regression.patch"
@@ -376,7 +378,7 @@ jobs:
             "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs VPNFlow-theme-arm64.apk | tee signature.txt
           fi
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging VPNFlow-theme-arm64.apk > badging.txt
-          grep -F "package: name='org.proofkit.app.vpnflowpixel35'" badging.txt
+          grep -F "package: name='org.proofkit.app.vpnflowpixel351'" badging.txt
           grep -F "versionCode='$((100514 + GITHUB_RUN_NUMBER))'" badging.txt
           version_name="$(sed -n 's/^version_name=//p' ../build/preview-request.txt)"
           version_name="${version_name:-1.0.514}"
@@ -471,12 +473,12 @@ jobs:
           if-no-files-found: error
       - name: Stage verified standalone Pixel APK
         if: steps.personal-signing.outputs.temporary == 'true'
-        run: cp dist/VPNFlow-theme-arm64.apk VPNFlow-V35-Pixel-Edition-Lab-arm64.apk
+        run: cp dist/VPNFlow-theme-arm64.apk VPNFlow-V35.1-Pixel-Kernel-Lab-arm64.apk
       - name: Upload installable APK
         if: steps.personal-signing.outputs.temporary == 'true'
         uses: actions/upload-artifact@v7
         with:
-          path: VPNFlow-V35-Pixel-Edition-Lab-arm64.apk
+          path: VPNFlow-V35.1-Pixel-Kernel-Lab-arm64.apk
           archive: false
           if-no-files-found: error
       - name: Upload temporary signed release candidate
