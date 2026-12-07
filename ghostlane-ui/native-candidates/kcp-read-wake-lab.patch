@@ -61,23 +61,33 @@ diff --git a/olc/olc-vp8channel/src/transport.rs b/olc/olc-vp8channel/src/transp
          self.inner.wake.notify_one();
      }
  }
-@@ -309,15 +317,23 @@
+@@ -309,15 +317,31 @@
      let mut ticker = tokio::time::interval(inner.frame_interval);
      ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
      loop {
 -        let next = {
-+        let (next, data_readable, control_readable) = {
++        let (next, data_readable, control_readable, data_send_ready, control_send_ready) = {
              let mut c = inner.core.lock().unwrap_or_else(PoisonError::into_inner);
              if c.is_closed() {
                  return;
              }
 -            c.update(now())
 +            let next = c.update(now());
-+            // Preserve a fallback for direct Channel mutation via with_channel.
-+            (next, c.data.readable(), c.control.readable())
++            // A blocked writer cannot progress until its KCP window opens.
++            // Preserve the periodic fallback for direct Channel mutation and
++            // notify on missing planes so wait_send can return Closed.
++            (next, c.data.readable(), c.control.readable(),
++                c.data.rt.is_none() || c.data.writable(),
++                c.control.rt.is_none() || c.control.writable())
          };
-         inner.data.notify_waiters();
-         inner.control.notify_waiters();
+-        inner.data.notify_waiters();
+-        inner.control.notify_waiters();
++        if data_send_ready {
++            inner.data.notify_waiters();
++        }
++        if control_send_ready {
++            inner.control.notify_waiters();
++        }
 +        if data_readable {
 +            inner.data_read.notify_waiters();
 +        }
@@ -87,7 +97,7 @@ diff --git a/olc/olc-vp8channel/src/transport.rs b/olc/olc-vp8channel/src/transp
          let sleep = sleep_until(next);
          tokio::select! {
              _ = ticker.tick() => {
-@@ -340,3 +356,95 @@
+@@ -340,3 +364,146 @@
          }
      }
  }
@@ -180,6 +190,57 @@ diff --git a/olc/olc-vp8channel/src/transport.rs b/olc/olc-vp8channel/src/transp
 +        assert!(d.count() > before.0 && c.count() > before.1);
 +        assert_eq!(data.as_mut().poll(&mut Context::from_waker(&dw)), Poll::Ready(None));
 +        assert_eq!(control.as_mut().poll(&mut Context::from_waker(&cw)), Poll::Ready(None));
++        task.await.unwrap();
++    }
++
++    #[tokio::test(start_paused = true)]
++    async fn blocked_senders_sleep_until_ready_or_lifecycle_change() {
++        let cfg = Config {
++            channel_id: "send-wake-lab".into(), room_url: "local".into(),
++            options: Options::with_defaults(30, 64), constrained: true,
++            carrier: Carrier::Vp8,
++        };
++        let sink = Arc::new(Sink::default());
++        let (t, _events, task) = Transport::start_with(Channel::with_epoch(&cfg, now(), 7), &cfg, sink);
++        let payload = vec![7u8; 1024 * 1024];
++        t.send(&payload).await.unwrap();
++        t.control_send(&payload).await.unwrap();
++        assert!(t.with_channel(|ch| !ch.writable() && !ch.control_writable()));
++        let d = Arc::new(Counter::default());
++        let c = Arc::new(Counter::default());
++        let dw = Waker::from(d.clone());
++        let cw = Waker::from(c.clone());
++        let mut data = pin!(t.send(b"next data"));
++        let mut control = pin!(t.control_send(b"next control"));
++        assert_eq!(data.as_mut().poll(&mut Context::from_waker(&dw)), Poll::Pending);
++        assert_eq!(control.as_mut().poll(&mut Context::from_waker(&cw)), Poll::Pending);
++        for _ in 0..30 {
++            tokio::time::advance(Duration::from_millis(33)).await;
++            tokio::task::yield_now().await;
++            assert_eq!(data.as_mut().poll(&mut Context::from_waker(&dw)), Poll::Pending);
++            assert_eq!(control.as_mut().poll(&mut Context::from_waker(&cw)), Poll::Pending);
++        }
++        println!("blocked send wake calls: data={} control={}", d.count(), c.count());
++        assert_eq!((d.count(), c.count()), (0, 0));
++        // Simulate a window opening without inbound notification; timer fallback
++        // must still wake the blocked sender.
++        t.with_channel(|ch| ch.control.set_window(4096));
++        assert!(t.with_channel(|ch| ch.control_writable()));
++        tokio::time::advance(Duration::from_millis(100)).await;
++        tokio::task::yield_now().await;
++        assert!(c.count() > 0);
++        assert_eq!(control.as_mut().poll(&mut Context::from_waker(&cw)), Poll::Ready(Ok(())));
++        let before = d.count();
++        t.reset_peer();
++        assert!(d.count() > before);
++        assert_eq!(data.as_mut().poll(&mut Context::from_waker(&dw)), Poll::Ready(Ok(())));
++        t.send(&payload).await.unwrap();
++        let mut data = pin!(t.send(b"closed"));
++        assert_eq!(data.as_mut().poll(&mut Context::from_waker(&dw)), Poll::Pending);
++        let before = d.count();
++        t.close();
++        assert!(d.count() > before);
++        assert_eq!(data.as_mut().poll(&mut Context::from_waker(&dw)), Poll::Ready(Err(SendError::Closed)));
 +        task.await.unwrap();
 +    }
 +}
