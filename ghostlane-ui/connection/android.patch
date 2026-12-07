@@ -1,0 +1,237 @@
+diff --git a/androidApp/src/rustcore/kotlin/org/olcbox/app/rustcore/RustCoreEngine.kt b/androidApp/src/rustcore/kotlin/org/olcbox/app/rustcore/RustCoreEngine.kt
+index 3a21933..a49eff2 100644
+--- a/androidApp/src/rustcore/kotlin/org/olcbox/app/rustcore/RustCoreEngine.kt
++++ b/androidApp/src/rustcore/kotlin/org/olcbox/app/rustcore/RustCoreEngine.kt
+@@ -311,8 +311,15 @@ object RustCoreEngine : RustCoreBackend, RustProbeBackend, RustGeodataBackend {
+         // A previous tunnel that died without tearing down would hold the port.
+         if (rt.isRunning()) runCatching { rt.stop(RustOlcParams.STOP_TIMEOUT_MS) }
+         try {
++            val start = android.os.SystemClock.elapsedRealtime()
+             rt.start()
+-            rt.waitReady(RustOlcParams.READY_TIMEOUT_MS)
++            val launched = android.os.SystemClock.elapsedRealtime()
++            android.util.Log.i("VPNFlowTiming", "rust_start_ms=${launched - start}")
++            try {
++                rt.waitReady(RustOlcParams.READY_TIMEOUT_MS)
++            } finally {
++                android.util.Log.i("VPNFlowTiming", "rust_ready_ms=${android.os.SystemClock.elapsedRealtime() - launched}")
++            }
+         } catch (e: Exception) {
+             // A half-started engine would hold the SOCKS port against the next attempt.
+             runCatching { rt.stop(RustOlcParams.STOP_TIMEOUT_MS) }
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt
+index 4f9e138..2b6fdf8 100644
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt
+@@ -354,7 +354,7 @@ class OlcboxVpnService : VpnService() {
+             val upstream = findActiveUpstreamNetwork() ?: return
+             if (currentNetwork == upstream) {
+                 if (OlcboxVpnState.status.value is VpnStatus.Reconnecting &&
+-                    startupJob?.isActive != true
++                    startupJob?.isActive != true && recoveryJob?.isActive != true
+                 ) {
+                     addLog("Network $reason: ${getNetName(upstream)}")
+                     requestTransportRecovery(
+@@ -381,27 +381,17 @@ class OlcboxVpnService : VpnService() {
+                         requestTransportRecovery(
+                             reason = "Upstream network changed",
+                             fullRestart = false,
+-                            delayMs = NETWORK_STABILITY_GRACE_MS,
+-                            setReconnectingImmediately = false
++                            delayMs = NETWORK_STABILITY_GRACE_MS
+                         )
+                     }
+                 }
+ 
+                 is VpnStatus.Reconnecting -> {
+-                    if (isBenignWifiRefresh(previousTransport, nextTransport) &&
+-                        isActiveTransportRunning() &&
+-                        canReconnectTransportInPlace()
+-                    ) {
+-                        setStatus(VpnStatus.Connected)
+-                        updateNotification(connectedNotificationText())
+-                        startWatchdog()
+-                    } else {
+-                        requestTransportRecovery(
+-                            reason = "Upstream network changed",
+-                            fullRestart = false,
+-                            delayMs = NETWORK_STABILITY_GRACE_MS
+-                        )
+-                    }
++                    requestTransportRecovery(
++                        reason = "Upstream network changed",
++                        fullRestart = false,
++                        delayMs = NETWORK_STABILITY_GRACE_MS
++                    )
+                 }
+ 
+                 else -> Unit
+@@ -602,7 +592,9 @@ class OlcboxVpnService : VpnService() {
+                     updateUnderlyingNetwork(findActiveUpstreamNetwork())
+                 }
+ 
++                val queued = android.os.SystemClock.elapsedRealtime()
+                 tunnelMutex.withLock {
++                    Log.i("VPNFlowTiming", "start_lock_ms=${android.os.SystemClock.elapsedRealtime() - queued}")
+                     coroutineContext.ensureActive()
+                     if (requestedGeneration != generation) return@withLock
+ 
+@@ -1026,7 +1018,8 @@ class OlcboxVpnService : VpnService() {
+         val retries = !TunnelSession.mayFailOpen(behindTunnel = false, isMigration = isMigration, startedBySystem = startedBySystem)
+         setStatus(if (isMigration || isRestart) VpnStatus.Reconnecting else VpnStatus.Connecting)
+         updateNotification("Connecting...")
+-        stopTransportProcesses(closeTun = true, waitForSocksPort = true)
++        val needsHandoff = requiresTunHandoff(isRestart, isMigration, vpnInterface != null, tun2socksThread != null)
++        phaseTime("previous_stop") { stopTransportProcesses(closeTun = true, waitForSocksPort = true) }
+         coroutineContext.ensureActive()
+         if (requestedGeneration != generation) return
+ 
+@@ -1082,7 +1075,7 @@ class OlcboxVpnService : VpnService() {
+             return
+         }
+ 
+-        delay(TUNNEL_HANDOFF_DELAY_MS)
++        if (needsHandoff) delay(TUNNEL_HANDOFF_DELAY_MS)
+         coroutineContext.ensureActive()
+ 
+         // From here on a failure is shown only where a first connect may fail
+@@ -1150,6 +1143,15 @@ class OlcboxVpnService : VpnService() {
+         startWatchdog()
+     }
+ 
++    private inline fun <T> phaseTime(phase: String, block: () -> T): T {
++        val start = android.os.SystemClock.elapsedRealtime()
++        try {
++            return block()
++        } finally {
++            Log.i("VPNFlowTiming", "${phase}_ms=${android.os.SystemClock.elapsedRealtime() - start}")
++        }
++    }
++
+     /**
+      * Ask the internet what this tunnel looks like from the far end, before the app
+      * is allowed to call itself connected.
+@@ -1166,16 +1168,23 @@ class OlcboxVpnService : VpnService() {
+      * traffic cannot travel that path.
+      */
+     private suspend fun verifyTunnel(): TunnelExit? {
++        val verifyingTun = connectionMode == AndroidConnectionMode.Tun
++        val bridge = if (verifyingTun) tun2socksThread else null
++        val upstream = currentNetwork
++        fun pathStillCurrent() = upstream != null && upstream == currentNetwork &&
++            (!verifyingTun || (bridge != null && bridge === tun2socksThread && canReconnectTransportInPlace()))
+         updateNotification("Verifying tunnel...")
+         val (username, password) = upstreamLogin()
+         val startedAt = android.os.SystemClock.elapsedRealtime()
+         try {
+-            return TunnelVerifier.verify(
+-                socksHost = AndroidSocksProxySettings.connectHost(socksListenHost),
+-                socksPort = activeCorePort ?: socksListenPort,
+-                username = username,
+-                password = password
+-            )
++            return verifyCurrentPath(::pathStillCurrent) {
++                TunnelVerifier.verify(
++                    socksHost = AndroidSocksProxySettings.connectHost(socksListenHost),
++                    socksPort = activeCorePort ?: socksListenPort,
++                    username = username,
++                    password = password
++                )
++            }
+         } finally {
+             Log.i("VPNFlowTiming", "verify_ms=${android.os.SystemClock.elapsedRealtime() - startedAt}")
+         }
+@@ -1304,7 +1313,9 @@ class OlcboxVpnService : VpnService() {
+             bridgeTarget = currentBridgeTarget()
+             tun2socksStarted = true
+             tun2socksStopRequested.set(false)
++            val dispatched = android.os.SystemClock.elapsedRealtime()
+             val run = thread(name = "OlcboxTun2Socks", isDaemon = true) {
++                Log.i("VPNFlowTiming", "hev_dispatch_ms=${android.os.SystemClock.elapsedRealtime() - dispatched}")
+                 try {
+                     val result = startTun2socksNative(configFile.absolutePath, nativeFd)
+                     if (result == NativeTunnelRun.RUN_IN_PROGRESS) {
+@@ -1360,7 +1371,7 @@ class OlcboxVpnService : VpnService() {
+             currentNetwork?.let { builder.setUnderlyingNetworks(arrayOf(it)) }
+             // Null without an exception is Android saying this app is not the
+             // prepared VPN: consent is missing, or another app has taken it.
+-            val pfd = builder.establish()
++            val pfd = phaseTime("tun_establish") { builder.establish() }
+             if (pfd == null) {
+                 addLog("VPN establish failed: the app is not the prepared VPN")
+                 Established.Refused("VPN permission is missing")
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/RustEngineSession.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/RustEngineSession.kt
+index 33df73a..40a36df 100644
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/RustEngineSession.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/RustEngineSession.kt
+@@ -45,6 +45,8 @@ import java.io.File
+ import java.security.MessageDigest
+ import kotlin.coroutines.coroutineContext
+ 
++private val nativePhase = Regex("vpnflow_phase (event|guestlogin|configuration|conferences|join-token|leave|local_sdp|sdp_exchange|sfu_pin|rtc_wait|peer_settle|hello|socks_bind) ([0-9]{1,16})ms")
++
+ /**
+  * ghostlane-core behind the seam (RustCore.backend: xray-rust's core through
+  * its C ABI, the olcRTC client through UniFFI). The code is the service's own,
+@@ -308,8 +310,15 @@ internal class RustEngineSession(
+                 dtlsProfile = OlcrtcDtls.profile(routingSettings.olcrtcChromeDtls)
+             ),
+             protect = { fd -> connectionMode == AndroidConnectionMode.Proxy || host.protect(fd.toInt()) },
+-            log = { msg ->
++            log = phaseLog@{ msg ->
+                 val line = msg.trimEnd()
++                if (line.startsWith("vpnflow_phase ", 20)) {
++                    val timing = nativePhase.matchEntire(line.substring(20))
++                    if (timing != null) {
++                        android.util.Log.i("VPNFlowTiming", "${timing.groupValues[1]}_ms=${timing.groupValues[2]}")
++                        return@phaseLog
++                    }
++                }
+                 // addLog already scrubs and writes to logcat. Keep RTC recovery input intact.
+                 addLog("rtc: $line")
+                 handleRtcLine(line)
+diff --git a/sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/service/ConnectionReadiness.kt b/sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/service/ConnectionReadiness.kt
+new file mode 100644
+index 0000000..a676973
+--- /dev/null
++++ b/sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/service/ConnectionReadiness.kt
+@@ -0,0 +1,11 @@
++package org.olcbox.app.vpn.service
++
++internal fun requiresTunHandoff(restart: Boolean, migration: Boolean, hasTun: Boolean, hasBridge: Boolean) =
++    restart || migration || hasTun || hasBridge
++
++/** Discard a successful exit probe when its interface or upstream changed in flight. */
++internal inline fun <T : Any> verifyCurrentPath(current: () -> Boolean, probe: () -> T?): T? {
++    if (!current()) return null
++    val exit = probe() ?: return null
++    return exit.takeIf { current() }
++}
+diff --git a/sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/service/ConnectionReadinessTest.kt b/sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/service/ConnectionReadinessTest.kt
+new file mode 100644
+index 0000000..9114387
+--- /dev/null
++++ b/sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/service/ConnectionReadinessTest.kt
+@@ -0,0 +1,22 @@
++package org.olcbox.app.vpn.service
++
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertNull
++import kotlin.test.assertTrue
++
++class ConnectionReadinessTest {
++    @Test fun coldStartAloneSkipsHandoff() {
++        assertFalse(requiresTunHandoff(false, false, false, false))
++        for (i in 0..3) assertTrue(requiresTunHandoff(i == 0, i == 1, i == 2, i == 3))
++    }
++
++    @Test fun stalePathCannotPublishProbeSuccess() {
++        var current = true
++        assertNull(verifyCurrentPath({ current }) { current = false; "exit" })
++        assertNull(verifyCurrentPath<String>({ current }) { error("dead bridge was probed") })
++        assertEquals("exit", verifyCurrentPath({ true }) { "exit" })
++        assertNull(verifyCurrentPath<String>({ true }) { null })
++    }
++}

@@ -267,7 +267,7 @@ index 6bdd8b4..67591b9 100644
          }
          Ok(())
 diff --git a/olc/olc-net/src/fetch.rs b/olc/olc-net/src/fetch.rs
-index 2e027e3..beb2b0e 100644
+index 2e027e3..3d46359 100644
 --- a/olc/olc-net/src/fetch.rs
 +++ b/olc/olc-net/src/fetch.rs
 @@ -74,17 +74,7 @@ where
@@ -289,7 +289,7 @@ index 2e027e3..beb2b0e 100644
          // The connection runs until the exchange ends; when it fails first,
          // the exchange's own futures report that.
          let drive = async {
-@@ -99,6 +89,80 @@ where
+@@ -99,6 +89,87 @@ where
      bounded(req.timeout, call).await
  }
  
@@ -333,6 +333,9 @@ index 2e027e3..beb2b0e 100644
 +        dial: impl std::future::Future<Output = std::io::Result<Dialed>>,
 +    ) -> Result<HttpResponse, HttpError> {
 +        let call = async {
++            if req.host != t.authority {
++                return Err(HttpError::Protocol("gateway authority mismatch".into()));
++            }
 +            let mut cached = self.h2.take().filter(|c| t.tls && c.authority == t.authority);
 +            if let Some(c) = &mut cached {
 +                // A closed/GOAWAY connection can be replaced before sending anything.
@@ -352,15 +355,19 @@ index 2e027e3..beb2b0e 100644
 +                    GatewayH2 { authority: t.authority.clone(), send, connection }
 +                }
 +            };
++            let mut ended = false;
 +            let drive = async {
 +                let _ = (&mut c.connection).await;
++                ended = true;
 +                std::future::pending::<()>().await;
 +            };
 +            let response = tokio::select! {
 +                result = exchange(c.send.clone(), req) => result?,
 +                () = drive => unreachable!("drive remains pending after EOF"),
 +            };
-+            self.h2 = Some(c);
++            if !ended {
++                self.h2 = Some(c);
++            }
 +            Ok(response)
 +        };
 +        bounded(req.timeout, call).await
@@ -370,7 +377,7 @@ index 2e027e3..beb2b0e 100644
  pub(crate) async fn bounded<F>(limit: Duration, call: F) -> Result<HttpResponse, HttpError>
  where
      F: std::future::Future<Output = Result<HttpResponse, HttpError>>,
-@@ -391,6 +455,47 @@ mod tests {
+@@ -391,6 +462,47 @@ mod tests {
      /// the connection window, then HEADERS in its pseudo-header order; the
      /// request reaches the server as asked, without the headers HTTP/2
      /// forbids, and the reply comes back whole.
