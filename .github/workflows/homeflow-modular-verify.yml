@@ -1,0 +1,80 @@
+name: Home Flow modular core verification
+on:
+  push:
+    branches: [homeflow-library25-codex-audit]
+    paths:
+      - '.github/workflows/homeflow-modular-verify.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: homeflow-modular-verify
+  cancel-in-progress: false
+jobs:
+  native-audit:
+    name: macOS ARM64 native verification (no release)
+    runs-on: macos-15
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: homeflow
+    env:
+      CGO_ENABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: homeflow/go.mod
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate architecture and build native host
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          go version
+          go build -trimpath -o "$RUNNER_TEMP/HomeFlow-verify" .
+          file "$RUNNER_TEMP/HomeFlow-verify"
+      - name: Native regression suite
+        run: go test -timeout 120s -count=1 -v ./...
+      - name: Static Go audit
+        if: success() || failure()
+        run: go vet ./...
+      - name: Installer syntax and embedded UI parse
+        if: success() || failure()
+        run: |
+          bash -n repair-install.command
+          bash -n '../homeflow-core-module-05/Permission Snapshot.command'
+          node -e 'const fs=require("node:fs"),vm=require("node:vm");const s=fs.readFileSync("index.html","utf8");const blocks=[...s.matchAll(/<script>([\s\S]*?)<\/script>/g)];if(!blocks.length)throw Error("missing script");for(const b of blocks)new vm.Script(b[1]);console.log("Embedded UI parses");'
+      - name: Embedded legacy voice regression
+        if: success() || failure()
+        run: node test-voice.cjs
+      - name: Verify no release produced
+        if: always()
+        run: echo "Verification only. No package, signing, notarization, deployment or installation on owner Mac."
+  portable-audit:
+    name: Linux portable regression
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: homeflow
+    env:
+      CGO_ENABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: homeflow/go.mod
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: go test -timeout 120s -count=1 -v ./...
+      - if: success() || failure()
+        run: go vet ./...

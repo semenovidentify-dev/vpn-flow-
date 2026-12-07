@@ -1,0 +1,5 @@
+# Module 06 — first verification-only build
+
+Parent df5c780124ae0dd94d2f0d9f7d6c2aec9bbd194e. This checkpoint intentionally separates compiling/testing the native source from producing a user-installable release. Fix: fileScanQuery validates control and format characters before trimming; regression now rejects trailing newline, tab, bidi override and Unicode line separator. Existing query paths and short-name rejection remain.
+
+New branch-scoped workflow homeflow-modular-verify.yml: macOS 15 ARM64 CGO build, full Go tests and vet, shell syntax and embedded UI parsing, embedded legacy voice regression; separate Linux portable tests. Push trigger only for the workflow file on this existing audit branch; no release upload, signing, install, TCC reset, or other project build. Need inspect actual run status/logs; this commit does not establish any tests pass. Embedded UI is not owner's full L26.2/combined private candidate. Remaining release gates: native regressions, combined voice UI/manifest, module dispatch/context, installer rollback/permission baseline and actual Mac access. No user files or keys published.

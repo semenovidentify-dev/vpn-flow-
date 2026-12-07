@@ -22,7 +22,7 @@ func TestModule04NameSearchPrivacy(t *testing.T){
  r:=scanFiles(context.Background(),[]fileScanRoot{{"downloads",root}},"search",fileScanQuery("tea"))
  if len(r.Items)!=3||r.Partial{t.Fatal(r)}
  b,e:=json.Marshal(r);if e!=nil||strings.Contains(string(b),root)||strings.Contains(string(b),"secret"){t.Fatal(string(b),e)}
- for _,q:=range []string{"","/etc/passwd","../tea","a","tea\n"}{if fileScanQuery(q)!=""&&q!="tea\n"{t.Fatal(q)}}
+ for _,q:=range []string{"","/etc/passwd","../tea","a","tea\n","\ttea","tea\u202e","tea\u2028"}{if fileScanQuery(q)!=""{t.Fatal(q)}}
 }
 func TestModule04DuplicatesDistinguishHardlinks(t *testing.T){
  root:=scanFixture04(t)

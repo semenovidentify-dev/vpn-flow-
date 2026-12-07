@@ -62,9 +62,9 @@ func fileScanRoots(home,scope string)([]fileScanRoot,error){
  return nil,errors.New("Укажи Downloads, Documents, Desktop или all")
 }
 func fileScanQuery(q string)string{
+ for _,r:=range q{if unicode.IsControl(r)||unicode.In(r,unicode.Cf,unicode.Zl,unicode.Zp){return ""}}
  q=strings.TrimSpace(q)
  if len([]rune(q))<2||len([]rune(q))>180||strings.ContainsAny(q,"/\\"){return ""}
- for _,r:=range q{if unicode.IsControl(r){return ""}}
  return appKey(q)
 }
 func scanPrivateName(name string)bool{
