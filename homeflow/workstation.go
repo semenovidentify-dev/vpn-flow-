@@ -163,6 +163,10 @@ func (s *workstationStore) pasteCommand(ctx context.Context,id string)object{
  return ok(object{"status":"terminal_ready","note":"Новое окно Терминала готово. Нажми ⌘V, проверь текст и нажми Enter самостоятельно."})
 }
 func (s *workstationStore) command(ctx context.Context,a map[string]string)object{
+ if r,found:=workstationModules(s).invoke(ctx,a["action"],a);found{return r}
+ return failure(errors.New("Неизвестное действие"))
+}
+func (s *workstationStore) legacyCommand(ctx context.Context,a map[string]string)object{
  switch a["action"]{
  case "settings_accessibility","settings_automation":return permissionPane(ctx,a["action"])
  case "folder_open":return openStandardMacFolder(ctx,a["query"])
