@@ -1,0 +1,8 @@
+# Audio follow-up — source-only candidate
+
+Owner remains on L26.2. L26.3 not yet installed. Base for this isolated patch: exact L26.3 UI SHA256 96834a4d6b72b6d9d32b5ab6b7f972e5b2fb528c93c74adbded64d0462117949.
+Source archive Home-Flow-audio-followup-source.zip SHA256 338940e63143179143f154adbd0554966d99e9b07ece4b185574a6454e8d87d1. Patch script SHA256 0d2fc79b6ca4006974ace7909c928501901e2e6a80775e722758c865ab62dc5e. Candidate HTML SHA256 78c63d0cb55b3eb44d10c398dfce7daf059649aeb0172cb0515ecef9bd8819c4. Archive contains patch.py, regression suite and logs, real Chromium gain test, README. This GitHub file records audit; full archive is not published.
+
+Verified 156/156 Node VM tests, same expanded suite on L26.3 154/156. Reproduced duplicate cloud after completed local action followed by repeat ACTIVITY_START without STT. Narrow fence rejects orphan PCM and fresh tool execution until new nonempty transcription; genuine identical repeated request with fresh STT still executes. This does not prove all real Gemini duplicate causes; speech with missing STT after local final may be dropped, intentionally fail-closed. Need live audio and repeated tab_focus test and late STT/echo analysis.
+
+Cloud PCM has independent gain stage, default 80%, slider 40–100%, persisted locally, changes smoothly without modifying gain envelope or WAVs. Real Chromium OfflineAudioContext rendered constant 0.5 PCM at 100%, 80%, 40% -> 0.5, 0.40000000596, 0.20000000298. Not subjective loudness match; verify on owner's speakers. Context-dependent follow-up resolver remains future work; only explicit, verified single action should suppress cloud final, substantive answers and search results still cloud. No install or deploy. Preserve modular macOS work as main priority.
