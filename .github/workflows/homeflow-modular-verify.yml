@@ -4,6 +4,8 @@ on:
     branches: [homeflow-library25-codex-audit]
     paths:
       - '.github/workflows/homeflow-modular-verify.yml'
+      - 'homeflow/**'
+      - 'homeflow-core-module-05/Permission Snapshot.command'
   workflow_dispatch:
 permissions:
   contents: read

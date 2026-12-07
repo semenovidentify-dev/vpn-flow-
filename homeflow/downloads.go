@@ -103,7 +103,8 @@ func (d *downloadsManager) previewPeriod(local bool,query,period,date string)obj
  }
  raw:=make([]byte,16);if _,e=rand.Read(raw);e!=nil{return failure(errors.New("Не удалось создать план"))}
  d.id=hex.EncodeToString(raw);d.expires=now.Add(5*time.Minute);d.moves=moves;d.period=period;d.date=date;d.truncated=truncated
- if !local{groups:=map[string]int{};for _,m:=range moves{groups[downloadPublicCategory(m)]++};return ok(object{"id":d.id,"count":len(moves),"group_count":len(counts),"categories":groups,"truncated":truncated,"note":"План готов; категории и количество доступны, названия файлов только локально. Перемещение после подтверждения."})}
+ // Preserve the established cloud preview contract: only totals, no categories or file names.
+ if !local{return ok(object{"id":d.id,"count":len(moves),"group_count":len(counts),"truncated":truncated,"note":"План готов; подробности только локально. После подтверждённого перемещения доступен отчёт по категориям."})}
  return d.planResult()
 }
 func (d *downloadsManager) planResult()object{return ok(object{"id":d.id,"moves":d.moves,"count":len(d.moves),"organization":d.organization,"period":d.period,"date":d.date,"truncated":d.truncated})}

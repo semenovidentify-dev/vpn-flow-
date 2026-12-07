@@ -30,12 +30,11 @@ pid="$(field "$TMP/id" pid)"
 [[ "$pid" =~ ^[0-9]+$ ]]
 listeners="$(lsof -nP -a -p "$pid" -iTCP:8766 -sTCP:LISTEN -t)"
 printf '%s\n' "$listeners" | grep -Fx "$pid" >/dev/null
-post tool '{"name":"permissions_status","args":{}}' > "$TMP/perms"
-# The existing permissionStatus contract puts accessibility and screen first;
-# verify IDs before reading state, and never infer unchecked as granted.
-[ "$(field "$TMP/perms" items.0.id)" = accessibility ]
-[ "$(field "$TMP/perms" items.1.id)" = screen ]
-ax="$(field "$TMP/perms" items.0.state)"
-screen="$(field "$TMP/perms" items.1.state)"
+# The direct endpoint exists on the exact CI36 baseline. No dependency on
+# array order or on the tool dispatcher. No prompts or Apple Events.
+post permission_state '{}' > "$TMP/perms"
+[ "$(field "$TMP/perms" ok)" = true ]
+ax="$(field "$TMP/perms" ax)"
+screen="$(field "$TMP/perms" screen)"
 for state in "$ax" "$screen"; do case "$state" in granted|denied|unchecked|blocked|unconfirmed|unknown) ;; *) exit 1;; esac; done
 printf 'accessibility=%s\nscreen_capture=%s\n' "$ax" "$screen"

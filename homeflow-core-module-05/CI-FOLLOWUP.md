@@ -1,0 +1,5 @@
+# Modular verification follow-up (no release)
+
+Baseline 5995752dd62fea9f3982952405f2d7a9399950ea; Actions run 47858217582. Linux Go tests compiled and ran: 74 top-level PASS, 1 FAIL (TestV18ExactPlan), 7 SKIP; go vet succeeded. macOS ARM64 job cancelled, reason not established; no native success claim.
+
+Root cause: new cloud preview exposed a categories field, violating old exact-plan contract. Restored counts-only preview, retained local file plan and separate actual category report via downloads/report. Existing regression unchanged. Permission snapshot now uses /permission_state (verified present in exact CI36 source 567757bddceca3a774f3135babadfbe466e60bba) and checks ok, ax, screen directly, avoiding dependency on permissions_status array order. No change to grants, signing, or Apple settings. Verification workflow now triggers on Home Flow source changes in this dedicated branch, not other projects. This triggers verification only, never packages or deploys. Need inspect resulting run; no live owner Mac checks or permission guarantees. Private voice candidate still requires consolidation and installer packaging review. Installed CI36/L26.2 untouched.
