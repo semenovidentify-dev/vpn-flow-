@@ -53,7 +53,25 @@ func handler(host, token, key string, run commandRunner, exit func()) http.Handl
  return handlerWithAlarms(host,token,key,run,exit,nil)
 }
 func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), schedulerCtx context.Context, restart ...func() error) http.Handler {
-	var mu sync.Mutex
+	// Serialize display and browser actions without leaving cancelled requests
+	// blocked behind an unrelated slow native operation.
+	gate := make(chan struct{}, 1)
+	acquire := func(ctx context.Context) bool {
+		if ctx.Err() != nil {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case gate <- struct{}{}:
+			if ctx.Err() != nil {
+				<-gate
+				return false
+			}
+			return true
+		}
+	}
+	release := func() { <-gate }
  var restartMu sync.Mutex
  var tabs tabLifecycle
  if schedulerCtx!=nil{go tabs.loop(schedulerCtx,exit)}
@@ -73,12 +91,13 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
 	smart := defaultSmart()
 	scenarios := defaultScenarios(memory)
 	runStep := func(ctx context.Context, st scenarioStep) object {
+		if ctx.Err() != nil { return failure(ctx.Err()) }
 		st=canonicalStep(st)
  a := st.Args
  switch st.Tool {
 		case "display":
-			mu.Lock()
-			defer mu.Unlock()
+			if !acquire(ctx) { return failure(ctx.Err()) }
+			defer release()
 			if e := run(ctx, a["action"]); e != nil {
 				return failure(e)
 			}
@@ -285,8 +304,8 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
 			} else if req.Name == "display" {
     if !validStep(scenarioStep{Tool:"display",Args:req.Args}) { json.NewEncoder(w).Encode(failure(fmt.Errorf("Нужна команда on или off"))) } else { writeResult(runStep(ctx,scenarioStep{Tool:"display",Args:req.Args})) }
    } else if req.Name == "browser" {
-    mu.Lock()
-    defer mu.Unlock()
+    if !acquire(ctx) { json.NewEncoder(w).Encode(failure(ctx.Err())); return }
+    defer release()
     writeResult(browserCommand(ctx,req.Args))
    } else if req.Name=="downloads" {
     if req.Args["action"]=="preview"||req.Args["action"]=="group"{query:="";if req.Args["action"]=="group"{query=req.Args["query"];if strings.TrimSpace(query)==""{json.NewEncoder(w).Encode(failure(fmt.Errorf("Укажи название проекта")));return}};json.NewEncoder(w).Encode(downloads.previewPeriod(false,query,req.Args["period"],req.Args["date"]))}else if req.Args["action"]=="open"{json.NewEncoder(w).Encode(downloads.open(ctx))}else if req.Args["action"]=="report"{json.NewEncoder(w).Encode(downloads.lastReport())}else{json.NewEncoder(w).Encode(failure(fmt.Errorf("Доступны open, preview, group и report; перемещение подтверждается только в интерфейсе")))}
@@ -341,10 +360,14 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
 			http.Error(w, `{"ok":false,"error":"Недопустимая команда"}`, 400)
 			return
 		}
-		mu.Lock()
-		defer mu.Unlock()
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
+		if !acquire(ctx) {
+			w.WriteHeader(http.StatusRequestTimeout)
+			json.NewEncoder(w).Encode(failure(ctx.Err()))
+			return
+		}
+		defer release()
 		if err := run(ctx, req.Action); err != nil {
 			w.WriteHeader(500)
 			json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "macOS не приняла команду: " + err.Error()})
