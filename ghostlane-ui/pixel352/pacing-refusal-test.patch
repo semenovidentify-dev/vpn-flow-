@@ -1,0 +1,60 @@
+diff --git a/olc/olc-vp8channel/src/lane.rs b/olc/olc-vp8channel/src/lane.rs
+--- a/olc/olc-vp8channel/src/lane.rs
++++ b/olc/olc-vp8channel/src/lane.rs
+@@ -637,2 +637,54 @@
+-    #[test]
+-    fn going_dark_holds_pushes_and_keeps_probing_then_halves_the_pace() {
++    #[test]
++    fn pixel352_refused_sample_does_not_spend_pacing_credit() {
++        let baseline = std::env::var_os("VPNFLOW_PACING_BASELINE").is_some();
++        for batch in [1, 64] {
++            for capped in [false, true] {
++                let mut pl = data_plane(Instant::now());
++                let p = LaneParams::new(1_000_000_000 / 30, batch, 512);
++                let mut lane = DataLane::new("data");
++                let t = 10_000_000_000i64;
++                if capped {
++                    lane.pace.rate = 100.0 * 1024.0;
++                }
++                let before = lane.pace.allow(t);
++                for _ in 0..if batch == 1 { 1 } else { 2 } {
++                    let mut packet = push_packet(1);
++                    packet.queued = t;
++                    pl.out.push_back(packet);
++                }
++                let mut refused = 0usize;
++                let result = lane.send(&mut pl, &p, t, &mut |s| {
++                    refused = s.len();
++                    false
++                });
++                assert!(refused > 0);
++                assert_eq!(result, baseline);
++                assert_eq!(lane.held_back, !baseline);
++                assert_eq!(lane.push_since, 0);
++                let charged = lane.pace.sent_rate(t);
++                assert_eq!(charged, if baseline { refused as f64 } else { 0.0 });
++                if capped {
++                    assert_eq!(lane.pace.allow(t), if baseline {
++                        (before - refused as i64).max(0)
++                    } else { before });
++                }
++                let next = t + 100_000_000;
++                let mut packet = push_packet(2);
++                packet.queued = next;
++                pl.out.push_back(packet);
++                let mut accepted = 0usize;
++                assert!(lane.send(&mut pl, &p, next, &mut |s| {
++                    accepted = s.len();
++                    true
++                }));
++                assert!(accepted > 0);
++                assert!(!lane.held_back);
++                assert_eq!(lane.push_since, next);
++                assert_eq!(lane.pace.sent_rate(next), charged + accepted as f64);
++                println!("PACING_REFUSAL baseline={baseline} batch={batch} capped={capped} refused={refused} charged={charged} accepted={accepted}");
++            }
++        }
++    }
++
++    #[test]
++    fn going_dark_holds_pushes_and_keeps_probing_then_halves_the_pace() {
