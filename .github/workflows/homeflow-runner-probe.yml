@@ -1,0 +1,20 @@
+name: Home Flow runner provisioning probe
+on:
+  push:
+    branches: [homeflow-library25-codex-audit]
+    paths: ['.github/workflows/homeflow-runner-probe.yml']
+  workflow_dispatch:
+permissions: {}
+jobs:
+  probe:
+    name: macOS ARM64 provisioning only
+    runs-on: macos-26
+    timeout-minutes: 5
+    steps:
+      - name: Verify runner without checkout or project code
+        run: |
+          set -eu
+          uname -m
+          sw_vers
+          xcrun --show-sdk-version
+          test "$(uname -m)" = arm64
