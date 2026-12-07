@@ -176,6 +176,7 @@ fi
 mkdir -p "$STATE"
 STAGE=""; TMP=""; UI_BACKUP=""; APP_BACKUP=""
 ROLLBACK=0; HOST_MOVED=0; HOST_PLACED=0; UI_CHANGED=0; HAD_APP=0
+ROLLBACK_FILES_RESTORED=0; OLD_HOST_HASH=""; MODULE_PACKAGE=0; PRIOR_AX=unknown; PRIOR_SCREEN=unknown
 INSTALL_RESULT="$STATE/last-install-status.txt"
 READY_REASON=initial
 cleanup(){
@@ -184,7 +185,12 @@ cleanup(){
  if [ "$status" -ne 0 ] && [ "$ROLLBACK" = 1 ]; then
   if ! rollback_install; then
    printf 'Автоматическое восстановление не завершено. Резерв хоста: %s; резерв интерфейса: %s.\n' "$APP_BACKUP" "$UI_BACKUP" >&2
-   record_result "FAILED: восстановление не подтверждено. Причина: $READY_REASON" || true
+   if [ "$ROLLBACK_FILES_RESTORED" = 1 ]; then
+    record_result "FAILED: прежние файлы восстановлены, работа хоста или разрешения не подтверждены. Причина: $READY_REASON" || true
+    printf 'Прежние файлы восстановлены, но запуск или прежние разрешения не подтверждены. Не сбрасывай TCC; проверь прежний Home Flow.\n' >&2
+   else
+    record_result "FAILED: восстановление не подтверждено. Причина: $READY_REASON" || true
+   fi
    exit "$status"
   fi
   record_result "FAILED: V24 не установлена, предыдущие файлы восстановлены. Причина: $READY_REASON" || true
@@ -285,9 +291,11 @@ if grep -Fq '<meta name="homeflow-modules" content="1">' "$HERE/Voice UI.html"; 
  [ "$MODE" != --repair-access ] || fail "Для обновления модулей автоматический сброс разрешений запрещён."
  [ -f "$HERE/Permission Snapshot.command" ] && grep -F '  Permission Snapshot.command' "$HERE/Package.sha256" >/dev/null || fail "В пакете отсутствует проверка разрешений."
  if [ "$HAD_APP" = 1 ]; then
+  OLD_HOST_HASH="$(digest "$APP")" || fail "Не подтверждена прежняя подпись."
   BEFORE_PERMISSIONS="$(/bin/bash "$HERE/Permission Snapshot.command" 2>/dev/null)" || fail "Не подтверждён текущий хост. Открой рабочий Home Flow, оставь вкладку открытой и повтори установку. Старая версия не изменена."
   PRIOR_AX="$(printf '%s\n' "$BEFORE_PERMISSIONS" | sed -n 's/^accessibility=//p')"
   PRIOR_SCREEN="$(printf '%s\n' "$BEFORE_PERMISSIONS" | sed -n 's/^screen_capture=//p')"
+  [ "$(digest "$APP")" = "$OLD_HOST_HASH" ] || fail "Прежняя подпись изменилась во время проверки."
  fi
 fi
 TMP="$(mktemp -d "$UI/.update.XXXXXX")"
@@ -326,6 +334,34 @@ restore_ui(){
   else rm -f "$UI/$name" || return 1; fi
  done
 }
+# BEGIN MODULE ROLLBACK VERIFICATION
+rollback_permission_snapshot(){
+ /bin/bash "$HERE/Permission Snapshot.command" 2>/dev/null
+}
+verify_rollback_ui(){
+ local name
+ for name in index.html index.html.sha256; do
+  if [ -f "$UI_BACKUP/$name" ]; then
+   [ -f "$UI/$name" ] && [ ! -L "$UI/$name" ] && cmp -s "$UI_BACKUP/$name" "$UI/$name" || return 1
+  else
+   [ ! -e "$UI/$name" ] && [ ! -L "$UI/$name" ] || return 1
+  fi
+ done
+}
+verify_rollback_host(){
+ local snapshot ax screen
+ [ -n "$OLD_HOST_HASH" ] && [ "$(digest "$APP")" = "$OLD_HOST_HASH" ] || return 1
+ snapshot="$(rollback_permission_snapshot)" || return 1
+ ax="$(printf '%s\n' "$snapshot" | sed -n 's/^accessibility=//p')"
+ screen="$(printf '%s\n' "$snapshot" | sed -n 's/^screen_capture=//p')"
+ for state in "$ax" "$screen"; do
+  case "$state" in granted|denied|unchecked|blocked|unconfirmed|unknown) ;; *) return 1;; esac
+ done
+ [ "$PRIOR_AX" != granted ] || [ "$ax" = granted ] || return 1
+ [ "$PRIOR_SCREEN" != granted ] || [ "$screen" = granted ] || return 1
+ [ "$(digest "$APP")" = "$OLD_HOST_HASH" ]
+}
+# END MODULE ROLLBACK VERIFICATION
 rollback_install(){
  printf 'Установка не подтверждена; восстанавливаю прежнее состояние.\n' >&2
  stop_host || return 1
@@ -346,10 +382,26 @@ rollback_install(){
   mv "$APP_BACKUP" "$APP" || return 1
  fi
  if [ "$UI_CHANGED" = 1 ]; then restore_ui || return 1; fi
+ if [ "$MODULE_PACKAGE" = 1 ]; then
+  verify_rollback_ui || return 1
+  if [ "$HAD_APP" = 1 ]; then
+   [ -n "$OLD_HOST_HASH" ] && [ "$(digest "$APP")" = "$OLD_HOST_HASH" ] || return 1
+  fi
+ fi
+ ROLLBACK_FILES_RESTORED=1
  if [ "$HAD_APP" = 1 ]; then
   known "$APP" || return 1
   if [ -x "$LSR" ]; then "$LSR" -f "$APP" >/dev/null 2>&1 || true; fi
   open "$APP" || return 1
+  if [ "$MODULE_PACKAGE" = 1 ]; then
+   local deadline=$((SECONDS+30)) verified=0
+   while [ "$SECONDS" -lt "$deadline" ]; do
+    if verify_rollback_host; then verified=1; break; fi
+    sleep 1
+   done
+   [ "$verified" = 1 ] || return 1
+   printf 'Прежний хост и ранее подтверждённые AX/Screen разрешения проверены.\n' >&2
+  fi
  fi
  printf 'Прежние файлы восстановлены; запуск предыдущей версии запрошен, если она была установлена.\n' >&2
 }
