@@ -19,6 +19,7 @@ TARGETS = {
     "pixel351": "org.proofkit.app.vpnflowpixel351",
     "pixel352": "org.proofkit.app.vpnflowpixel352",
     "pixel353": "org.proofkit.app.vpnflowpixel353",
+    "pixel354": "org.proofkit.app.vpnflowpixel354",
 }
 
 def shell(*args):
@@ -131,7 +132,7 @@ def self_test():
     assert cpu("unavailable") is None
     assert frame_counts("Total frames rendered: 120\nJanky frames: 4 (3%)") == (120, 4)
     lab = TARGETS["lab"]
-    for target in ("connection", "pixel35", "pixel351", "pixel352", "pixel353"):
+    for target in ("connection", "pixel35", "pixel351", "pixel352", "pixel353", "pixel354"):
         package = TARGETS[target]
         assert memory_pid("** MEMINFO in pid 42 [" + package + "] **", package) == 42
         assert cpu("  3% 42/" + PACKAGE + ": 3% user", package) is None
