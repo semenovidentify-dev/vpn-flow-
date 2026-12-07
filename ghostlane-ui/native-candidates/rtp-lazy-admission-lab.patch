@@ -48,7 +48,7 @@ diff --git a/olc/olc-rtc/src/media.rs b/olc/olc-rtc/src/media.rs
                  if p.payload.len() > SEND_PACKET_MAX {
                      continue;
                  }
-@@ -545,8 +564,13 @@
+@@ -545,11 +564,20 @@
              // Up to the bound, in three batches.
              assert_eq!(line.write(&a, Instant::now(), many(0, 200)), Some(200));
              assert_eq!(line.write(&a, Instant::now(), many(200, 50)), Some(50));
@@ -63,8 +63,6 @@ diff --git a/olc/olc-rtc/src/media.rs b/olc/olc-rtc/src/media.rs
 +            assert_eq!(calls, 0);
              assert_eq!((line.backlog(&a), a.rtp_refused()), (Some(250), 7));
              // Six fit, to the packet.
-             assert_eq!(line.write(&a, Instant::now(), many(257, 6)), Some(6));
-@@ -553,3 +577,7 @@
 -            assert_eq!(line.write(&a, Instant::now(), many(257, 6)), Some(6));
 +            assert_eq!(line.write_lazy(&a, Instant::now(), 6, || {
 +                calls += 1;
