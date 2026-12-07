@@ -1,0 +1,16 @@
+# Low-frequency battery/rail capture; no packets, app logs, or payloads.
+buffers { size_kb: 8192 fill_policy: RING_BUFFER }
+duration_ms: 600000
+data_sources {
+  config {
+    name: "android.power"
+    android_power_config {
+      battery_poll_ms: 1000
+      battery_counters: BATTERY_COUNTER_CAPACITY_PERCENT
+      battery_counters: BATTERY_COUNTER_CHARGE
+      battery_counters: BATTERY_COUNTER_CURRENT
+      battery_counters: BATTERY_COUNTER_VOLTAGE
+      collect_power_rails: true
+    }
+  }
+}
