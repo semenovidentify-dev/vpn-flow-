@@ -97,7 +97,7 @@ func scanValidItem(item fileScanItem)bool{
 func scanHash(ctx context.Context,item fileScanItem)(string,int64,error){
  if ctx.Err()!=nil{return "",0,ctx.Err()}
  if !scanValidItem(item){return "",0,errors.New("changed")}
- f,e:=os.Open(item.path);if e!=nil{return "",0,e};defer f.Close()
+ f,e:=openScanFile(item.path);if e!=nil{return "",0,e};defer f.Close()
  st,e:=f.Stat()
  if e!=nil||!st.Mode().IsRegular()||!os.SameFile(st,item.info)||st.Size()!=item.Size||!st.ModTime().Equal(item.info.ModTime()){return "",0,errors.New("changed")}
  h:=sha256.New();buf:=make([]byte,64<<10);var total int64

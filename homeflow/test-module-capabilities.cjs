@@ -1,0 +1,21 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const html=fs.readFileSync(__dirname+'/index.html','utf8');
+const start=html.indexOf('let hfModuleAPI=0,'),end=html.indexOf('async function connect(){',start);
+assert(start>=0&&end>start,'missing capability block');
+let handler,timeout;
+const c=vm.createContext({AbortController,LOCAL_TOKEN:'fixture',setTimeout:fn=>{timeout=fn;return 1},clearTimeout(){},fetch:(...a)=>handler(...a)});
+vm.runInContext('let epoch=1;\n'+html.slice(start,end),c);
+const run=s=>vm.runInContext(s,c), reply=(workstation,protocol='24.1')=>({ok:true,json:async()=>({ok:true,modules_api:1,host_protocol:protocol,workstation})});
+(async()=>{
+ handler=async()=>reply([{name:'file_search'}]);await run('hfProbeModules(epoch)');
+ assert.equal(run("hfModuleActionAvailable('workstation',{action:'file_search'})"),true);
+ assert.equal(run("hfModuleActionAvailable('workstation',{action:'screenshot'})"),false);
+ handler=async()=>reply([]);await run('hfProbeModules(epoch)');
+ assert.equal(run("hfModuleDeclarations([{name:'workstation',parameters:{properties:{action:{enum:['screenshot']}}}}]).length"),0);
+ let resolve;handler=()=>new Promise(r=>resolve=r);let pending=run('hfProbeModules(epoch)');run('epoch++');resolve(reply([{name:'file_search'}]));await pending;assert.equal(run('hfModuleAPI'),0);
+ pending=run('hfProbeModules(epoch)');timeout();resolve(reply([{name:'file_search'}]));await pending;assert.equal(run('hfModuleAPI'),0);
+ handler=async()=>reply([{name:'file_search'}],'wrong');await run('hfProbeModules(epoch)');assert.equal(run('hfModuleAPI'),0);
+ assert.equal(run("hfModuleActionAvailable('open_app',{app:'Freeform'})"),false);
+ assert.equal(run("hfModuleActionAvailable('open_app',{app:'telegram'})"),true);
+ console.log('PASS capability authoritative list, empty list, stale epoch, timeout, protocol and legacy app guard');
+})().catch(e=>{console.error(e);process.exitCode=1});

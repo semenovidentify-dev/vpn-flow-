@@ -277,6 +277,19 @@ else
   fi
  fi
 fi
+# Preserve the old working permission baseline for consolidated module packages.
+# Legacy packages without the marker keep their existing installer contract.
+MODULE_PACKAGE=0; PRIOR_AX=unknown; PRIOR_SCREEN=unknown
+if grep -Fq '<meta name="homeflow-modules" content="1">' "$HERE/Voice UI.html"; then
+ MODULE_PACKAGE=1
+ [ "$MODE" != --repair-access ] || fail "Для обновления модулей автоматический сброс разрешений запрещён."
+ [ -f "$HERE/Permission Snapshot.command" ] && grep -F '  Permission Snapshot.command' "$HERE/Package.sha256" >/dev/null || fail "В пакете отсутствует проверка разрешений."
+ if [ "$HAD_APP" = 1 ]; then
+  BEFORE_PERMISSIONS="$(/bin/bash "$HERE/Permission Snapshot.command" 2>/dev/null)" || fail "Не подтверждён текущий хост. Открой рабочий Home Flow, оставь вкладку открытой и повтори установку. Старая версия не изменена."
+  PRIOR_AX="$(printf '%s\n' "$BEFORE_PERMISSIONS" | sed -n 's/^accessibility=//p')"
+  PRIOR_SCREEN="$(printf '%s\n' "$BEFORE_PERMISSIONS" | sed -n 's/^screen_capture=//p')"
+ fi
+fi
 TMP="$(mktemp -d "$UI/.update.XXXXXX")"
 install -m 600 "$HERE/Voice UI.html" "$TMP/index.html"
 shasum -a 256 "$TMP/index.html" | awk '{print $1}' > "$TMP/index.html.sha256"
@@ -340,19 +353,6 @@ rollback_install(){
  fi
  printf 'Прежние файлы восстановлены; запуск предыдущей версии запрошен, если она была установлена.\n' >&2
 }
-# Preserve the old working permission baseline for consolidated module packages.
-# Legacy packages without the marker keep their existing installer contract.
-MODULE_PACKAGE=0; PRIOR_AX=unknown; PRIOR_SCREEN=unknown
-if grep -Fq '<meta name="homeflow-modules" content="1">' "$HERE/Voice UI.html"; then
- MODULE_PACKAGE=1
- [ "$MODE" != --repair-access ] || fail "Для обновления модулей автоматический сброс разрешений запрещён."
- [ -f "$HERE/Permission Snapshot.command" ] && grep -F '  Permission Snapshot.command' "$HERE/Package.sha256" >/dev/null || fail "В пакете отсутствует проверка разрешений."
- if [ "$HAD_APP" = 1 ]; then
-  BEFORE_PERMISSIONS="$(/bin/bash "$HERE/Permission Snapshot.command" 2>/dev/null)" || fail "Не подтверждён текущий хост. Открой рабочий Home Flow, оставь вкладку открытой и повтори установку. Старая версия не изменена."
-  PRIOR_AX="$(printf '%s\n' "$BEFORE_PERMISSIONS" | sed -n 's/^accessibility=//p')"
-  PRIOR_SCREEN="$(printf '%s\n' "$BEFORE_PERMISSIONS" | sed -n 's/^screen_capture=//p')"
- fi
-fi
 record_result "IN_PROGRESS: обновление Home Flow ($MODE)"
 printf 'Останавливаю прежние процессы Home Flow…\n'
 stop_host || fail "Не удалось остановить прежний Home Flow."

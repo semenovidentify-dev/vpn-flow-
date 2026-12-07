@@ -24,6 +24,8 @@ type workstationStore struct{
  commandText string
  commandUntil time.Time
  files fileScanStore
+ modulesOnce sync.Once
+ modules *moduleRegistry
 }
 func newWorkstation()*workstationStore{
  home,_:=os.UserHomeDir()

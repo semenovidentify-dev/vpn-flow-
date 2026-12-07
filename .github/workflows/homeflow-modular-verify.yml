@@ -53,7 +53,9 @@ jobs:
           node -e 'const fs=require("node:fs"),vm=require("node:vm");const s=fs.readFileSync("index.html","utf8");const blocks=[...s.matchAll(/<script>([\s\S]*?)<\/script>/g)];if(!blocks.length)throw Error("missing script");for(const b of blocks)new vm.Script(b[1]);console.log("Embedded UI parses");'
       - name: Embedded legacy voice regression
         if: success() || failure()
-        run: node test-voice.cjs
+        run: |
+          node test-voice.cjs
+          node test-module-capabilities.cjs
       - name: Verify no release produced
         if: always()
         run: echo "Verification only. No package, signing, notarization, deployment or installation on owner Mac."
@@ -80,3 +82,10 @@ jobs:
       - run: go test -timeout 120s -count=1 -v ./...
       - if: success() || failure()
         run: go vet ./...
+      - name: Portable UI and installer syntax
+        if: success() || failure()
+        run: |
+          bash -n repair-install.command
+          bash -n '../homeflow-core-module-05/Permission Snapshot.command'
+          node test-voice.cjs
+          node test-module-capabilities.cjs

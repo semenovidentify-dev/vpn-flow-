@@ -72,7 +72,7 @@ function cancelReconnect(){clearTimeout(reconnectTimer);reconnectTimer=null;reco
 function reconnectable(code,reason){return [1000,1001,1005,1006,1011,1012,1013].includes(code)&&!/quota|resource.exhausted|rate.limit|permission|unauthoriz|api.key|policy|invalid.argument|unsupported|billing/i.test(String(reason||''));}
 function recoverConnection(message,code=1006,reason=''){const wantWake=wakeEnabled||reconnectWake,wantMic=(!wakeEnabled&&recording)||reconnectMic,wasWanted=reconnectWanted||wantWake||wantMic;const attempt=reconnectAttempt;reset(message,true);if(!$('autoReconnect').checked||!wasWanted||!reconnectable(code,reason)||attempt>=6){cancelReconnect();return;}reconnectWanted=true;reconnectWake=wantWake;reconnectMic=wantMic&&!wantWake;reconnectAttempt=attempt+1;const delay=Math.min(30000,1000*2**attempt);$('reconnectStatus').textContent='Переподключение · попытка '+reconnectAttempt+' из 6';reconnectTimer=setTimeout(()=>{reconnectTimer=null;if(reconnectWanted)void connect();},delay);controls();}
 async function restoreAfterReconnect(){const wake=reconnectWake,mic=reconnectMic;cancelReconnect();if(wake)await enableWake();else if(mic)await toggleMic();}
-function reset(message,keepReconnect=false){if(!keepReconnect)startListeningAfterConnect=false;clearScreenPreview();if(!keepReconnect)cancelReconnect();clearFast();localBargeFrames=0;lastToolMs=null;$('perfStatus').textContent='';disarmWake();cachedTurn=false;epoch++;toolPending=false;toolBatches=0;suppressAudio=false;inputWords="";for(const a of activeToolRequests.values())a.abort();activeToolRequests.clear();cancelledCalls.clear();seenCalls.clear();clearTimeout(timer);clearTimeout(turnTimer);let old=ws;ws=null;ready=busy=micPending=connecting=false;firstAt=null;stopMic();stopAudio();if(old){old.onopen=old.onmessage=old.onerror=old.onclose=null;try{old.close()}catch{}}if(out)out.close().catch(()=>{});out=null;status(message);controls();}
+function reset(message,keepReconnect=false){if(!keepReconnect)startListeningAfterConnect=false;clearScreenPreview();if(!keepReconnect)cancelReconnect();clearFast();localBargeFrames=0;lastToolMs=null;$('perfStatus').textContent='';disarmWake();cachedTurn=false;epoch++;hfModuleAPI=0;hfWorkstationSkills=new Set();toolPending=false;toolBatches=0;suppressAudio=false;inputWords="";for(const a of activeToolRequests.values())a.abort();activeToolRequests.clear();cancelledCalls.clear();seenCalls.clear();clearTimeout(timer);clearTimeout(turnTimer);let old=ws;ws=null;ready=busy=micPending=connecting=false;firstAt=null;stopMic();stopAudio();if(old){old.onopen=old.onmessage=old.onerror=old.onclose=null;try{old.close()}catch{}}if(out)out.close().catch(()=>{});out=null;status(message);controls();}
 function safe(s){return (rememberedKey?String(s).split(rememberedKey).join('[ключ скрыт]'):String(s)).replace(/(?:AIza|AQ\.|auth_tokens\/)[A-Za-z0-9_-]+/g,'[ключ скрыт]');} function fail(e){reset('Ошибка: '+safe(e?.message||e));}
 function waitAudio(){busy=true;firstAt=performance.now();E.latency.textContent='';E.transcript.textContent='';clearTimeout(turnTimer);turnTimer=setTimeout(()=>recoverConnection('Ответ не пришёл за 30 секунд; восстанавливаю сеанс, команду не повторяю',1006),30000);controls();}
 function play(data,mime='audio/pcm;rate=24000'){const raw=atob(data),n=Math.floor(raw.length/2);if(!n||!out||suppressAudio)return;if(firstAt!==null){E.latency.textContent='Ответ: '+Math.round(performance.now()-firstAt)+' мс';firstAt=null;}const b=out.createBuffer(1,n,Number(mime.match(/(?:^|;)\s*rate=(\d+)/i)?.[1])||24000),a=b.getChannelData(0);for(let i=0;i<n;i++){let x=raw.charCodeAt(2*i)|(raw.charCodeAt(2*i+1)<<8);a[i]=(x>=32768?x-65536:x)/32768;}const s=out.createBufferSource();s.buffer=b;s.connect(out.destination);const at=Math.max(out.currentTime+.018,nextAt);nextAt=at+b.duration;playback.add(s);s.onended=()=>{playback.delete(s);if(!playback.size)touchWake();controls();};s.start(at);controls();}
@@ -85,20 +85,22 @@ let hfModuleAPI=0,hfWorkstationSkills=new Set();
 const hfLegacyWorkstation=['settings_accessibility','settings_automation','screenshot','screenshot_reveal','archive_reveal','command_prepare'];
 const hfLegacyApps=['telegram','chrome','safari','finder','notes','calendar','calculator','terminal','settings','photoshop','figma','chatgpt'];
 async function hfProbeModules(connectionEpoch){
+ if(connectionEpoch!==epoch)return;
  hfModuleAPI=0;hfWorkstationSkills=new Set();
  const ac=new AbortController(),timeout=setTimeout(()=>ac.abort(),1200);
  try{
   const response=await fetch('/module_capabilities',{method:'POST',headers:{'Content-Type':'application/json','X-Home-Flow':LOCAL_TOKEN},body:'{}',signal:ac.signal});
-  if(!response.ok)return;
+  if(!response.ok||ac.signal.aborted)return;
   const r=await response.json();
-  if(connectionEpoch!==epoch||r?.ok!==true||r.modules_api!==1||r.host_protocol!=='24.1'||!Array.isArray(r.workstation))return;
+  if(ac.signal.aborted||connectionEpoch!==epoch||r?.ok!==true||r.modules_api!==1||r.host_protocol!=='24.1'||!Array.isArray(r.workstation))return;
   hfWorkstationSkills=new Set(r.workstation.filter(v=>typeof v?.name==='string').map(v=>v.name));
   hfModuleAPI=1;
  }catch{}finally{clearTimeout(timeout);}
 }
 function hfModuleActionAvailable(name,args){
- if(name==='workstation')return hfLegacyWorkstation.includes(args?.action)||(hfModuleAPI===1&&hfWorkstationSkills.has(args?.action));
+ if(name==='workstation')return hfModuleAPI===1?hfWorkstationSkills.has(args?.action):hfLegacyWorkstation.includes(args?.action);
  if(name==='downloads'&&args?.action==='report')return hfModuleAPI===1;
+ if(name==='open_app')return hfModuleAPI===1||hfLegacyApps.includes(args?.app);
  return true;
 }
 function hfModuleDeclarations(declarations){
@@ -107,6 +109,7 @@ function hfModuleDeclarations(declarations){
    const action=d.parameters?.properties?.action;
    if(!Array.isArray(action?.enum))return d;
    const values=action.enum.filter(a=>hfModuleActionAvailable('workstation',{action:a}));
+   if(!values.length)return null;
    return {...d,description:hfModuleAPI===1?'Управление Mac: доступны только операции из списка action. file_search и duplicates_scan возвращают локальный отчёт, scope downloads/documents/desktop/all; all только по явной просьбе. Настройки только открываются, open_accepted не подтверждает результат. Не выполняет команды, не удаляет файлы.':'Базовые навыки Mac: разрешения, снимок экрана, показ снимка или ZIP, подготовка команды. Расширенные модули не подтверждены.',parameters:{...d.parameters,properties:{...d.parameters.properties,action:{...action,enum:values}}}};
   }
   if(hfModuleAPI!==1&&d.name==='downloads'){
@@ -117,7 +120,7 @@ function hfModuleDeclarations(declarations){
    return {...d,description:'Открыть приложение из доступного списка. Принятая команда не подтверждает запуск.',parameters:{...d.parameters,properties:{...d.parameters.properties,app:{...d.parameters.properties.app,enum:hfLegacyApps}}}};
   }
   return d;
- });
+ }).filter(Boolean);
 }
 async function connect(){if(ws||connecting)return;vlStop();const key=E.key.value.trim()||rememberedKey;if(!key){startListeningAfterConnect=false;$('settingsPanel').open=true;status('Укажи ключ Gemini в настройках.');return;}const my=++epoch;connecting=true;controls();try{out=new AudioContext();await out.resume();if(my!==epoch)return;status('Загружаю профиль…');await hfProbeModules(my);if(my!==epoch)return;try{const p=await extraTool('profile_get',{});if(my!==epoch)return;if(p.ok)profile=p.profile||{};}catch{}if(my!==epoch)return;status('Проверяю API-ключ…');let checked=false;
 try{await apiRequest('models/'+E.model.value,key);checked=true;}catch(e){if(my!==epoch)return;if(e.http===400||e.http===401||e.http===403||e.http===429){reset('Проверка ключа: '+safe(e.message));return;}if(e.http===404){status('Модель не найдена в каталоге, проверяю голосовое соединение…');}else{status('Проверка REST недоступна, пробую голосовое соединение…');}}

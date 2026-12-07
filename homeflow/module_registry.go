@@ -24,12 +24,14 @@ func newModuleRegistry(list ...moduleSkill)*moduleRegistry{
  for _,s:=range list{
   if s.name==""||s.run==nil{panic("invalid module skill")}
   if _,ok:=r.skills[s.name];ok{panic("duplicate module skill")}
+  s.args=append([]string(nil),s.args...)
   r.skills[s.name]=s
  }
  return r
 }
 func (r *moduleRegistry) invoke(ctx context.Context,name string,args map[string]string)(object,bool){
  s,exists:=r.skills[name];if !exists{return nil,false}
+ if action,ok:=args["action"];ok&&action!=name{return failure(errors.New("Несовпадение действия модуля")),true}
  allowed:=map[string]bool{}
  for _,a:=range s.args{allowed[a]=true}
  for k,v:=range args{
@@ -45,6 +47,10 @@ func (r *moduleRegistry) capabilities()[]object{
  return out
 }
 func workstationModules(s *workstationStore)*moduleRegistry{
+ s.modulesOnce.Do(func(){s.modules=buildWorkstationModules(s)})
+ return s.modules
+}
+func buildWorkstationModules(s *workstationStore)*moduleRegistry{
  action:=func(name,permission string,args []string)*moduleSkill{
   return &moduleSkill{name:name,permission:permission,args:append([]string{"action"},args...),run:func(ctx context.Context,a map[string]string)object{return s.legacyCommand(ctx,a)}}
  }
