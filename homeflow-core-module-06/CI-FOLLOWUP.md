@@ -1,0 +1,3 @@
+# Follow-up: verification 47875991801
+
+Linux Go test and vet passed, including three Module 06 native/portable tests. Shell syntax passed. Embedded legacy voice regression failed before any assertions because mock HTMLAudioElement lacked pause(). Restore basic DOM/audio methods in the fixture; keep original assertions and actual UI unchanged. Capability contract now runs independently even if legacy regression fails, and shell syntax separated. This is a fixture repair, not proof the old suite is now green. macOS job was queued at last check; no release or installer. Private 164-test UI suite already passed locally; not equivalent to embedded UI.

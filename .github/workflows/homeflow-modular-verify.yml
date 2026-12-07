@@ -55,7 +55,9 @@ jobs:
         if: success() || failure()
         run: |
           node test-voice.cjs
-          node test-module-capabilities.cjs
+      - name: Capability contract
+        if: success() || failure()
+        run: node test-module-capabilities.cjs
       - name: Verify no release produced
         if: always()
         run: echo "Verification only. No package, signing, notarization, deployment or installation on owner Mac."
@@ -87,5 +89,9 @@ jobs:
         run: |
           bash -n repair-install.command
           bash -n '../homeflow-core-module-05/Permission Snapshot.command'
-          node test-voice.cjs
-          node test-module-capabilities.cjs
+      - name: Embedded legacy voice regression
+        if: success() || failure()
+        run: node test-voice.cjs
+      - name: Capability contract
+        if: success() || failure()
+        run: node test-module-capabilities.cjs
