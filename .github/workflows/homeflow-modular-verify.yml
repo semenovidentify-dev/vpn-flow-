@@ -15,7 +15,8 @@ concurrency:
 jobs:
   native-audit:
     name: macOS ARM64 native verification (no release)
-    runs-on: macos-15
+    # Try the other standard ARM64 image after repeated runner acquisition cancellations.
+    runs-on: macos-26
     timeout-minutes: 18
     defaults:
       run:
@@ -58,6 +59,25 @@ jobs:
       - name: Capability contract
         if: success() || failure()
         run: node test-module-capabilities.cjs
+      - name: Record verified native binary
+        if: success()
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/HomeFlow-native-verification"
+          cp "$RUNNER_TEMP/HomeFlow-verify" "$RUNNER_TEMP/HomeFlow-native-verification/HomeFlow-verify"
+          cd "$RUNNER_TEMP/HomeFlow-native-verification"
+          shasum -a 256 HomeFlow-verify > SHA256SUMS
+          printf 'commit=%s\narchitecture=%s\n' "$GITHUB_SHA" "$(uname -m)" > BUILD.txt
+          sw_vers >> BUILD.txt
+          xcrun --show-sdk-version >> BUILD.txt
+      - name: Upload verification-only binary (not an installer)
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: HomeFlow-ARM64-verify-${{ github.sha }}
+          path: ${{ runner.temp }}/HomeFlow-native-verification/
+          if-no-files-found: error
+          retention-days: 7
       - name: Verify no release produced
         if: always()
         run: echo "Verification only. No package, signing, notarization, deployment or installation on owner Mac."
