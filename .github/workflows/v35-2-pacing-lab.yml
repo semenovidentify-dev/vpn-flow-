@@ -1,0 +1,61 @@
+name: V35.2 data pacing lab
+on:
+  push:
+    branches: ['lab/v35.2-data-pacing']
+    paths:
+      - '.github/workflows/v35-2-pacing-lab.yml'
+      - 'ghostlane-ui/pixel352/**'
+permissions:
+  contents: read
+jobs:
+  pacing-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare exact V35.1 transport
+        run: |
+          set -euo pipefail
+          pin=b51b37cbe3cb19332cae0e3a7e1c57b81fa19546
+          git init core
+          git -C core fetch --depth 1 https://github.com/ghostlane-project/xray-rust.git "$pin"
+          git -C core checkout --detach FETCH_HEAD
+          test "$(git -C core rev-parse HEAD)" = "$pin"
+          for patch in native-candidates/vp8-mtslink-stability.patch connection/gateway.patch native-candidates/kcp-read-wake-lab.patch pixel35/kcp-idle.patch; do
+            git -C core apply --check "$GITHUB_WORKSPACE/ghostlane-ui/$patch"
+            git -C core apply "$GITHUB_WORKSPACE/ghostlane-ui/$patch"
+          done
+          for patch in ack-retry.patch ack-refusal-test.patch; do
+            git -C core apply --unidiff-zero --check "$GITHUB_WORKSPACE/ghostlane-ui/pixel351/$patch"
+            git -C core apply --unidiff-zero "$GITHUB_WORKSPACE/ghostlane-ui/pixel351/$patch"
+          done
+          cp ghostlane-ui/pixel35/idle_timer_test.rs core/olc/olc-vp8channel/tests/pixel35_idle.rs
+          rustup toolchain install 1.96.0 --profile minimal
+      - name: Reproduce pacing charge for rejected data
+        working-directory: core
+        run: |
+          set -euo pipefail
+          fixture="$GITHUB_WORKSPACE/ghostlane-ui/pixel352/pacing-refusal-test.patch"
+          git apply --unidiff-zero --check "$fixture"
+          git apply --unidiff-zero "$fixture"
+          VPNFLOW_PACING_BASELINE=1 cargo +1.96.0 test --locked -p olc-vp8channel pixel352_refused_sample -- --nocapture
+          git apply --unidiff-zero -R "$fixture"
+      - name: Verify actual admission accounting
+        working-directory: core
+        run: |
+          set -euo pipefail
+          for patch in pacing-refusal.patch pacing-refusal-test.patch; do
+            git apply --unidiff-zero --check "$GITHUB_WORKSPACE/ghostlane-ui/pixel352/$patch"
+            git apply --unidiff-zero "$GITHUB_WORKSPACE/ghostlane-ui/pixel352/$patch"
+          done
+          git diff --check
+          cargo +1.96.0 test --locked -p olc-vp8channel pixel352_refused_sample -- --nocapture
+      - name: Full transport regression
+        working-directory: core
+        run: |
+          set -euo pipefail
+          cargo +1.96.0 test --locked -p olc-vp8channel -p olc-kcp -p olc-mtslink
+          git apply "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/mtslink-mixed-regression.patch"
+          cargo +1.96.0 test --locked -p olc-mtslink --lib vpnflow_mixed_admission -- --nocapture
