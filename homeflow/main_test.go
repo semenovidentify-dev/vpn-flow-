@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDisplay(t *testing.T) {
@@ -76,4 +77,55 @@ func TestUnifiedDisplayEndpoint(t *testing.T){
   if w.Code!=200{t.Fatal(w.Code)}
  }
  if strings.Join(got,",")!="off,on"{t.Fatal(got)}
+}
+
+
+func TestCancelledQueuedDisplayDoesNotRun(t *testing.T) {
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	defer close(release)
+	calls := make(chan string, 8)
+	h := handler("127.0.0.1:1234", "token", "fake", func(_ context.Context, a string) error {
+		calls <- a
+		if a == "off" {
+			close(entered)
+			<-release
+		}
+		return nil
+	}, func() {})
+	request := func(ctx context.Context, path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", "http://127.0.0.1:1234"+path, strings.NewReader(body)).WithContext(ctx)
+		r.Header.Set("Origin", "http://127.0.0.1:1234")
+		r.Header.Set("X-Home-Flow", "token")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	go request(context.Background(), "/display", `{"action":"off"}`)
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("first command did not start")
+	}
+	for _, c := range []struct{ path, body string }{
+		{"/display", `{"action":"on"}`},
+		{"/tool", `{"name":"display","args":{"action":"on"}}`},
+		{"/tool", `{"name":"browser","args":{"action":"scroll"}}`},
+	} {
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan *httptest.ResponseRecorder, 1)
+		go func() { done <- request(ctx, c.path, c.body) }()
+		cancel()
+		select {
+		case w := <-done:
+			if !strings.Contains(w.Body.String(), `"ok":false`) {
+				t.Fatalf("%s: expected refusal, got %d %s", c.path, w.Code, w.Body.String())
+			}
+		case <-time.After(time.Second):
+			t.Fatalf("%s: cancelled request blocked behind previous command", c.path)
+		}
+	}
+	if len(calls) != 1 || <-calls != "off" {
+		t.Fatal("unexpected execution")
+	}
 }
