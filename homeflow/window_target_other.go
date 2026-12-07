@@ -2,4 +2,6 @@
 
 package main
 
-func nativeMinimizeMatchingWindow(string) int { return 7 }
+import "context"
+
+func nativeMinimizeMatchingWindow(context.Context, string) int { return 7 }
