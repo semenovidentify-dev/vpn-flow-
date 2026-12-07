@@ -329,9 +329,40 @@ stop_host(){
  return 0
 }
 restore_ui(){
+ local name stage result=0
+ rollback_ui_paths_safe || return 1
+ stage="$(mktemp -d "$UI/.rollback.XXXXXX")" || return 1
+ # Stage all replacement files before changing the current UI. Replace the
+ # directory entry, not the existing inode (which could have hard links).
  for name in index.html index.html.sha256; do
-  if [ -f "$UI_BACKUP/$name" ]; then cp -p "$UI_BACKUP/$name" "$UI/" || return 1
-  else rm -f "$UI/$name" || return 1; fi
+  if [ -f "$UI_BACKUP/$name" ]; then
+   cp -p "$UI_BACKUP/$name" "$stage/$name" || { result=1; break; }
+  fi
+ done
+ if [ "$result" = 0 ]; then
+  rollback_ui_paths_safe || result=1
+ fi
+ if [ "$result" = 0 ]; then
+  for name in index.html index.html.sha256; do
+   rollback_ui_paths_safe || { result=1; break; }
+   if [ -f "$stage/$name" ]; then
+    mv -f "$stage/$name" "$UI/$name" || { result=1; break; }
+   else
+    rm -f "$UI/$name" || { result=1; break; }
+   fi
+  done
+ fi
+ rm -f "$stage/index.html" "$stage/index.html.sha256" || result=1
+ rmdir "$stage" || result=1
+ return "$result"
+}
+rollback_ui_paths_safe(){
+ local name path
+ [ -d "$UI" ] && [ ! -L "$UI" ] && [ -d "$UI_BACKUP" ] && [ ! -L "$UI_BACKUP" ] || return 1
+ for name in index.html index.html.sha256; do
+  for path in "$UI/$name" "$UI_BACKUP/$name"; do
+   [ ! -L "$path" ] && { [ ! -e "$path" ] || [ -f "$path" ]; } || return 1
+  done
  done
 }
 # BEGIN MODULE ROLLBACK VERIFICATION
@@ -340,6 +371,7 @@ rollback_permission_snapshot(){
 }
 verify_rollback_ui(){
  local name
+ rollback_ui_paths_safe || return 1
  for name in index.html index.html.sha256; do
   if [ -f "$UI_BACKUP/$name" ]; then
    [ -f "$UI/$name" ] && [ ! -L "$UI/$name" ] && cmp -s "$UI_BACKUP/$name" "$UI/$name" || return 1
@@ -365,6 +397,9 @@ verify_rollback_host(){
 rollback_install(){
  printf 'Установка не подтверждена; восстанавливаю прежнее состояние.\n' >&2
  stop_host || return 1
+ if [ "$UI_CHANGED" = 1 ] || [ "$MODULE_PACKAGE" = 1 ]; then
+  rollback_ui_paths_safe || return 1
+ fi
  # During Finder transfer the user may have finished the atomic move just
  # before an interruption. Only recognize an exact verified candidate.
  if [ "$HOST_PLACED" = 0 ] && [ "$REPLACE" = 1 ] && { [ "$HOST_MOVED" = 1 ] || [ "$HAD_APP" = 0 ]; } && known "$APP" &&
