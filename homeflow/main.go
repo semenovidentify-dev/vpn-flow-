@@ -324,7 +324,12 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
    } else if req.Name == "close_app" {
     json.NewEncoder(w).Encode(closeMac(ctx,req.Args["app"]))
    } else if req.Name == "window_app" {
-    json.NewEncoder(w).Encode(windowMac(ctx,req.Args["app"],req.Args["action"]))
+    switch req.Args["action"] {
+    case "restore", "fullscreen", "unfullscreen":
+     json.NewEncoder(w).Encode(runNativeWindowAction(ctx, req.Args["app"], req.Args["action"]))
+    default:
+     json.NewEncoder(w).Encode(windowMac(ctx,req.Args["app"],req.Args["action"]))
+    }
    } else if req.Name == "apple_note" {
     json.NewEncoder(w).Encode(createAppleNote(ctx,req.Args["title"],req.Args["text"]))
    } else if req.Name == "chatgpt_read" {
