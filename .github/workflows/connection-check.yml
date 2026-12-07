@@ -1,0 +1,29 @@
+name: Connection latency regression checks
+on:
+  push:
+    branches: ['audit/v34-connection-latency']
+    paths: ['ghostlane-ui/connection/gateway.patch', '.github/workflows/connection-check.yml']
+permissions:
+  contents: read
+jobs:
+  gateway:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test V34 transport with the connection patch
+        run: |
+          set -euo pipefail
+          pin=b51b37cbe3cb19332cae0e3a7e1c57b81fa19546
+          git init core
+          git -C core fetch --depth 1 https://github.com/ghostlane-project/xray-rust.git "$pin"
+          git -C core checkout --detach FETCH_HEAD
+          test "$(git -C core rev-parse HEAD)" = "$pin"
+          git -C core apply ../ghostlane-ui/native-candidates/vp8-mtslink-stability.patch
+          git -C core apply ../ghostlane-ui/connection/gateway.patch
+          rustup toolchain install 1.96.0 --profile minimal
+          cd core
+          cargo +1.96.0 test --locked -p olc-net -p olc-mtslink --lib
+          cargo +1.96.0 test --locked -p olc-client --lib vp8link

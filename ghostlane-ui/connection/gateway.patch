@@ -1,0 +1,420 @@
+diff --git a/olc/olc-client/src/client.rs b/olc/olc-client/src/client.rs
+index a017c0d..d2a35ef 100644
+--- a/olc/olc-client/src/client.rs
++++ b/olc/olc-client/src/client.rs
+@@ -291,7 +291,10 @@ impl Client {
+             inner.shutdown().await;
+             return Err(e);
+         }
+-        let listener = match TcpListener::bind(socks).await {
++        let began = Instant::now();
++        let bound = TcpListener::bind(socks).await;
++        crate::info!("vpnflow_phase socks_bind {}ms", began.elapsed().as_millis());
++        let listener = match bound {
+             Ok(l) => l,
+             Err(err) => {
+                 inner.shutdown().await;
+@@ -557,6 +560,7 @@ impl Inner {
+             () = self.link.wait_peer_settled() => {}
+             () = tokio::time::sleep(HELLO_RESEND_INTERVAL.min(timeout)) => {}
+         }
++        crate::info!("vpnflow_phase peer_settle {}ms", started.elapsed().as_millis());
+         timeout.saturating_sub(started.elapsed())
+     }
+ 
+@@ -573,10 +577,10 @@ impl Inner {
+         };
+         let hello_on = control.as_ref().unwrap_or(&session);
+         let hello_remaining = self.hello_budget(DEFAULT_TIMEOUT, &self.run).await;
+-        let opened =
+-            match hello::open_control_stream(hello_on, &self.device_id, hello_remaining, &self.run)
+-                .await
+-            {
++        let began = Instant::now();
++        let response = hello::open_control_stream(hello_on, &self.device_id, hello_remaining, &self.run).await;
++        crate::info!("vpnflow_phase hello {}ms", began.elapsed().as_millis());
++        let opened = match response {
+                 Ok(o) => o,
+                 Err(err) => {
+                     let classified = self.classify(err, &lane);
+@@ -922,9 +926,10 @@ impl Inner {
+         };
+         let hello_on = control.as_ref().unwrap_or(&session);
+         let hello_remaining = self.hello_budget(DEFAULT_TIMEOUT, run).await;
+-        let opened =
+-            match hello::open_control_stream(hello_on, &self.device_id, hello_remaining, run).await
+-            {
++        let began = Instant::now();
++        let response = hello::open_control_stream(hello_on, &self.device_id, hello_remaining, run).await;
++        crate::info!("vpnflow_phase hello {}ms", began.elapsed().as_millis());
++        let opened = match response {
+                 Ok(o) => o,
+                 Err(err) => {
+                     let refused = err.refused();
+diff --git a/olc/olc-mtslink/src/auth.rs b/olc/olc-mtslink/src/auth.rs
+index 6a80192..758a0c9 100644
+--- a/olc/olc-mtslink/src/auth.rs
++++ b/olc/olc-mtslink/src/auth.rs
+@@ -18,7 +18,7 @@
+ //! live credential and reach no log and no error.
+ 
+ use olc_net::http::{HttpRequest, HttpResponse};
+-use olc_net::{cookies, form, retry, stream};
++use olc_net::{cookies, fetch::GatewayAttempt, form, stream};
+ use olc_vp8channel::wire::split_room_hint;
+ use serde::Deserialize;
+ use zeroize::Zeroizing;
+@@ -236,7 +236,7 @@ impl Call<'_> {
+     /// `call.do`: the reply when its status is the one wanted.
+     /// [`Error::RoomGone`] for a room the service does not know (404, 406,
+     /// 410) and [`Error::BadStatus`] for the rest; the body is in neither.
+-    async fn run(&self, cookies: &str) -> Result<HttpResponse, Error> {
++    async fn run(&self, attempt: &mut GatewayAttempt, cookies: &str) -> Result<HttpResponse, Error> {
+         let transport = |cause: String| Error::Transport {
+             call: self.name,
+             cause,
+@@ -264,8 +264,10 @@ impl Call<'_> {
+             max_body: REPLY_LIMIT,
+             timeout: HTTP_TIMEOUT,
+         };
+-        let resp = retry::fetch(&target, &req)
+-            .await
++        let started = std::time::Instant::now();
++        let response = attempt.fetch(&target, &req).await;
++        olc_net::info!("vpnflow_phase {} {}ms", self.name, started.elapsed().as_millis());
++        let resp = response
+             .map_err(|e| transport(e.to_string()))?;
+         match resp.status {
+             status if status == self.want => Ok(resp),
+@@ -366,7 +368,7 @@ impl<'de> Deserialize<'de> for First {
+ 
+ /// `eventSession`: the event's public record names its session. An
+ /// endless meeting has one, started when the room was made.
+-async fn event_session(web: &Web<'_>, gateway: &str, event: &str) -> Result<String, Error> {
++async fn event_session(attempt: &mut GatewayAttempt, web: &Web<'_>, gateway: &str, event: &str) -> Result<String, Error> {
+     #[derive(Deserialize, Default)]
+     struct Reply {
+         #[serde(rename = "eventSessions", default)]
+@@ -380,7 +382,7 @@ async fn event_session(web: &Web<'_>, gateway: &str, event: &str) -> Result<Stri
+         want: 200,
+         web,
+     }
+-    .run("")
++    .run(attempt, "")
+     .await?;
+     decode::<Reply>(&resp.body)
+         .and_then(|reply| reply.event_sessions)
+@@ -392,7 +394,7 @@ async fn event_session(web: &Web<'_>, gateway: &str, event: &str) -> Result<Stri
+ /// `guestLogin`: registers a guest on the session. The reply's own `user`
+ /// carries no id (the guest's user sits under `participation`), and the
+ /// cookies are every one the reply set: the web client presents them all.
+-async fn guest_login(
++async fn guest_login(attempt: &mut GatewayAttempt,
+     web: &Web<'_>,
+     gateway: &str,
+     session: &str,
+@@ -424,7 +426,7 @@ async fn guest_login(
+         want: 200,
+         web,
+     }
+-    .run("")
++    .run(attempt, "")
+     .await?;
+     let reply = decode::<Reply>(&resp.body).ok_or(INCOMPLETE)?;
+     if reply.is_accepted != Some(true) {
+@@ -449,7 +451,7 @@ async fn guest_login(
+ }
+ 
+ /// `mediaServer`: the SFU the session lives on, out of its configuration.
+-async fn media_server(
++async fn media_server(attempt: &mut GatewayAttempt,
+     web: &Web<'_>,
+     gateway: &str,
+     session: &str,
+@@ -468,7 +470,7 @@ async fn media_server(
+         want: 200,
+         web,
+     }
+-    .run(&guest.cookies)
++    .run(attempt, &guest.cookies)
+     .await?;
+     decode::<Reply>(&resp.body)
+         .and_then(|reply| reply.rtc_server)
+@@ -485,7 +487,7 @@ struct Conference {
+ 
+ /// `newConference`: the guest's conference, a camera and no microphone,
+ /// which is all the engine publishes.
+-async fn new_conference(
++async fn new_conference(attempt: &mut GatewayAttempt,
+     web: &Web<'_>,
+     gateway: &str,
+     session: &str,
+@@ -507,7 +509,7 @@ async fn new_conference(
+         want: 201,
+         web,
+     }
+-    .run(&guest.cookies)
++    .run(attempt, &guest.cookies)
+     .await?;
+     let reply = decode::<Reply>(&resp.body).ok_or(INCOMPLETE)?;
+     let id = Id { id: reply.id }.text().ok_or(INCOMPLETE)?;
+@@ -516,7 +518,7 @@ async fn new_conference(
+ }
+ 
+ /// `joinToken`: the ticket the room join presents.
+-async fn join_token(
++async fn join_token(attempt: &mut GatewayAttempt,
+     web: &Web<'_>,
+     gateway: &str,
+     session: &str,
+@@ -540,7 +542,7 @@ async fn join_token(
+         want: 200,
+         web,
+     }
+-    .run(&guest.cookies)
++    .run(attempt, &guest.cookies)
+     .await?;
+     decode::<Reply>(&resp.body)
+         .and_then(|reply| reply.data)
+@@ -575,7 +577,7 @@ pub async fn leave(
+         want: 204,
+         web,
+     }
+-    .run(cookies)
++    .run(&mut GatewayAttempt::default(), cookies)
+     .await
+     .map(|_| ())
+ }
+@@ -651,20 +653,21 @@ pub async fn issue(req: &Request<'_>) -> Result<Credentials, Error> {
+         req.gateway
+     };
+     let web = &req.web;
++    let mut attempt = GatewayAttempt::default();
+ 
+     let session = match session {
+         Some(session) => session,
+-        None => event_session(web, gateway, &event).await?,
++        None => event_session(&mut attempt, web, gateway, &event).await?,
+     };
+     let nickname = if req.name.is_empty() {
+         DEFAULT_NICKNAME
+     } else {
+         req.name
+     };
+-    let mut guest = guest_login(web, gateway, &session, nickname).await?;
+-    let server = media_server(web, gateway, &session, &guest).await?;
+-    let conference = new_conference(web, gateway, &session, &guest).await?;
+-    let token = match join_token(web, gateway, &session, &guest).await {
++    let mut guest = guest_login(&mut attempt, web, gateway, &session, nickname).await?;
++    let server = media_server(&mut attempt, web, gateway, &session, &guest).await?;
++    let conference = new_conference(&mut attempt, web, gateway, &session, &guest).await?;
++    let token = match join_token(&mut attempt, web, gateway, &session, &guest).await {
+         Ok(token) => token,
+         Err(e) => {
+             // The conference is made and nothing will join it: take it
+diff --git a/olc/olc-mtslink/src/session.rs b/olc/olc-mtslink/src/session.rs
+index 6bdd8b4..67591b9 100644
+--- a/olc/olc-mtslink/src/session.rs
++++ b/olc/olc-mtslink/src/session.rs
+@@ -830,7 +830,10 @@ impl Session {
+         if self.is_closed() {
+             return Err(Error::SessionClosed);
+         }
+-        let (peer, gen, offer) = self.start_peer(ice_mode(creds.ice))?;
++        let began = Instant::now();
++        let result = self.start_peer(ice_mode(creds.ice));
++        olc_net::info!("vpnflow_phase local_sdp {}ms", began.elapsed().as_millis());
++        let (peer, gen, offer) = result?;
+         let joining = Joining {
+             session: self,
+             gen,
+@@ -840,7 +843,10 @@ impl Session {
+         let joined = {
+             let join = async {
+                 self.negotiate(&peer, gen, offer, &joining.creds).await?;
+-                self.await_connected(gen).await
++                let began = Instant::now();
++                let result = self.await_connected(gen).await;
++                olc_net::info!("vpnflow_phase rtc_wait {}ms", began.elapsed().as_millis());
++                result
+             };
+             let join = async {
+                 match bound {
+@@ -968,9 +974,10 @@ impl Session {
+         // What the SFU's words, and the words about its answer, are
+         // cleared of before they are an error: the join's ids and tickets.
+         let held = held_of(creds, Some(target.as_str()));
+-        let answer = signal::join_offer_holding(&target, &offer.sdp, &sfu, &held)
+-            .await
+-            .map_err(|e| cleared(&held, e))?;
++        let began = Instant::now();
++        let result = signal::join_offer_holding(&target, &offer.sdp, &sfu, &held).await.map_err(|e| cleared(&held, e));
++        olc_net::info!("vpnflow_phase sdp_exchange {}ms", began.elapsed().as_millis());
++        let answer = result?;
+         // The answer of a join that was closed under it is acted on no
+         // further: no pin follows a close.
+         self.still_joining(gen)?;
+@@ -991,7 +998,10 @@ impl Session {
+         peer.remote_described(&answer);
+         self.media_ready(peer, gen, publish);
+         self.still_joining(gen)?;
+-        if let Err(e) = signal::pin_peer(&target, peer_id, &sfu).await {
++        let began = Instant::now();
++        let pin = signal::pin_peer(&target, peer_id, &sfu).await;
++        olc_net::info!("vpnflow_phase sfu_pin {}ms", began.elapsed().as_millis());
++        if let Err(e) = pin {
+             olc_net::debug!("mtslink: {}", cleared(&held, e));
+         }
+         Ok(())
+diff --git a/olc/olc-net/src/fetch.rs b/olc/olc-net/src/fetch.rs
+index 2e027e3..beb2b0e 100644
+--- a/olc/olc-net/src/fetch.rs
++++ b/olc/olc-net/src/fetch.rs
+@@ -74,17 +74,7 @@ where
+     S: AsyncRead + AsyncWrite + Unpin,
+ {
+     let call = async {
+-        let (send, conn) = h2::client::Builder::new()
+-            .header_table_size(H2_HEADER_TABLE_SIZE)
+-            .enable_push(false)
+-            .initial_window_size(H2_STREAM_WINDOW)
+-            .max_header_list_size(H2_MAX_HEADER_LIST)
+-            .initial_connection_window_size(H2_CONNECTION_WINDOW)
+-            // Chrome's order: :method, :authority, :scheme, :path.
+-            .authority_after_method(true)
+-            .handshake::<_, Bytes>(io)
+-            .await
+-            .map_err(h2_error)?;
++        let (send, conn) = h2_builder().handshake::<_, Bytes>(io).await.map_err(h2_error)?;
+         // The connection runs until the exchange ends; when it fails first,
+         // the exchange's own futures report that.
+         let drive = async {
+@@ -99,6 +89,80 @@ where
+     bounded(req.timeout, call).await
+ }
+ 
++fn h2_builder() -> h2::client::Builder {
++    let mut builder = h2::client::Builder::new();
++    builder
++            .header_table_size(H2_HEADER_TABLE_SIZE)
++            .enable_push(false)
++            .initial_window_size(H2_STREAM_WINDOW)
++            .max_header_list_size(H2_MAX_HEADER_LIST)
++            .initial_connection_window_size(H2_CONNECTION_WINDOW)
++            // Chrome's order: :method, :authority, :scheme, :path.
++            .authority_after_method(true);
++    builder
++}
++
++struct GatewayH2 {
++    authority: String,
++    send: h2::client::SendRequest<Bytes>,
++    connection: h2::client::Connection<stream::BoxStream, Bytes>,
++}
++
++/// Sequential requests for one guest login. Dropping the attempt also drops the socket.
++/// HTTP/1 uses its existing one-shot framing. No request is replayed after sending.
++#[derive(Default)]
++pub struct GatewayAttempt {
++    h2: Option<GatewayH2>,
++}
++
++impl GatewayAttempt {
++    /// Fetch with the usual protected dial, TLS/ALPN and per-request timeout.
++    ///
++    /// # Errors
++    /// The original dial, protocol, size and timeout errors.
++    pub async fn fetch(&mut self, t: &Target, req: &HttpRequest<'_>) -> Result<HttpResponse, HttpError> {
++        self.fetch_with(t, req, crate::retry::dial_for(t, Offer::Fetch)).await
++    }
++
++    async fn fetch_with(
++        &mut self, t: &Target, req: &HttpRequest<'_>,
++        dial: impl std::future::Future<Output = std::io::Result<Dialed>>,
++    ) -> Result<HttpResponse, HttpError> {
++        let call = async {
++            let mut cached = self.h2.take().filter(|c| t.tls && c.authority == t.authority);
++            if let Some(c) = &mut cached {
++                // A closed/GOAWAY connection can be replaced before sending anything.
++                let ready = tokio::select! {
++                    biased;
++                    _ = &mut c.connection => false,
++                    result = c.send.clone().ready() => result.is_ok(),
++                };
++                if !ready { cached = None; }
++            }
++            let mut c = match cached {
++                Some(c) => c,
++                None => {
++                    let socket = dial.await?;
++                    if !socket.h2 { return on(socket, req).await; }
++                    let (send, connection) = h2_builder().handshake(socket.stream).await.map_err(h2_error)?;
++                    GatewayH2 { authority: t.authority.clone(), send, connection }
++                }
++            };
++            let drive = async {
++                let _ = (&mut c.connection).await;
++                std::future::pending::<()>().await;
++            };
++            let response = tokio::select! {
++                result = exchange(c.send.clone(), req) => result?,
++                () = drive => unreachable!("drive remains pending after EOF"),
++            };
++            self.h2 = Some(c);
++            Ok(response)
++        };
++        bounded(req.timeout, call).await
++    }
++}
++
+ pub(crate) async fn bounded<F>(limit: Duration, call: F) -> Result<HttpResponse, HttpError>
+ where
+     F: std::future::Future<Output = Result<HttpResponse, HttpError>>,
+@@ -391,6 +455,47 @@ mod tests {
+     /// the connection window, then HEADERS in its pseudo-header order; the
+     /// request reaches the server as asked, without the headers HTTP/2
+     /// forbids, and the reply comes back whole.
++
++    // Compare the V34 one-shot exchange and the scoped exchange on the same h2
++    // server. Only the number of dials is an assertion; these are not LTE times.
++    #[tokio::test]
++    async fn vpnflow_gateway_reuses_only_the_current_tls_authority() {
++        use std::sync::atomic::{AtomicUsize, Ordering};
++        async fn dial(dials: &AtomicUsize) -> std::io::Result<Dialed> {
++            dials.fetch_add(1, Ordering::SeqCst);
++            let (client, server) = tokio::io::duplex(8192);
++            tokio::spawn(async move {
++                let mut server = h2::server::handshake(server).await.unwrap();
++                while let Some(Ok((_req, mut respond))) = server.accept().await {
++                    let response = ::http::Response::builder().status(200).body(()).unwrap();
++                    respond.send_response(response, true).unwrap();
++                }
++            });
++            Ok(Dialed { stream: Box::new(client), h2: true })
++        }
++        let target = stream::parse_url("https://h.test/path").unwrap();
++        let dials = AtomicUsize::new(0);
++        let mut req = post(128);
++        req.body = b"";
++        for _ in 0..5 {
++            assert_eq!(on(dial(&dials).await.unwrap(), &req).await.unwrap().status, 200);
++        }
++        assert_eq!(dials.swap(0, Ordering::SeqCst), 5);
++        let mut attempt = GatewayAttempt::default();
++        for _ in 0..5 {
++            assert_eq!(attempt.fetch_with(&target, &req, dial(&dials)).await.unwrap().status, 200);
++        }
++        assert_eq!(dials.load(Ordering::SeqCst), 1);
++        let other = stream::parse_url("https://other.test/path").unwrap();
++        req.host = "other.test";
++        assert_eq!(attempt.fetch_with(&other, &req, dial(&dials)).await.unwrap().status, 200);
++        assert_eq!(dials.load(Ordering::SeqCst), 2);
++        drop(attempt);
++        let mut next = GatewayAttempt::default();
++        assert_eq!(next.fetch_with(&other, &req, dial(&dials)).await.unwrap().status, 200);
++        assert_eq!(dials.load(Ordering::SeqCst), 3);
++    }
++
+     #[tokio::test]
+     async fn an_h2_request_opens_as_chromes_does() {
+         within(async {
