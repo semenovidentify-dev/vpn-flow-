@@ -15,12 +15,15 @@ done
 exec gcc "$@"
 CC
 chmod +x "$work/host-cc"
+# hev assigns CC inside its Makefile. A make command-line variable overrides it.
+export MAKEFLAGS="CC=$work/host-cc"
+export CC="$work/host-cc"
 git apply --check "$patch"
 git apply --include='scripts/android-hev-restart/harness.c' "$patch"
-if CC="$work/host-cc" bash scripts/test-android-hev-restart.sh mapped-udp > "$work/before.log" 2>&1; then
+if bash scripts/test-android-hev-restart.sh mapped-udp > "$work/before.log" 2>&1; then
     cat "$work/before.log"; exit 1
 fi
 cat "$work/before.log"
 grep -F 'no matching UDP reply on app port 41003' "$work/before.log"
 git apply --include="$src" "$patch"
-CC="$work/host-cc" bash scripts/test-android-hev-restart.sh mapped-udp
+bash scripts/test-android-hev-restart.sh mapped-udp

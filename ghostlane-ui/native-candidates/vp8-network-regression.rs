@@ -123,3 +123,58 @@ fn same_route_load_with_repeatable_backpressure() {
         delays.len(), BYTES, ticks_used, high_water, delays[(delays.len() * 95).div_ceil(100) - 1],
         delays.last().unwrap(), (delays.len() * BYTES * 8 * 30) as f64 / (ticks_used * 1_000_000) as f64);
 }
+
+// Compare short, same-peer bursts that cross several OLUB size boundaries.
+// Stock is an observation baseline: report its missing/reordered datagrams as well.
+#[test]
+#[ignore = "opt-in simulated burst comparison"]
+fn same_peer_burst() {
+    use std::time::Duration;
+    const BYTES: usize = 1200;
+    for count in [128usize, 512, 1024] {
+        for refuse_first in [false, true] {
+            let start = Instant::now();
+            let mut ch = channel(start);
+            for seq in 0..count {
+                let mut payload = [0; BYTES];
+                payload[..4].copy_from_slice(&(seq as u32).to_be_bytes());
+                ch.send_datagram(&payload).unwrap();
+            }
+            let mut seen = vec![false; count];
+            let mut wait = Vec::new();
+            let mut inversions = 0;
+            let mut last = None;
+            let mut reject = refuse_first;
+            for tick in 0..count {
+                let before = wait.len();
+                ch.tick(start + Duration::from_nanos(tick as u64 * 1_000_000_000 / 30), &mut |sample| {
+                    let body = &sample[EPOCH_HDR_LEN..];
+                    if body.is_empty() { return true; }
+                    if reject { reject = false; return false; }
+                    let mut record = |packet: &[u8]| {
+                        let data = split_datagram_payload(packet).unwrap();
+                        let seq = u32::from_be_bytes(data[..4].try_into().unwrap()) as usize;
+                        assert!(seq < count && !seen[seq] && data.len() == BYTES);
+                        seen[seq] = true;
+                        if last.is_some_and(|prev| prev > seq) { inversions += 1; }
+                        last = Some(seq);
+                        wait.push(tick);
+                    };
+                    if let Some(batch) = split_datagram_batch_payload(body) {
+                        for packet in batch { record(packet); }
+                    } else { record(body); }
+                    true
+                });
+                if before == wait.len() && tick > 0 { break; }
+            }
+            assert!(!wait.is_empty());
+            let missing = count - wait.len();
+            println!("burst={} refuse_once={} missing={} inversions={} p95_ticks={} last_tick={}",
+                count, refuse_first, missing, inversions, wait[(wait.len() * 95).div_ceil(100) - 1],
+                wait.last().unwrap());
+            if std::env::var_os("VPNFLOW_EXPECT_FIFO").is_some() {
+                assert_eq!((missing, inversions), (0, 0));
+            }
+        }
+    }
+}

@@ -1,7 +1,7 @@
 name: VPN Flow native candidate checks
 on:
   push:
-    branches: ['audit/pixel-idle']
+    branches: ['audit/pixel-idle', 'audit/v33-network-stability']
     paths:
       - 'ghostlane-ui/native-candidates/vp8-single-datagram.patch'
       - 'ghostlane-ui/native-candidates/vp8-two-datagram.patch'
@@ -9,6 +9,7 @@ on:
       - 'ghostlane-ui/native-candidates/vp8-batch-bench.rs'
       - 'ghostlane-ui/native-candidates/vp8-pending-order-experiment.patch'
       - 'ghostlane-ui/native-candidates/vp8-queue-reject-experiment.patch'
+      - 'ghostlane-ui/native-candidates/vp8-network-regression.rs'
       - '.github/workflows/native-candidate.yml'
   workflow_dispatch:
 permissions:
@@ -17,7 +18,26 @@ concurrency:
   group: vpnflow-native-candidate-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  network-burst:
+    if: github.ref == 'refs/heads/audit/v33-network-stability'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compare VP8 queue delay and order across pinned cores
+        run: bash ghostlane-ui/native-candidates/compare-network.sh --burst-only
+      - name: Verify typed mapped-UDP replies on pinned host build
+        run: |
+          git init upstream
+          git -C upstream fetch --depth 1 https://github.com/ghostlane-project/ghostlane.git 9bde5e4c023a96cabc04d43f3a111f9c5d7b433c
+          git -C upstream checkout --detach FETCH_HEAD
+          test "$(git -C upstream rev-parse HEAD)" = 9bde5e4c023a96cabc04d43f3a111f9c5d7b433c
+          cd upstream
+          bash ../ghostlane-ui/native-candidates/check-mapped-udp.sh
   vp8:
+    if: github.ref != 'refs/heads/audit/v33-network-stability'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:

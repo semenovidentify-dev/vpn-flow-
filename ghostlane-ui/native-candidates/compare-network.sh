@@ -17,6 +17,11 @@ for item in stock vp8-queue-optimized vp8-network-stability; do
     git restore --source=HEAD -- olc/olc-vp8channel/src
     if [[ "$item" != stock ]]; then git apply "$patches/$item.patch"; fi
     cp "$patches/vp8-network-regression.rs" olc/olc-vp8channel/tests/vpnflow_network.rs
+    if [[ "${1:-}" = --burst-only ]]; then
+        if [[ "$item" != stock ]]; then export VPNFLOW_EXPECT_FIFO=1; fi
+        cargo +1.96.0 test --release --locked -p olc-vp8channel --test vpnflow_network same_peer_burst -- --ignored --nocapture
+        continue
+    fi
     cp "$patches/vp8-batch-bench.rs" olc/olc-vp8channel/tests/vpnflow_bench.rs
     cargo +1.96.0 test --release --locked -p olc-vp8channel --test vpnflow_network -- --nocapture --test-threads=1 > testcase.log 2>&1 && status=0 || status=$?
     cat testcase.log
