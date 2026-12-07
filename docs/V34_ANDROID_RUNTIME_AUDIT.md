@@ -1,0 +1,9 @@
+# Android shared Tokio runtime and MTS Link audit
+
+Base: V34 plus verified receive, KCP notification and lazy admission candidates at 29605a7d671f0b27637d697bc38147e372a87389. Scope: host fixture only, no APK/default/production changes.
+
+Confirmed on pinned Rust: ghostlane-core links xray-ffi with shared-runtime, olc-ffi calls ghostlane_runtime::handle(), xray-ffi shared FfiRuntime also calls it. XRAY_FFI_WORKER_THREADS only affects the non-shared path; setting it would not tune the shipped shared runtime. Profile::for_target selects host on Android, available_parallelism clamped 2..6, max_blocking=4, stack=512KiB, keep_alive=10s. Profile::configure must precede first initialization; cannot change a built profile on screen events. memory_stats exposes actual rt.workers/threads/tasks, so inspect device stats rather than assume six active cores. Fewer threads do not necessarily reduce power. Do not force CPU affinity, change network keepalives, or adopt iOS one-worker default without evidence.
+
+Test-only worker matrix 2/3/4/6, identical stack, blocking cap and keepalive: reuse original local MTS SFU roundtrip fixture (join, SDP, actual outgoing RTP, keyframe feedback, actual incoming frame, close/no rejoin). Each run gets a separate Tokio runtime, prints descriptive total fixture duration, no performance assertion: fixture includes intentional sleeps and local signaling. This validates functional compatibility only, does not recreate shared Xray traffic or Tensor scheduling. No Android worker choice yet. Existing runtime unit tests also run.
+
+Next gate: profile actual shared runtime on Pixel 10 with screen on/off, WiFi/LTE and equal traffic; verify latency, CPU time, radio power, reconnection count. Only then choose candidate workers. MTS Link ICE TCP/UDP depends on selected credentials and client default; no mode/MTU/retransmission/window change.

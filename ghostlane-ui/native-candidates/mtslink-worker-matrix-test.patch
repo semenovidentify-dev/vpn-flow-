@@ -1,0 +1,44 @@
+diff --git a/olc/olc-mtslink/src/session.rs b/olc/olc-mtslink/src/session.rs
+--- a/olc/olc-mtslink/src/session.rs
++++ b/olc/olc-mtslink/src/session.rs
+@@ -2093,9 +2093,36 @@
+     }
+ 
+-    // TestSessionJoinsPublishesAndHearsTheRelay.
+-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+-    async fn a_session_joins_publishes_and_hears_the_relay() {
+-        bounded(async {
++    // TestSessionJoinsPublishesAndHearsTheRelay.
++    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++    async fn a_session_joins_publishes_and_hears_the_relay() {
++        session_roundtrip_fixture().await;
++    }
++
++    // Test-only runtime matrix: the same production carrier, local SFU,
++    // offer, real RTP exchange, feedback, and shutdown on each worker count.
++    // Does not change the process-global runtime or the Android default.
++    #[test]
++    fn vpnflow_android_worker_profile_matrix() {
++        for workers in [2, 3, 4, 6] {
++            let rt = tokio::runtime::Builder::new_multi_thread()
++                .worker_threads(workers)
++                .max_blocking_threads(4)
++                .thread_stack_size(512 * 1024)
++                .thread_keep_alive(Duration::from_secs(10))
++                .enable_all()
++                .build().unwrap();
++            assert_eq!(rt.metrics().num_workers(), workers);
++            let start = Instant::now();
++            rt.block_on(session_roundtrip_fixture());
++            println!("WORKER_PROFILE workers={workers} fixture_ms={}", start.elapsed().as_millis());
++            // Each fixture awaits carrier close; dropping this independent
++            // runtime also joins the test runtime's workers.
++            drop(rt);
++        }
++    }
++
++    async fn session_roundtrip_fixture() {
++        bounded(async {
+             let fake = Fake::start().await;
+             let s = fake.session();
+             let heard = Arc::new(Mutex::new(Vec::<Vec<u8>>::new()));
