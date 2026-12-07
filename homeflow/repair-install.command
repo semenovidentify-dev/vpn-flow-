@@ -372,7 +372,8 @@ rollback_install(){
   HOST_PLACED=1
  fi
  if [ "$HOST_PLACED" = 1 ]; then
-  known "$APP" || return 1
+  # Never move a different bundle that appeared at the destination.
+  known "$APP" && verify_package_host "$APP" >/dev/null 2>&1 && [ "$(digest "$APP")" = "$PACKAGE_HASH" ] || return 1
   local failed
   failed="$(mktemp -d "$BACKUPS/Failed.XXXXXX")" || return 1
   mv "$APP" "$failed/Home Flow.bundle-backup" || return 1
