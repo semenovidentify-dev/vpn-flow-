@@ -5,6 +5,7 @@ on:
     paths:
       - 'ghostlane-ui/native-candidates/rtp-duplicate-reuse-lab.patch'
       - 'ghostlane-ui/native-candidates/rtp-inorder-lab.patch'
+      - 'ghostlane-ui/native-candidates/kcp-read-wake-lab.patch'
       - '.github/workflows/v34-receive-lab.yml'
 permissions:
   contents: read
@@ -41,4 +42,13 @@ jobs:
           git apply --check "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/rtp-inorder-lab.patch"
           git apply "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/rtp-inorder-lab.patch"
           git diff --check
+          cargo +1.96.0 test --locked -p olc-vp8channel -p olc-mtslink
+      - name: Apply KCP read notification candidate and rerun combined tests
+        working-directory: core
+        run: |
+          set -euo pipefail
+          git apply --check "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/kcp-read-wake-lab.patch"
+          git apply "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/kcp-read-wake-lab.patch"
+          git diff --check
+          cargo +1.96.0 test --locked -p olc-vp8channel wake_lab_tests -- --nocapture
           cargo +1.96.0 test --locked -p olc-vp8channel -p olc-mtslink

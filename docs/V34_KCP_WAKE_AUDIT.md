@@ -1,0 +1,5 @@
+# Independent KCP read-wakeup audit
+
+Work's energy branch still points to V34 8029402629811d7c5d5d676cc499a877dae1e42f; unsaved workspace changes are not accessible. Its screenshot reports an RTP admission precheck and read task wakeup work, not completed tests. This patch is a separate implementation in Lab, not recovered Work code. No merge to V34 or APK.
+
+The V34 transport shares two Notify objects between send and read. run() wakes both after each update, even without inbound bytes. Candidate splits read vs write notifications. Inbound Data/Control and reset/close notify their readers; existing periodic writer notifications stay. A guarded readable fallback covers direct Channel mutations and partial messages without periodic reader wakes when empty. No changes to KCP timers, frame rate, protocol, connection policy or runtime. Test counts Waker callbacks for two pending read futures with paused Tokio time and checks both real data/control delivery after idle, reset and close. Waker calls are not hardware CPU wakeups or energy measurements. Test not yet run. The RTP admission precheck remains a separate audit; avoid duplicated merge with Work.

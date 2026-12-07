@@ -1,0 +1,193 @@
+diff --git a/olc/olc-vp8channel/src/transport.rs b/olc/olc-vp8channel/src/transport.rs
+--- a/olc/olc-vp8channel/src/transport.rs
++++ b/olc/olc-vp8channel/src/transport.rs
+@@ -56,10 +56,12 @@
+     core: Mutex<Channel>,
+     stream: Arc<dyn Stream>,
+     frame_interval: Duration,
+-    /// The data plane may take a send, or a message is ready.
++    /// A data/control plane may take a send.
+     data: Notify,
+-    /// The same for control.
+     control: Notify,
++    /// A reader may have received bytes. Do not wake it for a writer tick alone.
++    data_read: Notify,
++    control_read: Notify,
+     /// The task's schedule changed (a restart, a close).
+     wake: Notify,
+     events: mpsc::Sender<Event>,
+@@ -114,6 +116,8 @@
+             frame_interval: Duration::from_nanos(interval_ns),
+             data: Notify::new(),
+             control: Notify::new(),
++            data_read: Notify::new(),
++            control_read: Notify::new(),
+             wake: Notify::new(),
+             events,
+         });
+@@ -142,9 +146,11 @@
+         };
+         if matches!(verdict, Inbound::Data) {
+             self.inner.data.notify_waiters();
++            self.inner.data_read.notify_waiters();
+         }
+         if matches!(verdict, Inbound::Control) {
+             self.inner.control.notify_waiters();
++            self.inner.control_read.notify_waiters();
+         }
+         if let Some(reason) = reconnect {
+             self.inner.stream.reconnect(reason);
+@@ -188,12 +194,12 @@
+ 
+     /// The next data message (Go's `OnData`); `None` once closed.
+     pub async fn recv_data(&self) -> Option<Vec<u8>> {
+-        self.wait_read(&self.inner.data, Channel::read_data).await
++        self.wait_read(&self.inner.data_read, Channel::read_data).await
+     }
+ 
+     /// The next control message (`SetControlOnData`'s callback).
+     pub async fn recv_control(&self) -> Option<Vec<u8>> {
+-        self.wait_read(&self.inner.control, Channel::read_control)
++        self.wait_read(&self.inner.control_read, Channel::read_control)
+             .await
+     }
+ 
+@@ -300,6 +306,8 @@
+     fn wake_all(&self) {
+         self.inner.data.notify_waiters();
+         self.inner.control.notify_waiters();
++        self.inner.data_read.notify_waiters();
++        self.inner.control_read.notify_waiters();
+         self.inner.wake.notify_one();
+     }
+ }
+@@ -309,15 +317,23 @@
+     let mut ticker = tokio::time::interval(inner.frame_interval);
+     ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
+     loop {
+-        let next = {
++        let (next, data_readable, control_readable) = {
+             let mut c = inner.core.lock().unwrap_or_else(PoisonError::into_inner);
+             if c.is_closed() {
+                 return;
+             }
+-            c.update(now())
++            let next = c.update(now());
++            // Preserve a fallback for direct Channel mutation via with_channel.
++            (next, c.data.readable(), c.control.readable())
+         };
+         inner.data.notify_waiters();
+         inner.control.notify_waiters();
++        if data_readable {
++            inner.data_read.notify_waiters();
++        }
++        if control_readable {
++            inner.control_read.notify_waiters();
++        }
+         let sleep = sleep_until(next);
+         tokio::select! {
+             _ = ticker.tick() => {
+@@ -340,3 +356,87 @@
+         }
+     }
+ }
++
++#[cfg(test)]
++mod wake_lab_tests {
++    use super::*;
++    use crate::channel::{Carrier, Options};
++    use crate::wire::{epoch_header, format_peer_id};
++    use std::sync::atomic::{AtomicUsize, Ordering};
++    use std::task::{Context, Poll, Wake, Waker};
++
++    #[derive(Default)]
++    struct Counter(AtomicUsize);
++    impl Wake for Counter {
++        fn wake(self: Arc<Self>) { self.0.fetch_add(1, Ordering::Relaxed); }
++        fn wake_by_ref(self: &Arc<Self>) { self.0.fetch_add(1, Ordering::Relaxed); }
++    }
++    impl Counter {
++        fn count(&self) -> usize { self.0.load(Ordering::Relaxed) }
++    }
++    #[derive(Default)]
++    struct Sink(AtomicUsize);
++    impl Stream for Sink {
++        fn write_sample(&self, _: &[u8]) -> bool {
++            self.0.fetch_add(1, Ordering::Relaxed);
++            true
++        }
++    }
++
++    #[tokio::test(start_paused = true)]
++    async fn idle_readers_sleep_and_receive_after_idle() {
++        let cfg = Config {
++            channel_id: "wake-lab".into(), room_url: "local".into(),
++            options: Options::with_defaults(30, 64), constrained: true,
++            carrier: Carrier::Vp8,
++        };
++        let sink = Arc::new(Sink::default());
++        let (t, _events, task) = Transport::start_with(Channel::with_epoch(&cfg, now(), 7), &cfg, sink.clone());
++        t.confirm_peer(&format_peer_id(9)).unwrap();
++        let d = Arc::new(Counter::default());
++        let c = Arc::new(Counter::default());
++        let dw = Waker::from(d.clone());
++        let cw = Waker::from(c.clone());
++        let mut data = pin!(t.recv_data());
++        let mut control = pin!(t.recv_control());
++        assert_eq!(data.as_mut().poll(&mut Context::from_waker(&dw)), Poll::Pending);
++        assert_eq!(control.as_mut().poll(&mut Context::from_waker(&cw)), Poll::Pending);
++        // Observe the writer still waking while the two read futures stay asleep.
++        for _ in 0..100 {
++            tokio::time::advance(Duration::from_millis(33)).await;
++            tokio::task::yield_now().await;
++        }
++        assert!(sink.0.load(Ordering::Relaxed) > 0);
++        println!("idle read wake calls: data={} control={}", d.count(), c.count());
++        assert_eq!((d.count(), c.count()), (0, 0));
++        let mut remote = Channel::with_epoch(&cfg, now(), 9);
++        remote.connect(now());
++        remote.confirm_peer(&format_peer_id(7), now()).unwrap();
++        remote.control.set_header(epoch_header(remote.token(), remote.control_epoch(), t.with_channel(|ch| ch.control_epoch())));
++        remote.send(b"data after idle", now()).unwrap();
++        remote.control_send(b"control after idle", now()).unwrap();
++        for _ in 0..4 {
++            tokio::time::advance(Duration::from_millis(33)).await;
++            remote.update(now());
++            remote.tick(now(), &mut |f| { t.handle_incoming_frame(f); true });
++        }
++        assert!(d.count() > 0 && c.count() > 0);
++        assert_eq!(data.as_mut().poll(&mut Context::from_waker(&dw)), Poll::Ready(Some(b"data after idle".to_vec())));
++        assert_eq!(control.as_mut().poll(&mut Context::from_waker(&cw)), Poll::Ready(Some(b"control after idle".to_vec())));
++        let mut data = pin!(t.recv_data());
++        let mut control = pin!(t.recv_control());
++        assert_eq!(data.as_mut().poll(&mut Context::from_waker(&dw)), Poll::Pending);
++        assert_eq!(control.as_mut().poll(&mut Context::from_waker(&cw)), Poll::Pending);
++        let before = (d.count(), c.count());
++        t.reset_peer();
++        assert!(d.count() > before.0 && c.count() > before.1);
++        assert_eq!(data.as_mut().poll(&mut Context::from_waker(&dw)), Poll::Pending);
++        assert_eq!(control.as_mut().poll(&mut Context::from_waker(&cw)), Poll::Pending);
++        let before = (d.count(), c.count());
++        t.close();
++        assert!(d.count() > before.0 && c.count() > before.1);
++        assert_eq!(data.as_mut().poll(&mut Context::from_waker(&dw)), Poll::Ready(None));
++        assert_eq!(control.as_mut().poll(&mut Context::from_waker(&cw)), Poll::Ready(None));
++        task.await.unwrap();
++    }
++}
+diff --git a/olc/olc-vp8channel/src/conn.rs b/olc/olc-vp8channel/src/conn.rs
+--- a/olc/olc-vp8channel/src/conn.rs
++++ b/olc/olc-vp8channel/src/conn.rs
+@@ -363,6 +363,12 @@
+         self.rt.as_ref().is_some_and(|rt| rt.sess.writable())
+     }
+ 
++    /// Whether a live reader has KCP bytes available to consume.
++    #[must_use]
++    pub fn readable(&self) -> bool {
++        self.rt.as_ref().is_some_and(|rt| !rt.read_dead && rt.sess.readable())
++    }
++
+     /// The next whole message, as `readLoop` reads it.
+     pub fn read(&mut self) -> Option<Vec<u8>> {
+         let rt = self.rt.as_mut()?;
