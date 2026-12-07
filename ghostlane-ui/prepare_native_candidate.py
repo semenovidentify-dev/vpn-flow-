@@ -31,7 +31,7 @@ git -C "$src" apply --check "$VPNFLOW_NATIVE_PATCH"
 git -C "$src" apply "$VPNFLOW_NATIVE_PATCH"
 case "$(basename "$VPNFLOW_NATIVE_PATCH")" in
     vp8-mtslink-stability.patch)
-        expected_native_files="$(printf '%s\\n' olc/olc-mtslink/src/session.rs olc/olc-vp8channel/src/channel.rs olc/olc-vp8channel/src/vp9.rs olc/olc-vp8channel/src/wire.rs olc/olc-vp8channel/src/writer.rs)"
+        expected_native_files="$(printf '%s\\n' olc/olc-mtslink/src/session.rs olc/olc-rtc/src/media.rs olc/olc-vp8channel/src/channel.rs olc/olc-vp8channel/src/conn.rs olc/olc-vp8channel/src/rtp_reader.rs olc/olc-vp8channel/src/transport.rs olc/olc-vp8channel/src/vp9.rs olc/olc-vp8channel/src/wire.rs olc/olc-vp8channel/src/writer.rs)"
         ;;
     vp8-queue-optimized.patch|vp8-network-stability.patch)
         expected_native_files="$(printf '%s\\n' olc/olc-vp8channel/src/channel.rs olc/olc-vp8channel/src/wire.rs olc/olc-vp8channel/src/writer.rs)"
@@ -59,6 +59,8 @@ if [[ "$(basename "$VPNFLOW_NATIVE_PATCH")" == vp8-mtslink-stability.patch ]]; t
     fixture="$(dirname "$VPNFLOW_NATIVE_PATCH")/mtslink-mixed-regression.patch"
     test "$(sha256sum "$fixture" | cut -d ' ' -f 1)" = "FIXTURE_DIGEST"
     git -C "$src" apply "$fixture"
+    (cd "$src" && $cargo_ test --locked -p olc-rtc a_full_send_line_refuses_the_batch_whole -- --nocapture) 2>&1 | tee -a "$cargo_log"
+    (cd "$src" && $cargo_ test --locked -p olc-mtslink) 2>&1 | tee -a "$cargo_log"
     (cd "$src" && $cargo_ test --locked -p olc-mtslink --lib vpnflow_mixed_admission -- --nocapture) 2>&1 | tee -a "$cargo_log"
     grep -Fx "test session::tests::vpnflow_mixed_admission ... ok" "$cargo_log"
     git -C "$src" apply -R "$fixture"
