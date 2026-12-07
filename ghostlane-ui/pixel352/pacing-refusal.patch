@@ -1,0 +1,69 @@
+diff --git a/olc/olc-vp8channel/src/lane.rs b/olc/olc-vp8channel/src/lane.rs
+--- a/olc/olc-vp8channel/src/lane.rs
++++ b/olc/olc-vp8channel/src/lane.rs
+@@ -360,28 +360,37 @@
+-        // No publish limiter on the carriers this client rides (only the
+-        // generic LiveKit engine polices one, olcrtc#26): readyToSend holds.
+-        let sent_len;
+-        let wrote_pushes;
+-        if p.can_batch(&frame.data) {
+-            let buf = std::mem::take(&mut self.batch_buf);
+-            let (sample, pending, freed) = batch_sample_up_to(&mut plane.out, frame, buf, p, limit);
+-            for b in freed {
+-                plane.release(b);
+-            }
+-            self.pending = pending;
+-            wrote_pushes = write(&sample) && self.note_pushes(plane, &sample);
+-            sent_len = sample.len();
+-            self.batch_buf = sample;
+-        } else {
+-            wrote_pushes = write(&frame.data) && self.note_pushes(plane, &frame.data);
+-            sent_len = frame.data.len();
+-            plane.release(frame.data);
+-        }
+-        if wrote_pushes && self.push_since == 0 {
+-            self.push_since = now;
+-        }
+-        self.held_back = false;
+-        self.pace.wrote(now, sent_len);
+-        self.pace.held = self.pace.held
+-            || (self.pace.rate > 0.0 && (self.pending.is_some() || !plane.out.is_empty()));
+-        true
+-    }
++        // RTP admission can refuse the entire sample locally. KCP owns PUSH
++        // recovery; a refused sample must not spend pacing credit or count
++        // as a successful transmission. Keep the writer from adding an idle
++        // keepalive on the same congested tick.
++        let sent_len;
++        let wrote_pushes;
++        let accepted;
++        if p.can_batch(&frame.data) {
++            let buf = std::mem::take(&mut self.batch_buf);
++            let (sample, pending, freed) = batch_sample_up_to(&mut plane.out, frame, buf, p, limit);
++            for b in freed {
++                plane.release(b);
++            }
++            self.pending = pending;
++            accepted = write(&sample);
++            wrote_pushes = accepted && self.note_pushes(plane, &sample);
++            sent_len = sample.len();
++            self.batch_buf = sample;
++        } else {
++            accepted = write(&frame.data);
++            wrote_pushes = accepted && self.note_pushes(plane, &frame.data);
++            sent_len = frame.data.len();
++            plane.release(frame.data);
++        }
++        if !accepted {
++            self.held_back = true;
++            return false;
++        }
++        if wrote_pushes && self.push_since == 0 {
++            self.push_since = now;
++        }
++        self.held_back = false;
++        self.pace.wrote(now, sent_len);
++        self.pace.held = self.pace.held
++            || (self.pace.rate > 0.0 && (self.pending.is_some() || !plane.out.is_empty()));
++        true
++    }
