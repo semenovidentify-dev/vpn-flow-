@@ -4,6 +4,9 @@
 #import <ApplicationServices/ApplicationServices.h>
 #import <Foundation/Foundation.h>
 #include <string.h>
+#include <stdint.h>
+
+extern int HomeFlowWindowCancelled(uintptr_t handle);
 
 static NSString *HFWindowName(NSString *value) {
     if (!value) return @"";
@@ -29,18 +32,22 @@ static BOOL HFWindowHasPID(AXUIElementRef window, pid_t pid) {
            AXUIElementGetPid(window, &actual) == kAXErrorSuccess && actual == pid;
 }
 
-static BOOL HFWindowMinimized(AXUIElementRef window) {
+// -1 is unknown, 0 is not minimized, 1 is minimized.
+static int HFWindowMinimized(AXUIElementRef window) {
     CFTypeRef value = NULL;
     AXError err = AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute, &value);
-    BOOL result = err == kAXErrorSuccess && value == kCFBooleanTrue;
+    int result = -1;
+    if (err == kAXErrorSuccess && value == kCFBooleanTrue) result = 1;
+    else if (err == kAXErrorSuccess && value == kCFBooleanFalse) result = 0;
     if (value) CFRelease(value);
     return result;
 }
 
 // One exact running application, one focused or sole window. No menu
 // shortcuts, synthesized keystrokes, application-specific scripts or quit.
-int homeflow_minimize_matching_window(const char *raw) {
+int homeflow_minimize_matching_window(const char *raw, uintptr_t handle) {
     @autoreleasepool {
+        if (HomeFlowWindowCancelled(handle)) return 8;
         if (!AXIsProcessTrusted()) return 1;
         if (!raw) return 7;
         NSData *data = [NSData dataWithBytes:raw length:strlen(raw)];
@@ -58,6 +65,7 @@ int homeflow_minimize_matching_window(const char *raw) {
             target = app;
         }
         if (!target || target.processIdentifier <= 0) return 2;
+        if (HomeFlowWindowCancelled(handle)) return 8;
         pid_t pid = target.processIdentifier;
         AXUIElementRef ax = AXUIElementCreateApplication(pid);
         if (!ax) return 7;
@@ -65,10 +73,12 @@ int homeflow_minimize_matching_window(const char *raw) {
         CFTypeRef focused = NULL, windows = NULL;
         AXUIElementRef window = NULL;
         int result = 6;
+        BOOL usedFocus = NO;
         AXError err = AXUIElementCopyAttributeValue(ax, kAXFocusedWindowAttribute, &focused);
         if (err == kAXErrorAPIDisabled) { result = 1; goto done; }
         if (err == kAXErrorSuccess && focused && HFWindowHasPID((AXUIElementRef)focused, pid)) {
             window = (AXUIElementRef)focused;
+            usedFocus = YES;
         } else {
             // Unsupported or missing focus is acceptable only if there is
             // exactly one window. Transport errors are not evidence of absence.
@@ -84,13 +94,34 @@ int homeflow_minimize_matching_window(const char *raw) {
         if (!HFWindowHasPID(window, pid) || target.terminated ||
             ![target isEqual:[NSRunningApplication runningApplicationWithProcessIdentifier:pid]]) goto done;
         AXUIElementSetMessagingTimeout(window, 1.0f);
-        if (HFWindowMinimized(window)) { result = 0; goto done; }
+        if (HomeFlowWindowCancelled(handle)) { result = 8; goto done; }
+        int before = HFWindowMinimized(window);
+        if (before == 1) { result = 0; goto done; }
+        if (before != 0) goto done;
         Boolean writable = false;
         if (AXUIElementIsAttributeSettable(window, kAXMinimizedAttribute, &writable) != kAXErrorSuccess || !writable) goto done;
-        if (!AXIsProcessTrusted() || target.terminated || !HFWindowHasPID(window, pid)) goto done;
+        // Re-read selection immediately before mutation; never substitute a
+        // different focused window or a newly opened window.
+        if (HomeFlowWindowCancelled(handle)) { result = 8; goto done; }
+        CFTypeRef current = NULL;
+        err = AXUIElementCopyAttributeValue(ax, usedFocus ? kAXFocusedWindowAttribute : kAXWindowsAttribute, &current);
+        BOOL same = NO;
+        if (err == kAXErrorSuccess && current) {
+            if (usedFocus) {
+                same = HFWindowHasPID((AXUIElementRef)current, pid) && CFEqual(current, window);
+            } else if (CFGetTypeID(current) == CFArrayGetTypeID() && CFArrayGetCount((CFArrayRef)current) == 1) {
+                AXUIElementRef only = (AXUIElementRef)CFArrayGetValueAtIndex((CFArrayRef)current, 0);
+                same = HFWindowHasPID(only, pid) && CFEqual(only, window);
+            }
+        }
+        if (current) CFRelease(current);
+        if (!same || !AXIsProcessTrusted() || target.terminated ||
+            ![target isEqual:[NSRunningApplication runningApplicationWithProcessIdentifier:pid]] ||
+            !HFWindowHasPID(window, pid)) goto done;
+        if (HomeFlowWindowCancelled(handle)) { result = 8; goto done; }
         if (AXUIElementSetAttributeValue(window, kAXMinimizedAttribute, kCFBooleanTrue) != kAXErrorSuccess) goto done;
         // Never retry a mutation after an uncertain result.
-        if (HFWindowMinimized(window)) result = 0;
+        if (HFWindowMinimized(window) == 1) result = 0;
     done:
         if (focused) CFRelease(focused);
         if (windows) CFRelease(windows);
