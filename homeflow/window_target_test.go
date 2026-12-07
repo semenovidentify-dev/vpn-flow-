@@ -85,3 +85,26 @@ func TestWindowActionGatePreservesNativeOutcome(t *testing.T) {
 	})
 	if got != 0 { t.Fatal(got) }
 }
+
+func TestWindowActionSpec(t *testing.T) {
+	for _, tt := range []struct {
+		action string
+		operation int
+		confirmed string
+	}{
+		{"minimize", 0, "minimized"},
+		{"restore", 1, "visible"},
+		{"fullscreen", 2, "fullscreen_changed"},
+		{"unfullscreen", 3, "fullscreen_changed"},
+	} {
+		op, status, ok := windowActionSpec(tt.action)
+		if !ok || op != tt.operation || status != tt.confirmed {
+			t.Fatalf("%s: %d %q %v", tt.action, op, status, ok)
+		}
+	}
+	for _, action := range []string{"", "close_window", "focus", "toggle", "FULLSCREEN"} {
+		if _, _, ok := windowActionSpec(action); ok {
+			t.Fatalf("unexpected native mutation: %q", action)
+		}
+	}
+}
