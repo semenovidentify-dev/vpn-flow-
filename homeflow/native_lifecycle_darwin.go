@@ -15,6 +15,7 @@ int homeflow_probe_finder(int*,int*,long*,int*,int*);
 int homeflow_frontmost_pid(void);
 char *homeflow_app_name(int);
 char *homeflow_app_bundle_id(int);
+char *homeflow_app_bundle_path(int);
 */
 import "C"
 
@@ -92,3 +93,5 @@ func nativeFinderProbe()object{
 
 func nativeAppBundleID(pid int32)string{return nativeString(C.homeflow_app_bundle_id(C.int(pid)))}
 
+
+func nativeAppBundlePath(pid int32)string{return nativeString(C.homeflow_app_bundle_path(C.int(pid)))}

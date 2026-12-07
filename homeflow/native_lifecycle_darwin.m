@@ -195,3 +195,12 @@ char *homeflow_app_name(int pid) {
     }
 }
 
+
+char *homeflow_app_bundle_path(int pid) {
+ @autoreleasepool {
+  if (pid <= 0) return NULL;
+  NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+  NSString *path = app && !app.terminated && app.finishedLaunching ? app.bundleURL.path : nil;
+  return path ? strdup(path.UTF8String) : NULL;
+ }
+}

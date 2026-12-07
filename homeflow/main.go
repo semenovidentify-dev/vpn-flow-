@@ -317,7 +317,7 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
    } else if req.Name == "minimize_app" {
 				json.NewEncoder(w).Encode(minimizeMac(ctx, req.Args["app"]))
 			} else if req.Name == "open_app" {
-				writeResult(launchMac(ctx, req.Args["app"], openMac))
+				writeResult(launchInstalledMacApp(ctx, req.Args["app"]))
 			} else {
 				json.NewEncoder(w).Encode(extraTool(ctx, memory, req.Name, req.Args))
 			}

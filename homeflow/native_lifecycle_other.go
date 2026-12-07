@@ -14,3 +14,5 @@ func nativeAppName(int32)string{return ""}
 
 func nativeAppBundleID(int32)string{return ""}
 
+
+func nativeAppBundlePath(int32)string{return ""}

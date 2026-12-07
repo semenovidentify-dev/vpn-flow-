@@ -164,6 +164,7 @@ func (s *workstationStore) pasteCommand(ctx context.Context,id string)object{
 func (s *workstationStore) command(ctx context.Context,a map[string]string)object{
  switch a["action"]{
  case "settings_accessibility","settings_automation":return permissionPane(ctx,a["action"])
+ case "folder_open":return openStandardMacFolder(ctx,a["query"])
  case "screenshot":return s.capture(ctx)
  case "screenshot_reveal":return s.revealScreenshot(ctx)
  case "archive_reveal":return s.revealArchive(ctx,a["query"])
