@@ -1,6 +1,6 @@
 reviewed_base=08f4eac25b9b8d34629f99e23d414a2c2327dc0c
-batch=V35 Pixel Edition Lab - event-driven idle KCP on V34.0.1 Connection
-version_name=35.0.0
+batch=V35.1 Pixel Kernel Lab - bounded ACK retry on V35
+version_name=35.1.0
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
