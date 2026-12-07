@@ -1,0 +1,92 @@
+diff --git a/olc/olc-mtslink/src/session.rs b/olc/olc-mtslink/src/session.rs
+--- a/olc/olc-mtslink/src/session.rs
++++ b/olc/olc-mtslink/src/session.rs
+@@ -2199,6 +2199,88 @@
+         s.close().await;
+     }
+ 
++    // Host-only A/B measurement using V34's original eager write path and
++    // the candidate on the same real str0m queue and same fake SFU session.
++    // Timing is descriptive, not a pass/fail performance threshold.
++    #[tokio::test]
++    async fn vpnflow_lazy_admission_cost_ab() {
++        use olc_rtc::media::SEND_BACKLOG_PACKETS;
++        use olc_vp8channel::rtp::PAYLOAD_MTU;
++
++        let fake = Fake::start().await;
++        let s = fake.session();
++        s.connect().await.unwrap();
++        let peer = current_peer(&s);
++        let backlog = || locked(&s.media).line.as_ref().unwrap().backlog(&peer).unwrap();
++        let probe = || locked(&s.media).packetizer.clone().packetize(b"probe", s.frame_ns);
++        let eager = |sample: &[u8]| {
++            let mut media = locked(&s.media);
++            let m = &mut *media;
++            let (Some(peer), Some(line)) = (m.peer.as_ref(), m.line.as_mut()) else {
++                return true;
++            };
++            if !m.up { return true; }
++            let mut next = m.packetizer.clone();
++            let packets = next.packetize(sample, s.frame_ns);
++            let nonempty = !packets.is_empty();
++            let written = line.write(peer, Instant::now(), packets.into_iter().map(|p| RtpOut {
++                seq: p.seq, timestamp: p.timestamp, marker: p.marker, payload: p.payload,
++            }));
++            if nonempty && written == Some(0) { return false; }
++            m.packetizer = next;
++            true
++        };
++        let measure = |baseline: bool, sample: &[u8], count: usize, expect: bool| {
++            let start = Instant::now();
++            let mut accepted = 0;
++            for _ in 0..count {
++                let sample = std::hint::black_box(sample);
++                let ok = if baseline { eager(sample) } else { s.write_sample(sample) };
++                accepted += usize::from(ok);
++            }
++            let elapsed = start.elapsed().as_nanos();
++            assert_eq!(accepted, if expect { count } else { 0 });
++            elapsed
++        };
++
++        // Current-thread runtime: no driver drains the queue during timed
++        // synchronous loops. Drain between batches outside the measured time.
++        for len in [80, 1400, 16384, 61440] {
++            let sample = vec![0x5a; len];
++            let fragments = vp9::fragment_count(PAYLOAD_MTU, len);
++            let batch = 240 / fragments;
++            let mut accepted_ns = [0u128; 2];
++            let mut refused_ns = [0u128; 2];
++            const ROUNDS: usize = 4;
++            const REFUSED: usize = 128;
++            for round in 0..ROUNDS {
++                for baseline in [round % 2 == 0, round % 2 != 0] {
++                    let i = usize::from(!baseline);
++                    until("empty sender before accepted batch", || backlog() == 0).await;
++                    let before_refused = peer.rtp_refused();
++                    accepted_ns[i] += measure(baseline, &sample, batch, true);
++                    assert_eq!(backlog(), batch * fragments);
++                    assert_eq!(peer.rtp_refused(), before_refused);
++
++                    // Fill the remaining slots with one-fragment samples.
++                    for _ in backlog()..SEND_BACKLOG_PACKETS {
++                        assert!(s.write_sample(&[1]));
++                    }
++                    assert_eq!(backlog(), SEND_BACKLOG_PACKETS);
++                    let before = probe();
++                    let before_refused = peer.rtp_refused();
++                    refused_ns[i] += measure(baseline, &sample, REFUSED, false);
++                    assert_eq!(probe(), before, "refusal advanced RTP state");
++                    assert_eq!(backlog(), SEND_BACKLOG_PACKETS);
++                    assert_eq!(peer.rtp_refused() - before_refused, (REFUSED * fragments) as u64);
++                }
++            }
++            println!("ADMISSION_AB bytes={len} fragments={fragments} accepted_calls={} refused_calls={} eager_accepted_ns={} lazy_accepted_ns={} eager_refused_ns={} lazy_refused_ns={}",
++                batch * ROUNDS, REFUSED * ROUNDS, accepted_ns[0], accepted_ns[1], refused_ns[0], refused_ns[1]);
++        }
++        s.close().await;
++    }
++
+     // TestSessionJoinsPublishesAndHearsTheRelay.
+     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+     async fn a_session_joins_publishes_and_hears_the_relay() {

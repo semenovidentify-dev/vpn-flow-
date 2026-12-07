@@ -8,6 +8,7 @@ on:
       - 'ghostlane-ui/native-candidates/kcp-read-wake-lab.patch'
       - 'ghostlane-ui/native-candidates/kcp-read-wake-baseline-test.patch'
       - 'ghostlane-ui/native-candidates/rtp-lazy-admission-lab.patch'
+      - 'ghostlane-ui/native-candidates/rtp-admission-ab-test.patch'
       - '.github/workflows/v34-receive-lab.yml'
 permissions:
   contents: read
@@ -68,3 +69,11 @@ jobs:
           cargo +1.96.0 test --locked -p olc-rtc a_full_send_line_refuses_the_batch_whole -- --nocapture
           cargo +1.96.0 test --locked -p olc-vp8channel -p olc-mtslink
           cargo +1.96.0 test --locked -p olc-mtslink vpnflow_mixed_admission -- --nocapture
+      - name: Compare eager and lazy admission on the same local SFU fixture
+        working-directory: core
+        run: |
+          set -euo pipefail
+          git apply --check "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/rtp-admission-ab-test.patch"
+          git apply "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/rtp-admission-ab-test.patch"
+          git diff --check
+          cargo +1.96.0 test --locked --release -p olc-mtslink vpnflow_lazy_admission_cost_ab -- --nocapture
