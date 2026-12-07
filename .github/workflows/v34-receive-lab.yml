@@ -1,15 +1,10 @@
-name: VPN Flow V34.1 receive efficiency lab
+name: VPN Flow V34.2 sender wake lab
 on:
   push:
-    branches: ['lab/v34.1-receive-efficiency']
+    branches: ['lab/v34.2-send-wake']
     paths:
-      - 'ghostlane-ui/native-candidates/rtp-duplicate-reuse-lab.patch'
-      - 'ghostlane-ui/native-candidates/rtp-inorder-lab.patch'
       - 'ghostlane-ui/native-candidates/kcp-read-wake-lab.patch'
-      - 'ghostlane-ui/native-candidates/kcp-read-wake-baseline-test.patch'
-      - 'ghostlane-ui/native-candidates/rtp-lazy-admission-lab.patch'
-      - 'ghostlane-ui/native-candidates/rtp-admission-ab-test.patch'
-      - 'ghostlane-ui/native-candidates/mtslink-worker-matrix-test.patch'
+      - 'tools/pixel10_profile.py'
       - '.github/workflows/v34-receive-lab.yml'
 permissions:
   contents: read
@@ -21,7 +16,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Fetch pinned core and apply V34 and receive candidate
+      - name: Validate Pixel profiling script
+        run: python3 tools/pixel10_profile.py --self-test
+      - name: Apply exact V34.1 stack with experimental sender notification gate
         run: |
           set -euo pipefail
           pin=b51b37cbe3cb19332cae0e3a7e1c57b81fa19546
@@ -29,61 +26,19 @@ jobs:
           git -C core fetch --depth 1 https://github.com/ghostlane-project/xray-rust.git "$pin"
           git -C core checkout --detach FETCH_HEAD
           test "$(git -C core rev-parse HEAD)" = "$pin"
-          for patch in vp8-mtslink-stability rtp-duplicate-reuse-lab mtslink-mixed-regression; do
+          for patch in vp8-mtslink-stability rtp-duplicate-reuse-lab mtslink-mixed-regression rtp-inorder-lab kcp-read-wake-lab rtp-lazy-admission-lab; do
             git -C core apply --check "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/$patch.patch"
             git -C core apply "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/$patch.patch"
           done
           git -C core diff --check
           rustup toolchain install 1.96.0 --profile minimal
-      - name: Test combined V34 and Lab without building APK
+      - name: Verify blocked senders, idle readers and lifecycle wakeups
         working-directory: core
-        run: |
-          cargo +1.96.0 test --locked -p olc-vp8channel -p olc-mtslink
-      - name: Apply in-order receive candidate and rerun combined tests
-        working-directory: core
-        run: |
-          set -euo pipefail
-          git apply --check "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/rtp-inorder-lab.patch"
-          git apply "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/rtp-inorder-lab.patch"
-          git diff --check
-          cargo +1.96.0 test --locked -p olc-vp8channel -p olc-mtslink
-      - name: Apply KCP read notification candidate and rerun combined tests
+        run: cargo +1.96.0 test --locked -p olc-vp8channel wake_lab_tests -- --nocapture
+      - name: Full transport regression
         working-directory: core
         run: |
           set -euo pipefail
-          git apply --check "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/kcp-read-wake-baseline-test.patch"
-          git apply "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/kcp-read-wake-baseline-test.patch"
-          VPNFLOW_WAKE_BASELINE=1 cargo +1.96.0 test --locked -p olc-vp8channel wake_lab_tests -- --nocapture
-          git apply --reverse "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/kcp-read-wake-baseline-test.patch"
-          git apply --check "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/kcp-read-wake-lab.patch"
-          git apply "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/kcp-read-wake-lab.patch"
-          git diff --check
-          cargo +1.96.0 test --locked -p olc-vp8channel wake_lab_tests -- --nocapture
           cargo +1.96.0 test --locked -p olc-vp8channel -p olc-mtslink
-      - name: Apply lazy RTP admission candidate and run combined tests
-        working-directory: core
-        run: |
-          set -euo pipefail
-          git apply --check "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/rtp-lazy-admission-lab.patch"
-          git apply "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/rtp-lazy-admission-lab.patch"
-          git diff --check
           cargo +1.96.0 test --locked -p olc-rtc a_full_send_line_refuses_the_batch_whole -- --nocapture
-          cargo +1.96.0 test --locked -p olc-vp8channel -p olc-mtslink
           cargo +1.96.0 test --locked -p olc-mtslink vpnflow_mixed_admission -- --nocapture
-      - name: Compare eager and lazy admission on the same local SFU fixture
-        working-directory: core
-        run: |
-          set -euo pipefail
-          git apply --check "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/rtp-admission-ab-test.patch"
-          git apply "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/rtp-admission-ab-test.patch"
-          git diff --check
-          cargo +1.96.0 test --locked --release -p olc-mtslink vpnflow_lazy_admission_cost_ab -- --nocapture
-      - name: Verify MTS Link roundtrip on Android-like worker profiles
-        working-directory: core
-        run: |
-          set -euo pipefail
-          git apply --check "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/mtslink-worker-matrix-test.patch"
-          git apply "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/mtslink-worker-matrix-test.patch"
-          git diff --check
-          cargo +1.96.0 test --locked --release -p olc-mtslink vpnflow_android_worker_profile_matrix -- --nocapture
-          cargo +1.96.0 test --locked -p ghostlane-runtime runtime::tests
