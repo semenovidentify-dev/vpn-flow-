@@ -130,4 +130,27 @@ grep -Fx "test lane::tests::pixel351_ack_refusal_retries_exact_sample ... ok" "$
 grep -Fx "test lane::tests::pixel351_ack_retry_does_not_cross_reset ... ok" "$cargo_log"
 say "VPNFLOW_PIXEL351_SHA256 ACK_SHA"
 '''.replace("ACK_SHA", ack_sha))
+# V35.2: independently tested pacing accounting overlay.
+if os.environ.get("VPNFLOW_PIXEL352") == "1":
+    if os.environ.get("VPNFLOW_PIXEL351") != "1":
+        raise SystemExit("V35.2 requires the V35.1 stack")
+    lab = Path(__file__).parent / "pixel352"
+    patch = lab / "pacing-refusal.patch"
+    fixture = lab / "pacing-refusal-test.patch"
+    patch_sha = hashlib.sha256(patch.read_bytes()).hexdigest()
+    fixture_sha = hashlib.sha256(fixture.read_bytes()).hexdigest()
+    replace('git -C "$src" apply --unidiff-zero "$lab_dir/ack-refusal-test.patch"\n', '''git -C "$src" apply --unidiff-zero "$lab_dir/ack-refusal-test.patch"
+pacing_dir="$candidate_dir/../pixel352"
+test "$(sha256sum "$pacing_dir/pacing-refusal.patch" | cut -d ' ' -f 1)" = "PACING_SHA"
+test "$(sha256sum "$pacing_dir/pacing-refusal-test.patch" | cut -d ' ' -f 1)" = "FIXTURE_SHA"
+git -C "$src" apply --unidiff-zero --check "$pacing_dir/pacing-refusal.patch"
+git -C "$src" apply --unidiff-zero "$pacing_dir/pacing-refusal.patch"
+git -C "$src" apply --unidiff-zero --check "$pacing_dir/pacing-refusal-test.patch"
+git -C "$src" apply --unidiff-zero "$pacing_dir/pacing-refusal-test.patch"
+git -C "$src" diff --check
+'''.replace("PACING_SHA", patch_sha).replace("FIXTURE_SHA", fixture_sha))
+    replace('say "VPNFLOW_VP8_TESTS PASS"\n', '''say "VPNFLOW_VP8_TESTS PASS"
+grep -Fx "test lane::tests::pixel352_refused_sample_does_not_spend_pacing_credit ... ok" "$cargo_log"
+say "VPNFLOW_PIXEL352_SHA256 PACING_SHA"
+'''.replace("PACING_SHA", patch_sha))
 p.write_text(s)
