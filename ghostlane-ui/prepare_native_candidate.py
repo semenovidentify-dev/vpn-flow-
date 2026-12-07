@@ -105,4 +105,29 @@ grep -Fx "test idle_timers_and_first_send ... ok" "$cargo_log"
 (cd "$src" && $cargo_ test --locked -p olc-kcp) 2>&1 | tee -a "$cargo_log"
 say "VPNFLOW_PIXEL35_SHA256 IDLE_SHA"
 '''.replace("IDLE_SHA", digests[idle_patch.name]))
+# V35.1: only the independently tested ACK retry overlay; exact digests
+# participate in the builder stamp and the native report.
+if os.environ.get("VPNFLOW_PIXEL351") == "1":
+    if os.environ.get("VPNFLOW_PIXEL35") != "1":
+        raise SystemExit("V35.1 requires the V35 stack")
+    lab = Path(__file__).parent / "pixel351"
+    ack = lab / "ack-retry.patch"
+    fixture = lab / "ack-refusal-test.patch"
+    ack_sha = hashlib.sha256(ack.read_bytes()).hexdigest()
+    fixture_sha = hashlib.sha256(fixture.read_bytes()).hexdigest()
+    replace('cp "$pixel_dir/idle_timer_test.rs" "$src/olc/olc-vp8channel/tests/pixel35_idle.rs"\n', '''cp "$pixel_dir/idle_timer_test.rs" "$src/olc/olc-vp8channel/tests/pixel35_idle.rs"
+lab_dir="$candidate_dir/../pixel351"
+test "$(sha256sum "$lab_dir/ack-retry.patch" | cut -d ' ' -f 1)" = "ACK_SHA"
+test "$(sha256sum "$lab_dir/ack-refusal-test.patch" | cut -d ' ' -f 1)" = "FIXTURE_SHA"
+git -C "$src" apply --unidiff-zero --check "$lab_dir/ack-retry.patch"
+git -C "$src" apply --unidiff-zero "$lab_dir/ack-retry.patch"
+git -C "$src" apply --unidiff-zero --check "$lab_dir/ack-refusal-test.patch"
+git -C "$src" apply --unidiff-zero "$lab_dir/ack-refusal-test.patch"
+git -C "$src" diff --check
+'''.replace("ACK_SHA", ack_sha).replace("FIXTURE_SHA", fixture_sha))
+    replace('say "VPNFLOW_VP8_TESTS PASS"\n', '''say "VPNFLOW_VP8_TESTS PASS"
+grep -Fx "test lane::tests::pixel351_ack_refusal_retries_exact_sample ... ok" "$cargo_log"
+grep -Fx "test lane::tests::pixel351_ack_retry_does_not_cross_reset ... ok" "$cargo_log"
+say "VPNFLOW_PIXEL351_SHA256 ACK_SHA"
+'''.replace("ACK_SHA", ack_sha))
 p.write_text(s)
