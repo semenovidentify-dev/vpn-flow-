@@ -2,7 +2,7 @@ name: VPNFlow Android interface preview
 on:
   # Build only when a reviewed batch explicitly requests a new APK.
   push:
-    branches: ['audit/pixel-idle', 'audit/v33-network-stability', 'audit/v34-performance-stability']
+    branches: ['audit/v34-connection-latency']
     paths:
       - 'build/preview-request.txt'
   workflow_dispatch:
@@ -18,6 +18,7 @@ jobs:
     outputs:
       publish: ${{ steps.personal-signing.outputs.publish }}
     env:
+      VPNFLOW_CONNECTION_PATCH: ${{ github.workspace }}/ghostlane-ui/connection/gateway.patch
       UPSTREAM_COMMIT: '9bde5e4c023a96cabc04d43f3a111f9c5d7b433c'
       ANDROID_NDK_VERSION: '28.2.13676358'
     steps:
@@ -59,12 +60,25 @@ jobs:
         working-directory: upstream
         run: bash ../ghostlane-ui/native-candidates/check-mapped-udp.sh
       - name: Apply pinned V33 mapped UDP fix for V34
-        if: github.ref == 'refs/heads/audit/v34-performance-stability'
+        if: github.ref == 'refs/heads/audit/v34-connection-latency'
         working-directory: upstream
         run: |
           git apply --include='androidApp/src/main/jni/hev-socks5-tunnel/src/hev-socks5-session-udp.c' ../ghostlane-ui/native-candidates/hev-mapdns-udp.patch
           git diff --exit-code --quiet -- androidApp/src/main/jni/hev-socks5-tunnel/src/hev-socks5-session-udp.c && exit 1
           git diff --check
+      - name: Apply tested connection changes and isolate the A/B application
+        run: |
+          set -euo pipefail
+          git -C upstream apply --check ../ghostlane-ui/connection/android.patch
+          git -C upstream apply ../ghostlane-ui/connection/android.patch
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("upstream/androidApp/build.gradle.kts")
+          s = p.read_text()
+          old = 'applicationIdSuffix = ".vpnflowtheme"'
+          assert s.count(old) == 1
+          p.write_text(s.replace(old, 'applicationIdSuffix = ".vpnflowconnection34"'))
+          PY
       - name: Enable R8 for consolidated preview
         run: |
           set -euo pipefail
@@ -118,7 +132,8 @@ jobs:
               digest="$(sha256sum "$patch" | cut -d ' ' -f 1)"
               echo "VPNFLOW_NATIVE_PATCH=$patch" >> "$GITHUB_ENV"
               echo "VPNFLOW_NATIVE_PATCH_SHA256=$digest" >> "$GITHUB_ENV"
-              echo "cache_suffix=-vp8-$digest-arm64" >> "$GITHUB_OUTPUT"
+              extra="$(sha256sum "$VPNFLOW_CONNECTION_PATCH" | cut -d ' ' -f 1)"
+              echo "cache_suffix=-vp8-$digest-$extra-arm64" >> "$GITHUB_OUTPUT"
               python3 ghostlane-ui/prepare_native_candidate.py upstream
               bash -n upstream/scripts/build-ghostlane-core-android.sh
               ;;
@@ -201,6 +216,7 @@ jobs:
           if [ -n "${VPNFLOW_NATIVE_PATCH_SHA256:-}" ]; then
             grep -Fx "VPNFLOW_PATCH_SHA256 $VPNFLOW_NATIVE_PATCH_SHA256" out/core/report.txt
             grep -Fx "VPNFLOW_VP8_TESTS PASS" out/core/report.txt
+            grep -Fx "VPNFLOW_CONNECTION_SHA256 $(sha256sum "$VPNFLOW_CONNECTION_PATCH" | cut -d ' ' -f 1)" out/core/report.txt
             if [[ "$(basename "$VPNFLOW_NATIVE_PATCH")" == vp8-mtslink-stability.patch ]]; then
               fixture="$(dirname "$VPNFLOW_NATIVE_PATCH")/mtslink-mixed-regression.patch"
               grep -Fx "VPNFLOW_MTSLINK_TEST PASS $(sha256sum "$fixture" | cut -d ' ' -f 1)" out/core/report.txt
@@ -355,7 +371,7 @@ jobs:
             "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs VPNFlow-theme-arm64.apk | tee signature.txt
           fi
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging VPNFlow-theme-arm64.apk > badging.txt
-          grep -F "package: name='org.proofkit.app.vpnflowtheme'" badging.txt
+          grep -F "package: name='org.proofkit.app.vpnflowconnection34'" badging.txt
           grep -F "versionCode='$((100514 + GITHUB_RUN_NUMBER))'" badging.txt
           version_name="$(sed -n 's/^version_name=//p' ../build/preview-request.txt)"
           version_name="${version_name:-1.0.514}"

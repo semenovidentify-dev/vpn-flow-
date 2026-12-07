@@ -6,6 +6,7 @@ does not apply the native patch until the builder has verified the core pin.
 """
 from pathlib import Path
 import hashlib
+import os
 import sys
 
 p = Path(sys.argv[1]) / "scripts/build-ghostlane-core-android.sh"
@@ -65,4 +66,18 @@ if [[ "$(basename "$VPNFLOW_NATIVE_PATCH")" == vp8-mtslink-stability.patch ]]; t
     say "VPNFLOW_MTSLINK_TEST PASS FIXTURE_DIGEST"
 fi
 '''.replace("FIXTURE_DIGEST", digest))
+# Include the exact connection overlay in the builder hash used by its cache stamp.
+if os.environ.get("VPNFLOW_CONNECTION_PATCH"):
+    connection = Path(os.environ["VPNFLOW_CONNECTION_PATCH"])
+    connection_sha = hashlib.sha256(connection.read_bytes()).hexdigest()
+    replace('git -C "$src" diff --check\n', '''git -C "$src" diff --check
+test "$(basename "$VPNFLOW_NATIVE_PATCH")" = vp8-mtslink-stability.patch
+test "$(sha256sum "$VPNFLOW_CONNECTION_PATCH" | cut -d ' ' -f 1)" = "CONNECTION_DIGEST"
+git -C "$src" apply --check "$VPNFLOW_CONNECTION_PATCH"
+git -C "$src" apply "$VPNFLOW_CONNECTION_PATCH"
+git -C "$src" diff --check
+'''.replace("CONNECTION_DIGEST", connection_sha))
+    replace('say "VPNFLOW_PATCH_SHA256 $patch_sha"\n', '''say "VPNFLOW_PATCH_SHA256 $patch_sha"
+say "VPNFLOW_CONNECTION_SHA256 CONNECTION_DIGEST"
+'''.replace("CONNECTION_DIGEST", connection_sha))
 p.write_text(s)

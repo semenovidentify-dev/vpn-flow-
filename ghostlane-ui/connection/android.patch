@@ -20,10 +20,18 @@ index 3a21933..a49eff2 100644
              // A half-started engine would hold the SOCKS port against the next attempt.
              runCatching { rt.stop(RustOlcParams.STOP_TIMEOUT_MS) }
 diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt
-index 4f9e138..2b6fdf8 100644
+index 4f9e138..0c79919 100644
 --- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt
 +++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt
-@@ -354,7 +354,7 @@ class OlcboxVpnService : VpnService() {
+@@ -184,6 +184,7 @@ class OlcboxVpnService : VpnService() {
+ 
+     private var wakeLock: PowerManager.WakeLock? = null
+     private lateinit var connectivityManager: ConnectivityManager
++    @Volatile
+     private var currentNetwork: Network? = null
+     private var currentNetworkTransport: UpstreamTransport? = null
+     private var isCallbackRegistered = false
+@@ -354,7 +355,7 @@ class OlcboxVpnService : VpnService() {
              val upstream = findActiveUpstreamNetwork() ?: return
              if (currentNetwork == upstream) {
                  if (OlcboxVpnState.status.value is VpnStatus.Reconnecting &&
@@ -32,7 +40,7 @@ index 4f9e138..2b6fdf8 100644
                  ) {
                      addLog("Network $reason: ${getNetName(upstream)}")
                      requestTransportRecovery(
-@@ -381,27 +381,17 @@ class OlcboxVpnService : VpnService() {
+@@ -381,27 +382,17 @@ class OlcboxVpnService : VpnService() {
                          requestTransportRecovery(
                              reason = "Upstream network changed",
                              fullRestart = false,
@@ -66,7 +74,7 @@ index 4f9e138..2b6fdf8 100644
                  }
  
                  else -> Unit
-@@ -602,7 +592,9 @@ class OlcboxVpnService : VpnService() {
+@@ -602,7 +593,9 @@ class OlcboxVpnService : VpnService() {
                      updateUnderlyingNetwork(findActiveUpstreamNetwork())
                  }
  
@@ -76,7 +84,7 @@ index 4f9e138..2b6fdf8 100644
                      coroutineContext.ensureActive()
                      if (requestedGeneration != generation) return@withLock
  
-@@ -1026,7 +1018,8 @@ class OlcboxVpnService : VpnService() {
+@@ -1026,7 +1019,8 @@ class OlcboxVpnService : VpnService() {
          val retries = !TunnelSession.mayFailOpen(behindTunnel = false, isMigration = isMigration, startedBySystem = startedBySystem)
          setStatus(if (isMigration || isRestart) VpnStatus.Reconnecting else VpnStatus.Connecting)
          updateNotification("Connecting...")
@@ -86,7 +94,7 @@ index 4f9e138..2b6fdf8 100644
          coroutineContext.ensureActive()
          if (requestedGeneration != generation) return
  
-@@ -1082,7 +1075,7 @@ class OlcboxVpnService : VpnService() {
+@@ -1082,7 +1076,7 @@ class OlcboxVpnService : VpnService() {
              return
          }
  
@@ -95,7 +103,7 @@ index 4f9e138..2b6fdf8 100644
          coroutineContext.ensureActive()
  
          // From here on a failure is shown only where a first connect may fail
-@@ -1150,6 +1143,15 @@ class OlcboxVpnService : VpnService() {
+@@ -1150,6 +1144,15 @@ class OlcboxVpnService : VpnService() {
          startWatchdog()
      }
  
@@ -111,7 +119,7 @@ index 4f9e138..2b6fdf8 100644
      /**
       * Ask the internet what this tunnel looks like from the far end, before the app
       * is allowed to call itself connected.
-@@ -1166,16 +1168,23 @@ class OlcboxVpnService : VpnService() {
+@@ -1166,16 +1169,23 @@ class OlcboxVpnService : VpnService() {
       * traffic cannot travel that path.
       */
      private suspend fun verifyTunnel(): TunnelExit? {
@@ -141,7 +149,7 @@ index 4f9e138..2b6fdf8 100644
          } finally {
              Log.i("VPNFlowTiming", "verify_ms=${android.os.SystemClock.elapsedRealtime() - startedAt}")
          }
-@@ -1304,7 +1313,9 @@ class OlcboxVpnService : VpnService() {
+@@ -1304,7 +1314,9 @@ class OlcboxVpnService : VpnService() {
              bridgeTarget = currentBridgeTarget()
              tun2socksStarted = true
              tun2socksStopRequested.set(false)
@@ -151,7 +159,7 @@ index 4f9e138..2b6fdf8 100644
                  try {
                      val result = startTun2socksNative(configFile.absolutePath, nativeFd)
                      if (result == NativeTunnelRun.RUN_IN_PROGRESS) {
-@@ -1360,7 +1371,7 @@ class OlcboxVpnService : VpnService() {
+@@ -1360,7 +1372,7 @@ class OlcboxVpnService : VpnService() {
              currentNetwork?.let { builder.setUnderlyingNetworks(arrayOf(it)) }
              // Null without an exception is Android saying this app is not the
              // prepared VPN: consent is missing, or another app has taken it.
