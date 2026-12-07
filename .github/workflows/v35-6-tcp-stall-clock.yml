@@ -1,0 +1,56 @@
+name: V35.6 TCP stall deadline lab
+on:
+  push:
+    branches: ['lab/v35.6-tcp-stall-clock']
+    paths:
+      - '.github/workflows/v35-6-tcp-stall-clock.yml'
+      - 'ghostlane-ui/pixel356/**'
+permissions:
+  contents: read
+jobs:
+  tcp-stall-clock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare exact V35.5 candidate stack
+        run: |
+          set -euo pipefail
+          pin=b51b37cbe3cb19332cae0e3a7e1c57b81fa19546
+          git init core
+          git -C core fetch --depth 1 https://github.com/ghostlane-project/xray-rust.git "$pin"
+          git -C core checkout --detach FETCH_HEAD
+          test "$(git -C core rev-parse HEAD)" = "$pin"
+          for patch in native-candidates/vp8-mtslink-stability.patch connection/gateway.patch native-candidates/kcp-read-wake-lab.patch pixel35/kcp-idle.patch; do
+            git -C core apply --check "$GITHUB_WORKSPACE/ghostlane-ui/$patch"
+            git -C core apply "$GITHUB_WORKSPACE/ghostlane-ui/$patch"
+          done
+          for patch in pixel351/ack-retry.patch pixel351/ack-refusal-test.patch pixel352/pacing-refusal.patch pixel352/pacing-refusal-test.patch; do
+            git -C core apply --unidiff-zero --check "$GITHUB_WORKSPACE/ghostlane-ui/$patch"
+            git -C core apply --unidiff-zero "$GITHUB_WORKSPACE/ghostlane-ui/$patch"
+          done
+          cp ghostlane-ui/pixel35/idle_timer_test.rs core/olc/olc-vp8channel/tests/pixel35_idle.rs
+          python3 ghostlane-ui/pixel353/prepare_idle_clock.py core
+          python3 ghostlane-ui/pixel354/prepare_udp_admission.py core
+          python3 ghostlane-ui/pixel355/prepare_tcp_buffer.py core
+          python3 ghostlane-ui/pixel356/prepare_tcp_stall_clock.py core
+          git -C core diff --check
+          rustup toolchain install 1.96.0 --profile minimal
+      - name: Verify deadline, multi-connection, partial writes and RTC lifecycle
+        working-directory: core
+        run: |
+          set -euo pipefail
+          cargo +1.96.0 test --locked -p olc-rtc pixel356_ -- --nocapture
+          cargo +1.96.0 test --locked -p olc-rtc pixel355_ -- --nocapture
+          cargo +1.96.0 test --locked -p olc-rtc pixel354_ingress -- --nocapture
+          cargo +1.96.0 test --locked -p olc-rtc the_reader_stamps_at_the_read_and_counts_a_full_queue -- --nocapture
+          cargo +1.96.0 test --locked -p olc-rtc --lib
+      - name: Full transport regression
+        working-directory: core
+        run: |
+          set -euo pipefail
+          cargo +1.96.0 test --locked -p olc-vp8channel -p olc-kcp -p olc-mtslink
+          git apply "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/mtslink-mixed-regression.patch"
+          cargo +1.96.0 test --locked -p olc-mtslink --lib vpnflow_mixed_admission -- --nocapture
