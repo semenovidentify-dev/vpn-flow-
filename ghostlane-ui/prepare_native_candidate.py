@@ -153,4 +153,20 @@ git -C "$src" diff --check
 grep -Fx "test lane::tests::pixel352_refused_sample_does_not_spend_pacing_credit ... ok" "$cargo_log"
 say "VPNFLOW_PIXEL352_SHA256 PACING_SHA"
 '''.replace("PACING_SHA", patch_sha))
+# V35.3: digest-bound, host-tested constrained VP9 idle-clock experiment.
+if os.environ.get("VPNFLOW_PIXEL353") == "1":
+    if os.environ.get("VPNFLOW_PIXEL352") != "1":
+        raise SystemExit("V35.3 requires the V35.2 stack")
+    clock = Path(__file__).parent / "pixel353/prepare_idle_clock.py"
+    clock_sha = hashlib.sha256(clock.read_bytes()).hexdigest()
+    replace('git -C "$src" apply --unidiff-zero "$pacing_dir/pacing-refusal-test.patch"\n', '''git -C "$src" apply --unidiff-zero "$pacing_dir/pacing-refusal-test.patch"
+clock_file="$candidate_dir/../pixel353/prepare_idle_clock.py"
+test "$(sha256sum "$clock_file" | cut -d ' ' -f 1)" = "CLOCK_SHA"
+python3 "$clock_file" "$src"
+git -C "$src" diff --check
+'''.replace("CLOCK_SHA", clock_sha))
+    replace('say "VPNFLOW_VP8_TESTS PASS"\n', '''say "VPNFLOW_VP8_TESTS PASS"
+grep -Fx "test transport::wake_lab_tests::pixel353_idle_clock_preserves_carrier_and_wakes_datagram ... ok" "$cargo_log"
+say "VPNFLOW_PIXEL353_SHA256 CLOCK_SHA"
+'''.replace("CLOCK_SHA", clock_sha))
 p.write_text(s)
