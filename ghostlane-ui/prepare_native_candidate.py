@@ -186,4 +186,38 @@ git -C "$src" diff --check
 grep -F "pixel354_ingress_copies_only_admitted_datagrams ... ok" "$cargo_log"
 say "VPNFLOW_PIXEL354_SHA256 UDP_SHA"
 '''.replace("UDP_SHA", udp_sha))
+# V35.5: tested deferred TCP buffer compaction.
+if os.environ.get("VPNFLOW_PIXEL355") == "1":
+    if os.environ.get("VPNFLOW_PIXEL354") != "1":
+        raise SystemExit("V35.5 requires the V35.4 stack")
+    tcp = Path(__file__).parent / "pixel355/prepare_tcp_buffer.py"
+    tcp_sha = hashlib.sha256(tcp.read_bytes()).hexdigest()
+    replace('python3 "$udp_file" "$src"\n', '''python3 "$udp_file" "$src"
+tcp_file="$candidate_dir/../pixel355/prepare_tcp_buffer.py"
+test "$(sha256sum "$tcp_file" | cut -d ' ' -f 1)" = "TCP_SHA"
+python3 "$tcp_file" "$src"
+git -C "$src" diff --check
+'''.replace("TCP_SHA", tcp_sha))
+    replace('grep -F "pixel354_ingress_copies_only_admitted_datagrams ... ok" "$cargo_log"\n', '''grep -F "pixel354_ingress_copies_only_admitted_datagrams ... ok" "$cargo_log"
+grep -F "pixel355_short_writes_preserve_bytes_without_repeated_compaction ... ok" "$cargo_log"
+grep -F "pixel355_partial_buffer_is_released_on_error_or_eof ... ok" "$cargo_log"
+say "VPNFLOW_PIXEL355_SHA256 TCP_SHA"
+'''.replace("TCP_SHA", tcp_sha))
+# V35.6: tested TCP-only stalled writer deadline and lifecycle wakeups.
+if os.environ.get("VPNFLOW_PIXEL356") == "1":
+    if os.environ.get("VPNFLOW_PIXEL355") != "1":
+        raise SystemExit("V35.6 requires the V35.5 stack")
+    clock = Path(__file__).parent / "pixel356/prepare_tcp_stall_clock.py"
+    stall_sha = hashlib.sha256(clock.read_bytes()).hexdigest()
+    replace('python3 "$tcp_file" "$src"\n', '''python3 "$tcp_file" "$src"
+stall_file="$candidate_dir/../pixel356/prepare_tcp_stall_clock.py"
+test "$(sha256sum "$stall_file" | cut -d ' ' -f 1)" = "STALL_SHA"
+python3 "$stall_file" "$src"
+git -C "$src" diff --check
+'''.replace("STALL_SHA", stall_sha))
+    replace('grep -F "pixel355_partial_buffer_is_released_on_error_or_eof ... ok" "$cargo_log"\n', '''grep -F "pixel355_partial_buffer_is_released_on_error_or_eof ... ok" "$cargo_log"
+grep -F "pixel356_stall_deadline_tracks_live_pending_connections ... ok" "$cargo_log"
+grep -F "pixel356_stall_clock_preserves_timeout_close_and_diagnostic_deadlines ... ok" "$cargo_log"
+say "VPNFLOW_PIXEL356_SHA256 STALL_SHA"
+'''.replace("STALL_SHA", stall_sha))
 p.write_text(s)
