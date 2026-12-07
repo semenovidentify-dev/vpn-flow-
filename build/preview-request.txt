@@ -1,6 +1,6 @@
-reviewed_base=a850ce4b1ddee460cd422823fdd32e1a860360f7
-batch=V34 Performance & Stability: propagate MTS Link RTP backpressure and preserve KCP service
-version_name=34.0.0
+reviewed_base=8029402629811d7c5d5d676cc499a877dae1e42f
+batch=V34 Connection Latency Test: scoped gateway HTTPS reuse and verified Android readiness
+version_name=34.0.1
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
