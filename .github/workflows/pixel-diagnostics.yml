@@ -1,0 +1,21 @@
+name: Pixel diagnostic parser tests
+on:
+  push:
+    branches: ['lab/v35.4-udp-admission']
+    paths:
+      - '.github/workflows/pixel-diagnostics.yml'
+      - 'tools/pixel10_ice_probe.py'
+      - 'tools/pixel10_profile.py'
+permissions:
+  contents: read
+jobs:
+  parser-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          python3 tools/pixel10_profile.py --self-test
+          python3 tools/pixel10_ice_probe.py --self-test
