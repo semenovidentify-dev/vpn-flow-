@@ -33,9 +33,9 @@ static BOOL HFWindowHasPID(AXUIElementRef window, pid_t pid) {
 }
 
 // -1 is unknown, 0 is not minimized, 1 is minimized.
-static int HFWindowMinimized(AXUIElementRef window) {
+static int HFWindowBoolean(AXUIElementRef window, CFStringRef attribute) {
     CFTypeRef value = NULL;
-    AXError err = AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute, &value);
+    AXError err = AXUIElementCopyAttributeValue(window, attribute, &value);
     int result = -1;
     if (err == kAXErrorSuccess && value == kCFBooleanTrue) result = 1;
     else if (err == kAXErrorSuccess && value == kCFBooleanFalse) result = 0;
@@ -45,11 +45,14 @@ static int HFWindowMinimized(AXUIElementRef window) {
 
 // One exact running application, one focused or sole window. No menu
 // shortcuts, synthesized keystrokes, application-specific scripts or quit.
-int homeflow_minimize_matching_window(const char *raw, uintptr_t handle) {
+int homeflow_set_matching_window(const char *raw, int operation, uintptr_t handle) {
     @autoreleasepool {
         if (HomeFlowWindowCancelled(handle)) return 8;
         if (!AXIsProcessTrusted()) return 1;
-        if (!raw) return 7;
+        if (!raw || operation < 0 || operation > 3) return 7;
+        CFStringRef attribute = operation < 2 ? kAXMinimizedAttribute : CFSTR("AXFullScreen");
+        int desired = operation == 0 || operation == 2 ? 1 : 0;
+        CFBooleanRef desiredValue = desired ? kCFBooleanTrue : kCFBooleanFalse;
         NSData *data = [NSData dataWithBytes:raw length:strlen(raw)];
         id decoded = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
         if (![decoded isKindOfClass:[NSArray class]] || ![decoded count] || [decoded count] > 64) return 7;
@@ -95,11 +98,14 @@ int homeflow_minimize_matching_window(const char *raw, uintptr_t handle) {
             ![target isEqual:[NSRunningApplication runningApplicationWithProcessIdentifier:pid]]) goto done;
         AXUIElementSetMessagingTimeout(window, 1.0f);
         if (HomeFlowWindowCancelled(handle)) { result = 8; goto done; }
-        int before = HFWindowMinimized(window);
-        if (before == 1) { result = 0; goto done; }
-        if (before != 0) goto done;
+        // Full-screen transitions on a minimized or unreadable window are
+        // not attempted. Restore/minimize use an explicit state, never toggle.
+        if (operation >= 2 && HFWindowBoolean(window, kAXMinimizedAttribute) != 0) goto done;
+        int before = HFWindowBoolean(window, attribute);
+        if (before == desired) { result = 0; goto done; }
+        if (before < 0) goto done;
         Boolean writable = false;
-        if (AXUIElementIsAttributeSettable(window, kAXMinimizedAttribute, &writable) != kAXErrorSuccess || !writable) goto done;
+        if (AXUIElementIsAttributeSettable(window, attribute, &writable) != kAXErrorSuccess || !writable) goto done;
         // Re-read selection immediately before mutation; never substitute a
         // different focused window or a newly opened window.
         if (HomeFlowWindowCancelled(handle)) { result = 8; goto done; }
@@ -119,9 +125,15 @@ int homeflow_minimize_matching_window(const char *raw, uintptr_t handle) {
             ![target isEqual:[NSRunningApplication runningApplicationWithProcessIdentifier:pid]] ||
             !HFWindowHasPID(window, pid)) goto done;
         if (HomeFlowWindowCancelled(handle)) { result = 8; goto done; }
-        if (AXUIElementSetAttributeValue(window, kAXMinimizedAttribute, kCFBooleanTrue) != kAXErrorSuccess) goto done;
+        if (AXUIElementSetAttributeValue(window, attribute, desiredValue) != kAXErrorSuccess) goto done;
         // Never retry a mutation after an uncertain result.
-        if (HFWindowMinimized(window) == 1) result = 0;
+        // macOS may animate a full-screen transition. Poll only the same AX
+        // element, bounded, and do not replay a write on timeout.
+        for (int attempt = 0; attempt < 6; attempt++) {
+            if (HFWindowBoolean(window, attribute) == desired) { result = 0; break; }
+            if (HomeFlowWindowCancelled(handle) || target.terminated) break;
+            [NSThread sleepForTimeInterval:0.1];
+        }
     done:
         if (focused) CFRelease(focused);
         if (windows) CFRelease(windows);
