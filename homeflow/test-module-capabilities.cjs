@@ -17,5 +17,14 @@ const run=s=>vm.runInContext(s,c), reply=(workstation,protocol='24.1')=>({ok:tru
  handler=async()=>reply([{name:'file_search'}],'wrong');await run('hfProbeModules(epoch)');assert.equal(run('hfModuleAPI'),0);
  assert.equal(run("hfModuleActionAvailable('open_app',{app:'Freeform'})"),false);
  assert.equal(run("hfModuleActionAvailable('open_app',{app:'telegram'})"),true);
- console.log('PASS capability authoritative list, empty list, stale epoch, timeout, protocol and legacy app guard');
+ handler=async()=>reply([]);await run('hfProbeModules(epoch)');
+ assert.equal(run("hfModuleActionAvailable('minimize_app',{app:'Freeform'})"),false);
+ handler=async()=>({ok:true,json:async()=>({ok:true,modules_api:1,window_api:1,host_protocol:'24.1',workstation:[]})});
+ await run('hfProbeModules(epoch)');
+ assert.equal(run("hfModuleActionAvailable('minimize_app',{app:'Freeform'})"),true);
+ for(const action of ['restore','fullscreen','unfullscreen'])assert.equal(run("hfModuleActionAvailable('window_app',{app:'Freeform',action:"+JSON.stringify(action)+"})"),true);
+ for(const action of ['focus','close_window','toggle'])assert.equal(run("hfModuleActionAvailable('window_app',{app:'Freeform',action:"+JSON.stringify(action)+"})"),false);
+ handler=async()=>reply([]);await run('hfProbeModules(epoch)');
+ assert.equal(run("hfModuleActionAvailable('minimize_app',{app:'Freeform'})"),false);
+ console.log('PASS capability authoritative list, empty list, stale epoch, timeout, protocol, legacy app guard and window API');
 })().catch(e=>{console.error(e);process.exitCode=1});
