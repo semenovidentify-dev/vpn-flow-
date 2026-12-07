@@ -1,8 +1,8 @@
-name: VPN Flow V35.3 Idle Clock Lab
+name: VPN Flow V35.4 UDP Admission Lab
 on:
   # Build only when a reviewed batch explicitly requests a new APK.
   push:
-    branches: ['lab/v35.3-idle-clock']
+    branches: ['lab/v35.4-udp-admission']
     paths:
       - 'build/preview-request.txt'
   workflow_dispatch:
@@ -22,6 +22,7 @@ jobs:
       VPNFLOW_PIXEL351: "1"
       VPNFLOW_PIXEL352: "1"
       VPNFLOW_PIXEL353: "1"
+      VPNFLOW_PIXEL354: "1"
       VPNFLOW_CONNECTION_PATCH: ${{ github.workspace }}/ghostlane-ui/connection/gateway.patch
       UPSTREAM_COMMIT: '9bde5e4c023a96cabc04d43f3a111f9c5d7b433c'
       ANDROID_NDK_VERSION: '28.2.13676358'
@@ -66,7 +67,7 @@ jobs:
         working-directory: upstream
         run: bash ../ghostlane-ui/native-candidates/check-mapped-udp.sh
       - name: Apply pinned V33 mapped UDP fix for V34
-        if: github.ref == 'refs/heads/lab/v35.3-idle-clock'
+        if: github.ref == 'refs/heads/lab/v35.4-udp-admission'
         working-directory: upstream
         run: |
           git apply --include='androidApp/src/main/jni/hev-socks5-tunnel/src/hev-socks5-session-udp.c' ../ghostlane-ui/native-candidates/hev-mapdns-udp.patch
@@ -83,7 +84,7 @@ jobs:
           s = p.read_text()
           old = 'applicationIdSuffix = ".vpnflowtheme"'
           assert s.count(old) == 1
-          p.write_text(s.replace(old, 'applicationIdSuffix = ".vpnflowpixel353"'))
+          p.write_text(s.replace(old, 'applicationIdSuffix = ".vpnflowpixel354"'))
           PY
       - name: Enable R8 for consolidated preview
         run: |
@@ -139,7 +140,7 @@ jobs:
               echo "VPNFLOW_NATIVE_PATCH=$patch" >> "$GITHUB_ENV"
               echo "VPNFLOW_NATIVE_PATCH_SHA256=$digest" >> "$GITHUB_ENV"
               extra="$(sha256sum "$VPNFLOW_CONNECTION_PATCH" | cut -d ' ' -f 1)"
-              pixel="$(sha256sum ghostlane-ui/native-candidates/kcp-read-wake-lab.patch ghostlane-ui/pixel35/{kcp-idle.patch,idle_timer_test.rs} ghostlane-ui/pixel351/{ack-retry.patch,ack-refusal-test.patch} ghostlane-ui/pixel352/{pacing-refusal.patch,pacing-refusal-test.patch} ghostlane-ui/pixel353/prepare_idle_clock.py | sha256sum | cut -d ' ' -f 1)"
+              pixel="$(sha256sum ghostlane-ui/native-candidates/kcp-read-wake-lab.patch ghostlane-ui/pixel35/{kcp-idle.patch,idle_timer_test.rs} ghostlane-ui/pixel351/{ack-retry.patch,ack-refusal-test.patch} ghostlane-ui/pixel352/{pacing-refusal.patch,pacing-refusal-test.patch} ghostlane-ui/pixel353/prepare_idle_clock.py ghostlane-ui/pixel354/prepare_udp_admission.py | sha256sum | cut -d ' ' -f 1)"
               echo "cache_suffix=-vp8-$digest-$extra-$pixel-arm64" >> "$GITHUB_OUTPUT"
               python3 ghostlane-ui/prepare_native_candidate.py upstream
               bash -n upstream/scripts/build-ghostlane-core-android.sh
@@ -227,6 +228,7 @@ jobs:
             grep -Fx "VPNFLOW_PIXEL351_SHA256 $(sha256sum ../ghostlane-ui/pixel351/ack-retry.patch | cut -d ' ' -f 1)" out/core/report.txt
             grep -Fx "VPNFLOW_PIXEL352_SHA256 $(sha256sum ../ghostlane-ui/pixel352/pacing-refusal.patch | cut -d ' ' -f 1)" out/core/report.txt
             grep -Fx "VPNFLOW_PIXEL353_SHA256 $(sha256sum ../ghostlane-ui/pixel353/prepare_idle_clock.py | cut -d ' ' -f 1)" out/core/report.txt
+            grep -Fx "VPNFLOW_PIXEL354_SHA256 $(sha256sum ../ghostlane-ui/pixel354/prepare_udp_admission.py | cut -d ' ' -f 1)" out/core/report.txt
             grep -Fx "VPNFLOW_CONNECTION_SHA256 $(sha256sum "$VPNFLOW_CONNECTION_PATCH" | cut -d ' ' -f 1)" out/core/report.txt
             if [[ "$(basename "$VPNFLOW_NATIVE_PATCH")" == vp8-mtslink-stability.patch ]]; then
               fixture="$(dirname "$VPNFLOW_NATIVE_PATCH")/mtslink-mixed-regression.patch"
@@ -382,7 +384,7 @@ jobs:
             "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs VPNFlow-theme-arm64.apk | tee signature.txt
           fi
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging VPNFlow-theme-arm64.apk > badging.txt
-          grep -F "package: name='org.proofkit.app.vpnflowpixel353'" badging.txt
+          grep -F "package: name='org.proofkit.app.vpnflowpixel354'" badging.txt
           grep -F "versionCode='$((100514 + GITHUB_RUN_NUMBER))'" badging.txt
           version_name="$(sed -n 's/^version_name=//p' ../build/preview-request.txt)"
           version_name="${version_name:-1.0.514}"
@@ -477,12 +479,12 @@ jobs:
           if-no-files-found: error
       - name: Stage verified standalone Pixel APK
         if: steps.personal-signing.outputs.temporary == 'true'
-        run: cp dist/VPNFlow-theme-arm64.apk VPNFlow-V35.3-Idle-Clock-Lab-arm64.apk
+        run: cp dist/VPNFlow-theme-arm64.apk VPNFlow-V35.4-UDP-Admission-Lab-arm64.apk
       - name: Upload installable APK
         if: steps.personal-signing.outputs.temporary == 'true'
         uses: actions/upload-artifact@v7
         with:
-          path: VPNFlow-V35.3-Idle-Clock-Lab-arm64.apk
+          path: VPNFlow-V35.4-UDP-Admission-Lab-arm64.apk
           archive: false
           if-no-files-found: error
       - name: Upload temporary signed release candidate
