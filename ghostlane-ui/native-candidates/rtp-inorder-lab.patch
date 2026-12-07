@@ -1,0 +1,50 @@
+diff --git a/olc/olc-vp8channel/src/rtp_reader.rs b/olc/olc-vp8channel/src/rtp_reader.rs
+--- a/olc/olc-vp8channel/src/rtp_reader.rs
++++ b/olc/olc-vp8channel/src/rtp_reader.rs
+@@ -241,6 +241,15 @@
+                 pkt.payload = Vec::with_capacity(payload.len().max(MAX_RETAINED_PAYLOAD));
+             }
+             pkt.payload.extend_from_slice(payload);
++            // In-order input with no held gap needs no queue slot.
++            if self.pkts.is_empty() && seq == self.next_seq {
++                self.next_seq = self.next_seq.wrapping_add(1);
++                deliver(&pkt);
++                self.recycle(pkt);
++                self.gap_since = None;
++                self.trim();
++                return;
++            }
+             match place {
+                 // The same number again: the later copy takes its place.
+                 Ok(i) => {
+@@ -800,6 +809,30 @@
+ mod tests {
+     use super::*;
+ 
++    #[test]
++    fn in_order_packets_do_not_allocate_reorder_queue_slots() {
++        let t0 = Instant::now();
++        let mut b = ReorderBuffer::new();
++        for n in 0..128u16 {
++            let seq = 65500u16.wrapping_add(n);
++            let payload = [n as u8; 1200];
++            let mut delivered = 0;
++            b.push(seq, n % 2 == 0, 98, &payload, t0, &mut |p| {
++                assert_eq!(p.seq, seq);
++                assert_eq!(p.marker, n % 2 == 0);
++                assert_eq!(p.payload_type, 98);
++                assert_eq!(p.payload, payload);
++                delivered += 1;
++            });
++            assert_eq!(delivered, 1);
++            assert_eq!(b.next_seq(), seq.wrapping_add(1));
++            assert_eq!(b.held(), 0);
++            assert_eq!(b.pkts.capacity(), 0);
++            assert!(b.gap_since.is_none());
++            assert!(b.held_bytes() <= REORDER_IDLE);
++        }
++    }
++
+     #[test]
+     fn the_held_gauge_reads_what_the_sink_set_and_zero_once_it_goes() {
+         let gauge = HeldGauge::default();
