@@ -1,0 +1,53 @@
+diff --git a/olc/olc-vp8channel/src/lane.rs b/olc/olc-vp8channel/src/lane.rs
+--- a/olc/olc-vp8channel/src/lane.rs
++++ b/olc/olc-vp8channel/src/lane.rs
+@@ -121,2 +121,4 @@
+-    ack_pending: Option<Packet>,
+-    ack_buf: Vec<u8>,
++    ack_pending: Option<Packet>,
++    ack_buf: Vec<u8>,
++    // One encoded ACK batch retained across local RTP admission refusal.
++    ack_retry: bool,
+@@ -226,2 +228,9 @@
+-    fn send_acks(&mut self, plane: &mut Plane, p: &LaneParams, write: &mut Write<'_>) -> bool {
+-        let first = match self.ack_pending.take() {
++    fn send_acks(&mut self, plane: &mut Plane, p: &LaneParams, write: &mut Write<'_>) -> bool {
++        if self.ack_retry {
++            if !write(&self.ack_buf) {
++                return false;
++            }
++            self.ack_retry = false;
++            return true;
++        }
++        let first = match self.ack_pending.take() {
+@@ -238,5 +247,8 @@
+-        if !p.can_batch(&first.data) {
+-            let _ = write(&first.data);
+-            plane.release(first.data);
+-            return true;
+-        }
++        if !p.can_batch(&first.data) {
++            if !write(&first.data) {
++                self.ack_pending = Some(first);
++                return false;
++            }
++            plane.release(first.data);
++            return true;
++        }
+@@ -251,4 +263,5 @@
+-        self.ack_pending = pending;
+-        let _ = write(&sample);
+-        self.ack_buf = sample;
+-        true
++        self.ack_pending = pending;
++        let accepted = write(&sample);
++        self.ack_buf = sample;
++        self.ack_retry = !accepted;
++        accepted
+@@ -440,2 +453,4 @@
+-    pub fn release(&mut self, plane: &mut Plane) {
+-        for p in [self.pending.take(), self.ack_pending.take()]
++    pub fn release(&mut self, plane: &mut Plane) {
++        self.ack_retry = false;
++        self.ack_buf.clear();
++        for p in [self.pending.take(), self.ack_pending.take()]
