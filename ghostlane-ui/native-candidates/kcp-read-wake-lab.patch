@@ -87,7 +87,7 @@ diff --git a/olc/olc-vp8channel/src/transport.rs b/olc/olc-vp8channel/src/transp
          let sleep = sleep_until(next);
          tokio::select! {
              _ = ticker.tick() => {
-@@ -340,3 +356,87 @@
+@@ -340,3 +356,95 @@
          }
      }
  }
@@ -140,10 +140,18 @@ diff --git a/olc/olc-vp8channel/src/transport.rs b/olc/olc-vp8channel/src/transp
 +        for _ in 0..100 {
 +            tokio::time::advance(Duration::from_millis(33)).await;
 +            tokio::task::yield_now().await;
++            // Rearm both pending readers, just as their real tasks would do.
++            assert_eq!(data.as_mut().poll(&mut Context::from_waker(&dw)), Poll::Pending);
++            assert_eq!(control.as_mut().poll(&mut Context::from_waker(&cw)), Poll::Pending);
 +        }
 +        assert!(sink.0.load(Ordering::Relaxed) > 0);
 +        println!("idle read wake calls: data={} control={}", d.count(), c.count());
-+        assert_eq!((d.count(), c.count()), (0, 0));
++        if std::env::var_os("VPNFLOW_WAKE_BASELINE").is_some() {
++            assert!(d.count() > 0 && c.count() > 0);
++        } else {
++            assert_eq!((d.count(), c.count()), (0, 0));
++        }
++        let before_delivery = (d.count(), c.count());
 +        let mut remote = Channel::with_epoch(&cfg, now(), 9);
 +        remote.connect(now());
 +        remote.confirm_peer(&format_peer_id(7), now()).unwrap();
@@ -155,7 +163,7 @@ diff --git a/olc/olc-vp8channel/src/transport.rs b/olc/olc-vp8channel/src/transp
 +            remote.update(now());
 +            remote.tick(now(), &mut |f| { t.handle_incoming_frame(f); true });
 +        }
-+        assert!(d.count() > 0 && c.count() > 0);
++        assert!(d.count() > before_delivery.0 && c.count() > before_delivery.1);
 +        assert_eq!(data.as_mut().poll(&mut Context::from_waker(&dw)), Poll::Ready(Some(b"data after idle".to_vec())));
 +        assert_eq!(control.as_mut().poll(&mut Context::from_waker(&cw)), Poll::Ready(Some(b"control after idle".to_vec())));
 +        let mut data = pin!(t.recv_data());

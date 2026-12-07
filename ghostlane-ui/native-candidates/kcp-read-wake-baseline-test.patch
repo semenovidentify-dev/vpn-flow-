@@ -1,0 +1,99 @@
+diff --git a/olc/olc-vp8channel/src/transport.rs b/olc/olc-vp8channel/src/transport.rs
+--- a/olc/olc-vp8channel/src/transport.rs
++++ b/olc/olc-vp8channel/src/transport.rs
+@@ -340,3 +340,95 @@
+         }
+     }
+ }
++
++#[cfg(test)]
++mod wake_lab_tests {
++    use super::*;
++    use crate::channel::{Carrier, Options};
++    use crate::wire::{epoch_header, format_peer_id};
++    use std::sync::atomic::{AtomicUsize, Ordering};
++    use std::task::{Context, Poll, Wake, Waker};
++
++    #[derive(Default)]
++    struct Counter(AtomicUsize);
++    impl Wake for Counter {
++        fn wake(self: Arc<Self>) { self.0.fetch_add(1, Ordering::Relaxed); }
++        fn wake_by_ref(self: &Arc<Self>) { self.0.fetch_add(1, Ordering::Relaxed); }
++    }
++    impl Counter {
++        fn count(&self) -> usize { self.0.load(Ordering::Relaxed) }
++    }
++    #[derive(Default)]
++    struct Sink(AtomicUsize);
++    impl Stream for Sink {
++        fn write_sample(&self, _: &[u8]) -> bool {
++            self.0.fetch_add(1, Ordering::Relaxed);
++            true
++        }
++    }
++
++    #[tokio::test(start_paused = true)]
++    async fn idle_readers_sleep_and_receive_after_idle() {
++        let cfg = Config {
++            channel_id: "wake-lab".into(), room_url: "local".into(),
++            options: Options::with_defaults(30, 64), constrained: true,
++            carrier: Carrier::Vp8,
++        };
++        let sink = Arc::new(Sink::default());
++        let (t, _events, task) = Transport::start_with(Channel::with_epoch(&cfg, now(), 7), &cfg, sink.clone());
++        t.confirm_peer(&format_peer_id(9)).unwrap();
++        let d = Arc::new(Counter::default());
++        let c = Arc::new(Counter::default());
++        let dw = Waker::from(d.clone());
++        let cw = Waker::from(c.clone());
++        let mut data = pin!(t.recv_data());
++        let mut control = pin!(t.recv_control());
++        assert_eq!(data.as_mut().poll(&mut Context::from_waker(&dw)), Poll::Pending);
++        assert_eq!(control.as_mut().poll(&mut Context::from_waker(&cw)), Poll::Pending);
++        // Observe the writer still waking while the two read futures stay asleep.
++        for _ in 0..100 {
++            tokio::time::advance(Duration::from_millis(33)).await;
++            tokio::task::yield_now().await;
++            // Rearm both pending readers, just as their real tasks would do.
++            assert_eq!(data.as_mut().poll(&mut Context::from_waker(&dw)), Poll::Pending);
++            assert_eq!(control.as_mut().poll(&mut Context::from_waker(&cw)), Poll::Pending);
++        }
++        assert!(sink.0.load(Ordering::Relaxed) > 0);
++        println!("idle read wake calls: data={} control={}", d.count(), c.count());
++        if std::env::var_os("VPNFLOW_WAKE_BASELINE").is_some() {
++            assert!(d.count() > 0 && c.count() > 0);
++        } else {
++            assert_eq!((d.count(), c.count()), (0, 0));
++        }
++        let before_delivery = (d.count(), c.count());
++        let mut remote = Channel::with_epoch(&cfg, now(), 9);
++        remote.connect(now());
++        remote.confirm_peer(&format_peer_id(7), now()).unwrap();
++        remote.control.set_header(epoch_header(remote.token(), remote.control_epoch(), t.with_channel(|ch| ch.control_epoch())));
++        remote.send(b"data after idle", now()).unwrap();
++        remote.control_send(b"control after idle", now()).unwrap();
++        for _ in 0..4 {
++            tokio::time::advance(Duration::from_millis(33)).await;
++            remote.update(now());
++            remote.tick(now(), &mut |f| { t.handle_incoming_frame(f); true });
++        }
++        assert!(d.count() > before_delivery.0 && c.count() > before_delivery.1);
++        assert_eq!(data.as_mut().poll(&mut Context::from_waker(&dw)), Poll::Ready(Some(b"data after idle".to_vec())));
++        assert_eq!(control.as_mut().poll(&mut Context::from_waker(&cw)), Poll::Ready(Some(b"control after idle".to_vec())));
++        let mut data = pin!(t.recv_data());
++        let mut control = pin!(t.recv_control());
++        assert_eq!(data.as_mut().poll(&mut Context::from_waker(&dw)), Poll::Pending);
++        assert_eq!(control.as_mut().poll(&mut Context::from_waker(&cw)), Poll::Pending);
++        let before = (d.count(), c.count());
++        t.reset_peer();
++        assert!(d.count() > before.0 && c.count() > before.1);
++        assert_eq!(data.as_mut().poll(&mut Context::from_waker(&dw)), Poll::Pending);
++        assert_eq!(control.as_mut().poll(&mut Context::from_waker(&cw)), Poll::Pending);
++        let before = (d.count(), c.count());
++        t.close();
++        assert!(d.count() > before.0 && c.count() > before.1);
++        assert_eq!(data.as_mut().poll(&mut Context::from_waker(&dw)), Poll::Ready(None));
++        assert_eq!(control.as_mut().poll(&mut Context::from_waker(&cw)), Poll::Ready(None));
++        task.await.unwrap();
++    }
++}
