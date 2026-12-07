@@ -2,7 +2,7 @@ name: VPNFlow Android interface preview
 on:
   # Build only when a reviewed batch explicitly requests a new APK.
   push:
-    branches: ['audit/pixel-idle']
+    branches: ['audit/pixel-idle', 'audit/v33-network-stability']
     paths:
       - 'build/preview-request.txt'
   workflow_dispatch:
@@ -37,6 +37,9 @@ jobs:
               exit 1
             fi
           fi
+      - name: Compare stock, V32 and V33 VP8 behavior before Android build
+        if: github.ref == 'refs/heads/audit/v33-network-stability'
+        run: bash ghostlane-ui/native-candidates/compare-network.sh
       - name: Fetch and verify upstream
         run: |
           set -euo pipefail
@@ -99,7 +102,7 @@ jobs:
             stock)
               echo "cache_suffix=-arm64" >> "$GITHUB_OUTPUT"
               ;;
-            vp8-single-datagram|vp8-two-datagram|vp8-pending-order|vp8-queue-optimized)
+            vp8-single-datagram|vp8-two-datagram|vp8-pending-order|vp8-queue-optimized|vp8-network-stability)
               patch="$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/$candidate.patch"
               digest="$(sha256sum "$patch" | cut -d ' ' -f 1)"
               echo "VPNFLOW_NATIVE_PATCH=$patch" >> "$GITHUB_ENV"
@@ -370,6 +373,13 @@ jobs:
           PY
           unzip -Z1 VPNFlow-theme-arm64.apk > entries.txt
           grep -Fx 'lib/arm64-v8a/libghostlane_core.so' entries.txt
+          if grep -qx 'native_candidate=vp8-network-stability' ../build/preview-request.txt; then
+            test -s r8-mapping.txt
+            for profile in baseline.prof baseline.profm; do
+              unzip -p VPNFlow-theme-arm64.apk "assets/dexopt/$profile" > "$RUNNER_TEMP/$profile"
+              test -s "$RUNNER_TEMP/$profile"
+            done
+          fi
           # Packaging must preserve the exact reviewed native binary, not a stale or substituted .so.
           built_core="$(sha256sum ../upstream/out/core/jniLibs/arm64-v8a/libghostlane_core.so | cut -d ' ' -f 1)"
           packaged_core="$(unzip -p VPNFlow-theme-arm64.apk lib/arm64-v8a/libghostlane_core.so | sha256sum | cut -d ' ' -f 1)"

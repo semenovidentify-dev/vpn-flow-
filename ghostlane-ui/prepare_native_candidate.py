@@ -29,7 +29,7 @@ git -C "$src" diff --quiet
 git -C "$src" apply --check "$VPNFLOW_NATIVE_PATCH"
 git -C "$src" apply "$VPNFLOW_NATIVE_PATCH"
 case "$(basename "$VPNFLOW_NATIVE_PATCH")" in
-    vp8-queue-optimized.patch)
+    vp8-queue-optimized.patch|vp8-network-stability.patch)
         expected_native_files="$(printf '%s\\n' olc/olc-vp8channel/src/channel.rs olc/olc-vp8channel/src/wire.rs olc/olc-vp8channel/src/writer.rs)"
         ;;
     vp8-single-datagram.patch|vp8-two-datagram.patch|vp8-pending-order.patch)

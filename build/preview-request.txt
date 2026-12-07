@@ -1,9 +1,7 @@
-reviewed_revision=e6c606c8adf2487ab6ebd2945e16cbd5b48a22b2
-batch=V32 System Material3 controls: power button, settings navigation/switches, routing and split choices, app list, import and disclosure; 11 additional official rounded symbols; V31 dynamic colors and V29 gesture retained; same native candidate
-version_name=32.0.0
-preflight=47426161836
-native_candidate=vp8-queue-optimized
-native_tests=47401966686
+reviewed_base=81a208be639215a33a66562731f33bb2540e7e13
+batch=V33 Network Stability: discard stale epoch frames on restart and respect the VP8 sample bound
+version_name=33.0.0
+native_candidate=vp8-network-stability
 profile_lab=false
 profile_capture=false
 release_signing=false
