@@ -5,17 +5,33 @@ package main
 /*
 #cgo LDFLAGS: -framework AppKit -framework Foundation -framework ApplicationServices
 #include <stdlib.h>
-int homeflow_minimize_matching_window(const char *names);
+#include <stdint.h>
+int homeflow_minimize_matching_window(const char *names, uintptr_t handle);
 */
 import "C"
 
-import "unsafe"
+import (
+	"context"
+	"runtime/cgo"
+	"unsafe"
+)
 
-func nativeMinimizeMatchingWindow(names string) int {
+//export HomeFlowWindowCancelled
+func HomeFlowWindowCancelled(handle C.uintptr_t) C.int {
+	if cgo.Handle(handle).Value().(context.Context).Err() != nil {
+		return 1
+	}
+	return 0
+}
+
+func nativeMinimizeMatchingWindow(ctx context.Context, names string) int {
 	if !appKitReady.Load() {
 		return 7
 	}
 	p := C.CString(names)
 	defer C.free(unsafe.Pointer(p))
-	return int(C.homeflow_minimize_matching_window(p))
+	// The native call is synchronous; it never stores the handle.
+	h := cgo.NewHandle(ctx)
+	defer h.Delete()
+	return int(C.homeflow_minimize_matching_window(p, C.uintptr_t(h)))
 }
