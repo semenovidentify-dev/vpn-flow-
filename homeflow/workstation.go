@@ -23,6 +23,7 @@ type workstationStore struct{
  commandID string
  commandText string
  commandUntil time.Time
+ files fileScanStore
 }
 func newWorkstation()*workstationStore{
  home,_:=os.UserHomeDir()
@@ -165,6 +166,9 @@ func (s *workstationStore) command(ctx context.Context,a map[string]string)objec
  switch a["action"]{
  case "settings_accessibility","settings_automation":return permissionPane(ctx,a["action"])
  case "folder_open":return openStandardMacFolder(ctx,a["query"])
+ case "file_search":return s.files.run(ctx,"search",a["scope"],a["query"])
+ case "duplicates_scan":return s.files.run(ctx,"duplicates",a["scope"],"")
+ case "settings_wifi","settings_bluetooth","settings_sound","settings_displays":return openTypedSettingsPane(ctx,a["action"])
  case "screenshot":return s.capture(ctx)
  case "screenshot_reveal":return s.revealScreenshot(ctx)
  case "archive_reveal":return s.revealArchive(ctx,a["query"])

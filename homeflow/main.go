@@ -166,6 +166,15 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
    case "/screen_press":ctx,cancel:=context.WithTimeout(r.Context(),12*time.Second);defer cancel();json.NewEncoder(w).Encode(screen.press(ctx,req.ID))}
    return
   }
+  if r.URL.Path=="/file_report"||r.URL.Path=="/file_reveal"{
+   var req struct{ID string `json:"id"`;Index *int `json:"index"`}
+   dec:=json.NewDecoder(http.MaxBytesReader(w,r.Body,1024));dec.DisallowUnknownFields()
+   if dec.Decode(&req)!=nil{json.NewEncoder(w).Encode(failure(fmt.Errorf("Неверный отчёт")));return}
+   if r.URL.Path=="/file_report"{json.NewEncoder(w).Encode(workstation.files.report(req.ID));return}
+   if req.Index==nil{json.NewEncoder(w).Encode(failure(fmt.Errorf("Не выбран файл")));return}
+   ctx,cancel:=context.WithTimeout(r.Context(),5*time.Second);defer cancel()
+   json.NewEncoder(w).Encode(workstation.files.reveal(ctx,req.ID,*req.Index));return
+  }
   if r.URL.Path=="/command_preview"{ctx,cancel:=context.WithTimeout(r.Context(),5*time.Second);defer cancel();json.NewEncoder(w).Encode(workstation.previewCommand(ctx));return}
   if r.URL.Path=="/command_paste"{var req struct{ID string `json:"id"`};dec:=json.NewDecoder(http.MaxBytesReader(w,r.Body,1024));dec.DisallowUnknownFields();if dec.Decode(&req)!=nil{json.NewEncoder(w).Encode(failure(fmt.Errorf("Неверный план")));return};ctx,cancel:=context.WithTimeout(r.Context(),10*time.Second);defer cancel();json.NewEncoder(w).Encode(workstation.pasteCommand(ctx,req.ID));return}
   if r.URL.Path == "/gemini_save" {
