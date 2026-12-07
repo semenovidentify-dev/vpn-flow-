@@ -1,0 +1,35 @@
+name: VPN Flow V33.1 VP9 allocation lab
+on:
+  push:
+    branches: ['lab/v33.1-vp9-alloc']
+    paths:
+      - 'ghostlane-ui/native-candidates/vp9-alloc-lab.patch'
+      - '.github/workflows/v33-vp9-alloc-lab.yml'
+permissions:
+  contents: read
+jobs:
+  host-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch pinned core and apply V33 plus isolated candidate
+        run: |
+          set -euo pipefail
+          pin=b51b37cbe3cb19332cae0e3a7e1c57b81fa19546
+          git init core
+          git -C core fetch --depth 1 https://github.com/ghostlane-project/xray-rust.git "$pin"
+          git -C core checkout --detach FETCH_HEAD
+          test "$(git -C core rev-parse HEAD)" = "$pin"
+          git -C core apply --check "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/vp8-network-stability.patch"
+          git -C core apply "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/vp8-network-stability.patch"
+          git -C core apply --check "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/vp9-alloc-lab.patch"
+          git -C core apply "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/vp9-alloc-lab.patch"
+          git -C core diff --check
+      - name: Full VP8 and VP9 crate regression
+        working-directory: core
+        run: |
+          rustup toolchain install 1.96.0 --profile minimal
+          cargo +1.96.0 test --locked -p olc-vp8channel

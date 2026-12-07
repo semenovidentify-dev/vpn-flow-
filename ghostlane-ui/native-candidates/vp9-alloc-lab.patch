@@ -1,0 +1,82 @@
+diff --git a/olc/olc-vp8channel/src/vp9.rs b/olc/olc-vp8channel/src/vp9.rs
+--- a/olc/olc-vp8channel/src/vp9.rs
++++ b/olc/olc-vp8channel/src/vp9.rs
+@@ -114,14 +114,19 @@
+         }
+         let id = self.picture_id;
+         self.picture_id = (self.picture_id + 1) & 0x7fff;
+-        let mut packets = Vec::with_capacity(sample.len() / mtu + 1);
++        // The first fragment carries an extra scalability descriptor.
++        let first_capacity = mtu - DESCRIPTOR_LEN - STRUCTURE_LEN;
++        let rest_capacity = mtu - DESCRIPTOR_LEN;
++        let packet_count = 1 + sample.len().saturating_sub(first_capacity).div_ceil(rest_capacity);
++        let mut packets = Vec::with_capacity(packet_count);
+         let mut rest = sample;
+         let mut first = true;
+         while !rest.is_empty() {
+             let hdr_len = DESCRIPTOR_LEN + if first { STRUCTURE_LEN } else { 0 };
+             let n = rest.len().min(mtu - hdr_len);
+-            let mut pkt = vec![0u8; hdr_len];
+-            pkt.reserve(n);
++            // Reserve the final payload once instead of growing a header Vec.
++            let mut pkt = Vec::with_capacity(hdr_len + n);
++            pkt.resize(hdr_len, 0);
+             pkt[0] = FLAG_PICTURE_ID | FLAG_FLEXIBLE | FLAG_NOT_REF;
+             pkt[1..3].copy_from_slice(&(LONG_PICTURE_ID | id).to_be_bytes());
+             if first {
+@@ -153,6 +158,55 @@
+     use super::*;
+     use crate::wire::{epoch_header, parse_epoch_header};
+ 
++    // The pinned implementation, retained only as a byte-for-byte oracle.
++    fn legacy_payload(p: &mut Payloader, mtu: usize, sample: &[u8]) -> Vec<Vec<u8>> {
++        if sample.is_empty() || mtu <= DESCRIPTOR_LEN + STRUCTURE_LEN {
++            return Vec::new();
++        }
++        let id = p.picture_id;
++        p.picture_id = (p.picture_id + 1) & 0x7fff;
++        let mut packets = Vec::with_capacity(sample.len() / mtu + 1);
++        let mut rest = sample;
++        let mut first = true;
++        while !rest.is_empty() {
++            let hdr_len = DESCRIPTOR_LEN + if first { STRUCTURE_LEN } else { 0 };
++            let n = rest.len().min(mtu - hdr_len);
++            let mut pkt = vec![0u8; hdr_len];
++            pkt.reserve(n);
++            pkt[0] = FLAG_PICTURE_ID | FLAG_FLEXIBLE | FLAG_NOT_REF;
++            pkt[1..3].copy_from_slice(&(LONG_PICTURE_ID | id).to_be_bytes());
++            if first {
++                pkt[0] |= FLAG_BEGIN | FLAG_STRUCTURE;
++                pkt[3] = ONE_LAYER_SIZED;
++                pkt[4..6].copy_from_slice(&HEAD_WIDTH.to_be_bytes());
++                pkt[6..8].copy_from_slice(&HEAD_HEIGHT.to_be_bytes());
++            }
++            if n == rest.len() {
++                pkt[0] |= FLAG_END;
++            }
++            pkt.extend_from_slice(&rest[..n]);
++            packets.push(pkt);
++            rest = &rest[n..];
++            first = false;
++        }
++        packets
++    }
++
++    #[test]
++    fn allocation_candidate_matches_pinned_bytes_and_picture_state() {
++        for mtu in [0, 8, 9, 64, 256, 1188, 1200, 1500] {
++            for len in [0, 1, 7, 8, 55, 56, 57, 1180, 1181, 1188, 1189, 2365, 2366, 2500, 61440] {
++                let input: Vec<u8> = (0..len).map(|i| (i % 251) as u8).collect();
++                let mut old = Payloader::with_picture_id(0x7fff);
++                let mut new = old.clone();
++                for data in [input.as_slice(), &b"next"[..]] {
++                    assert_eq!(new.payload(mtu, data), legacy_payload(&mut old, mtu, data), "mtu={mtu} len={len}");
++                    assert_eq!(new.picture_id(), old.picture_id());
++                }
++            }
++        }
++    }
++
+     #[test]
+     fn dress_and_undress_round_trip() {
+         let mut frame = epoch_header(1, 2, 3).to_vec();
