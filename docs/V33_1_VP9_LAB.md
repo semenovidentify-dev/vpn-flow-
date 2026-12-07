@@ -11,3 +11,15 @@ First host run 47875438680: 59 unit tests and 9 integration tests passed. Follow
 ## Heat investigation
 
 The installed V33 vs V32 source delta is restricted to VP8 epoch cleanup/frame size, HEV mapped IPv4 UDP reply, and build/test scripts. No new steady-state Android polling or runtime worker policy found in that delta. More successfully returned UDP traffic, repeated network work, radio conditions and measurement load are hypotheses, not established causes. Compare equal completed work, idle screen-off, Wi-Fi and LTE separately. Preserve V34 as a separate branch and do not infer thermal improvements from host allocations.
+
+## Measured result (CI 47877499893, release host build)
+
+| Sample bytes | Fragments | V33 allocation + reallocation calls | Lab calls | V33 requested bytes | Lab requested bytes |
+|---:|---:|---:|---:|---:|---:|
+|80|1|3|2|120|112|
+|1400|2|5|3|1470|1459|
+|4096|4|9|5|4226|4209|
+|16384|14|29|15|16814|16767|
+|61440|52|105|53|63010|62849|
+
+All 512 iterations per size, zero realloc calls for Lab, unchanged fragment counts. 59 unit + 9 integration + 1 allocation test passed. https://github.com/semenovidentify-dev/vpn-flow-/actions/runs/47877499893 . This is only the VP9 payloader, not total runtime allocation or physical Pixel energy. V34 already independently includes per-fragment reservation; do not claim these gains again on top of V34. The residual exact outer-list reservation did not reduce observed allocation counts for these sizes; no need to merge it on this evidence alone. Preserve V34 as a separate branch.
