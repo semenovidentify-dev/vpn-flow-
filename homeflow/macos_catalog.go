@@ -17,6 +17,7 @@ import (
 type installedMacApp struct { Name, ID, Path string }
 var errAppAmbiguous=errors.New("Найдено несколько приложений. Уточни название")
 var errAppNotFound=errors.New("Не удалось однозначно найти установленное приложение")
+var errAppCatalogIncomplete=errors.New("Поиск приложений не завершён; не выбираю приложение наугад")
 
 func appKey(s string)string{
  return strings.Join(strings.Fields(strings.Map(func(r rune)rune{if r=='ё'||r=='Ё'{return 'е'};return unicode.ToLower(r)},s))," ")
@@ -28,7 +29,7 @@ func appNames(s string)map[string]bool{
  q:=appKey(s)
  names:=map[string]bool{q:true}
  for _,a:=range macApps[q]{names[appKey(a)]=true}
- aliases:=map[string]string{"фриформ":"freeform","фри форм":"freeform","заметки":"notes","системные настройки":"system settings","настройки":"system settings","календарь":"calendar","калькулятор":"calculator","файндер":"finder","терминал":"terminal","фотошоп":"adobe photoshop","хром":"google chrome","сафари":"safari","телеграм":"telegram","фигма":"figma"}
+ aliases:=map[string]string{"фриформ":"freeform","фри форм":"freeform","заметки":"notes","системные настройки":"system settings","настройки":"system settings","календарь":"calendar","калькулятор":"calculator","файндер":"finder","терминал":"terminal","фотошоп":"photoshop","хром":"google chrome","сафари":"safari","телеграм":"telegram","фигма":"figma"}
  if a:=aliases[q];a!=""{names[a]=true;if apps:=macApps[a];len(apps)>0{for _,n:=range apps{names[appKey(n)]=true}}}
  return names
 }
@@ -86,9 +87,9 @@ func discoverMacApp(ctx context.Context,query string,roots []string,read func(co
  }
  if len(candidates)>1{return installedMacApp{},errAppAmbiguous}
  if len(candidates)==1&&!partial{return candidates[0],nil}
- if partial{return installedMacApp{},errAppNotFound}
+ if partial{return installedMacApp{},errAppCatalogIncomplete}
  // Bound total subprocess work; report incomplete search, not an invented match.
- if len(paths)>120{return installedMacApp{},errAppNotFound}
+ if len(paths)>120{return installedMacApp{},errAppCatalogIncomplete}
  for _,p:=range paths{
   if ctx.Err()!=nil{return installedMacApp{},ctx.Err()}
   a,e:=read(ctx,p);if e!=nil||a.Path!=p||!validBundleID(a.ID){partial=true;continue}
@@ -96,6 +97,7 @@ func discoverMacApp(ctx context.Context,query string,roots []string,read func(co
  }
  if len(candidates)>1{return installedMacApp{},errAppAmbiguous}
  if len(candidates)==1&&!partial{return candidates[0],nil}
+ if partial{return installedMacApp{},errAppCatalogIncomplete}
  return installedMacApp{},errAppNotFound
 }
 func launchInstalledMacApp(ctx context.Context,name string)object{
@@ -111,7 +113,13 @@ func launchInstalledMacApp(ctx context.Context,name string)object{
   a,e=discoverMacApp(search,name,[]string{"/System/Applications","/Applications",filepath.Join(home,"Applications")},readInstalledMacApp)
   cancel()
  }
- if e!=nil{return failure(e)}
+ if e!=nil{
+  // Preserve the established fixed alias for apps not present as ordinary bundles
+  // in the complete scan (e.g. a system-managed alias). Never bypass ambiguity
+  // or an incomplete catalogue. Legacy status remains launch_accepted.
+  if errors.Is(e,errAppNotFound)&&len(macApps[appKey(name)])>0{return launchMac(ctx,appKey(name),openMac)}
+  return failure(e)
+ }
  real,e:=filepath.EvalSymlinks(a.Path);if e!=nil||real!=a.Path{return failure(errAppNotFound)}
  // Revalidate metadata immediately before open; never accept arbitrary paths.
  fresh,e:=readInstalledMacApp(ctx,a.Path);if e!=nil||fresh.ID!=a.ID{return failure(errAppNotFound)}
@@ -120,7 +128,7 @@ func launchInstalledMacApp(ctx context.Context,name string)object{
  for ctx.Err()==nil&&time.Now().Before(deadline){
   pid:=nativeFrontmostPID()
   if pid>0&&nativeAppBundleID(pid)==a.ID&&nativeAppBundlePath(pid)==a.Path&&nativeFrontmostPID()==pid{
-   return ok(object{"app":a.Name,"status":"launched"})
+   return ok(object{"app":a.Name,"requested_app":name,"status":"launched"})
   }
   select{case <-ctx.Done():case <-time.After(100*time.Millisecond):}
  }
