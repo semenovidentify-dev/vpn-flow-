@@ -30,6 +30,7 @@ type downloadsManager struct{
  period string
  date string
  truncated bool
+ actual *downloadActualReport
 }
 func newDownloadsManager()*downloadsManager{
  home,_:=os.UserHomeDir()
@@ -102,7 +103,7 @@ func (d *downloadsManager) previewPeriod(local bool,query,period,date string)obj
  }
  raw:=make([]byte,16);if _,e=rand.Read(raw);e!=nil{return failure(errors.New("Не удалось создать план"))}
  d.id=hex.EncodeToString(raw);d.expires=now.Add(5*time.Minute);d.moves=moves;d.period=period;d.date=date;d.truncated=truncated
- if !local{return ok(object{"id":d.id,"count":len(moves),"group_count":len(counts),"truncated":truncated,"note":"План готов, названия файлов только в локальном интерфейсе. Перемещение после подтверждения."})}
+ if !local{groups:=map[string]int{};for _,m:=range moves{groups[downloadPublicCategory(m)]++};return ok(object{"id":d.id,"count":len(moves),"group_count":len(counts),"categories":groups,"truncated":truncated,"note":"План готов; категории и количество доступны, названия файлов только локально. Перемещение после подтверждения."})}
  return d.planResult()
 }
 func (d *downloadsManager) planResult()object{return ok(object{"id":d.id,"moves":d.moves,"count":len(d.moves),"organization":d.organization,"period":d.period,"date":d.date,"truncated":d.truncated})}
@@ -112,35 +113,13 @@ func (d *downloadsManager) apply(id string)object{
  if id==""||id!=d.id||time.Now().After(d.expires){return failure(errors.New("План устарел. Создай новый"))}
  moves:=d.moves;d.id="";d.moves=nil
  if e:=d.checkRoot();e!=nil{return failure(e)}
- moved,skipped:=0,0
+ items:=make([]downloadItemResult,0,len(moves))
  for _,m:=range moves{
-  src:=filepath.Join(d.root,m.Name);dir,e:=d.moveDestination(m.Folder,m.Project);if e!=nil{skipped++;continue};dst:=filepath.Join(dir,m.Name)
-  info,e:=os.Lstat(src)
-  if e!=nil||!os.SameFile(info,m.info)||info.Size()!=m.info.Size()||!info.ModTime().Equal(m.info.ModTime()){skipped++;continue}
-  bundle:=info.IsDir()&&m.Project&&m.Folder=="Home Flow"&&canArchiveHomeFlow(src)
-  if !info.Mode().IsRegular()&&!bundle{skipped++;continue}
-  if !m.Project&&d.organization!=""{parent:=filepath.Join(d.root,d.organization);if e=os.Mkdir(parent,0755);e!=nil&&!os.IsExist(e){skipped++;continue};st,e:=os.Lstat(parent);if e!=nil||!st.IsDir()||st.Mode()&os.ModeSymlink!=0{skipped++;continue}}
-  if e=os.Mkdir(dir,0755);e!=nil&&!os.IsExist(e){skipped++;continue}
-  st,e:=os.Lstat(dir);if e!=nil||!st.IsDir()||st.Mode()&os.ModeSymlink!=0{skipped++;continue}
-  if bundle{
-   if _,e=os.Lstat(dst);!os.IsNotExist(e){skipped++;continue}
-   if !canArchiveHomeFlow(src){skipped++;continue}
-   // Move only old Home Flow app bundles, never the running or current stable app.
-   // -n and a directory target avoid overwriting an existing bundle.
-   if e=exec.Command("/bin/mv","-n",src,dir).Run();e!=nil{skipped++;continue}
-   after,e:=os.Lstat(dst);_,oldErr:=os.Lstat(src)
-   if e!=nil||!os.SameFile(after,info)||!os.IsNotExist(oldErr){skipped++;continue}
-   moved++;continue
-  }
-  // Hard link refuses an existing destination; source is removed only after the new
-  // link is verified. If interrupted, the worst case is a duplicate, not data loss.
-  if e=os.Link(src,dst);e!=nil{skipped++;continue}
-  a,e1:=os.Lstat(src);b,e2:=os.Lstat(dst)
-  if e1!=nil||e2!=nil||!os.SameFile(a,info)||!os.SameFile(b,info)||a.Size()!=info.Size()||!a.ModTime().Equal(info.ModTime()){skipped++;continue}
-  if e=os.Remove(src);e!=nil{skipped++;continue}
-  moved++
+  status:=d.applyOne(m)
+  items=append(items,downloadItemResult{Name:m.Name,Destination:m.Destination,Status:status,Category:downloadPublicCategory(m)})
  }
- return ok(object{"moved":moved,"skipped":skipped})
+ r:=makeDownloadReport(items);d.actual=&r
+ return ok(object{"moved":r.Moved,"skipped":r.Skipped,"unconfirmed":r.Unconfirmed,"report":r})
 }
 
 func (d *downloadsManager) moveDestination(folder string,project bool)(string,error){

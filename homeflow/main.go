@@ -284,7 +284,7 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
     defer mu.Unlock()
     writeResult(browserCommand(ctx,req.Args))
    } else if req.Name=="downloads" {
-    if req.Args["action"]=="preview"||req.Args["action"]=="group"{query:="";if req.Args["action"]=="group"{query=req.Args["query"];if strings.TrimSpace(query)==""{json.NewEncoder(w).Encode(failure(fmt.Errorf("Укажи название проекта")));return}};json.NewEncoder(w).Encode(downloads.previewPeriod(false,query,req.Args["period"],req.Args["date"]))}else if req.Args["action"]=="open"{json.NewEncoder(w).Encode(downloads.open(ctx))}else{json.NewEncoder(w).Encode(failure(fmt.Errorf("Доступны open и preview; перемещение подтверждается только в интерфейсе")))}
+    if req.Args["action"]=="preview"||req.Args["action"]=="group"{query:="";if req.Args["action"]=="group"{query=req.Args["query"];if strings.TrimSpace(query)==""{json.NewEncoder(w).Encode(failure(fmt.Errorf("Укажи название проекта")));return}};json.NewEncoder(w).Encode(downloads.previewPeriod(false,query,req.Args["period"],req.Args["date"]))}else if req.Args["action"]=="open"{json.NewEncoder(w).Encode(downloads.open(ctx))}else if req.Args["action"]=="report"{json.NewEncoder(w).Encode(downloads.lastReport())}else{json.NewEncoder(w).Encode(failure(fmt.Errorf("Доступны open, preview, group и report; перемещение подтверждается только в интерфейсе")))}
    } else if req.Name=="screen"{
     json.NewEncoder(w).Encode(screen.command(ctx,req.Args))
    } else if req.Name=="telegram"{
