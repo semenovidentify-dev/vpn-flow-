@@ -1,5 +1,5 @@
 reviewed_base=81a208be639215a33a66562731f33bb2540e7e13
-batch=V33 Network Stability: discard stale epoch frames on restart and respect the VP8 sample bound
+batch=V33 Network Stability: discard stale epoch frames on restart and respect the VP8 sample bound; set the mapped UDP reply family in hev
 version_name=33.0.0
 native_candidate=vp8-network-stability
 profile_lab=false

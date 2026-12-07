@@ -1,0 +1,88 @@
+diff --git a/androidApp/src/main/jni/hev-socks5-tunnel/src/hev-socks5-session-udp.c b/androidApp/src/main/jni/hev-socks5-tunnel/src/hev-socks5-session-udp.c
+index 3c009ab..623a7e5 100644
+--- a/androidApp/src/main/jni/hev-socks5-tunnel/src/hev-socks5-session-udp.c
++++ b/androidApp/src/main/jni/hev-socks5-tunnel/src/hev-socks5-session-udp.c
+@@ -136,7 +136,7 @@ hev_socks5_session_udp_fwd_b (HevSocks5SessionUDP *self, unsigned int num)
+         int ret;
+ 
+         if (self->addr && self->port) {
+-            ip_2_ip4 (&saddr)->addr = self->addr;
++            ip_addr_set_ip4_u32_val (saddr, self->addr);
+             port = self->port;
+         } else {
+             ret = hev_socks5_addr_into_lwip (msgv[i].addr, &saddr, &port);
+diff --git a/scripts/android-hev-restart/harness.c b/scripts/android-hev-restart/harness.c
+index ae86997..08cecc0 100644
+--- a/scripts/android-hev-restart/harness.c
++++ b/scripts/android-hev-restart/harness.c
+@@ -760,6 +760,62 @@ static void second_start(void) {
+     unlink(config_path);
+ }
+ 
++// A real DNS lookup on hev's mapped resolver followed by a UDP round trip.
++// The SOCKS relay echoes locally; the test uses no external network or device.
++static size_t udp_round_trip(const uint8_t dst[4], uint16_t port, uint16_t app_port,
++                             const uint8_t *body, size_t size, uint8_t *response, size_t capacity) {
++    uint8_t packet[512] = {0};
++    const uint8_t app[4] = {10, 0, 88, 88};
++    size_t length = 28 + size;
++    if (length > sizeof packet) failed("oversized test input");
++    packet[0] = 0x45;
++    put16(packet + 2, length);
++    packet[8] = 64;
++    packet[9] = IPPROTO_UDP;
++    memcpy(packet + 12, app, 4);
++    memcpy(packet + 16, dst, 4);
++    put16(packet + 20, app_port);
++    put16(packet + 22, port);
++    put16(packet + 24, 8 + size);
++    memcpy(packet + 28, body, size);
++    if (send(tun_apps, packet, length, 0) != (ssize_t)length) failed("test TUN write failed");
++    struct pollfd tun = {tun_apps, POLLIN, 0};
++    long long end = now_ms() + STEP_BOUND_MS;
++    while (now_ms() < end && poll(&tun, 1, (int)(end - now_ms())) > 0) {
++        ssize_t n = recv(tun_apps, packet, sizeof packet, 0);
++        if (n < 28 || packet[0] != 0x45 || packet[9] != IPPROTO_UDP ||
++            memcmp(packet + 12, dst, 4) || memcmp(packet + 16, app, 4) ||
++            get32(packet + 20) != (((uint32_t)port << 16) | app_port)) continue;
++        size_t bytes = (size_t)n - 28;
++        if (bytes > capacity) failed("oversized test reply");
++        memcpy(response, packet + 28, bytes);
++        return bytes;
++    }
++    failed("no matching UDP reply on app port %u", app_port);
++    return 0;
++}
++
++static void mapped_udp(void) {
++    const uint8_t dns[] = {0x61,0x24,1,0,0,1,0,0,0,0,0,0,5,'a','u','d','i','t',7,
++                           'i','n','v','a','l','i','d',0,0,1,0,1};
++    const uint8_t ping[] = {'p', 'i', 'n', 'g'};
++    uint8_t reply[256], mapped[4];
++    pthread_t answers;
++    struct run run;
++    if (pthread_create(&answers, NULL, socks_answers, NULL) != 0) failed("no echo thread");
++    start(&run);
++    size_t n = udp_round_trip((uint8_t[]){192,0,2,1}, 4500, 41001, ping, sizeof ping, reply, sizeof reply);
++    if (n != sizeof ping || memcmp(reply, ping, n)) failed("literal IPv4 echo mismatch");
++    n = udp_round_trip((uint8_t[]){1,1,1,1}, 53, 41002, dns, sizeof dns, reply, sizeof reply);
++    if (n != sizeof dns + 16 || reply[0] != dns[0] || reply[1] != dns[1] ||
++        !(reply[2] & 0x80) || reply[7] != 1) failed("mapdns A reply mismatch");
++    memcpy(mapped, reply + n - 4, 4);
++    if (mapped[0] != 100 || (mapped[1] & 0xc0) != 64) failed("not a mapped address");
++    n = udp_round_trip(mapped, 4500, 41003, ping, sizeof ping, reply, sizeof reply);
++    if (n != sizeof ping || memcmp(reply, ping, n)) failed("mapped IPv4 echo mismatch");
++    stop_quietly(&run, "mapped UDP echo");
++}
++
+ int main(int argc, char **argv) {
+     static const struct {
+         const char *name;
+@@ -771,6 +827,7 @@ int main(int argc, char **argv) {
+         {"leftover", leftover},
+         {"many-runs", many_runs},
+         {"carrying", carrying},
++        {"mapped-udp", mapped_udp},
+         {"fragment", fragment},
+         {"early-exit", early_exit},
+         {"fresh-session", fresh_session},

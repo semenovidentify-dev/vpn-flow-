@@ -10,7 +10,7 @@ permissions:
   contents: read
 concurrency:
   group: vpnflow-theme-preview-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.ref == 'refs/heads/audit/v33-network-stability' }}
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -54,6 +54,10 @@ jobs:
           sort theme-files.txt | diff -u expected-ui-files.txt -
           git -C upstream diff --check
           python3 ghostlane-ui/apply_polish.py upstream
+      - name: Verify mapped UDP replies through tun2socks and apply the checked native fix
+        if: github.ref == 'refs/heads/audit/v33-network-stability'
+        working-directory: upstream
+        run: bash ../ghostlane-ui/native-candidates/check-mapped-udp.sh
       - name: Enable R8 for consolidated preview
         run: |
           set -euo pipefail
