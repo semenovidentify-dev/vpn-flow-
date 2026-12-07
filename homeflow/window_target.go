@@ -28,6 +28,28 @@ func windowTargetNames(query string) ([]string, error) {
 	return out, nil
 }
 
+// Serialize this native action, not the whole HTTP server. Cancelled callers
+// must never enter a native operation after waiting for a previous one.
+type windowActionGate chan struct{}
+
+func (g windowActionGate) run(ctx context.Context, raw string, action func(context.Context, string) int) int {
+	if ctx.Err() != nil {
+		return 8
+	}
+	select {
+	case <-ctx.Done():
+		return 8
+	case g <- struct{}{}:
+		defer func() { <-g }()
+	}
+	if ctx.Err() != nil {
+		return 8
+	}
+	return action(ctx, raw)
+}
+
+var minimizeWindowGate = make(windowActionGate, 1)
+
 func minimizeRunningWindow(ctx context.Context, query string) object {
 	names, err := windowTargetNames(query)
 	if err != nil {
@@ -40,7 +62,7 @@ func minimizeRunningWindow(ctx context.Context, query string) object {
 	if err != nil {
 		return failure(err)
 	}
-	status := nativeMinimizeMatchingWindow(string(raw))
+	status := minimizeWindowGate.run(ctx, string(raw), nativeMinimizeMatchingWindow)
 	switch status {
 	case 0:
 		return ok(object{"app": query, "status": "minimized"})
@@ -56,6 +78,8 @@ func minimizeRunningWindow(ctx context.Context, query string) object {
 		return failure(errors.New("Несколько окон без однозначной цели; выбери нужное окно"))
 	case 6:
 		return failure(errors.New("Сворачивание окна не подтверждено"))
+	case 8:
+		return failure(errors.New("Команда отменена до изменения окна"))
 	default:
 		return failure(errors.New("Нативное управление окнами недоступно"))
 	}
