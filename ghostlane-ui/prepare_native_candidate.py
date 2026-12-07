@@ -186,4 +186,21 @@ git -C "$src" diff --check
 grep -F "pixel354_ingress_copies_only_admitted_datagrams ... ok" "$cargo_log"
 say "VPNFLOW_PIXEL354_SHA256 UDP_SHA"
 '''.replace("UDP_SHA", udp_sha))
+# V35.5: tested deferred TCP buffer compaction.
+if os.environ.get("VPNFLOW_PIXEL355") == "1":
+    if os.environ.get("VPNFLOW_PIXEL354") != "1":
+        raise SystemExit("V35.5 requires the V35.4 stack")
+    tcp = Path(__file__).parent / "pixel355/prepare_tcp_buffer.py"
+    tcp_sha = hashlib.sha256(tcp.read_bytes()).hexdigest()
+    replace('python3 "$udp_file" "$src"\n', '''python3 "$udp_file" "$src"
+tcp_file="$candidate_dir/../pixel355/prepare_tcp_buffer.py"
+test "$(sha256sum "$tcp_file" | cut -d ' ' -f 1)" = "TCP_SHA"
+python3 "$tcp_file" "$src"
+git -C "$src" diff --check
+'''.replace("TCP_SHA", tcp_sha))
+    replace('grep -F "pixel354_ingress_copies_only_admitted_datagrams ... ok" "$cargo_log"\n', '''grep -F "pixel354_ingress_copies_only_admitted_datagrams ... ok" "$cargo_log"
+grep -F "pixel355_short_writes_preserve_bytes_without_repeated_compaction ... ok" "$cargo_log"
+grep -F "pixel355_partial_buffer_is_released_on_error_or_eof ... ok" "$cargo_log"
+say "VPNFLOW_PIXEL355_SHA256 TCP_SHA"
+'''.replace("TCP_SHA", tcp_sha))
 p.write_text(s)
