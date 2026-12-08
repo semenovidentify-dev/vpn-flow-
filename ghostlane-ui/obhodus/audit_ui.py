@@ -25,6 +25,23 @@ allowed={
     *[res+q+"/"+name+".xml" for q,name in [("drawable","vpnflow_launcher"),("drawable","vpnflow_launcher_bg"),("drawable","vpnflow_launcher_fg"),("drawable","vpnflow_qs_tile"),("drawable-v26","vpnflow_launcher"),("drawable-v33","vpnflow_launcher")]],
     *[cr+"drawable/obhodus_"+k+".xml" for k in ["connected","disconnected"]],
 }
+# These are the only permitted non-artwork edits: visible brand literals.
+# Test expectations stay strict, and legal disclosure remains word-for-word
+# identical apart from the name.
+brand_only = {
+    ui+"components/VpnDisclosureScreen.kt":[("VPN Flow connects using","Обходус connects using"),("VPN Flow does not run it","Обходус does not run it")],
+    ui+"features/home/TransportMismatch.kt":[("VPN Flow runs","Обходус runs")],
+    "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/components/DisclosureBlocksTest.kt":[("VPN Flow connects using","Обходус connects using")],
+    "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/TransportMismatchTest.kt":[("VPN Flow runs","Обходус runs")],
+    "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/HomeScreenModelImportLinkTest.kt":[("error: Not a VPN Flow import link","error: Not a Обходус import link")],
+}
+allowed.update(brand_only)
+for p,pairs in brand_only.items():
+    expected=base(p)
+    for old,new in pairs:
+        assert expected.count(old)==1,(p,old)
+        expected=expected.replace(old,new,1)
+    assert read(p)==expected,("unexpected non-brand change",p)
 assert changed, "Empty rebrand"
 for p in changed:
     assert p in allowed or re.fullmatch(re.escape(cr)+r"values[^/]*/strings\.xml",p),p
@@ -70,11 +87,15 @@ assert "Barrier(1600, 920), Portal(1600, 1050), Stamp(1200, 1100)" in motion
 assert "old != ObhodusPhase.Connected && continuouslyVisible" in motion
 assert "HomeNotice(chrome, callbacks, below = true)" in home
 assert "ОДОБРЕНО РОСКОМОБХОДОМ" in read(android+"activities/AndroidAppSettingsSheets.kt")
-for q in ["values","values-ru"]:
+for q in ["values","values-ru","values-zh","values-fa"]:
     data=ET.fromstring(read(cr+q+"/strings.xml"))
     d={el.attrib.get("name"):el.text for el in data if el.tag=="string"}
     for k in ["obhodus_on","obhodus_off","obhodus_starting","obhodus_stopping","obhodus_failed","obhodus_reconnecting","obhodus_technical_stopping","obhodus_technical_reconnecting","obhodus_routes_summary","obhodus_apps_summary"]:
         assert d.get(k), (q,k)
+    # Ensure no locale loses existing strings or lacks any newly added keys.
+    english=ET.fromstring(read(cr+"values/strings.xml"))
+    english_keys={el.attrib.get("name") for el in english if el.tag=="string"}
+    assert english_keys <= d.keys(), (q,english_keys-d.keys())
     for k in ["status_connected","status_not_connected","status_connecting","notification_tunnel_error"]:
         before=ET.fromstring(base(cr+q+"/strings.xml")).find("string[@name='"+k+"']")
         assert before is not None and d.get(k)==before.text,(q,k)
