@@ -100,10 +100,29 @@ def validate():
     # Conservative bounds of visible geometry (curve control points may lie
     # outside the exact contour). Check all bounds in the circular safe zone.
     # Portal ellipse and upper ray fan are tested independently.
-    for left,top,right,bottom in ((37,177,283,242),(85,114,235,219)):
-        for x in (left,right):
-            for y in (top,bottom):
-                assert ((x*.24+15.6-54)**2+(y*.24+15.6-54)**2)**.5 <= 33
+    # The outer cubic control points provide conservative bounds. Subdivide
+    # each segment once: its two convex hulls bound the true curve more
+    # tightly than the rectangular bounds of the whole portal.
+    def midpoint(a,b):
+        return ((a[0]+b[0])/2,(a[1]+b[1])/2)
+    def inside(p):
+        return ((p[0]-160)**2+(p[1]-160)**2)**.5*.24 <= 33
+    start=(37.0,209.0)
+    tokens=OUTER.split()
+    assert tokens[0]=="M" and tokens[-1]=="Z"
+    i=3
+    while i<len(tokens)-1:
+        command=tokens[i]; i+=1
+        n=3 if command=="C" else 2
+        assert command in ("C","Q")
+        points=[start]+[(float(tokens[i+2*j]),float(tokens[i+2*j+1])) for j in range(n)]
+        i+=2*n
+        start=points[-1]
+        left=[points[0]]; right=[points[-1]]
+        while len(points)>1:
+            points=[midpoint(a,b) for a,b in zip(points,points[1:])]
+            left.append(points[0]); right.append(points[-1])
+        assert all(inside(p) for p in left+right)
     for x,y in ((205,94),(216,67),(229,111),(249,90),(246,136),(272,123)):
         assert ((x*.24+15.6-54)**2+(y*.24+15.6-54)**2)**.5 + 5.5*.24 <= 33
     assert 37*1.15-24>0 and 283*1.15-24<320
