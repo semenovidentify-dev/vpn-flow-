@@ -79,6 +79,12 @@ func(s *screenStore) pressScene(ctx context.Context,id string,observe func(conte
  }else{return failure(errors.New("Действие не поддерживается"))}
  if err!=nil{return failure(err)}
  expected:="press_accepted";if l.operation!="press"{expected="adjustment_accepted"}
- if status!=expected{return failure(errors.New("Действие не подтверждено; не повторяю"))}
- return finishScreenAction(ctx,strconv.FormatInt(int64(l.pid),10),observe,l.operation)
+ directionObserved:=l.operation!="press"&&status=="adjustment_direction_observed"
+ if status!=expected&&!directionObserved{return failure(errors.New("Действие не подтверждено; не повторяю"))}
+ result:=finishScreenAction(ctx,strconv.FormatInt(int64(l.pid),10),observe,l.operation)
+ if directionObserved{
+  result["adjustment_direction_observed"]=true
+  result["note"]="На исходном элементе наблюдалось изменение значения в запрошенном направлении. Точный размер шага и достижение общей цели не подтверждены."
+ }
+ return result
 }
