@@ -108,7 +108,7 @@ def validate():
     def inside(p):
         return ((p[0]-160)**2+(p[1]-160)**2)**.5*.24 <= 33
     start=(37.0,209.0)
-    tokens=OUTER.split()
+    tokens=re.findall(r"[A-Za-z]|[-+]?(?:\d+(?:\.\d*)?|\.\d+)",OUTER)
     assert tokens[0]=="M" and tokens[-1]=="Z"
     i=3
     while i<len(tokens)-1:
