@@ -26,5 +26,16 @@ const run=s=>vm.runInContext(s,c), reply=(workstation,protocol='24.1')=>({ok:tru
  for(const action of ['focus','close_window','toggle'])assert.equal(run("hfModuleActionAvailable('window_app',{app:'Freeform',action:"+JSON.stringify(action)+"})"),false);
  handler=async()=>reply([]);await run('hfProbeModules(epoch)');
  assert.equal(run("hfModuleActionAvailable('minimize_app',{app:'Freeform'})"),false);
- console.log('PASS capability authoritative list, empty list, stale epoch, timeout, protocol, legacy app guard and window API');
+ const centerDecl="hfModuleDeclarations([{name:'window_app',description:'Window',parameters:{properties:{app:{type:'STRING'},action:{enum:['restore','center']}}}}])[0].parameters.properties.action.enum.includes('center')";
+ const centerAction="hfModuleActionAvailable('window_app',{app:'Freeform',action:'center'})";
+ assert.equal(run(centerDecl),false);assert.equal(run(centerAction),false);
+ const windowReply=(api,center)=>({ok:true,json:async()=>({ok:true,modules_api:1,window_api:api,window_center:center,host_protocol:'24.1',workstation:[]})});
+ for(const [api,flag,expected] of [[1,undefined,false],[1,'true',false],[1,false,false],[0,true,false],[1,true,true]]){
+  handler=async()=>windowReply(api,flag);await run('hfProbeModules(epoch)');
+  assert.equal(run(centerDecl),expected);assert.equal(run(centerAction),expected);
+  assert.equal(run("hfModuleActionAvailable('window_app',{app:'',action:'center'})"),false);
+ }
+ handler=()=>new Promise(r=>resolve=r);pending=run('hfProbeModules(epoch)');run('epoch++');resolve(windowReply(1,true));await pending;
+ assert.equal(run(centerDecl),false);assert.equal(run(centerAction),false);
+ console.log('PASS capability authoritative list, empty list, stale epoch, timeout, protocol, legacy app guard, window API and center capability');
 })().catch(e=>{console.error(e);process.exitCode=1});
