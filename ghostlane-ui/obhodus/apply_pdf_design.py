@@ -100,9 +100,10 @@ internal object ObhodusPdfIcons {
 }
 '''
 write(ui+"icons/ObhodusPdfIcons.kt",icons)
-# The very same launcher vector, scaled to the card's 40dp slot. No new tracing.
+# Keep approved launcher geometry, use brand lavender only for server avatar.
 launcher=read("androidApp/src/main/res/drawable/vpnflow_launcher.xml")
-avatar=launcher.replace('android:width="108dp"','android:width="40dp"').replace('android:height="108dp"','android:height="40dp"')
+assert launcher.count('android:fillColor="#C6FF4D"') == 1
+avatar=launcher.replace('android:width="108dp"','android:width="40dp"').replace('android:height="108dp"','android:height="40dp"').replace('android:fillColor="#C6FF4D"','android:fillColor="#E4E2FA"')
 assert avatar != launcher and 'android:width="40dp"' in avatar and 'android:height="40dp"' in avatar
 write(cr+"drawable/obhodus_pdf_cat_avatar.xml",avatar)
 keys=["retry","details","error_help","failure_caption","connection","parameters","server_one","server_list","working","version","rule_hint","reconnect","close","replace_server"]
@@ -174,7 +175,7 @@ body=prefix+action+'''
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            Row(Modifier.pkTopBarsPadding().fillMaxWidth().padding(horizontal = 20.dp).heightIn(min = 60.dp),
+            Row(Modifier.pkTopBarsPadding().fillMaxWidth().padding(start = 20.dp, end = 16.dp).heightIn(min = 60.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 // Retain the owner's seven-tap admin gesture and the header geometry,
                 // but render no visible brand label on the direct Android home.
@@ -182,9 +183,9 @@ body=prefix+action+'''
                     .clickable(interactionSource = remember { MutableInteractionSource() },
                         indication = null, onClick = callbacks.onBrandTap)
                     .semantics { contentDescription = "Обходус" })
-                IconButton(onClick = callbacks.onSettingsClick, modifier = Modifier.size(48.dp)) {
+                IconButton(onClick = callbacks.onSettingsClick, modifier = Modifier.size(56.dp)) {
                     Icon(ObhodusPdfIcons.Settings, stringResource(Res.string.settings_title),
-                        tint = MaterialTheme.colorScheme.onSurface)
+                        tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
                 }
             }
         },
@@ -402,22 +403,22 @@ new='''    if (directSettings) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
             // Keep the existing header spacing. Drag-to-dismiss is handled
             // by the parent sheet gesture detector, not by this visual handle.
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.height(6.dp))
+            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(Res.string.settings_title), modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = scheme.onSurface)
-                IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                IconButton(onClick = onBack, modifier = Modifier.offset(x = 4.dp).size(56.dp)) {
                     Icon(ObhodusPdfIcons.Close, stringResource(Res.string.obhodus_pdf_close),
                         tint = scheme.onSurface, modifier = Modifier.size(24.dp))
                 }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             Text(stringResource(Res.string.obhodus_pdf_connection), color = scheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 6.dp))
             serverContent()
             Spacer(Modifier.height(16.dp))
             Text(stringResource(Res.string.obhodus_pdf_parameters), color = scheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 6.dp))
             val shape = RoundedCornerShape(20.dp)
             Column(Modifier.fillMaxWidth().clip(shape).border(1.dp, scheme.outlineVariant, shape)
                 .background(scheme.surfaceContainerLow)) {
@@ -466,6 +467,7 @@ new=one(new,"        Column(Modifier.fillMaxSize().verticalScroll(rememberScroll
             Column(Modifier.fillMaxWidth()) {""")
 new=one(new,"        }\n        return","        }\n        }\n        }\n        return")
 conn=conn[:pos]+new+conn[pos:];s=s[:a]+conn+s[b:]
+s=imports(s,["androidx.compose.foundation.layout.offset"])
 s+='''
 
 @Composable
@@ -857,7 +859,12 @@ assert "Icon(ObhodusPdfIcons.Settings" in home
 assert 'Text("Обходус", Modifier.weight(1f).clickable(onClick = callbacks.onBrandTap)' not in home
 assert "indication = null, onClick = callbacks.onBrandTap" in home
 assert "bottom = 32.dp), verticalArrangement = Arrangement.SpaceBetween" in read(android+"activities/AndroidAppSettingsSheets.kt")
-assert "IconButton(onClick = callbacks.onSettingsClick, modifier = Modifier.size(48.dp))" in home
+assert "IconButton(onClick = callbacks.onSettingsClick, modifier = Modifier.size(56.dp))" in home
+assert "IconButton(onClick = onBack, modifier = Modifier.offset(x = 4.dp).size(56.dp))" in read(android+"activities/AndroidAppSettingsSheets.kt")
+# Preserve both icon centers and the following content position.
+assert 20+48/2 == 16+56/2
+assert 8+52/2 == 6+56/2
+assert 8+52+12 == 6+56+10
 assert "private fun PdfConnectionTimer(value: () -> String)" in home
 assert "val errorText = if (failed)" in home
 assert 'Text("●  " + errorText' not in home
@@ -876,7 +883,10 @@ assert "viewModel.onReplaceActiveFromClipboard(" in main
 assert "LocalObhodusHaptic provides" in main
 assert "animateColorAsState" in home and "val labelAlpha = remember { Animatable(1f) }" in home
 assert "haptic(ObhodusPhase.Connecting)" in home and "HapticFeedbackConstants.VIRTUAL_KEY" in main
-assert read(cr+"drawable/obhodus_pdf_cat_avatar.xml").replace('android:width="40dp"','android:width="108dp"').replace('android:height="40dp"','android:height="108dp"') == launcher
+avatar_check=read(cr+"drawable/obhodus_pdf_cat_avatar.xml")
+assert avatar_check.count('android:fillColor="#E4E2FA"') == 1 and 'android:fillColor="#C6FF4D"' not in avatar_check
+assert avatar_check.replace('android:width="40dp"','android:width="108dp"').replace('android:height="40dp"','android:height="108dp"').replace('android:fillColor="#E4E2FA"','android:fillColor="#C6FF4D"') == launcher
+assert read("androidApp/src/main/res/drawable/vpnflow_launcher.xml") == launcher
 assert "tint = obhodusSettingsIconColor()" in read(android+"activities/AndroidAppSettingsSheets.kt")
 assert "replaceActiveFromImport" in read(dataPath)
 assert "painterResource(Res.drawable.obhodus_pdf_cat_avatar)" in main
