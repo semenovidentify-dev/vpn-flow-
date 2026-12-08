@@ -3,7 +3,7 @@ package org.olcbox.app.ui.features.home
 import kotlin.random.Random
 
 internal enum class ObhodusScenario(val loopMs: Int, val finishMs: Int) {
-    Barrier(1600, 920), Portal(1600, 1050), Stamp(1200, 1100), Transform(1400, 1250), Error451(1600, 1250)
+    Barrier(1600, 920), Portal(1600, 1050), Stamp(1200, 1100), PixelSwipe(1400, 1250), Error451(1600, 1250)
 }
 internal enum class ObhodusMotionKind { Static, Waiting, Success, Reverse }
 internal data class ObhodusMotionPlan(

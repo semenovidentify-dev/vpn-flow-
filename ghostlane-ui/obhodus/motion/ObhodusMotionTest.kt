@@ -26,9 +26,10 @@ class ObhodusMotionTest {
             last = n
         }
         assertEquals(setOf(0,1,2,3,4),seen)
+        assertEquals(listOf("Barrier","Portal","Stamp","PixelSwipe","Error451"), ObhodusScenario.entries.map { it.name })
     }
     @Test fun eachNewScenarioWaitsForSuccessAndCanBeCancelled() {
-        for (scenario in listOf(ObhodusScenario.Transform, ObhodusScenario.Error451)) {
+        for (scenario in listOf(ObhodusScenario.PixelSwipe, ObhodusScenario.Error451)) {
             val random = Random(37)
             var found = false
             repeat(100) {

@@ -168,6 +168,11 @@ private class ObhodusGeometry {
     }
     // "КОТ НЕ НАЙДЕН", cached outlines.
     private val errorCaption = path("M0 0 V8 M6 0 L0 4 L6 8 M9 4 Q9 0 12 0 Q15 0 15 4 Q15 8 12 8 Q9 8 9 4 Z M18 0 H25 M21.5 0 V8 M32 0 V8 M38 0 V8 M32 4 H38 M41 0 V8 H47 M41 0 H47 M41 4 H46 M54 0 V8 M60 0 V8 M54 4 H60 M63 8 L66 0 L69 8 M64 5 H68 M72 0 V8 L78 0 V8 M73 -2 Q75 -0.5 77 -2 M81 8 L83 0 H87 V8 M80 8 H88 V10 M80 8 V10 M91 0 V8 H97 M91 0 H97 M91 4 H96 M100 0 V8 M106 0 V8 M100 4 H106")
+    // Cached 2D pixel hand from the approved HTML concept.
+    private val pixelHandOuter = path("M12 0 H24 V8 H30 V30 H36 V24 H48 V30 H60 V36 H66 V66 H60 V78 H54 V84 H18 V72 H12 V60 H6 V48 H0 V36 H6 V30 H18 V42 H12 Z")
+    private val pixelHandInner = path("M18 6 H24 V42 H30 V36 H36 V30 H42 V42 H48 V36 H54 V42 H60 V60 H54 V72 H48 V78 H24 V66 H18 V54 H12 V42 H6 V36 H12 V42 H24 V48 H30 V42 H18 Z")
+    private val swipeSelection = rounded(39f,175f,242f,110f,3f)
+    private val swipeSelectionStroke = Stroke(width = 1.8f)
     private val newStar = floatArrayOf(1000f,0f,1170f,1.12f,1250f,1f)
     private val portalTrack = floatArrayOf(0f,.8f,160f,1f,690f,1f,970f,0f)
     private val diveTrack = floatArrayOf(0f,0f,150f,-10f,340f,152f,470f,152f,770f,0f)
@@ -197,9 +202,14 @@ private class ObhodusGeometry {
         var stampOffset = 0f
         var blink = false
         var dots = 0f
-        var bars = 0f
-        var barJoin = 0f
-        var barPulse = 0f
+        var barrierX = 0f
+        var pawRelease = 0f
+        var fingerAlpha = 0f
+        var fingerX = 0f
+        var fingerY = 0f
+        var selectionAlpha = 0f
+        var touchRing = 0f
+        var touchRadius = 12f
         var errorAlpha = 0f
         var rayVisibility = 1f
         if (kind == ObhodusMotionKind.Static) {
@@ -218,13 +228,17 @@ private class ObhodusGeometry {
                     paperY = 100f * (1f - paperAlpha)
                     dots = t % 1200f
                 }
-                ObhodusScenario.Transform -> {
-                    val enter = obhodusEase(t,0,320)
-                    barrierAlpha = 1f - enter
-                    postAlpha = barrierAlpha
-                    bars = enter
-                    barPulse = t % 1400f
-                    rayVisibility = 1f - enter
+                ObhodusScenario.PixelSwipe -> {
+                    // Wait at the contact point until the VPN really connects.
+                    val enter = obhodusEase(t,0,300)
+                    fingerAlpha = enter
+                    fingerX = 302f - 84f * enter
+                    fingerY = 291f - 95f * enter
+                    selectionAlpha = obhodusEase(t,260,400)
+                    val pulse = ((t-300f).coerceAtLeast(0f) % 1400f) / 1400f
+                    touchRing = selectionAlpha * (1f - pulse) * obhodusEase(t,300,420) * .55f
+                    touchRadius = 12f + 14f*pulse
+                    rayVisibility = 1f - .7f*enter
                 }
                 ObhodusScenario.Error451 -> {
                     catY = 190f * obhodusEase(t,0,320)
@@ -279,18 +293,30 @@ private class ObhodusGeometry {
                     starScale = obhodusTrack(t,stampStar)
                     dots = 1200f
                 }
-                ObhodusScenario.Transform -> {
-                    val initial = obhodusEase(entryWait.coerceAtLeast(0f),0,320)
-                    val enter = initial + (1f-initial)*obhodusEase(t,0,200)
-                    bars = enter * (1f - obhodusEase(t,780,930))
-                    barJoin = obhodusEase(t,350,820)
-                    barPulse = entryWait.coerceAtLeast(0f) + t
-                    barrierAlpha = 1f-enter
+                ObhodusScenario.PixelSwipe -> {
+                    val elapsed = entryWait.coerceAtLeast(0f)
+                    val initial = obhodusEase(elapsed,0,300)
+                    val enter = initial + (1f-initial)*obhodusEase(t,0,230)
+                    val swipe = obhodusEase(t,310,760)
+                    // Shared translation of hand, beam, posts and selection.
+                    barrierX = 290f*swipe
+                    barrierY = -18f*swipe
+                    barrierAlpha = if (swipe < 1f) 1f else 0f
                     postAlpha = barrierAlpha
-                    rayVisibility = 1f-enter
-                    mix = obhodusEase(t,370,850)
-                    pose = obhodusEase(t,370,850)
-                    glassesAlpha = obhodusEase(t,780,930)
+                    pawRelease = obhodusEase(t,220,310)
+                    fingerX = 302f - 84f*enter + barrierX
+                    fingerY = 291f - 95f*enter + barrierY
+                    fingerAlpha = enter * (1f-obhodusEase(t,650,760))
+                    val initialSelection = obhodusEase(elapsed,260,400)
+                    selectionAlpha = (initialSelection + (1f-initialSelection)*obhodusEase(t,200,310)) * barrierAlpha
+                    val pulse = ((elapsed-300f).coerceAtLeast(0f) % 1400f) / 1400f
+                    touchRing = initialSelection*(1f-pulse)*obhodusEase(elapsed,300,420)*.55f*(1f-obhodusEase(t,0,160))
+                    touchRadius = 12f+14f*pulse
+                    rayVisibility = (1f-.7f*enter)*(1f-obhodusEase(t,310,560))
+                    mix = obhodusEase(t,480,900)
+                    pose = obhodusEase(t,480,900)
+                    glassesY = -30f*(1f-obhodusEase(t,660,930))
+                    glassesAlpha = obhodusEase(t,660,930)
                     starScale = obhodusTrack(t,newStar)
                 }
                 ObhodusScenario.Error451 -> {
@@ -334,7 +360,7 @@ private class ObhodusGeometry {
                     val initialDots = entryWait.coerceAtLeast(0f) % 1200f
                     dots = initialDots + (dots-initialDots)*blend
                 }
-                ObhodusScenario.Transform, ObhodusScenario.Error451 -> Unit // entry already blended above
+                ObhodusScenario.PixelSwipe, ObhodusScenario.Error451 -> Unit // entry already blended above
             }
         }
         drawPath(scene, lerp(Lavender,Lime,mix))
@@ -370,17 +396,17 @@ private class ObhodusGeometry {
                 drawLine(Ink,Offset(237f,70f),Offset(253f,51f),strokeWidth=11f,cap=StrokeCap.Round,alpha=rayAlpha)
                 drawLine(Ink,Offset(251f,90f),Offset(272f,83f),strokeWidth=11f,cap=StrokeCap.Round,alpha=rayAlpha)
             }
-            if (postAlpha > 0f) {
+            if (postAlpha > 0f) translate(left=barrierX, top=if (scenario == ObhodusScenario.PixelSwipe) barrierY else 0f) {
                 drawRoundRect(Ink,Offset(68f,225f),Size(23f,51f),CornerRadius(9f),alpha=postAlpha)
                 drawRoundRect(Ink,Offset(229f,225f),Size(23f,51f),CornerRadius(9f),alpha=postAlpha)
             }
-            if (barrierAlpha > 0f) translate(top=barrierY) {
+            if (barrierAlpha > 0f) translate(left=barrierX, top=barrierY) {
                 rotate(barrierAngle,Offset(52f,192f)) {
                     drawPath(beam,Lavender,alpha=barrierAlpha)
                     clipPath(beam) { drawPath(stripes,Ink,alpha=barrierAlpha) }
                     drawPath(beam,Ink,alpha=barrierAlpha,style=beamStroke)
                 }
-                val hand = barrierAlpha * (1f-obhodusEase(kotlin.math.abs(barrierAngle),4,22))
+                val hand = barrierAlpha * (1f-pawRelease) * (1f-obhodusEase(kotlin.math.abs(barrierAngle),4,22))
                 if (hand > 0f && catY < 40f) {
                     for (i in 0..1) translate(left=if (i==0) 62f else 213f, top=176f) {
                         drawPath(paw,White,alpha=hand)
@@ -388,15 +414,20 @@ private class ObhodusGeometry {
                     }
                 }
             }
-            if (bars > 0f) {
-                for (i in 0..2) {
-                    val targetX = when(i) { 0 -> 72f; 1 -> 132f; else -> 174f }
-                    val x = 72f+67f*i + (targetX-72f-67f*i)*barJoin
-                    val wave = 13f*sin(barPulse / 155f - i*1.1f)*(1f-barJoin)
-                    val y = 206f + wave - 26f*barJoin
-                    val w = 42f + (if(i==1) -20f else 12f)*barJoin
-                    val h = 14f + (if(i==1) -5f else 28f)*barJoin
-                    drawRoundRect(Ink,Offset(x,y),Size(w,h),CornerRadius(7f+5f*barJoin),alpha=bars)
+            if (selectionAlpha > 0f) translate(left=barrierX,top=barrierY) {
+                drawPath(swipeSelection,Ink,alpha=selectionAlpha*.75f,style=swipeSelectionStroke)
+                for (i in 0..3) {
+                    val at = Offset(if (i%2==0) 35f else 277f, if (i<2) 171f else 281f)
+                    drawRect(White,at,Size(8f,8f),alpha=selectionAlpha)
+                    drawRect(Ink,at,Size(8f,8f),alpha=selectionAlpha,style=swipeSelectionStroke)
+                }
+            }
+            if (touchRing > 0f)
+                drawCircle(Ink,touchRadius,Offset(fingerX+13f,fingerY+1f),alpha=touchRing,style=swipeSelectionStroke)
+            if (fingerAlpha > 0f) translate(left=fingerX,top=fingerY) {
+                scale(.78f,.78f,Offset.Zero) {
+                    drawPath(pixelHandOuter,Ink,alpha=fingerAlpha)
+                    drawPath(pixelHandInner,White,alpha=fingerAlpha)
                 }
             }
             if (paperAlpha > 0f) translate(top=paperY) {
