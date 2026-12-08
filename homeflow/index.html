@@ -361,10 +361,16 @@ function displayPermissionState(r){lastPermissionState=r;$('axState').textConten
 function hfAXProbeConfirmed(probe){
  return probe?.ok===true&&probe.status==='pass'&&probe.attempted===true&&probe.trust_before===true&&probe.trust_after===true&&probe.ax_code===0;
 }
+async function hfBoundedPermissionRead(read,fallback,ms=4000){
+ let timer;
+ try{
+  return await Promise.race([Promise.resolve().then(read),new Promise(resolve=>{timer=setTimeout(()=>resolve(fallback),ms);})]);
+ }catch{return fallback;}finally{clearTimeout(timer);}
+}
 async function hfMicPermissionState(){
  try{
   if(!navigator.permissions?.query)return 'unchecked';
-  const p=await navigator.permissions.query({name:'microphone'});
+  const p=await hfBoundedPermissionRead(()=>navigator.permissions.query({name:'microphone'}),null,800);
   return ['granted','denied','prompt'].includes(p?.state)?p.state:'unchecked';
  }catch{return 'unchecked';}
 }
@@ -384,7 +390,7 @@ async function refreshAccess(showMessage=false){
   displayPermissionState(r);
   if(showMessage){
    let probe=null;
-   if(r.ax==='granted')try{probe=await desktopPost('/lab_ax_probe');}catch{}
+   if(r.ax==='granted')probe=await hfBoundedPermissionRead(()=>desktopPost('/lab_ax_probe'),null,3500);
    if(generation!==permissionRefreshGeneration)return;
    const mic=await hfMicPermissionState();
    if(generation!==permissionRefreshGeneration)return;
@@ -402,14 +408,43 @@ $('grantAX').onclick=()=>grantPermission('accessibility');$('grantScreen').oncli
 $('permissionsCheck').onclick=()=>refreshAccess(true);$('accessSettings').onclick=()=>{showPermissionPanel();$('permissionPanel').scrollIntoView({block:'start',behavior:'instant'});$('permissionPanel').querySelector('summary').focus({preventScroll:true});void refreshAccess(true);};$('accessStart').onclick=$('accessSettings').onclick;
 $('permissionsSkip').onclick=()=>{accessDeferred=true;$('permissionPanel').hidden=true;void refreshAccess();};
 let restartingApp=false;
-async function waitForRestart(){
- for(let n=0;n<40;n++){
+function hfRestartIdentity(i,c){
+ const path=i?.bundle_path,hash=c?.self_static?.cdhash;
+ if(i?.ok!==true||i.appkit_ready!==true||i.host_protocol!=='24.1'||i.bundle_id!=='media.semenov.homeflow'||i.running_bundle_id!==i.bundle_id||
+    !Number.isInteger(i.pid)||i.pid<=0||typeof i.build_id!=='string'||!i.build_id||typeof path!=='string'||path!==i.path||
+    !path.endsWith('/Applications/Home Flow.app')||path.includes('/AppTranslocation/')||
+    c?.ok!==true||c.self_status!==0||c.dynamic_validity!==0||c.disk_validity!==0||c.static_identity_matches_disk!==true||
+    c.self_static?.identifier!==i.bundle_id||typeof hash!=='string'||!/^[a-f0-9]{40}$/i.test(hash)||c.disk?.cdhash!==hash)return null;
+ return {pid:i.pid,build:i.build_id,path,hash};
+}
+function hfRestartMatches(before,after){
+ return !!before&&!!after&&before.pid!==after.pid&&before.build===after.build&&before.path===after.path&&before.hash===after.hash;
+}
+async function hfReadRestartSession(token,signal){
+ const post=async path=>{
+  const r=await fetch(path,{method:'POST',cache:'no-store',redirect:'error',signal,headers:{'Content-Type':'application/json','X-Home-Flow':token},body:'{}'});
+  if(!r.ok)throw Error('Сеанс не подтверждён');
+  return r.json();
+ };
+ return hfRestartIdentity(await post('/lab_identity'),await post('/lab_code_identity'));
+}
+async function hfRestartPoll(before){
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),1800);
+ try{
+  const old=await fetch('/permission_state',{method:'POST',cache:'no-store',redirect:'error',signal:controller.signal,headers:{'Content-Type':'application/json','X-Home-Flow':LOCAL_TOKEN},body:'{}'});
+  if(old.status!==403)return false;
+  const page=await fetch('/',{cache:'no-store',redirect:'error',signal:controller.signal});
+  if(!page.ok)return false;
+  const html=await page.text(),matches=[...html.matchAll(/const LOCAL_TOKEN="([a-f0-9]{64})";/g)];
+  if(matches.length!==1||matches[0][1]===LOCAL_TOKEN)return false;
+  return hfRestartMatches(before,await hfReadRestartSession(matches[0][1],controller.signal));
+ }catch{return false;}finally{clearTimeout(timer);}
+}
+async function waitForRestart(before){
+ const deadline=performance.now()+15000;
+ for(let n=0;n<40&&performance.now()<deadline;n++){
   await new Promise(resolve=>setTimeout(resolve,300));
-  try{
-   const r=await fetch('/permission_state',{method:'POST',headers:{'Content-Type':'application/json','X-Home-Flow':LOCAL_TOKEN},body:'{}'});
-   // A new server uses a new random token. Only then reload the old tab.
-   if(r.status===403){window.location.reload();return true;}
-  }catch{}
+  if(await hfBoundedPermissionRead(()=>hfRestartPoll(before),false,2000)){window.location.reload();return true;}
  }
  return false;
 }
@@ -419,10 +454,12 @@ $('permissionsRestart').onclick=async()=>{
  for(const id of permissionButtons)$(id).disabled=true;
  $('permissionsStatus').textContent='Перезапускаю Home Flow…';
  try{
+  const before=await hfBoundedPermissionRead(async()=>hfRestartIdentity(await desktopPost('/lab_identity'),await desktopPost('/lab_code_identity')),null,5000);
+  if(!before)throw Error('Не подтверждена идентичность текущего приложения. Не перезапускаю.');
   const r=await desktopPost('/restart');
   if(!r.ok||r.status!=='restart_scheduled')throw Error(r.error||'Перезапуск не принят');
   reset('Перезапуск…');$('primaryVoice').disabled=true;
-  if(!await waitForRestart())throw Error('Новый сеанс не подтвердился. Открой Home Flow из Finder → Applications в домашней папке.');
+  if(!await waitForRestart(before))throw Error('Новый сеанс не подтвердился. Открой Home Flow из Finder → Applications в домашней папке.');
  }catch(e){$('permissionsStatus').textContent=safe(e.message);$('primaryVoice').disabled=false;}
  finally{restartingApp=false;permissionSetupBusy=false;for(const id of permissionButtons)$(id).disabled=false;if(lastPermissionState)displayPermissionState(lastPermissionState);}
 };
