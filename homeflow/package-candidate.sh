@@ -49,12 +49,19 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 exec /bin/bash "$HERE/Install Home Flow.command" --check
 EOF
 chmod 755 "$P/Проверить пакет.command"
+cat > "$P/Проверить разрешения перед обновлением.command" <<'EOF'
+#!/bin/bash
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+exec /bin/bash "$HERE/Install Home Flow.command" --check-update
+EOF
+chmod 755 "$P/Проверить разрешения перед обновлением.command"
 (
  cd "$P"
  # Exact allowlist: never copy or package any local credential.
  shasum -a 256 "Voice UI.html" "Install Home Flow.command" "Открыть Home Flow.command" \
    "Установить Home Flow.command" "Установить без пароля.command" "Диагностика Home Flow.command" \
-   "Permission Snapshot.command" "Инструкция.txt" "BUILD.txt" "CANDIDATE.txt" "Проверить пакет.command" \
+   "Permission Snapshot.command" "Инструкция.txt" "BUILD.txt" "CANDIDATE.txt" "Проверить пакет.command" "Проверить разрешения перед обновлением.command" \
    "Home Flow.host-bundle/Contents/MacOS/HomeFlow" "Home Flow.host-bundle/Contents/Info.plist" \
    "Home Flow.host-bundle/Contents/Resources/HomeFlow.icns" "Home Flow.host-bundle/Contents/_CodeSignature/CodeResources" > Package.sha256
  shasum -a 256 -c Package.sha256
