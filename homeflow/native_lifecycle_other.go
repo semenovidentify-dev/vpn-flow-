@@ -16,3 +16,5 @@ func nativeAppBundleID(int32)string{return ""}
 
 
 func nativeAppBundlePath(int32)string{return ""}
+
+func nativePermissionBundleIdentity()object{return nativeApplicationIdentity()}
