@@ -1,6 +1,6 @@
-reviewed_base=08f4eac25b9b8d34629f99e23d414a2c2327dc0c
-batch=Obhodus 35.6.2 - shared smooth mascot renderer, seamless finish and adaptive launcher
-version_name=35.6.2
+reviewed_base=1b88433f6bd0fa72184a55dca73975f305583002
+batch=Obhodus 35.6.3 - stable home layout, mascot action, settings swipe and copy
+version_name=35.6.3
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
