@@ -322,6 +322,15 @@ for key, value in [("settings_routing","obhodus_routes_summary"),("split_tunneli
     s=s.replace('title = stringResource(Res.string.'+key+'),\n                value = "",',
                 'title = stringResource(Res.string.'+key+'),\n                value = stringResource(Res.string.'+value+'),')
 s=imports(s,["multiplatform_app.sharedui.generated.resources.obhodus_routes_summary","multiplatform_app.sharedui.generated.resources.obhodus_apps_summary"])
+# The previous layered settings overlay can emit repeated imports.
+seen_imports=set()
+def distinct_import(m):
+    name=m.group(0)
+    if name in seen_imports:
+        return ""
+    seen_imports.add(name)
+    return name
+s=re.sub(r"(?m)^import [^\n]+\n",distinct_import,s)
 write(p,s)
 
 # Only visible literal names in the manifest and resources, not internal identifiers.
