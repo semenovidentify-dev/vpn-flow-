@@ -71,7 +71,7 @@ func moduleUIHash(page []byte)string{
 }
 func moduleCapabilities(r *moduleRegistry,page []byte)object{
  ax,screen:=nativePermissionState()
- return ok(object{"modules_api":modulesAPI,"window_api":1,"window_center":true,"window_tile":true,"screen_scene":true,"host_protocol":voiceHostProtocol,"ui_sha256":moduleUIHash(page),
+ return ok(object{"modules_api":modulesAPI,"window_api":1,"window_center":true,"window_tile":true,"screen_scene":true,"screen_scene_press":true,"host_protocol":voiceHostProtocol,"ui_sha256":moduleUIHash(page),
   "permissions":object{"accessibility":ax,"screen_capture":screen,"automation":"unchecked","protected_folders":"unchecked"},
   "workstation":r.capabilities()})
 }
