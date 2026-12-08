@@ -97,6 +97,9 @@ func TestWindowActionSpec(t *testing.T) {
 		{"fullscreen", 2, "fullscreen_changed"},
 		{"unfullscreen", 3, "fullscreen_changed"},
 		{"center", 4, "window_centered"},
+		{"tile_left", 5, "window_placed"},
+		{"tile_right", 6, "window_placed"},
+		{"fill", 7, "window_placed"},
 	} {
 		op, status, ok := windowActionSpec(tt.action)
 		if !ok || op != tt.operation || status != tt.confirmed {
@@ -115,4 +118,17 @@ func TestWindowCenterRejectsCancelledAndInvalidTarget(t *testing.T) {
  cancel()
  if r := runNativeWindowAction(ctx, "Freeform", "center"); r["ok"] != false { t.Fatal(r) }
  if r := runNativeWindowAction(context.Background(), "/bin/sh", "center"); r["ok"] != false { t.Fatal(r) }
+}
+
+func TestWindowPlacementResult(t *testing.T) {
+ for _, action := range []string{"tile_left", "tile_right", "fill"} {
+  ctx, cancel := context.WithCancel(context.Background())
+  cancel()
+  if r := runNativeWindowAction(ctx, "Freeform", action); r["ok"] != false { t.Fatal(action, r) }
+  if r := runNativeWindowAction(context.Background(), "/bin/sh", action); r["ok"] != false { t.Fatal(action, r) }
+ }
+ partial := windowActionResult("Freeform", "window_placed", 9)
+ if partial["ok"] != false || partial["status"] != "window_change_unconfirmed" { t.Fatal(partial) }
+ confirmed := windowActionResult("Freeform", "window_placed", 0)
+ if confirmed["ok"] != true || confirmed["status"] != "window_placed" { t.Fatal(confirmed) }
 }
