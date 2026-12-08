@@ -170,6 +170,25 @@ func (s *screenStore) prepare(id,value string)object{
  s.proposal=c
  return ok(object{"id":s.proposalID,"status":"confirmation_required","note":"Покажи локальный запрос подтверждения; действие ещё не выполнено"})
 }
+// Explicit revocation is exact-ID scoped. A late cancellation must never
+// discard a newer preview or proposal. An action already dispatched cannot
+// be undone by this endpoint.
+func (s *screenStore) discard(id string)object{
+ if id==""{return failure(errors.New("Нет идентификатора для отмены"))}
+ s.mu.Lock()
+ var lease *sceneLease
+ discarded:=false
+ if s.sceneLease!=nil&&s.sceneLease.id==id{
+  lease=s.detachSceneLeaseLocked();discarded=true
+ }
+ if s.proposalID==id||s.snapshotID==id{s.invalidateControlsLocked();discarded=true}
+ if s.imageID==id{s.imageID="";s.image=nil;s.imageUntil=time.Time{};discarded=true}
+ s.mu.Unlock()
+ releaseSceneLease(lease)
+ if !discarded{return failure(errors.New("Снимок или действие уже недоступны; выполнение не отменено"))}
+ return ok(object{"status":"discarded"})
+}
+
 func (s *screenStore) proposalView(id string)object{
  s.mu.Lock();defer s.mu.Unlock()
  if result,found:=s.sceneProposalViewLocked(id);found{return result}
@@ -250,7 +269,7 @@ tell application "System Events"
 end tell
 end run`
 func (s *screenStore) press(ctx context.Context,id string)object{
- if s.isSceneProposal(id){return s.pressScene(ctx,id,s.observeAfterPress)}
+ if s.isSceneProposal(id){return s.pressScene(ctx,id,s.observeAfterBoundPress)}
  return s.pressObserved(ctx,id,nativeAXPress,s.observeAfterPress)
 }
 func (s *screenStore) pressWith(ctx context.Context,id string,perform func(context.Context,string,string,string,string,string)(string,error))object{
