@@ -127,6 +127,7 @@ s=read(p)
 s=imports(s,[
     "androidx.compose.runtime.saveable.rememberSaveable",
     "androidx.compose.foundation.clickable",
+    "androidx.compose.foundation.interaction.MutableInteractionSource",
     "androidx.compose.ui.semantics.Role",
     "androidx.compose.ui.semantics.semantics",
     "androidx.compose.ui.semantics.stateDescription",
@@ -193,7 +194,8 @@ home=home[:a]+'''                    val onPrimaryAction: () -> Unit = {
                     ObhodusArtwork(phase = phase, session = motionSession, revision = motionRevision,
                         modifier = Modifier.size(buttonSize + 12.dp)
                             .semantics { stateDescription = technical }
-                            .clickable(enabled = !blocked, onClickLabel = label, role = Role.Button, onClick = onPrimaryAction))
+                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
+                                enabled = !blocked, onClickLabel = label, role = Role.Button, onClick = onPrimaryAction))
                     Spacer(Modifier.height(18.dp))
                     FlowSessionStatus(status, connected, chrome.statusValue,
                         failed = phase == ObhodusPhase.Failed)
@@ -478,11 +480,13 @@ assert head_match, "Canonical mascot head missing"
 head_d=head_match.group(1)
 portal_d="M42 228 C42 208 97 195 164 195 C231 195 286 208 286 228 C286 248 231 261 164 261 C97 261 42 248 42 228 Z"
 lip_d="M0 0 H320 V217 C267 237 217 245 164 245 C111 245 61 237 0 217 Z"
-rays_d="M205 102 L212 73 M233 116 L252 93 M253 141 L280 131"
+# Three equally spaced radial rays (20-degree spacing) with round caps.
+rays_d="M202 77 L215 51 M228 97 L249 77 M246 124 L272 112"
 def stroked(d,fill,stroke,width):
     return f'    <path android:pathData="{d}" android:fillColor="{fill}" android:strokeColor="{stroke}" android:strokeWidth="{width}" android:strokeLineCap="round" android:strokeLineJoin="round"/>\n'
 def smooth_icon():
-    return (path("#111318",portal_d)
+    return ('    <group android:translateX="-5" android:translateY="-7">\n'
+        +path("#111318",portal_d)
         +'    <group>\n'
         +f'    <clip-path android:pathData="{lip_d}"/>\n'
         +'    <group android:pivotX="143" android:pivotY="110" android:scaleX="0.88" android:scaleY="0.88" android:translateX="21" android:translateY="25">\n'
@@ -490,7 +494,7 @@ def smooth_icon():
         +path("#111318","M117 176.5 A7.5 7.5 0 1 1 117 191.5 A7.5 7.5 0 1 1 117 176.5 Z M174 176.5 A7.5 7.5 0 1 1 174 191.5 A7.5 7.5 0 1 1 174 176.5 Z")
         +stroked("M137 197.5 H153","#00000000","#111318",7)
         +'    </group>\n    </group>\n'
-        +stroked(rays_d,"#00000000","#111318",13))
+        +stroked(rays_d,"#00000000","#111318",13)+ "    </group>\n")
 write(res+"drawable/vpnflow_launcher.xml",vector(path("#C6FF4D",rounded)+smooth_icon(),320,108))
 write(res+"drawable/vpnflow_launcher_bg.xml",vector(path("#C6FF4D","M0,0 H108 V108 H0 Z"),108,108))
 def safe(body):

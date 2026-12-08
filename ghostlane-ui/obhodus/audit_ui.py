@@ -65,7 +65,8 @@ assert "val connected = phase == ObhodusPhase.Connected" in home
 assert "ObhodusArtwork(phase = phase, session = motionSession, revision = motionRevision," in home
 assert "Modifier.size(buttonSize + 12.dp)" in home
 assert ".semantics { stateDescription = technical }" in home
-assert ".clickable(enabled = !blocked, onClickLabel = label, role = Role.Button, onClick = onPrimaryAction)" in home
+assert ".clickable(interactionSource = remember { MutableInteractionSource() }, indication = null," in home
+assert "enabled = !blocked, onClickLabel = label, role = Role.Button, onClick = onPrimaryAction)" in home
 assert "FlowPowerButton(label, busy, connected, !blocked, onClick = onPrimaryAction)" in home
 assert "val onPrimaryAction: () -> Unit" in home
 assert "Text(technical," not in home
@@ -78,10 +79,14 @@ assert "painterResource(" not in artwork and "Image(" not in artwork
 assert "drawPath(head,White)" in artwork and "drawPath(head,Ink,style=contour)" in artwork
 assert "entryWait" in artwork and "lastWaiting" in artwork
 assert "val bodyBottom = minOf" in artwork
+assert "private val roundedBodyCut = path(" in artwork
+assert "clipPath(roundedBodyCut)" in artwork
 head=re.search(r'private val head = path\("([^"]+)"\)',artwork).group(1)
 for p in ["drawable/vpnflow_launcher.xml","drawable/vpnflow_launcher_fg.xml"]:
     icon=read(res+p)
     assert head in icon and "android:strokeWidth" in icon and "clip-path" in icon
+    assert 'android:translateX="-5" android:translateY="-7"' in icon
+    assert "M202 77 L215 51 M228 97 L249 77 M246 124 L272 112" in icon
 assert "onClick" not in artwork
 power=home.split("private fun FlowPowerButton(",1)[1].split("\n}",1)[0]
 assert "animateFloatAsState" not in power and "graphicsLayer" not in power

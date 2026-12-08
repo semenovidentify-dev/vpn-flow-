@@ -143,6 +143,9 @@ private fun rounded(x: Float, y: Float, w: Float, h: Float, r: Float) =
 // All three scenarios share these exact shapes. Geometry is created once.
 private class ObhodusGeometry {
     private val scene = rounded(8f, 8f, 304f, 304f, 68f)
+    // Soften the external ends without changing the horizontal white baseline.
+    // Cached scene-space mask intersects the animated body cut continuously.
+    private val roundedBodyCut = path("M0 0 H320 V270 H232 C229 270 230 277 222 277 H64 C56 277 57 270 54 270 H0 Z")
     private val head = path("M85 292 C62 278 47 255 47 230 C47 207 56 184 69 162 C74 141 80 111 90 115 C101 115 119 134 125 139 C138 138 150 138 163 139 C174 127 188 114 196 115 C207 115 213 145 218 162 C232 185 239 207 239 230 C239 255 224 278 201 292 Z")
     private val glasses = path("M60 170 C69 169 108 170 122 170 C132 170 138 173 143 175 C148 173 154 170 164 170 H225 C231 170 235 173 235 177 C235 181 231 184 226 184 L216 184 C213 208 205 215 190 216 H174 C158 216 152 205 149 190 C148 187 146 186 143 186 C140 186 138 187 137 190 C134 205 128 216 112 216 H96 C81 216 74 208 71 184 H60 C54 184 51 181 51 177 C51 173 54 170 60 170 Z")
     private val star = path("M244 62 C249 80 254 89 278 96 C254 103 249 112 244 130 C239 112 234 103 210 96 C234 89 239 80 244 62 Z")
@@ -279,6 +282,7 @@ private class ObhodusGeometry {
             if (portal > 0f) drawOval(Ink, Offset(160f-111f*portal, 244f-22f*portal), Size(222f*portal,44f*portal))
             val bodyBottom = minOf(241f + 36f*pose, 277f - 33f*portal)
             clipRect(bottom = bodyBottom) {
+                clipPath(roundedBodyCut) {
                 translate(16f * (1f-pose), -16f*(1f-pose)+catY) {
                     scale(.90f+.10f*pose, .90f+.10f*pose, Offset(143f,110f)) {
                         drawPath(head,White)
@@ -293,6 +297,7 @@ private class ObhodusGeometry {
                             drawPath(glasses,Ink,alpha=glassesAlpha)
                         }
                     }
+                }
                 }
             }
             val rayAlpha = 1f-pose
