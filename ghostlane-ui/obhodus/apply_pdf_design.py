@@ -176,9 +176,12 @@ body=prefix+action+'''
         topBar = {
             Row(Modifier.pkTopBarsPadding().fillMaxWidth().padding(horizontal = 20.dp).heightIn(min = 60.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text("Обходус", Modifier.weight(1f).clickable(onClick = callbacks.onBrandTap),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+                // Retain the owner's seven-tap admin gesture and the header geometry,
+                // but render no visible brand label on the direct Android home.
+                Box(Modifier.weight(1f).height(48.dp)
+                    .clickable(interactionSource = remember { MutableInteractionSource() },
+                        indication = null, onClick = callbacks.onBrandTap)
+                    .semantics { contentDescription = "Обходус" })
                 IconButton(onClick = callbacks.onSettingsClick, modifier = Modifier.size(48.dp)) {
                     Icon(ObhodusPdfIcons.Settings, stringResource(Res.string.settings_title),
                         tint = MaterialTheme.colorScheme.onSurface)
@@ -459,7 +462,7 @@ new=one(new,"        Column(Modifier.fillMaxSize().verticalScroll(rememberScroll
 """        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         val viewport = maxHeight
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = viewport)
-            .padding(start = 20.dp, end = 20.dp, bottom = 16.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            .padding(start = 20.dp, end = 20.dp, bottom = 32.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Column(Modifier.fillMaxWidth()) {""")
 new=one(new,"        }\n        return","        }\n        }\n        }\n        return")
 conn=conn[:pos]+new+conn[pos:];s=s[:a]+conn+s[b:]
@@ -850,7 +853,10 @@ for p in changed:
         assert len(im)==len(set(im)),p
     if p.endswith(".xml"): ET.fromstring(s)
 home=read(ui+"features/home/HomeScreenContent.kt")
-assert "Icon(ObhodusPdfIcons.Settings" in home and 'Text("Обходус", Modifier.weight(1f).clickable(onClick = callbacks.onBrandTap)' in home
+assert "Icon(ObhodusPdfIcons.Settings" in home
+assert 'Text("Обходус", Modifier.weight(1f).clickable(onClick = callbacks.onBrandTap)' not in home
+assert "indication = null, onClick = callbacks.onBrandTap" in home
+assert "bottom = 32.dp), verticalArrangement = Arrangement.SpaceBetween" in read(android+"activities/AndroidAppSettingsSheets.kt")
 assert "IconButton(onClick = callbacks.onSettingsClick, modifier = Modifier.size(48.dp))" in home
 assert "private fun PdfConnectionTimer(value: () -> String)" in home
 assert "val errorText = if (failed)" in home
