@@ -1,6 +1,6 @@
 reviewed_base=08f4eac25b9b8d34629f99e23d414a2c2327dc0c
-batch=Obhodus 35.6.1 - V35.6 core, three motion scenarios, server callbacks and complete localization
-version_name=35.6.1
+batch=Obhodus 35.6.2 - shared smooth mascot renderer, seamless finish and adaptive launcher
+version_name=35.6.2
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
