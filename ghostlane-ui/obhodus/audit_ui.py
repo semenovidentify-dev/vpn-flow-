@@ -16,7 +16,8 @@ changed=subprocess.check_output(["git","-C",str(root),"diff","--name-only"],text
 allowed={
     ui+"theme/ObhodusColors.kt", android+"theme/Theme.android.kt",
     ui+"features/home/HomeScreenModel.kt", ui+"features/home/HomeScreen.kt",
-    ui+"features/home/HomeScreenContent.kt",ui+"features/home/ObhodusPhase.kt",ui+"features/home/ObhodusArtwork.kt",
+    ui+"features/home/HomeScreenContent.kt",ui+"features/home/ObhodusPhase.kt",ui+"features/home/ObhodusArtwork.kt",ui+"features/home/ObhodusMotion.kt",
+    "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/ObhodusMotionTest.kt",
     "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/ObhodusPhaseTest.kt",
     android+"activities/AndroidAppSettingsSheets.kt","androidApp/src/main/AndroidManifest.xml",
     res+"values/strings.xml",res+"drawable/obhodus_monochrome.xml",
@@ -44,7 +45,7 @@ s=read(model)
 assert s.replace(",\n    val presentationStopping: Boolean = false","",1).replace("}.copy(presentationStopping = status == VpnStatus.Stopping)","}",1)==base(model), "Unexpected state-model change"
 home=read(ui+"features/home/HomeScreenContent.kt")
 assert "val connected = phase == ObhodusPhase.Connected" in home
-assert "ObhodusArtwork(phase = phase, modifier = Modifier.size(buttonSize))" in home
+assert "ObhodusArtwork(phase = phase, session = motionSession, revision = motionRevision, modifier = Modifier.size(buttonSize))" in home
 artwork=read(ui+"features/home/ObhodusArtwork.kt")
 assert "if (phase == ObhodusPhase.Connected)" in artwork
 assert "Res.drawable.obhodus_connected else Res.drawable.obhodus_disconnected" in artwork
@@ -53,7 +54,17 @@ power=home.split("private fun FlowPowerButton(",1)[1].split("\n}",1)[0]
 assert "animateFloatAsState" not in power and "graphicsLayer" not in power
 assert "obhodus-press" not in home
 assert "onClick = onClick, enabled = enabled" in power
-assert "if (choose) showServers = true else callbacks.onActionClick()" in home
+assert "if (choose) showServers = true else {" in home
+assert "lastMotion = motionSession.begin(lastMotion)" in home
+assert "motionSession.cancel()" in home
+assert "callbacks.onActionClick()" in home
+assert "delay(34L)" in artwork and "withFrameNanos" in artwork
+assert "MotionDurationScale" in artwork and "Lifecycle.State.RESUMED" in artwork
+assert "LocalFlowHomeVisible.current" in artwork
+assert "WebView" not in artwork
+motion=read(ui+"features/home/ObhodusMotion.kt")
+assert "Barrier(1600, 920), Portal(1600, 1050), Stamp(1200, 1100)" in motion
+assert "old != ObhodusPhase.Connected && continuouslyVisible" in motion
 assert "HomeNotice(chrome, callbacks, below = true)" in home
 assert "ОДОБРЕНО РОСКОМОБХОДОМ" in read(android+"activities/AndroidAppSettingsSheets.kt")
 for q in ["values","values-ru"]:
