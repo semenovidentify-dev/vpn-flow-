@@ -22,13 +22,18 @@ func(s *screenStore) prepareScene(ctx context.Context,id,value string)object{
  return s.selectSceneMode(ctx,id,value,nativeFrontmostPID,true)
 }
 
+func(s *screenStore) prepareSceneAdjust(ctx context.Context,id,value,operation string)object{
+ if operation!="increment"&&operation!="decrement"{return failure(errors.New("Доступны increment и decrement"))}
+ return s.selectSceneAction(ctx,id,value,nativeFrontmostPID,true,operation)
+}
+
 // Caller holds mu. Metadata is only rendered in the local confirmation UI.
 func(s *screenStore) sceneProposalViewLocked(id string)(object,bool){
  l:=s.sceneLease
  if l==nil||l.prepared==nil||id==""||id!=l.id{return nil,false}
  if !time.Now().Before(l.until){return failure(errors.New("Действие устарело")),true}
  l.viewed=true
- return ok(object{"app":l.identity.app,"window":l.identity.window,"label":l.prepared.label,"role":l.prepared.role}),true
+ return ok(object{"app":l.identity.app,"window":l.identity.window,"label":l.prepared.label,"role":l.prepared.role,"operation":l.operation}),true
 }
 
 func(s *screenStore) isSceneProposal(id string)bool{
@@ -59,13 +64,21 @@ func(s *screenStore) pressScene(ctx context.Context,id string,observe func(conte
  if err!=nil||actual!=l.identity{return failure(errors.New("Исходное приложение или окно изменилось"))}
  snapshot,err:=l.binding.read(check)
  if err!=nil||check.Err()!=nil{return failure(errors.New("Не удалось повторно прочитать исходное окно"))}
- targets:=sceneTargets(uiStructureResult(snapshot))
+ targets:=sceneTargetsForAction(uiStructureResult(snapshot),l.operation)
  target:=*l.prepared
  if found,exists:=targets[target.id];!exists||found!=target||!l.binding.sameTarget(check,target.id)||!l.binding.matches(check)||check.Err()!=nil{
   return failure(errors.New("Исходный элемент изменился"))
  }
- status,err:=l.binding.press(check,target,l.identity)
+ var status string
+ if l.operation=="press"{
+  if l.binding.press==nil{return failure(errors.New("Исполнитель недоступен"))}
+  status,err=l.binding.press(check,target,l.identity)
+ }else if l.operation=="increment"||l.operation=="decrement"{
+  if l.binding.adjust==nil{return failure(errors.New("Исполнитель недоступен"))}
+  status,err=l.binding.adjust(check,target,l.identity,l.operation)
+ }else{return failure(errors.New("Действие не поддерживается"))}
  if err!=nil{return failure(err)}
- if status!="press_accepted"{return failure(errors.New("Нажатие не подтверждено; не повторяю"))}
- return finishScreenPress(ctx,strconv.FormatInt(int64(l.pid),10),observe)
+ expected:="press_accepted";if l.operation!="press"{expected="adjustment_accepted"}
+ if status!=expected{return failure(errors.New("Действие не подтверждено; не повторяю"))}
+ return finishScreenAction(ctx,strconv.FormatInt(int64(l.pid),10),observe,l.operation)
 }
