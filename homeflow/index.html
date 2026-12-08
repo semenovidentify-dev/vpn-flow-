@@ -358,6 +358,22 @@ const permissionButtons=['permissionsCheck','permissionsSkip','permissionsRestar
 function permissionLabel(s){return s==='granted'?'Разрешено':s==='denied'?'Нет доступа':'Не удалось проверить';}
 function showPermissionPanel(){accessSeen=true;accessDeferred=false;$('accessNotice').hidden=true;$('permissionPanel').hidden=false;$('permissionPanel').open=true;}
 function displayPermissionState(r){lastPermissionState=r;$('axState').textContent=permissionLabel(r.ax);$('screenState').textContent=permissionLabel(r.screen);$('grantAX').textContent=r.ax==='granted'?'Разрешено':'Открыть настройки';$('grantScreen').textContent=r.screen==='granted'?'Разрешено':'Открыть настройки';$('grantAX').disabled=r.ax==='granted';$('grantScreen').disabled=r.screen==='granted';const missing=r.ax!=='granted'||r.screen!=='granted';if(missing&&!accessDeferred&&!accessSeen)showPermissionPanel();$('permissionsSkip').textContent=missing?'Позже':'Готово';if(!missing){$('accessNotice').hidden=true;$('permissionsRestart').hidden=true;if(!accessSeen)$('permissionPanel').hidden=true;}else if(accessDeferred){$('accessNotice').hidden=false;$('accessSummary').textContent='Управление Mac ограничено. Голос доступен.';}}
+function hfAXProbeConfirmed(probe){
+ return probe?.ok===true&&probe.status==='pass'&&probe.attempted===true&&probe.trust_before===true&&probe.trust_after===true&&probe.ax_code===0;
+}
+async function hfMicPermissionState(){
+ try{
+  if(!navigator.permissions?.query)return 'unchecked';
+  const p=await navigator.permissions.query({name:'microphone'});
+  return ['granted','denied','prompt'].includes(p?.state)?p.state:'unchecked';
+ }catch{return 'unchecked';}
+}
+function hfPermissionDiagnosticText(r,probe,mic){
+ const ax=r.ax==='granted'?(hfAXProbeConfirmed(probe)?'AX: разрешён; Finder реально ответил.':'AX: статус разрешён, но реальный запрос Finder не подтверждён.'):'AX: доступ текущего процесса не подтверждён.';
+ const screen=r.screen==='granted'?'Экран: предварительное разрешение подтверждено; снимок не проверялся.':'Экран: доступ не подтверждён.';
+ const m={granted:'браузер разрешает, аудиосигнал не проверялся',denied:'браузер отклоняет',prompt:'не выдано или требуется запрос',unchecked:'не проверено'}[mic]||'не проверено';
+ return ax+'\n'+screen+'\nМикрофон: '+m+'.\nАвтоматизация: проверяется отдельно для Chrome и System Events. При расхождении не сбрасывай TCC; проверь действующую копию приложения.';
+}
 let permissionRefreshGeneration=0;
 async function refreshAccess(showMessage=false){
  const generation=++permissionRefreshGeneration;
@@ -367,8 +383,13 @@ async function refreshAccess(showMessage=false){
   if(!r.ok||!r.ax)throw Error(r.error||'Нет ответа от системного модуля');
   displayPermissionState(r);
   if(showMessage){
-   $('permissionsStatus').textContent=r.ax==='granted'&&r.screen==='granted'?'Оба разрешения подтверждены. Можно пользоваться Соней.':'Если переключатель включён, но доступа нет, можно запросить разрешение из меню Home Flow в строке меню macOS. Затем проверь доступ. Для записи экрана может понадобиться перезапуск.';
-   $('permissionsRestart').hidden=r.ax==='granted'&&r.screen==='granted';
+   let probe=null;
+   if(r.ax==='granted')try{probe=await desktopPost('/lab_ax_probe');}catch{}
+   if(generation!==permissionRefreshGeneration)return;
+   const mic=await hfMicPermissionState();
+   if(generation!==permissionRefreshGeneration)return;
+   $('permissionsStatus').textContent=hfPermissionDiagnosticText(r,probe,mic);
+   $('permissionsRestart').hidden=r.ax==='granted'&&r.screen==='granted'&&hfAXProbeConfirmed(probe);
   }
  }catch(e){if(generation===permissionRefreshGeneration){$('permissionsStatus').textContent=safe(e.message);if(!lastPermissionState){$('permissionPanel').hidden=false;$('permissionPanel').open=true;}}}
 }
