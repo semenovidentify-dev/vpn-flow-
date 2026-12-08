@@ -1,10 +1,6 @@
-name: VPN Flow V35.6 TCP Stall Clock Lab
+name: Obhodus ARM64 (manual, after motion approval)
 on:
-  # Build only when a reviewed batch explicitly requests a new APK.
-  push:
-    branches: ['lab/v35.6-tcp-stall-clock']
-    paths:
-      - 'build/preview-request.txt'
+  # Deliberately disabled for pushes: owner has not approved motion yet.
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,6 +9,7 @@ concurrency:
   cancel-in-progress: ${{ github.ref == 'refs/heads/audit/v33-network-stability' }}
 jobs:
   build:
+    if: github.ref == 'refs/heads/feature/obhodus-rebranding'
     runs-on: ubuntu-latest
     timeout-minutes: 150
     outputs:
@@ -32,6 +29,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Require explicit owner-approved build request
+        run: |
+          grep -qx 'obhodus_ready=true' build/preview-request.txt || { echo 'Motion and build approval still pending; no compilation.'; exit 1; }
       - name: Check release signing readiness before expensive build
         env:
           VPNFLOW_SIGNING_KEYSTORE_B64: ${{ secrets.VPNFLOW_SIGNING_KEYSTORE_B64 }}
@@ -69,7 +69,7 @@ jobs:
         working-directory: upstream
         run: bash ../ghostlane-ui/native-candidates/check-mapped-udp.sh
       - name: Apply pinned V33 mapped UDP fix for V34
-        if: github.ref == 'refs/heads/lab/v35.6-tcp-stall-clock'
+        if: github.ref == 'refs/heads/feature/obhodus-rebranding'
         working-directory: upstream
         run: |
           git apply --include='androidApp/src/main/jni/hev-socks5-tunnel/src/hev-socks5-session-udp.c' ../ghostlane-ui/native-candidates/hev-mapdns-udp.patch
@@ -88,6 +88,11 @@ jobs:
           assert s.count(old) == 1
           p.write_text(s.replace(old, 'applicationIdSuffix = ".vpnflowpixel356"'))
           PY
+      - name: Apply source-audited Obhodus presentation overlay
+        run: |
+          set -euo pipefail
+          python3 ghostlane-ui/obhodus/apply_rebrand.py upstream
+          git -C upstream diff --check
       - name: Enable R8 for consolidated preview
         run: |
           set -euo pipefail
@@ -394,7 +399,7 @@ jobs:
           version_name="${version_name:-1.0.514}"
           [[ "$version_name" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           grep -F "versionName='$version_name'" badging.txt
-          grep -F "application-label:'VPN Flow'" badging.txt
+          grep -F "application-label:'Обходус'" badging.txt
           if grep -Eq '^release_(signing|check|temporary)=true$' ../build/preview-request.txt; then
             if grep -F 'application-debuggable' badging.txt; then exit 1; fi
             if grep -F 'CN=Android Debug' signature.txt; then exit 1; fi
@@ -402,6 +407,7 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump resources VPNFlow-theme-arm64.apk > resources.txt
           grep -F "drawable/vpnflow_launcher" resources.txt
           grep -F "drawable/vpnflow_qs_tile" resources.txt
+          grep -F "drawable/obhodus_monochrome" resources.txt
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree VPNFlow-theme-arm64.apk AndroidManifest.xml > manifest.txt
           grep -F 'QuickSettingsTileService' manifest.txt
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump --values resources VPNFlow-theme-arm64.apk > resource-values.txt
@@ -411,7 +417,7 @@ jobs:
           values = Path("resource-values.txt").read_text()
           manifest = Path("manifest.txt").read_text()
           label = re.search(r"^\s*resource (0x[0-9a-f]+) \S+:string/qs_tile_label:.*(?:\n(?!\s*(?:resource|config|type|spec resource)\b)[^\n]*)*", values, re.M | re.I)
-          assert label and re.search(r'(?<![\w])VPN Flow(?![\w])', label.group()), "Quick Settings label value mismatch"
+          assert label and re.search(r'(?<![\w])Обходус(?![\w])', label.group()), "Quick Settings label value mismatch"
           icon = re.search(r"spec resource (0x[0-9a-f]+) \S+:drawable/vpnflow_qs_tile:", values, re.I)
           assert icon, "Missing tile drawable"
           service = next((block for block in re.split(r"(?m)^\s*E: service\b", manifest)[1:] if re.search(r'android:name[^\n]*="org\.olcbox\.app\.QuickSettingsTileService"', block)), "")
@@ -483,12 +489,12 @@ jobs:
           if-no-files-found: error
       - name: Stage verified standalone Pixel APK
         if: steps.personal-signing.outputs.temporary == 'true'
-        run: cp dist/VPNFlow-theme-arm64.apk VPNFlow-V35.6-TCP-Stall-Clock-Lab-arm64.apk
+        run: cp dist/VPNFlow-theme-arm64.apk Obhodus-arm64.apk
       - name: Upload installable APK
         if: steps.personal-signing.outputs.temporary == 'true'
         uses: actions/upload-artifact@v7
         with:
-          path: VPNFlow-V35.6-TCP-Stall-Clock-Lab-arm64.apk
+          path: Obhodus-arm64.apk
           archive: false
           if-no-files-found: error
       - name: Upload temporary signed release candidate
