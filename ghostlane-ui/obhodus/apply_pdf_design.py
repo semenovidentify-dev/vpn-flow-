@@ -185,8 +185,14 @@ body=prefix+action+'''
     ) { padding ->
         BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
             val artSize = (maxWidth * .52f).coerceIn(132.dp, 228.dp)
-            val top = (maxHeight * .14f).coerceIn(12.dp, 88.dp)
-            val statusMinHeight = (maxHeight * .19f).coerceIn(104.dp, 146.dp)
+            val originalTop = (maxHeight * .14f).coerceIn(12.dp, 88.dp)
+            val originalStatusMin = (maxHeight * .19f).coerceIn(104.dp, 146.dp)
+            // Move artwork and status together; reserve timer space on compact
+            // screens. Transfer space from the old status reserve, not the button.
+            val statusShift = (maxHeight * .035f).coerceIn(0.dp, 20.dp)
+                .coerceAtMost((originalStatusMin - 104.dp).coerceAtLeast(0.dp))
+            val top = originalTop + statusShift
+            val statusMinHeight = originalStatusMin - statusShift
             Column(Modifier.fillMaxWidth().verticalScroll(scrollState)
                 .padding(start = 20.dp, end = 20.dp, top = top, bottom = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
@@ -393,9 +399,9 @@ new='''    if (directSettings) {
         val context = LocalContext.current
         val uri = LocalUriHandler.current
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
-            Box(Modifier.fillMaxWidth().padding(top = 4.dp).height(4.dp), contentAlignment = Alignment.Center) {
-                Box(Modifier.size(36.dp, 4.dp).background(scheme.outlineVariant, RoundedCornerShape(2.dp)))
-            }
+            // Keep the existing header spacing. Drag-to-dismiss is handled
+            // by the parent sheet gesture detector, not by this visual handle.
+            Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(Res.string.settings_title), modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = scheme.onSurface)
@@ -827,6 +833,9 @@ assert "Icon(ObhodusPdfIcons.Settings" in home and 'Text("Обходус", Modif
 assert "IconButton(onClick = callbacks.onSettingsClick, modifier = Modifier.size(48.dp))" in home
 assert "private fun PdfConnectionTimer(value: () -> String)" in home
 assert "val errorText = if (failed)" in home
+assert "val top = originalTop + statusShift" in home
+assert "val statusMinHeight = originalStatusMin - statusShift" in home
+assert "PdfConnectionTimer(chrome.statusValue)" in home
 assert "ObhodusArtwork(phase = phase, session = motionSession" in home and "callbacks.onActionClick()" in home
 assert "lastMotion = motionSession.begin(lastMotion)" in home and "motionSession.cancel()" in home
 main=read(android+"activities/AndroidMainScreen.kt")
@@ -842,6 +851,8 @@ assert "replaceActiveFromImport" in read(dataPath)
 assert "painterResource(Res.drawable.obhodus_pdf_cat_avatar)" in main
 assert "val count = if (locations.size == 1)" not in main
 assert "ObhodusPdfIcons.Close" in read(android+"activities/AndroidAppSettingsSheets.kt")
+assert "Modifier.size(36.dp, 4.dp).background(scheme.outlineVariant" not in read(android+"activities/AndroidAppSettingsSheets.kt")
+assert "canCloseSettings" in main and "awaitEachGesture" in main
 settings=read(android+"activities/AndroidAppSettingsSheets.kt")
 assert "onSplitTunnelingClick" in settings and "onRoutingClick" in settings and "onModeSelected(mode)" in settings
 print("OBHODUS_PDF_DESIGN PASS",len(changed),"UI files; no launcher, tile, transport or native changes")
