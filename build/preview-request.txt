@@ -1,5 +1,5 @@
 reviewed_base=08f4eac25b9b8d34629f99e23d414a2c2327dc0c
-batch=Obhodus 35.6.1 - V35.6 core, three approved native motion scenarios, restore V35.6 server selection callbacks
+batch=Obhodus 35.6.1 - V35.6 core, three motion scenarios, server callbacks and complete localization
 version_name=35.6.1
 native_candidate=vp8-mtslink-stability
 profile_lab=false
