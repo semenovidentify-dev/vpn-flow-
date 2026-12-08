@@ -1,6 +1,6 @@
-reviewed_base=ba1655dfa085256f2ac2538eccaa1acda20a53e6
-batch=Obhodus 35.6.16 - consolidated UI and refined settings vertical rhythm
-version_name=35.6.16
+reviewed_base=52fe8d84136abcc6eae6f918e07c2b6b4df7baf8
+batch=Obhodus 35.6.17 - approved PDF screen redesign with existing motion
+version_name=35.6.17
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
