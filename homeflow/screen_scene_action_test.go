@@ -88,7 +88,7 @@ func TestPressObservationDoesNotClaimSuccessOrRetry(t *testing.T){
   {"rejected","window_changed",true,false,""},
  }{
   t.Run(tc.name,func(t *testing.T){
-   s:=newScreenActionFixture();p:=s.prepare("fixture","1");id,ok:=p["id"].(string);if !ok{t.Fatal(p)}
+   s:=newScreenActionFixture();p:=s.prepare("fixture","1");id,hasID:=p["id"].(string);if !hasID{t.Fatal(p)}
    ctx,cancel:=context.WithCancel(context.Background());defer cancel()
    calls,reads:=0,0
    r:=s.pressObserved(ctx,id,func(context.Context,string,string,string,string,string)(string,error){
