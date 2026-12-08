@@ -1,6 +1,6 @@
-reviewed_base=0c91bb02fc7b1b31a42f164fa5b24011e13adb38
-batch=Obhodus 35.6.22 - revised PDF and SVG pack with unchanged 35.6.20 header
-version_name=35.6.22
+reviewed_base=f73824760f8d8abaa960fa036a62c490c5a798ea
+batch=Obhodus 35.6.23 - approved PDF unchanged header and Compose receiver fix
+version_name=35.6.23
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
