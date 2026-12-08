@@ -1,6 +1,10 @@
 name: Obhodus ARM64 (manual, after motion approval)
 on:
-  # Deliberately disabled for pushes: owner has not approved motion yet.
+  # Owner authorized the full build after integrating the three approved animations.
+  push:
+    branches: ['feature/obhodus-rebranding']
+    paths:
+      - 'build/preview-request.txt'
   workflow_dispatch:
 permissions:
   contents: read
@@ -92,6 +96,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 ghostlane-ui/obhodus/apply_rebrand.py upstream
+          git -C upstream add -N -- sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/ObhodusArtwork.kt sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/ObhodusMotion.kt sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/ObhodusMotionTest.kt
           git -C upstream diff --check
       - name: Enable R8 for consolidated preview
         run: |
@@ -442,6 +447,21 @@ jobs:
           sha256sum VPNFlow-theme-arm64.apk > SHA256SUMS.txt
           cat SHA256SUMS.txt
           printf 'APK bytes: %s\n' "$(wc -c < VPNFlow-theme-arm64.apk | tr -d ' ')"
+      - name: Require actual motion unit test execution before publishing
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          expected = {"noImmediateRepeatsAndOnlyThreeScenarios", "fastSuccessIsConsumedOnceAndInitialConnectedIsStatic", "waitingNeverClaimsSuccessAndFailureCancels", "hiddenAndCancelledAttemptsNeverReplaySuccess", "resumeWaitingAndDisconnectAreBounded"}
+          passed = set()
+          for f in Path("upstream/sharedUI/build/test-results").rglob("TEST-*ObhodusMotionTest.xml"):
+              for case in ET.parse(f).getroot().iter("testcase"):
+                  assert case.find("failure") is None and case.find("error") is None and case.find("skipped") is None, case.attrib
+                  passed.add(case.attrib["name"].split("(")[0].split("[")[0])
+          assert expected <= passed, (expected, passed)
+          print("OBHODUS_MOTION_TESTS PASS", sorted(passed))
+          PY
       - name: Audit ARM64 native libraries and Android 16 KB compatibility
         run: |
           set -euo pipefail
