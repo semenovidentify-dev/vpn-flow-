@@ -260,13 +260,29 @@ int homeflow_ui_window_title(int pid,uintptr_t held,char *out,int capacity) {
     }
 }
 
+// An inactive window can still receive AXPress. Never act on a minimized
+// window or on a non-window root, including unknown attribute states.
+static BOOL HFUIWritableWindow(AXUIElementRef window) {
+    if(!window)return NO;
+    AXUIElementSetMessagingTimeout(window,0.25f);
+    CFTypeRef role=NULL,minimized=NULL;
+    AXError err=AXUIElementCopyAttributeValue(window,kAXRoleAttribute,&role);
+    BOOL valid=err==kAXErrorSuccess&&role&&CFGetTypeID(role)==CFStringGetTypeID()&&CFEqual(role,kAXWindowRole);
+    if(role)CFRelease(role);
+    if(!valid)return NO;
+    err=AXUIElementCopyAttributeValue(window,kAXMinimizedAttribute,&minimized);
+    valid=err==kAXErrorSuccess&&minimized==kCFBooleanFalse;
+    if(minimized)CFRelease(minimized);
+    return valid;
+}
+
 int homeflow_ui_refs_press(int pid,uintptr_t handle,uintptr_t held,
     const HFUIRefs *original,const HFUIRefs *latest,int index,
     const char *role,const char *label,const char *window_title) {
     @autoreleasepool {
         if(HomeFlowWindowCancelled(handle))return 8;
         if(!held||!role||!label||!window_title||!AXIsProcessTrusted()||
-           !homeflow_ui_refs_same(original,latest,index))return 6;
+           !homeflow_ui_refs_same(original,latest,index)||!HFUIWritableWindow((AXUIElementRef)held))return 6;
         if(!HFUILabelRole(role)||strcmp(role,"AXMenuItem")==0)return 6;
         AXUIElementRef target=(AXUIElementRef)latest->items[index];
         pid_t actual=0;
@@ -294,7 +310,7 @@ int homeflow_ui_refs_press(int pid,uintptr_t handle,uintptr_t held,
         if(!details.actions_known||!(details.actions&1u)||details.enabled!=2||strcmp(details.label,label)!=0)return 6;
         if(!AXIsProcessTrusted()||app.terminated||app.hidden||
            ![app isEqual:[NSRunningApplication runningApplicationWithProcessIdentifier:pid]]||
-           !homeflow_ui_window_matches(pid,held)||HomeFlowWindowCancelled(handle))return 6;
+           !HFUIWritableWindow((AXUIElementRef)held)||!homeflow_ui_window_matches(pid,held)||HomeFlowWindowCancelled(handle))return 6;
         // Exactly one native action. An AX error may still mean it was applied.
         err=AXUIElementPerformAction(target,kAXPressAction);
         return err==kAXErrorSuccess?0:9;
