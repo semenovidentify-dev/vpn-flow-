@@ -28,6 +28,7 @@ type uiStructure struct {
     Roles [9]int
     Visited int
     Partial bool
+    BudgetLimited bool
     Tree []uiNode
     Details []uiNodeDetails
 }
@@ -102,7 +103,7 @@ func validateUITree(s uiStructure)([]object,error) {
     counts:=[9]int{}
     tree:=make([]object,0,len(s.Tree))
     for i,n:=range s.Tree {
-        if (i==0&&n.Parent!=-1)||(i>0&&(n.Parent<0||n.Parent>=i))||
+        if (i==0&&(n.Parent!=-1||n.Role!="AXWindow"||n.Category!=7))||(i>0&&(n.Parent<0||n.Parent>=i))||
             n.Category<0||n.Category>=len(counts)||!validUIRole(n.Role)||
             n.Actions>>len(uiActionNames)!=0||(!n.ActionsKnown&&n.Actions!=0) {
             return nil,errors.New("Некорректный элемент дерева интерфейса")
@@ -126,7 +127,7 @@ func validateUITree(s uiStructure)([]object,error) {
 }
 
 func uiStructureResult(s uiStructure) object {
-    if s.Visited < 1 || s.Visited > uiStructureMaxNodes {
+    if s.Visited < 1 || s.Visited > uiStructureMaxNodes || (s.BudgetLimited&&!s.Partial) {
         return failure(errors.New("Некорректная структура окна"))
     }
     total := 0
@@ -143,7 +144,7 @@ func uiStructureResult(s uiStructure) object {
     }
     tree,err:=validateUITree(s)
     if err!=nil{return failure(err)}
-    return ok(object{"status":"ui_structure_read", "nodes":s.Visited, "partial":s.Partial, "roles":roles, "tree":tree, "press_candidates":uiPressCandidates(tree), "adjust_candidates":object{"increment":uiActionCandidates(tree,"increment"),"decrement":uiActionCandidates(tree,"decrement")}, "candidate_note":"Индексы — подсказки, не разрешение на действие. Требуется свежая проверка и отдельное подтверждение."})
+    return ok(object{"status":"ui_structure_read", "nodes":s.Visited, "partial":s.Partial, "budget_limited":s.BudgetLimited, "roles":roles, "tree":tree, "press_candidates":uiPressCandidates(tree), "adjust_candidates":object{"increment":uiActionCandidates(tree,"increment"),"decrement":uiActionCandidates(tree,"decrement")}, "candidate_note":"Индексы — подсказки, не разрешение на действие. Требуется свежая проверка и отдельное подтверждение."})
 }
 
 // A stale frontmost application invalidates the snapshot. Only bounded
