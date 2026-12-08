@@ -197,9 +197,12 @@ read_permission_snapshot(){
  permission_snapshot_valid "$SNAP_AX" "$SNAP_SCREEN" "$SNAP_PROBE"
 }
 signature_compatible(){
- local prior
+ local prior candidate
  prior="$(designated_requirement "$1")" || return 1
- [ -n "$prior" ] && codesign --verify --deep --strict -R="$prior" "$2" 2>/dev/null
+ candidate="$(designated_requirement "$2")" || return 1
+ [ -n "$prior" ] && [ -n "$candidate" ] &&
+ codesign --verify --deep --strict -R="$prior" "$2" 2>/dev/null &&
+ codesign --verify --deep --strict -R="$candidate" "$1" 2>/dev/null
 }
 if [ "$MODE" = --check ] || [ "$MODE" = --check-update ]; then
  known "$SRC" || fail "В архиве отсутствует корректный хост."
