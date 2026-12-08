@@ -89,6 +89,10 @@ func(s *screenStore) discardSceneImage(id string){
 }
 
 func(s *screenStore) scene(ctx context.Context,withImage bool)object{
+ if !s.operationMu.TryLock(){return failure(errors.New("Другая операция с интерфейсом выполняется"))}
+ defer s.operationMu.Unlock()
+ if ctx.Err()!=nil{return failure(ctx.Err())}
+ s.invalidateControls()
  return observeScreenScene(ctx,withImage,sceneDependencies{
   frontmost:nativeFrontmostPID,
   windowGuard:nativeSceneWindowGuard,
