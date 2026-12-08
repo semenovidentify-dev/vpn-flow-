@@ -170,6 +170,7 @@ body=prefix+action+'''
         BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
             val artSize = (maxWidth * .52f).coerceIn(132.dp, 228.dp)
             val top = (maxHeight * .14f).coerceIn(12.dp, 88.dp)
+            val statusMinHeight = (maxHeight * .19f).coerceIn(104.dp, 146.dp)
             Column(Modifier.fillMaxWidth().verticalScroll(scrollState)
                 .padding(start = 20.dp, end = 20.dp, top = top, bottom = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
@@ -182,7 +183,7 @@ body=prefix+action+'''
                 else ObhodusArtwork(phase = phase, session = motionSession, revision = motionRevision,
                     modifier = artworkModifier)
                 Spacer(Modifier.height(20.dp))
-                Column(Modifier.fillMaxWidth().heightIn(min = (maxHeight * .19f).coerceIn(104.dp, 146.dp)),
+                Column(Modifier.fillMaxWidth().heightIn(min = statusMinHeight),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(status, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
