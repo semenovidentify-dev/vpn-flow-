@@ -14,6 +14,7 @@ static atomic_bool HFWorkspaceReady = false;
 extern void HomeFlowDidLaunch(void);
 extern void HomeFlowDidReopen(void);
 extern void HomeFlowDidRequestQuit(void);
+extern int HomeFlowPermissionTargetReady(void);
 
 @interface HFApplicationDelegate : NSObject <NSApplicationDelegate>
 @property(nonatomic, retain) NSStatusItem *statusItem;
@@ -53,12 +54,23 @@ extern void HomeFlowDidRequestQuit(void);
 - (void)showHomeFlow:(id)sender { HomeFlowDidReopen(); }
 // Explicit native menu actions only. No timer, no second settings open,
 // no claim that the asynchronous prompt already granted permission.
+- (BOOL)permissionTargetReady {
+    if (HomeFlowPermissionTargetReady()) return YES;
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = @"Неверная копия Home Flow";
+    alert.informativeText = @"Запусти установленный Home Flow из папки Applications. Не добавляй временную копию или AppTranslocation в разрешения.";
+    [alert addButtonWithTitle:@"OK"];
+    [alert runModal];
+    [alert release];
+    return NO;
+}
 - (void)requestAX:(id)sender {
-    if (AXIsProcessTrusted()) return;
+    if (![self permissionTargetReady] || AXIsProcessTrusted()) return;
     NSDictionary *options = @{(__bridge NSString *)kAXTrustedCheckOptionPrompt:@YES};
     AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)options);
 }
 - (void)requestScreen:(id)sender {
+    if (![self permissionTargetReady]) return;
     if (!CGPreflightScreenCaptureAccess()) CGRequestScreenCaptureAccess();
 }
 - (void)quitHomeFlow:(id)sender { HomeFlowDidRequestQuit(); }
