@@ -72,3 +72,57 @@ func TestUIStructureGenericTree(t *testing.T) {
     s.Tree=nil
     if r:=uiStructureResult(s);r["ok"]!=false{t.Fatal(r)}
 }
+
+func TestUIControlDetails(t *testing.T) {
+    s:=uiStructure{
+        Roles:[9]int{2,1,0,0,0,0,0,1,0},
+        Visited:4,
+        Tree:[]uiNode{
+            {-1,7,"AXWindow",64,true},
+            {0,0,"AXButton",1,true},
+            {0,0,"AXButton",1,true},
+            {0,1,"AXTextField",1,true},
+        },
+        Details:[]uiNodeDetails{
+            {0,"Private window title"},
+            {2,"Воспроизвести"},
+            {1,"Следующий"},
+            {2,"Private editable value"},
+        },
+    }
+    r:=uiStructureResult(s)
+    if r["ok"]!=true{t.Fatal(r)}
+    tree:=r["tree"].([]object)
+    if tree[1]["label"]!="Воспроизвести"||tree[1]["enabled"]!="enabled"||
+       tree[2]["label"]!="Следующий"||tree[2]["enabled"]!="disabled"||
+       tree[0]["label"]!=nil||tree[0]["enabled"]!="unknown"||tree[3]["label"]!=nil{t.Fatal(tree)}
+    for _,bad:=range []string{""," ","bad\x00label","bad\nlabel","bad\u202elabel","\xff"} {
+        s.Details[1].Label=bad
+        r:=uiStructureResult(s)
+        if r["ok"]!=true||r["tree"].([]object)[1]["label"]!=nil{t.Fatal(bad,r)}
+    }
+    s.Details[1].Label="Play"
+    s.Details[1].Enabled=3
+    if r:=uiStructureResult(s);r["ok"]!=false{t.Fatal(r)}
+    s.Details[1].Enabled=2
+    s.Tree[1].ActionsKnown=false
+    s.Tree[1].Actions=0
+    if r:=uiStructureResult(s);r["ok"]!=false{t.Fatal(r)}
+    s.Tree[1].ActionsKnown=true
+    s.Tree[1].Actions=1
+    s.Details=s.Details[:3]
+    if r:=uiStructureResult(s);r["ok"]!=false{t.Fatal(r)}
+    s.Details=nil
+    if r:=uiStructureResult(s);r["ok"]!=true||r["tree"].([]object)[1]["enabled"]!="unknown"{t.Fatal(r)}
+}
+
+func TestUIControlLabelLimits(t *testing.T) {
+    if !validUIControlLabel("AXButton","Открыть")||!validUIControlLabel("AXMenuItem","Open")||
+       validUIControlLabel("AXTextField","secret")||validUIControlLabel("AXWindow","title") {
+        t.Fatal("role filtering")
+    }
+    long:=make([]byte,129)
+    for i:=range long{long[i]='a'}
+    if validUIControlLabel("AXButton",string(long)){t.Fatal("overlong label accepted")}
+    if !validUIControlLabel("AXButton",string(long[:128])){t.Fatal("valid boundary rejected")}
+}
