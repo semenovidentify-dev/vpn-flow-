@@ -114,6 +114,7 @@ func nativeSceneWindowGuard(ctx context.Context,pid int32)(sceneWindowBinding,er
         switch status{
         case 0:if operation=="press"{return "press_accepted",nil};return "adjustment_accepted",nil
         case 9:return "",errors.New("Действие могло выполниться; результат неизвестен. Не повторяю.")
+        case 10:if operation!="press"{return "adjustment_direction_observed",nil};return "",errors.New("Некорректный результат нативного действия")
         default:return "",errors.New("Исходное окно или элемент больше не подтверждены")
         }
     }
