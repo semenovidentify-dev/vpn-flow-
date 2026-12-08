@@ -9,10 +9,18 @@ import (
 // A scene is a short-lived observation, not an authorization to act.
 // AX IDs belong only to the tree. Screenshot IDs belong to the existing
 // local preview/explicit-consent flow. Never embed screenshot bytes here.
+var errSceneWindowChanged=errors.New("Исходное окно изменилось при чтении структуры")
+
+// The binding owns one retained native root. Read never reacquires an
+// unrelated root. Used synchronously and released before returning.
+type sceneWindowBinding struct {
+ matches func(context.Context)bool
+ read func(context.Context)(uiStructure,error)
+ release func()
+}
 type sceneDependencies struct {
  frontmost func() int32
- windowGuard func(context.Context,int32)(func(context.Context)bool,func(),error)
- structure func(context.Context,int32)(uiStructure,error)
+ windowGuard func(context.Context,int32)(sceneWindowBinding,error)
  capture func(context.Context)object
  discard func(string)
 }
@@ -24,20 +32,21 @@ func observeScreenScene(ctx context.Context, withImage bool, d sceneDependencies
  pid:=d.frontmost()
  if pid<=0{return failure(errors.New("Активное приложение не определено"))}
  if err:=ctx.Err();err!=nil{return failure(err)}
- matches,release,guardErr:=d.windowGuard(ctx,pid)
- bound:=guardErr==nil&&matches!=nil&&release!=nil
- if release!=nil{defer release()}
+ binding,guardErr:=d.windowGuard(ctx,pid)
+ bound:=guardErr==nil&&binding.matches!=nil&&binding.read!=nil&&binding.release!=nil
+ if binding.release!=nil{defer binding.release()}
  if !bound&&!withImage{return failure(errors.New("Не удалось привязать активное окно"))}
  current:=func()bool{
-  return ctx.Err()==nil&&d.frontmost()==pid&&ctx.Err()==nil&&(!bound||matches(ctx))&&ctx.Err()==nil
+  return ctx.Err()==nil&&d.frontmost()==pid&&ctx.Err()==nil&&(!bound||binding.matches(ctx))&&ctx.Err()==nil
  }
  if !current(){return failure(errors.New("Активное окно изменилось или наблюдение отменено"))}
  semantic:=object{"ok":false,"status":"ax_unbound"}
  if bound{
   axCtx,stopAX:=context.WithTimeout(ctx,4*time.Second)
-  tree,err:=d.structure(axCtx,pid)
+  tree,err:=binding.read(axCtx)
   axExpired:=axCtx.Err()!=nil
   stopAX()
+  if errors.Is(err,errSceneWindowChanged){return failure(errSceneWindowChanged)}
   if err!=nil||axExpired{
    semantic=object{"ok":false,"status":"ax_unavailable"}
   }else{
@@ -83,7 +92,6 @@ func(s *screenStore) scene(ctx context.Context,withImage bool)object{
  return observeScreenScene(ctx,withImage,sceneDependencies{
   frontmost:nativeFrontmostPID,
   windowGuard:nativeSceneWindowGuard,
-  structure:nativeUIStructure,
   capture:s.capture,
   discard:s.discardSceneImage,
  })
