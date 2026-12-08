@@ -22,7 +22,12 @@ typedef struct {
     HFUINode nodes[HF_UI_MAX_NODES];
 } HFUIStructure;
 /* Read-only snapshot. Only bounded control labels; no field values, document or window titles, URLs or coordinates. */
-int homeflow_ui_structure_bound(int pid, uintptr_t handle, uintptr_t expected, HFUIStructure *out);
+/* Internal retained references, never serialized or returned to the model.
+ * Caller supplies a zero-initialized table and releases it exactly once. */
+typedef struct { uintptr_t items[HF_UI_MAX_NODES]; } HFUIRefs;
+int homeflow_ui_structure_bound(int pid, uintptr_t handle, uintptr_t expected, HFUIStructure *out, HFUIRefs *refs);
+void homeflow_ui_refs_release(HFUIRefs *refs);
+int homeflow_ui_refs_same(const HFUIRefs *a, const HFUIRefs *b, int index);
 /* Retained, process-local AX reference; only synchronous scene callers use it. */
 uintptr_t homeflow_ui_window_hold(int pid);
 int homeflow_ui_window_matches(int pid, uintptr_t window);
