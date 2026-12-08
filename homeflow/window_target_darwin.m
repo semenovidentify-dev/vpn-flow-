@@ -156,26 +156,17 @@ static HFWindowScreen HFWindowScreenSnapshot(HFWindowRect frame) {
     return result;
 }
 
-// Position-only mutation; size and fullscreen state must remain unchanged.
-// No retries after an accepted or uncertain write.
-static int HFCenterSelectedWindow(AXUIElementRef ax, AXUIElementRef window,
-                                  NSRunningApplication *target, pid_t pid,
-                                  BOOL usedFocus, uintptr_t handle) {
-    if (HomeFlowWindowCancelled(handle)) return 8;
-    if (target.hidden || target.terminated ||
-        HFWindowBoolean(window, kAXMinimizedAttribute) != 0 ||
-        HFWindowBoolean(window, CFSTR("AXFullScreen")) != 0) return 6;
-    HFWindowRect before, wanted, fresh;
-    if (!HFReadWindowFrame(window, &before)) return 6;
-    HFWindowScreen screen = HFWindowScreenSnapshot(before);
-    if (!screen.valid || !HFPlanWindowFrame(screen.area, before, HFWindowCenter, &wanted)) return 6;
-    if (HomeFlowWindowCancelled(handle)) return 8;
-    Boolean writable = false;
-    if (AXUIElementIsAttributeSettable(window, kAXPositionAttribute, &writable) != kAXErrorSuccess ||
-        !writable) return 6;
-    HFWindowScreen again = HFWindowScreenSnapshot(before);
-    if (!again.valid || again.display != screen.display || !HFFrameNear(again.area, screen.area, 0.0)) return 6;
-    if (HomeFlowWindowCancelled(handle)) return 8;
+// Revalidate the retained window and observed frame before every write.
+// No automatic rollback or repeated mutation: a user may have moved the
+// window in the meantime, and AX does not provide an atomic frame setter.
+static BOOL HFGeometryTargetCurrent(AXUIElementRef ax, AXUIElementRef window,
+                                    NSRunningApplication *target, pid_t pid,
+                                    BOOL usedFocus, HFWindowRect expected,
+                                    HFWindowScreen screen, uintptr_t handle) {
+    if (HomeFlowWindowCancelled(handle)) return NO;
+    HFWindowScreen again = HFWindowScreenSnapshot(expected);
+    if (!again.valid || again.display != screen.display ||
+        !HFFrameNear(again.area, screen.area, 0.0)) return NO;
     CFTypeRef current = NULL;
     AXError err = AXUIElementCopyAttributeValue(ax, usedFocus ? kAXFocusedWindowAttribute : kAXWindowsAttribute, &current);
     BOOL same = NO;
@@ -188,31 +179,111 @@ static int HFCenterSelectedWindow(AXUIElementRef ax, AXUIElementRef window,
         }
     }
     if (current) CFRelease(current);
-    if (!same || !AXIsProcessTrusted() || target.hidden || target.terminated ||
-        ![target isEqual:[NSRunningApplication runningApplicationWithProcessIdentifier:pid]] ||
-        !HFReadWindowFrame(window, &fresh) || !HFFrameNear(fresh, before, 0.0) ||
-        HFWindowBoolean(window, kAXMinimizedAttribute) != 0 ||
-        HFWindowBoolean(window, CFSTR("AXFullScreen")) != 0) return 6;
-    if (HomeFlowWindowCancelled(handle)) return 8;
-    if (HFFrameNear(before, wanted, 1.0)) return 0;
-    CGPoint p = CGPointMake(wanted.x, wanted.y);
-    AXValueRef value = AXValueCreate(kAXValueCGPointType, &p);
-    if (!value) return 6;
-    if (HomeFlowWindowCancelled(handle)) { CFRelease(value); return 8; }
-    err = AXUIElementSetAttributeValue(window, kAXPositionAttribute, value);
-    CFRelease(value);
-    if (err != kAXErrorSuccess) return 6;
+    HFWindowRect fresh;
+    return same && AXIsProcessTrusted() && !target.hidden && !target.terminated &&
+        [target isEqual:[NSRunningApplication runningApplicationWithProcessIdentifier:pid]] &&
+        HFReadWindowFrame(window, &fresh) && HFFrameNear(fresh, expected, 0.0) &&
+        HFWindowBoolean(window, kAXMinimizedAttribute) == 0 &&
+        HFWindowBoolean(window, CFSTR("AXFullScreen")) == 0 &&
+        !HomeFlowWindowCancelled(handle);
+}
+
+static BOOL HFGeometryReadback(AXUIElementRef window, NSRunningApplication *target,
+                               HFWindowRect wanted, BOOL exactSize, uintptr_t handle,
+                               HFWindowRect *observed) {
     for (int attempt = 0; attempt < 4; ++attempt) {
         if (target.hidden || target.terminated) break;
+        HFWindowRect fresh;
         if (HFReadWindowFrame(window, &fresh) &&
             HFFrameNear(fresh, wanted, 1.0) &&
-            fresh.width == before.width && fresh.height == before.height &&
+            (!exactSize || (fresh.width == wanted.width && fresh.height == wanted.height)) &&
             HFWindowBoolean(window, kAXMinimizedAttribute) == 0 &&
-            HFWindowBoolean(window, CFSTR("AXFullScreen")) == 0) return 0;
+            HFWindowBoolean(window, CFSTR("AXFullScreen")) == 0) {
+            *observed = fresh;
+            return YES;
+        }
         if (HomeFlowWindowCancelled(handle)) break;
         [NSThread sleepForTimeInterval:0.1];
     }
-    return 6;
+    return NO;
+}
+
+// 9 means a write was attempted but the requested final frame is unconfirmed.
+// A second write is permitted only after confirming the intermediate frame.
+static int HFPlaceSelectedWindow(AXUIElementRef ax, AXUIElementRef window,
+                                 NSRunningApplication *target, pid_t pid,
+                                 BOOL usedFocus, HFWindowPlacement placement,
+                                 uintptr_t handle) {
+    if (HomeFlowWindowCancelled(handle)) return 8;
+    if (target.hidden || target.terminated ||
+        HFWindowBoolean(window, kAXMinimizedAttribute) != 0 ||
+        HFWindowBoolean(window, CFSTR("AXFullScreen")) != 0) return 6;
+    HFWindowRect before, wanted, observed;
+    if (!HFReadWindowFrame(window, &before)) return 6;
+    HFWindowScreen screen = HFWindowScreenSnapshot(before);
+    if (!screen.valid || !HFPlanWindowFrame(screen.area, before, placement, &wanted)) return 6;
+    BOOL sizeNeeded = before.width != wanted.width || before.height != wanted.height;
+    BOOL positionNeeded = fabs(before.x-wanted.x) > 1.0 || fabs(before.y-wanted.y) > 1.0;
+    Boolean writable = false;
+    if (sizeNeeded && (AXUIElementIsAttributeSettable(window, kAXSizeAttribute, &writable) != kAXErrorSuccess ||
+        !writable)) return 6;
+    writable = false;
+    if (positionNeeded && (AXUIElementIsAttributeSettable(window, kAXPositionAttribute, &writable) != kAXErrorSuccess ||
+        !writable)) return 6;
+
+    // Avoid expanding a window beyond the selected display in the
+    // intermediate state. Prefer moving first if resizing first won't fit.
+    HFWindowRect resized = {before.x,before.y,wanted.width,wanted.height};
+    HFWindowRect moved = {wanted.x,wanted.y,before.width,before.height};
+    BOOL resizeFirst = sizeNeeded;
+    if (sizeNeeded && positionNeeded) {
+        HFWindowScreen first = HFWindowScreenSnapshot(resized);
+        if (!first.valid || first.display != screen.display || !HFFrameNear(first.area,screen.area,0.0)) {
+            HFWindowScreen second = HFWindowScreenSnapshot(moved);
+            if (!second.valid || second.display != screen.display || !HFFrameNear(second.area,screen.area,0.0)) return 6;
+            resizeFirst = NO;
+        }
+    }
+    if (!HFGeometryTargetCurrent(ax,window,target,pid,usedFocus,before,screen,handle))
+        return HomeFlowWindowCancelled(handle) ? 8 : 6;
+    if (!sizeNeeded && !positionNeeded) return 0;
+    HFWindowRect expected = before;
+    BOOL attempted = NO;
+    for (int step=0; step<2; ++step) {
+        BOOL resize = step == 0 ? resizeFirst : !resizeFirst;
+        if ((resize && !sizeNeeded) || (!resize && !positionNeeded)) continue;
+        if (!HFGeometryTargetCurrent(ax,window,target,pid,usedFocus,expected,screen,handle))
+            return attempted ? 9 : (HomeFlowWindowCancelled(handle) ? 8 : 6);
+        HFWindowRect next = expected;
+        AXValueRef value = NULL;
+        CFStringRef attribute;
+        if (resize) {
+            CGSize z = CGSizeMake(wanted.width,wanted.height);
+            value = AXValueCreate(kAXValueCGSizeType,&z);
+            attribute = kAXSizeAttribute;
+            next.width=wanted.width; next.height=wanted.height;
+        } else {
+            CGPoint p=CGPointMake(wanted.x,wanted.y);
+            value = AXValueCreate(kAXValueCGPointType,&p);
+            attribute = kAXPositionAttribute;
+            next.x=wanted.x; next.y=wanted.y;
+        }
+        if (!value) return attempted ? 9 : 6;
+        if (HomeFlowWindowCancelled(handle)) { CFRelease(value); return attempted ? 9 : 8; }
+        attempted = YES;
+        AXError err = AXUIElementSetAttributeValue(window,attribute,value);
+        CFRelease(value);
+        if (err != kAXErrorSuccess) return 9;
+        // Unexpected auto-reposition or size constraints are not a success.
+        if (!HFGeometryReadback(window,target,next,YES,handle,&observed)) return 9;
+        expected = observed;
+    }
+    if (!HFFrameNear(expected,wanted,1.0) ||
+        expected.width!=wanted.width || expected.height!=wanted.height) return 9;
+    HFWindowScreen finalScreen=HFWindowScreenSnapshot(expected);
+    if (!finalScreen.valid || finalScreen.display!=screen.display ||
+        !HFFrameNear(finalScreen.area,screen.area,0.0)) return 9;
+    return 0;
 }
 
 // One exact running application, one uniquely selected window. No menu
@@ -221,7 +292,7 @@ int homeflow_set_matching_window(const char *raw, int operation, uintptr_t handl
     @autoreleasepool {
         if (HomeFlowWindowCancelled(handle)) return 8;
         if (!AXIsProcessTrusted()) return 1;
-        if (!raw || operation < 0 || operation > 4) return 7;
+        if (!raw || operation < 0 || operation > 7) return 7;
         CFStringRef attribute = operation < 2 ? kAXMinimizedAttribute : CFSTR("AXFullScreen");
         int desired = operation == 0 || operation == 2 ? 1 : 0;
         CFBooleanRef desiredValue = desired ? kCFBooleanTrue : kCFBooleanFalse;
@@ -278,8 +349,9 @@ int homeflow_set_matching_window(const char *raw, int operation, uintptr_t handl
             ![target isEqual:[NSRunningApplication runningApplicationWithProcessIdentifier:pid]]) goto done;
         AXUIElementSetMessagingTimeout(window, 1.0f);
         if (HomeFlowWindowCancelled(handle)) { result = 8; goto done; }
-        if (operation == 4) {
-            result = HFCenterSelectedWindow(ax, window, target, pid, usedFocus, handle);
+        if (operation >= 4) {
+            HFWindowPlacement placement = operation == 4 ? HFWindowCenter : operation == 5 ? HFWindowLeft : operation == 6 ? HFWindowRight : HFWindowFill;
+            result = HFPlaceSelectedWindow(ax, window, target, pid, usedFocus, placement, handle);
             goto done;
         }
         // Full-screen transitions on a minimized or unreadable window are
