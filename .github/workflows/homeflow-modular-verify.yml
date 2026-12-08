@@ -6,6 +6,7 @@ on:
       - '.github/workflows/homeflow-modular-verify.yml'
       - 'homeflow/**'
       - 'homeflow-core-module-05/Permission Snapshot.command'
+      - 'homeflow-core-module-07/adjustment-readback-test.c'
   workflow_dispatch:
 permissions:
   contents: read
@@ -41,6 +42,11 @@ jobs:
           go version
           go build -trimpath -o "$RUNNER_TEMP/HomeFlow-verify" .
           file "$RUNNER_TEMP/HomeFlow-verify"
+      - name: Test numeric adjustment readback policy
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all -I . ../homeflow-core-module-07/adjustment-readback-test.c -lm -o "$RUNNER_TEMP/adjustment-readback-test"
+          "$RUNNER_TEMP/adjustment-readback-test"
       - name: Native regression suite
         run: go test -timeout 120s -count=1 -v ./...
       - name: Static Go audit
@@ -101,6 +107,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Test numeric adjustment readback policy
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all -I . ../homeflow-core-module-07/adjustment-readback-test.c -lm -o "$RUNNER_TEMP/adjustment-readback-test"
+          "$RUNNER_TEMP/adjustment-readback-test"
       - run: go test -timeout 120s -count=1 -v ./...
       - if: success() || failure()
         run: go vet ./...
