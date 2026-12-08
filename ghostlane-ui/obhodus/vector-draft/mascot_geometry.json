@@ -1,0 +1,123 @@
+{
+  "status": "draft; rendered locally with SVG; not yet integrated or approved pixel-perfect",
+  "viewport": 320,
+  "colors": {
+    "ink": "#111318",
+    "lime": "#C6FF4D",
+    "lavender": "#E8E6FF",
+    "white": "#FFFFFF"
+  },
+  "paths": {
+    "head": "M62 175 C71 160 72 137 82 120 Q89 107 100 116 L123 137 H160 L183 116 Q195 107 203 120 C213 137 214 160 226 175 C236 194 241 213 239 233 C237 252 226 269 211 283 H76 C59 269 48 252 47 233 C45 213 51 194 62 175 Z",
+    "glasses": "M58 170 H124 Q136 170 142 175 Q149 171 159 174 Q166 170 178 170 H225 Q239 170 235 182 L218 185 Q215 215 194 215 H171 Q153 215 149 190 Q144 184 140 190 Q135 215 116 215 H96 Q76 214 72 185 L56 182 Q49 177 58 170 Z",
+    "star": "M244 62 Q248 86 279 96 Q248 105 244 130 Q238 105 210 96 Q238 86 244 62 Z",
+    "paw": "M0 13 C0 3 10 -4 22 -4 C34 -4 45 4 45 14 Q44 22 35 19 Q31 17 28 18 Q24 22 18 18 Q13 22 8 18 Q0 21 0 13 Z",
+    "rays": "M218 53 L211 76 M254 69 L237 87 M273 103 L251 110",
+    "stripes": "M30 241 L86 185 H126 L70 241 Z M106 241 L162 185 H202 L146 241 Z M182 241 L238 185 H278 L222 241 Z M258 241 L314 185 H354 L298 241 Z",
+    "portalCut": "M0 0 H320 V221 Q300 241 165 246 Q30 244 0 221 Z"
+  },
+  "stroke": {
+    "head": 10,
+    "star": 9,
+    "paw": 7,
+    "beam": 7,
+    "rays": 10,
+    "cap": "round",
+    "join": "round"
+  },
+  "eyes": {
+    "centers": [
+      [
+        112,
+        188
+      ],
+      [
+        177,
+        188
+      ]
+    ],
+    "radius": 8
+  },
+  "mouth": {
+    "x": 135,
+    "y": 199,
+    "width": 20,
+    "height": 8,
+    "radius": 4
+  },
+  "scene": {
+    "x": 8,
+    "y": 8,
+    "width": 304,
+    "height": 304,
+    "radius": 68
+  },
+  "barrier": {
+    "x": 48,
+    "y": 185,
+    "width": 224,
+    "height": 56,
+    "radius": 11,
+    "pawTranslations": [
+      [
+        62,
+        176
+      ],
+      [
+        213,
+        176
+      ]
+    ],
+    "posts": [
+      [
+        68,
+        225,
+        23,
+        50
+      ],
+      [
+        229,
+        225,
+        23,
+        50
+      ]
+    ]
+  },
+  "poses": {
+    "disconnected": {
+      "translate": [
+        17,
+        -16
+      ],
+      "scale": 0.8,
+      "pivot": [
+        143,
+        110
+      ]
+    },
+    "connected": {
+      "bodyClipBottom": 277
+    },
+    "icon": {
+      "translate": [
+        24,
+        43
+      ],
+      "scale": 0.86,
+      "portal": {
+        "center": [
+          165,
+          231
+        ],
+        "radii": [
+          120,
+          31
+        ]
+      },
+      "raysTranslate": [
+        0,
+        20
+      ]
+    }
+  }
+}
