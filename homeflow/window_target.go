@@ -66,6 +66,12 @@ func windowActionSpec(action string) (int, string, bool) {
 		return 3, "fullscreen_changed", true
 	case "center":
 		return 4, "window_centered", true
+	case "tile_left":
+		return 5, "window_placed", true
+	case "tile_right":
+		return 6, "window_placed", true
+	case "fill":
+		return 7, "window_placed", true
 	default:
 		return 0, "", false
 	}
@@ -90,6 +96,10 @@ func runNativeWindowAction(ctx context.Context, query, action string) object {
 	status := nativeWindowGate.run(ctx, string(raw), func(c context.Context, names string) int {
 		return nativeSetMatchingWindow(c, names, operation)
 	})
+	return windowActionResult(query, confirmed, status)
+}
+
+func windowActionResult(query, confirmed string, status int) object {
 	switch status {
 	case 0:
 		return ok(object{"app": query, "status": confirmed})
@@ -107,6 +117,8 @@ func runNativeWindowAction(ctx context.Context, query, action string) object {
 		return failure(errors.New("Изменение состояния окна не подтверждено"))
 	case 8:
 		return failure(errors.New("Команда отменена до изменения окна"))
+	case 9:
+		return object{"ok": false, "status": "window_change_unconfirmed", "error": "Окно могло частично изменить положение или размер; итог не подтверждён. Проверь окно перед повторной командой."}
 	default:
 		return failure(errors.New("Нативное управление окнами недоступно"))
 	}
