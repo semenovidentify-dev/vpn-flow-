@@ -131,7 +131,8 @@ prefix=one(prefix,"    var motionRevision by remember { mutableStateOf(0) }","""
     val displayLabel = if (!empty && !choose && !blocked && phase == ObhodusPhase.Failed)
         stringResource(Res.string.obhodus_pdf_retry) else label
     val failed = !empty && phase == ObhodusPhase.Failed
-    val errorText = if (failed) chrome.notice ?: chrome.statusMeta() else """"")
+    val errorText = if (failed) chrome.notice ?: chrome.statusMeta() else ""
+""")
 action_start=old.index("                    val onPrimaryAction: () -> Unit")
 action_end=old.index("                    val artworkModifier",action_start)
 action="\n".join(line[16:] if line.startswith(" "*16) else line for line in old[action_start:action_end].splitlines())
