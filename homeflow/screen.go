@@ -172,6 +172,7 @@ func (s *screenStore) prepare(id,value string)object{
 }
 func (s *screenStore) proposalView(id string)object{
  s.mu.Lock();defer s.mu.Unlock()
+ if result,found:=s.sceneProposalViewLocked(id);found{return result}
  if id==""||id!=s.proposalID||time.Now().After(s.expires){return failure(errors.New("Действие устарело"))}
  return ok(object{"app":s.app,"window":s.window,"label":s.proposal.Label,"role":s.proposal.Role})
 }
@@ -249,6 +250,7 @@ tell application "System Events"
 end tell
 end run`
 func (s *screenStore) press(ctx context.Context,id string)object{
+ if s.isSceneProposal(id){return s.pressScene(ctx,id,s.observeAfterPress)}
  return s.pressObserved(ctx,id,nativeAXPress,s.observeAfterPress)
 }
 func (s *screenStore) pressWith(ctx context.Context,id string,perform func(context.Context,string,string,string,string,string)(string,error))object{
@@ -267,6 +269,10 @@ func (s *screenStore) pressObserved(ctx context.Context,id string,perform func(c
  status,e:=perform(ctx,app,pid,window,c.Role,c.Label)
  if e!=nil{return failure(e)}
  if status!="press_accepted"{return failure(errors.New("Элемент изменился или недоступен ("+short(status,60)+"); повторно не нажимаю"))}
+ return finishScreenPress(ctx,pid,observe)
+}
+
+func finishScreenPress(ctx context.Context,pid string,observe func(context.Context,string)object)object{
  result:=object{"status":"press_accepted","note":"macOS приняла AXPress; результат действия не подтверждён. Старый список аннулирован; перед следующим действием снова осмотри окно.","verification":"unconfirmed"}
  if observe!=nil&&ctx.Err()==nil{
   // Read only once, within the original operation gate and request budget.
@@ -314,6 +320,7 @@ func (s *screenStore) command(ctx context.Context,a map[string]string)object{
  case "scene":return s.scene(ctx,false)
  case "scene_capture":return s.scene(ctx,true)
  case "scene_select":return s.selectScene(ctx,a["id"],a["value"])
- default:return failure(fmt.Errorf("Доступны inspect, prepare_press, capture, scene, scene_capture, scene_select"))
+ case "scene_prepare":return s.prepareScene(ctx,a["id"],a["value"])
+ default:return failure(fmt.Errorf("Доступны inspect, prepare_press, capture, scene, scene_capture, scene_select, scene_prepare"))
  }
 }
