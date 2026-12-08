@@ -100,19 +100,23 @@ func nativeSceneWindowGuard(ctx context.Context,pid int32)(sceneWindowBinding,er
         if c.Err()!=nil||!validSceneActionIdentity(result){return sceneActionIdentity{},errors.New("Приложение или окно недоступно для действия")}
         return result,nil
     }
-    press:=func(c context.Context,target sceneTarget,identity sceneActionIdentity)(string,error){
+    perform:=func(c context.Context,target sceneTarget,identity sceneActionIdentity,operation string)(string,error){
+        action:=0
+        switch operation{case "press":case "increment":action=1;case "decrement":action=2;default:return "",errors.New("Действие не поддерживается")}
+        if !uiActionRole(target.role,operation){return "",errors.New("Действие недоступно для элемента")}
         if !sameTarget(c,target.id)||!validSceneActionIdentity(identity)||protectedControl(target.label){return "",errors.New("Элемент изменился")}
         actual,err:=describe(c)
         if err!=nil||actual!=identity||c.Err()!=nil{return "",errors.New("Исходное приложение или окно изменилось")}
         role,label,title:=C.CString(target.role),C.CString(target.label),C.CString(identity.window)
         defer C.free(unsafe.Pointer(role));defer C.free(unsafe.Pointer(label));defer C.free(unsafe.Pointer(title))
         h:=cgo.NewHandle(c);defer h.Delete()
-        status:=C.homeflow_ui_refs_press(C.int(pid),C.uintptr_t(h),held,&original,&latest,C.int(target.id),role,label,title)
+        status:=C.homeflow_ui_refs_action(C.int(pid),C.uintptr_t(h),held,&original,&latest,C.int(target.id),role,label,title,C.int(action))
         switch status{
-        case 0:return "press_accepted",nil
-        case 9:return "",errors.New("Нажатие могло выполниться; результат неизвестен. Не повторяю.")
+        case 0:if operation=="press"{return "press_accepted",nil};return "adjustment_accepted",nil
+        case 9:return "",errors.New("Действие могло выполниться; результат неизвестен. Не повторяю.")
         default:return "",errors.New("Исходное окно или элемент больше не подтверждены")
         }
     }
-    return sceneWindowBinding{matches:matches,read:read,release:release,sameTarget:sameTarget,describe:describe,press:press},nil
+    press:=func(c context.Context,t sceneTarget,i sceneActionIdentity)(string,error){return perform(c,t,i,"press")}
+    return sceneWindowBinding{matches:matches,read:read,release:release,sameTarget:sameTarget,describe:describe,press:press,adjust:perform},nil
 }
