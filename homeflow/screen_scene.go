@@ -3,6 +3,7 @@ package main
 import (
  "context"
  "errors"
+ "strconv"
  "time"
 )
 
@@ -98,5 +99,21 @@ func(s *screenStore) scene(ctx context.Context,withImage bool)object{
   windowGuard:nativeSceneWindowGuard,
   capture:s.capture,
   discard:s.discardSceneImage,
+ })
+}
+
+// A post-action read must still refer to the application's PID. A window
+// transition within that application is allowed and observed as new state,
+// not proof that the requested effect happened.
+func(s *screenStore) observeAfterPress(ctx context.Context,pid string)object{
+ expected,e:=strconv.ParseInt(pid,10,32)
+ if e!=nil||expected<=0{return failure(errors.New("Приложение не определено"))}
+ return observeScreenScene(ctx,false,sceneDependencies{
+  frontmost:func()int32{
+   p:=nativeFrontmostPID()
+   if p!=int32(expected){return 0}
+   return p
+  },
+  windowGuard:nativeSceneWindowGuard,
  })
 }
