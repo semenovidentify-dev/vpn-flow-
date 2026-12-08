@@ -311,15 +311,37 @@ jobs:
           test "$version_code" -gt 100514
           test "$version_code" -le 2100000000
           args=(-Polcbox.version="$version_name" -Polcbox.versionCode="$version_code" -Polcbox.labSuffix=.vpnflowtheme -Polcbox.android.abiFilters=arm64-v8a -PghostlaneCoreDir="$PWD/out/core")
+          # Retry only transient dependency download failures; keep test failures fatal.
+          run_gradle() {
+            local attempt rc log
+            log="$(mktemp)"
+            for attempt in 1 2 3; do
+              if ./gradlew "$@" 2>&1 | tee "$log"; then
+                rm -f "$log"
+                return 0
+              else
+                rc=${PIPESTATUS[0]}
+                if [ "$rc" -eq 0 ]; then rc=1; fi
+              fi
+              if [ "$attempt" -eq 3 ] || ! grep -Eq 'Could not (download|get resource|GET|HEAD)' "$log" ||
+                 ! grep -Eq 'Received status code (429|502|503|504) from server' "$log" ||
+                 grep -Eq '(^e: |Compilation error|[0-9]+ tests? completed, [1-9][0-9]* failed|There were failing tests)' "$log"; then
+                rm -f "$log"
+                return "$rc"
+              fi
+              echo "::warning::Transient dependency repository error; retry $attempt of 2 after backoff."
+              sleep "$((attempt * 30))"
+            done
+          }
           mkdir -p ../dist
           if grep -Eq '^release_(signing|check|temporary)=true$' ../build/preview-request.txt; then
-            ./gradlew --no-daemon "${args[@]}" -Pvpnflow.personalRelease=true :sharedUI:jvmTest :androidApp:assemblePlayRelease --stacktrace
+            run_gradle --no-daemon "${args[@]}" -Pvpnflow.personalRelease=true :sharedUI:jvmTest :androidApp:assemblePlayRelease --stacktrace
             apk="$(find androidApp/build/outputs/apk/play/release -maxdepth 1 -name '*.apk' -print -quit)"
             test -n "$apk" && test -s "$apk"
             cp "$apk" ../dist/VPNFlow-unsigned.apk
             mapping=androidApp/build/outputs/mapping/playRelease/mapping.txt
           else
-            ./gradlew --no-daemon "${args[@]}" :sharedUI:jvmTest :androidApp:assemblePlayDebug --stacktrace
+            run_gradle --no-daemon "${args[@]}" :sharedUI:jvmTest :androidApp:assemblePlayDebug --stacktrace
             apk="$(find androidApp/build/outputs/apk/play/debug -maxdepth 1 -name '*.apk' -print -quit)"
             test -n "$apk" && test -s "$apk"
             ./gradlew --no-daemon "${args[@]}" -Pghostlane.apk="$PWD/$apk" :androidApp:testPlayDebugUnitTest --stacktrace
