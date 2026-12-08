@@ -1,6 +1,6 @@
-reviewed_base=52fe8d84136abcc6eae6f918e07c2b6b4df7baf8
-batch=Obhodus 35.6.17 - approved PDF screen redesign with existing motion
-version_name=35.6.17
+reviewed_base=88dbf4dae1f7b5650cb8d12245192a4c6a7a0cae
+batch=Obhodus 35.6.18 - approved PDF screen redesign with existing motion
+version_name=35.6.18
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
