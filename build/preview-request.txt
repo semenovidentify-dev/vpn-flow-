@@ -1,6 +1,6 @@
-reviewed_base=1b88433f6bd0fa72184a55dca73975f305583002
-batch=Obhodus 35.6.3 - stable home layout, mascot action, settings swipe and copy
-version_name=35.6.3
+reviewed_base=119677b16a7c06f2ba3643e4719c5da6688100bf
+batch=Obhodus 35.6.4 - rounded mascot contour, invisible tap feedback, launcher alignment
+version_name=35.6.4
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
