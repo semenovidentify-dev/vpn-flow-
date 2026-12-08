@@ -126,9 +126,6 @@ p=ui+"features/home/HomeScreenContent.kt"
 s=read(p)
 s=imports(s,[
     "androidx.compose.foundation.Image",
-    "androidx.compose.foundation.interaction.MutableInteractionSource",
-    "androidx.compose.foundation.interaction.collectIsPressedAsState",
-    "androidx.compose.animation.core.animateFloatAsState",
     "androidx.compose.ui.layout.ContentScale",
     "org.jetbrains.compose.resources.painterResource",
     "multiplatform_app.sharedui.generated.resources.obhodus_connected",
@@ -168,12 +165,7 @@ a=home.index("                    if (!empty) {")
 b=home.index("                    if (blocked) {",a)
 segment=home[a:b]
 assert "FlowPowerButton(" in segment and "callbacks.onActionClick()" in segment
-home=home[:a]+'''                    Image(
-                        painter = painterResource(if (connected) Res.drawable.obhodus_connected else Res.drawable.obhodus_disconnected),
-                        contentDescription = null,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(buttonSize)
-                    )
+home=home[:a]+'''                    ObhodusArtwork(phase = phase, modifier = Modifier.size(buttonSize))
                     Spacer(Modifier.height(18.dp))
                     FlowSessionStatus(status, technical, connected, chrome.statusValue,
                         failed = phase == ObhodusPhase.Failed)
@@ -205,18 +197,9 @@ s=replace_function(s,"FlowSessionStatus","\n/**",'''private fun FlowSessionStatu
 s=replace_function(s,"FlowPowerButton","\n/**",'''private fun FlowPowerButton(
     label: String, busy: Boolean, active: Boolean, enabled: Boolean, onClick: () -> Unit
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled && LocalFlowHomeVisible.current) 0.975f else 1f,
-        animationSpec = tween(120), label = "obhodus-press"
-    )
     androidx.compose.material3.Button(
-        onClick = onClick, enabled = enabled, interactionSource = interaction,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        },
+        onClick = onClick, enabled = enabled,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
         shape = RoundedCornerShape(28.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 24.dp, vertical = 16.dp),
         colors = androidx.compose.material3.ButtonDefaults.buttonColors(
@@ -234,7 +217,41 @@ s=replace_function(s,"FlowPowerButton","\n/**",'''private fun FlowPowerButton(
 }
 ''')
 assert 'callbacks.onActionClick()' in s
+# Remove imports used only by the former inline illustration; artwork owns them.
+for n in [
+    "androidx.compose.foundation.Image",
+    "androidx.compose.ui.layout.ContentScale",
+    "org.jetbrains.compose.resources.painterResource",
+    "multiplatform_app.sharedui.generated.resources.obhodus_connected",
+    "multiplatform_app.sharedui.generated.resources.obhodus_disconnected"
+]:
+    s=s.replace("import "+n+"\n","")
 write(p,s)
+# Single bounded presentation slot. Await approved animation assets before
+# choosing their renderer or adding dependencies. Static vector fallback is
+# always available; the artwork never owns a connection callback.
+write(ui+"features/home/ObhodusArtwork.kt",'''package org.olcbox.app.ui.features.home
+
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import org.jetbrains.compose.resources.painterResource
+import multiplatform_app.sharedui.generated.resources.Res
+import multiplatform_app.sharedui.generated.resources.obhodus_connected
+import multiplatform_app.sharedui.generated.resources.obhodus_disconnected
+
+@Composable
+internal fun ObhodusArtwork(phase: ObhodusPhase, modifier: Modifier = Modifier) {
+    Image(
+        painter = painterResource(if (phase == ObhodusPhase.Connected)
+            Res.drawable.obhodus_connected else Res.drawable.obhodus_disconnected),
+        contentDescription = null,
+        contentScale = ContentScale.Fit,
+        modifier = modifier
+    )
+}
+''')
 write(ui+"features/home/ObhodusPhase.kt",'''package org.olcbox.app.ui.features.home
 
 internal enum class ObhodusPhase { Disconnected, Connecting, Reconnecting, Connected, Stopping, Failed }
