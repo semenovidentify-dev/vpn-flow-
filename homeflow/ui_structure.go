@@ -58,6 +58,33 @@ func validUIControlLabel(role,label string) bool {
     return true
 }
 
+// Candidates are hints, not authorization or executable handles.
+// Duplicate visible role/label pairs remain ambiguous, even if disabled.
+func uiPressCandidates(tree []object) []int {
+    type key struct{role,label string}
+    counts:=map[key]int{}
+    for _,n:=range tree {
+        role,_:=n["role"].(string)
+        label,_:=n["label"].(string)
+        if validUIControlLabel(role,label){counts[key{role,label}]++}
+    }
+    out:=[]int{}
+    for _,n:=range tree {
+        role,_:=n["role"].(string)
+        label,_:=n["label"].(string)
+        switch role {
+        case "AXButton","AXCheckBox","AXRadioButton","AXMenuButton","AXPopUpButton":
+        default:continue
+        }
+        id,okID:=n["id"].(int)
+        actions,okActions:=n["actions"].([]string)
+        if !okID||!okActions||n["actions_known"]!=true||n["enabled"]!="enabled"||
+            !validUIControlLabel(role,label)||protectedControl(label)||counts[key{role,label}]!=1{continue}
+        for _,action:=range actions{if action=="press"{out=append(out,id);break}}
+    }
+    return out
+}
+
 // Ordinal IDs are snapshot-local; never usable as action handles.
 func validateUITree(s uiStructure)([]object,error) {
     if len(s.Tree)!=s.Visited || (len(s.Details)!=0&&len(s.Details)!=s.Visited) {return nil,errors.New("Размер дерева не соответствует снимку")}
@@ -105,7 +132,7 @@ func uiStructureResult(s uiStructure) object {
     }
     tree,err:=validateUITree(s)
     if err!=nil{return failure(err)}
-    return ok(object{"status":"ui_structure_read", "nodes":s.Visited, "partial":s.Partial, "roles":roles, "tree":tree})
+    return ok(object{"status":"ui_structure_read", "nodes":s.Visited, "partial":s.Partial, "roles":roles, "tree":tree, "press_candidates":uiPressCandidates(tree), "candidate_note":"Индексы — подсказки, не разрешение на действие. Требуется свежая проверка и отдельное подтверждение."})
 }
 
 // A stale frontmost application invalidates the snapshot. Only bounded
