@@ -295,6 +295,21 @@ labels = {
     "values-ru":{"obhodus_on":"Вне цензуры","obhodus_off":"Цензура включена","obhodus_starting":"Снимаем цензуру…","obhodus_stopping":"Отключаем обход…","obhodus_failed":"Обход не удался","obhodus_reconnecting":"Восстанавливаем обход…","obhodus_technical_stopping":"Отключение","obhodus_technical_reconnecting":"Переподключение",
                  "flow_connect":"Разблокировать","flow_disconnect":"Отключить","settings_routing":"Пути обхода","split_tunneling":"Выборочный обход","split_tunneling_title":"Выборочный обход","flow_notifications_title":"Извещения","flow_notifications_summary":"Уведомления о состоянии подключения.","obhodus_routes_summary":"Управление маршрутами трафика.","obhodus_apps_summary":"Выберите, какие приложения используют Обходус."}
 }
+# The complete resource catalog must be present in every shipped language.
+labels["values-zh"] = {
+    "obhodus_on":"畅通无阻","obhodus_off":"审查已启用",
+    "obhodus_starting":"正在解除审查…","obhodus_stopping":"正在断开连接…",
+    "obhodus_failed":"连接失败","obhodus_reconnecting":"正在恢复连接…",
+    "obhodus_technical_stopping":"正在断开","obhodus_technical_reconnecting":"正在重新连接",
+    "obhodus_routes_summary":"管理流量路由。","obhodus_apps_summary":"选择使用 Обходус 的应用。"
+}
+labels["values-fa"] = {
+    "obhodus_on":"بدون سانسور","obhodus_off":"سانسور فعال است",
+    "obhodus_starting":"در حال رفع سانسور…","obhodus_stopping":"در حال قطع اتصال…",
+    "obhodus_failed":"اتصال برقرار نشد","obhodus_reconnecting":"در حال بازیابی اتصال…",
+    "obhodus_technical_stopping":"در حال قطع اتصال","obhodus_technical_reconnecting":"در حال اتصال مجدد",
+    "obhodus_routes_summary":"مسیرهای ترافیک را مدیریت کنید.","obhodus_apps_summary":"برنامه‌هایی را که از Обходус استفاده می‌کنند انتخاب کنید."
+}
 for f in sorted((root/resources).glob("values*/strings.xml")):
     p=f.relative_to(root).as_posix()
     s=read(p).replace("VPN Flow","Обходус")
@@ -305,6 +320,34 @@ for f in sorted((root/resources).glob("values*/strings.xml")):
         elif key.startswith("obhodus_"):
             s=one(s,"</resources>",'    <string name="'+key+'">'+value+'</string>\n</resources>')
     ET.fromstring(s)
+    write(p,s)
+
+# Synchronize the canonical English disclosure and transport help with the
+# already rebranded resource strings. Only the displayed brand changes.
+# Update exact expected display text in existing regression tests; never
+# weaken their assertions or change import parsing/validation.
+brand_only = {
+    ui+"components/VpnDisclosureScreen.kt": [
+        ("VPN Flow connects using", "Обходус connects using"),
+        ("VPN Flow does not run it", "Обходус does not run it")
+    ],
+    ui+"features/home/TransportMismatch.kt": [
+        ("VPN Flow runs", "Обходус runs")
+    ],
+    "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/components/DisclosureBlocksTest.kt": [
+        ("VPN Flow connects using", "Обходус connects using")
+    ],
+    "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/TransportMismatchTest.kt": [
+        ("VPN Flow runs", "Обходус runs")
+    ],
+    "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/HomeScreenModelImportLinkTest.kt": [
+        ("error: Not a VPN Flow import link", "error: Not a Обходус import link")
+    ],
+}
+for p, pairs in brand_only.items():
+    s=read(p)
+    for old,new in pairs:
+        s=one(s,old,new)
     write(p,s)
 
 p=android+"activities/AndroidAppSettingsSheets.kt"
