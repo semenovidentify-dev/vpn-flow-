@@ -42,6 +42,11 @@ jobs:
           set -euo pipefail
           cc -std=c11 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -I . ../homeflow-core-module-07/restore-selection-test.c -o "$RUNNER_TEMP/restore-selection-test"
           "$RUNNER_TEMP/restore-selection-test"
+      - name: Test portable window geometry policy
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all -I . ../homeflow-core-module-07/geometry-policy-test.c -lm -o "$RUNNER_TEMP/geometry-policy-test"
+          "$RUNNER_TEMP/geometry-policy-test"
       - name: Cross-build ARM64 host and compile-only tests
         env:
           GOOS: darwin
