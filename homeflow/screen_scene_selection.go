@@ -7,7 +7,7 @@ import (
  "time"
 )
 
-// A lease owns a retained AX window, not a clickable element. Its scope is
+// A lease owns a retained AX window and local element references. Its scope is
 // the most recent semantic observation. No input event is emitted here.
 const sceneSelectionTTL=25*time.Second
 type sceneTarget struct { id int; role,label string }
@@ -56,7 +56,7 @@ func sceneTargets(semantic object)map[int]sceneTarget{
 // held. Ownership of the native binding transfers on a nonempty ID.
 func(s *screenStore) storeSceneLease(pid int32,b sceneWindowBinding,semantic object)string{
  targets:=sceneTargets(semantic)
- if pid<=0||len(targets)==0||b.release==nil||b.read==nil||b.matches==nil{return ""}
+ if pid<=0||len(targets)==0||b.release==nil||b.read==nil||b.matches==nil||b.sameTarget==nil{return ""}
  id:=screenID();if id==""{return ""}
  lease:=&sceneLease{id:id,pid:pid,until:time.Now().Add(sceneSelectionTTL),binding:b,targets:targets}
  s.mu.Lock()
@@ -97,7 +97,7 @@ func(s *screenStore) selectSceneWith(ctx context.Context,id,value string,frontmo
  if err!=nil||!current(){return failure(errors.New("Не удалось повторно проверить окно"))}
  fresh:=sceneTargets(uiStructureResult(tree))
  if actual,exists:=fresh[index];!exists||actual!=wanted{return failure(errors.New("Выбранный элемент изменился или неоднозначен"))}
- // Even a fresh matching ordinal and label do not prove AX element identity.
+ if !lease.binding.sameTarget(ctx,index)||!current(){return failure(errors.New("Нативный объект элемента изменился или недоступен"))}
  return ok(object{"status":"scene_target_verified","role":wanted.role,"label":wanted.label,
-  "action_executed":false,"note":"Подтверждена повторная доступность подписи и роли в исходном окне. Нажатие не выполнялось; требуется нативная проверка конкретного элемента."})
+  "native_identity_verified":true,"action_executed":false,"note":"Нативная AX-идентичность элемента повторно проверена в исходном окне. Нажатие не выполнялось."})
 }
