@@ -1,6 +1,6 @@
-reviewed_base=fb72a6ba101ad16b48d617a6703a8e62f2d81573
-batch=Obhodus 35.6.24 - smooth button, atomic server replacement, Pixel 10 haptics
-version_name=35.6.24
+reviewed_base=8ef21a669b36ff3b8b6f856ee9e0f3af1e4b4123
+batch=Obhodus 35.6.25 - stable label, tap haptic, gray settings icons and launcher avatar
+version_name=35.6.25
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
