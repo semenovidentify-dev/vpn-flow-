@@ -146,3 +146,43 @@ int homeflow_ui_structure(int pid,uintptr_t handle,HFUIStructure *out) {
         return result;
     }
 }
+
+static AXUIElementRef HFUIFocusedWindow(int pid) {
+    if(pid<=0||!AXIsProcessTrusted()||pid==NSRunningApplication.currentApplication.processIdentifier)return NULL;
+    NSRunningApplication *app=[NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+    if(!app||app.terminated||app.hidden||!app.finishedLaunching)return NULL;
+    AXUIElementRef ax=AXUIElementCreateApplication(pid);
+    if(!ax)return NULL;
+    AXUIElementSetMessagingTimeout(ax,0.25f);
+    CFTypeRef value=NULL;
+    AXError err=AXUIElementCopyAttributeValue(ax,kAXFocusedWindowAttribute,&value);
+    CFRelease(ax);
+    pid_t actual=0;
+    if(err!=kAXErrorSuccess||!value||CFGetTypeID(value)!=AXUIElementGetTypeID()||
+       AXUIElementGetPid((AXUIElementRef)value,&actual)!=kAXErrorSuccess||actual!=pid||
+       app.terminated||app.hidden||
+       ![app isEqual:[NSRunningApplication runningApplicationWithProcessIdentifier:pid]]) {
+        if(value)CFRelease(value);
+        return NULL;
+    }
+    return (AXUIElementRef)value;
+}
+
+uintptr_t homeflow_ui_window_hold(int pid) {
+    @autoreleasepool {return (uintptr_t)HFUIFocusedWindow(pid);}
+}
+
+int homeflow_ui_window_matches(int pid,uintptr_t held) {
+    @autoreleasepool {
+        if(!held)return 0;
+        AXUIElementRef current=HFUIFocusedWindow(pid);
+        if(!current)return 0;
+        BOOL same=CFEqual((CFTypeRef)held,current);
+        CFRelease(current);
+        return same?1:0;
+    }
+}
+
+void homeflow_ui_window_release(uintptr_t held) {
+    if(held)CFRelease((CFTypeRef)held);
+}
