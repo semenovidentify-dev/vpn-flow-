@@ -11,7 +11,7 @@ ID="media.semenov.homeflow"
 BACKUPS="$STATE/Backups"
 LAUNCHER="$HOME/Desktop/Открыть Home Flow.command"
 MODE="${1:---install}"
-[[ "$MODE" = --repair-access || "$MODE" = --install || "$MODE" = --check || "$MODE" = --local-sign || "$MODE" = --local-sign-check || "$MODE" = --finder-install || "$MODE" = --guided-install || "$MODE" = --local-sign-prepare ]] || { echo "Неизвестный режим."; exit 1; }
+[[ "$MODE" = --repair-access || "$MODE" = --install || "$MODE" = --check || "$MODE" = --check-update || "$MODE" = --local-sign || "$MODE" = --local-sign-check || "$MODE" = --finder-install || "$MODE" = --guided-install || "$MODE" = --local-sign-prepare ]] || { echo "Неизвестный режим."; exit 1; }
 # Record rejected preflight attempts too, rather than leaving a stale success.
 # --check is always read-only; never follow a state-directory or result symlink.
 INSTALL_RESULT="$STATE/last-install-status.txt"
@@ -19,7 +19,7 @@ LOCK="$STATE/install.lock"
 LOCK_HELD=0
 BUILD_LABEL=unlabelled
 record_result(){
- [ "$MODE" != --check ] && [ -d "$STATE" ] && [ ! -L "$STATE" ] && [ ! -L "$INSTALL_RESULT" ] || return 0
+ [ "$MODE" != --check ] && [ "$MODE" != --check-update ] && [ -d "$STATE" ] && [ ! -L "$STATE" ] && [ ! -L "$INSTALL_RESULT" ] || return 0
  # A rejected second installer must never overwrite the first one's result.
  if { [ -e "$LOCK" ] || [ -L "$LOCK" ]; } && [ "$LOCK_HELD" != 1 ]; then return 0; fi
  local report
@@ -165,18 +165,71 @@ CERT
  [[ "$LOCAL_ID" =~ ^[0-9A-Fa-f]{40}$ ]] && [ "$LOCAL_ID" = "$fingerprint" ] || fail "В отдельной связке не подтверждена ровно одна ожидаемая identity."
  LOCAL_REQUIREMENT="identifier \"$ID\" and certificate leaf = H\"$LOCAL_ID\""
 }
-if [ "$MODE" = --check ]; then
+# BEGIN PERMISSION TRANSITION POLICY
+permission_snapshot_valid(){
+ case "$2" in granted|denied) ;; *) return 1;; esac
+ case "$1:$3" in granted:pass|denied:not_granted) return 0;; *) return 1;; esac
+}
+permission_transition_allowed(){
+ permission_snapshot_valid "$1" "$2" "$3" || return 1
+ case "$4" in yes|no) ;; *) return 1;; esac
+ if [ "$1" = granted ] || [ "$2" = granted ]; then
+  [ "$4" = yes ] || return 1
+ fi
+}
+permission_preserved(){
+ permission_snapshot_valid "$1" "$2" "$3" || return 1
+ permission_snapshot_valid "$4" "$5" "$6" || return 1
+ [ "$1" != granted ] || [ "$4" = granted ] || return 1
+ [ "$2" != granted ] || [ "$5" = granted ] || return 1
+}
+# END PERMISSION TRANSITION POLICY
+require_permission_snapshot(){
+ [ -f "$HERE/Permission Snapshot.command" ] && [ ! -L "$HERE/Permission Snapshot.command" ] &&
+ grep -F '  Permission Snapshot.command' "$HERE/Package.sha256" >/dev/null
+}
+read_permission_snapshot(){
+ local result
+ result="$(/bin/bash "$HERE/Permission Snapshot.command")" || return 1
+ SNAP_AX="$(printf '%s\n' "$result" | sed -n 's/^accessibility=//p')"
+ SNAP_SCREEN="$(printf '%s\n' "$result" | sed -n 's/^screen_capture=//p')"
+ SNAP_PROBE="$(printf '%s\n' "$result" | sed -n 's/^accessibility_probe=//p')"
+ permission_snapshot_valid "$SNAP_AX" "$SNAP_SCREEN" "$SNAP_PROBE"
+}
+signature_compatible(){
+ local prior
+ prior="$(designated_requirement "$1")" || return 1
+ [ -n "$prior" ] && codesign --verify --deep --strict -R="$prior" "$2" 2>/dev/null
+}
+if [ "$MODE" = --check ] || [ "$MODE" = --check-update ]; then
  known "$SRC" || fail "В архиве отсутствует корректный хост."
  test "$(plist "$SRC" HomeFlowHostProtocol)" = 24.1
  file "$SRC/Contents/MacOS/HomeFlow" | grep -E 'Mach-O.*arm64'
  bash -n "$HERE/Открыть Home Flow.command"
- printf 'Проверка пакета успешна. Ничего не установлено.\n'; exit
+ printf 'Проверка пакета успешна. Ничего не установлено.\n'
+ if [ "$MODE" = --check-update ]; then
+  compatible "$APP" || fail "Рабочий хост не найден в ~/Applications. Не обновляю другую копию."
+  require_permission_snapshot || fail "Нет проверенного снимка разрешений."
+  OLD_HASH="$(digest "$APP")" || fail "Не подтверждена прежняя подпись."
+  read_permission_snapshot || fail "Не подтверждены живые разрешения или реальный AX-запрос. Открой рабочий Home Flow и проверь диагностику."
+  [ "$(digest "$APP")" = "$OLD_HASH" ] || fail "Рабочий хост изменился во время проверки."
+  DR_COMPATIBLE=no
+  if signature_compatible "$APP" "$SRC"; then DR_COMPATIBLE=yes; fi
+  printf 'accessibility=%s\nscreen_capture=%s\naccessibility_probe=%s\nsigning_requirement_compatible=%s\nautomation=unchecked\nmicrophone=browser_unchecked\n' "$SNAP_AX" "$SNAP_SCREEN" "$SNAP_PROBE" "$DR_COMPATIBLE"
+  OLD_SIGN="$(signature_kind "$APP")" || fail "Прежняя подпись неизвестна."
+  if ! printf '%s\n' "$OLD_SIGN" | grep -Fx 'Signature=adhoc' >/dev/null; then
+   [ "$DR_COMPATIBLE" = yes ] || fail "Новая подпись не соответствует прежней сертификатной идентичности."
+  fi
+  permission_transition_allowed "$SNAP_AX" "$SNAP_SCREEN" "$SNAP_PROBE" "$DR_COMPATIBLE" || fail "Подпись кандидата не сохраняет требование рабочего хоста с выданными разрешениями. Обновление запрещено до совместимой подписи."
+  printf 'Предварительные условия обновления подтверждены; сохранение разрешений при запуске ещё не доказано.\n'
+ fi
+ exit
 fi
 [ ! -L "$STATE" ] && [ ! -L "$UI" ] && [ ! -L "$APP" ] || fail "Обнаружена символическая ссылка в пути установки."
 mkdir -p "$STATE"
 STAGE=""; TMP=""; UI_BACKUP=""; APP_BACKUP=""
 ROLLBACK=0; HOST_MOVED=0; HOST_PLACED=0; UI_CHANGED=0; HAD_APP=0
-ROLLBACK_FILES_RESTORED=0; OLD_HOST_HASH=""; MODULE_PACKAGE=0; PRIOR_AX=unknown; PRIOR_SCREEN=unknown
+ROLLBACK_FILES_RESTORED=0; OLD_HOST_HASH=""; MODULE_PACKAGE=0; PRIOR_AX=unknown; PRIOR_SCREEN=unknown; PRIOR_PROBE=unknown
 INSTALL_RESULT="$STATE/last-install-status.txt"
 READY_REASON=initial
 cleanup(){
@@ -233,6 +286,11 @@ if [ -L "$LAUNCHER" ] || { [ -e "$LAUNCHER" ] && ! grep -Fq 'HOME FLOW MANAGED L
 fi
 if [ -e "$APP" ] && ! known "$APP"; then fail "По пути установки находится другое приложение. Не изменяю его."; fi
 [ ! -e "$APP" ] || HAD_APP=1
+if [ "$HAD_APP" = 0 ] && grep -Fq '<meta name="homeflow-modules" content="1">' "$HERE/Voice UI.html"; then
+ if [ -e "/Applications/Home Flow.app" ] || [ -L "/Applications/Home Flow.app" ] || pgrep -u "$(id -u)" -x HomeFlow >/dev/null || /usr/sbin/lsof -nP -iTCP:8766 -sTCP:LISTEN >/dev/null 2>&1; then
+  fail "Обнаружена другая копия Home Flow или владелец порта 8766. Не заменяю и не останавливаю его."
+ fi
+fi
 printf '\nHome Flow V24 audit\n'
 REPLACE=0
 if [ "$MODE" = --local-sign ] || [ "$MODE" = --local-sign-check ] || [ "$MODE" = --local-sign-prepare ]; then
@@ -285,17 +343,22 @@ else
 fi
 # Preserve the old working permission baseline for consolidated module packages.
 # Legacy packages without the marker keep their existing installer contract.
-MODULE_PACKAGE=0; PRIOR_AX=unknown; PRIOR_SCREEN=unknown
+MODULE_PACKAGE=0; PRIOR_AX=unknown; PRIOR_SCREEN=unknown; PRIOR_PROBE=unknown
 if grep -Fq '<meta name="homeflow-modules" content="1">' "$HERE/Voice UI.html"; then
  MODULE_PACKAGE=1
  [ "$MODE" != --repair-access ] || fail "Для обновления модулей автоматический сброс разрешений запрещён."
- [ -f "$HERE/Permission Snapshot.command" ] && grep -F '  Permission Snapshot.command' "$HERE/Package.sha256" >/dev/null || fail "В пакете отсутствует проверка разрешений."
+ require_permission_snapshot || fail "В пакете отсутствует проверка разрешений."
  if [ "$HAD_APP" = 1 ]; then
   OLD_HOST_HASH="$(digest "$APP")" || fail "Не подтверждена прежняя подпись."
-  BEFORE_PERMISSIONS="$(/bin/bash "$HERE/Permission Snapshot.command" 2>/dev/null)" || fail "Не подтверждён текущий хост. Открой рабочий Home Flow, оставь вкладку открытой и повтори установку. Старая версия не изменена."
-  PRIOR_AX="$(printf '%s\n' "$BEFORE_PERMISSIONS" | sed -n 's/^accessibility=//p')"
-  PRIOR_SCREEN="$(printf '%s\n' "$BEFORE_PERMISSIONS" | sed -n 's/^screen_capture=//p')"
+  read_permission_snapshot || fail "Не подтверждён текущий хост или реальные разрешения. Открой рабочий Home Flow, оставь вкладку открытой и повтори проверку. Старая версия не изменена."
+  PRIOR_AX="$SNAP_AX"; PRIOR_SCREEN="$SNAP_SCREEN"; PRIOR_PROBE="$SNAP_PROBE"
   [ "$(digest "$APP")" = "$OLD_HOST_HASH" ] || fail "Прежняя подпись изменилась во время проверки."
+  DR_COMPATIBLE=yes
+  if [ "$REPLACE" = 1 ]; then
+   DR_COMPATIBLE=no
+   if signature_compatible "$APP" "$NEW"; then DR_COMPATIBLE=yes; fi
+  fi
+  permission_transition_allowed "$PRIOR_AX" "$PRIOR_SCREEN" "$PRIOR_PROBE" "$DR_COMPATIBLE" || fail "Кандидат имеет несовместимую подпись при выданных разрешениях. Старая версия не изменена."
  fi
 fi
 TMP="$(mktemp -d "$UI/.update.XXXXXX")"
@@ -381,16 +444,9 @@ verify_rollback_ui(){
  done
 }
 verify_rollback_host(){
- local snapshot ax screen
  [ -n "$OLD_HOST_HASH" ] && [ "$(digest "$APP")" = "$OLD_HOST_HASH" ] || return 1
- snapshot="$(rollback_permission_snapshot)" || return 1
- ax="$(printf '%s\n' "$snapshot" | sed -n 's/^accessibility=//p')"
- screen="$(printf '%s\n' "$snapshot" | sed -n 's/^screen_capture=//p')"
- for state in "$ax" "$screen"; do
-  case "$state" in granted|denied|unchecked|blocked|unconfirmed|unknown) ;; *) return 1;; esac
- done
- [ "$PRIOR_AX" != granted ] || [ "$ax" = granted ] || return 1
- [ "$PRIOR_SCREEN" != granted ] || [ "$screen" = granted ] || return 1
+ read_permission_snapshot || return 1
+ permission_preserved "$PRIOR_AX" "$PRIOR_SCREEN" "$PRIOR_PROBE" "$SNAP_AX" "$SNAP_SCREEN" "$SNAP_PROBE" || return 1
  [ "$(digest "$APP")" = "$OLD_HOST_HASH" ]
 }
 # END MODULE ROLLBACK VERIFICATION
@@ -567,6 +623,10 @@ ready(){
   expect "$capabilities" ui_sha256 "$expected_ui" || return 1
   if [ "$PRIOR_AX" = granted ]; then expect "$capabilities" permissions.accessibility granted || return 1; fi
   if [ "$PRIOR_SCREEN" = granted ]; then expect "$capabilities" permissions.screen_capture granted || return 1; fi
+  if [ "$HAD_APP" = 1 ]; then
+   read_permission_snapshot || { reject "Живой снимок разрешений нового хоста не подтверждён"; return 1; }
+   permission_preserved "$PRIOR_AX" "$PRIOR_SCREEN" "$PRIOR_PROBE" "$SNAP_AX" "$SNAP_SCREEN" "$SNAP_PROBE" || { reject "Прежние разрешения или AX IPC не подтверждены"; return 1; }
+  fi
  fi
  READY_REASON=ok
 }
