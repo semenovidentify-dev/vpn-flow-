@@ -48,7 +48,7 @@ func validUIRole(role string) bool {
 // ambiguous labels into a different actionable identity.
 func validUIControlLabel(role,label string) bool {
     switch role {
-    case "AXButton","AXCheckBox","AXRadioButton","AXMenuButton","AXPopUpButton","AXMenuItem":
+    case "AXButton","AXCheckBox","AXRadioButton","AXMenuButton","AXPopUpButton","AXMenuItem","AXSlider","AXIncrementor","AXScrollBar":
     default:return false
     }
     if label==""||len(label)>384||!utf8.ValidString(label)||utf8.RuneCountInString(label)>128||strings.TrimSpace(label)==""{return false}
@@ -61,6 +61,20 @@ func validUIControlLabel(role,label string) bool {
 // Candidates are hints, not authorization or executable handles.
 // Duplicate visible role/label pairs remain ambiguous, even if disabled.
 func uiPressCandidates(tree []object) []int {
+    return uiActionCandidates(tree,"press")
+}
+
+func uiActionRole(role,action string)bool{
+    switch action{
+    case "press":
+        switch role{case "AXButton","AXCheckBox","AXRadioButton","AXMenuButton","AXPopUpButton":return true}
+    case "increment","decrement":
+        switch role{case "AXSlider","AXIncrementor","AXScrollBar":return true}
+    }
+    return false
+}
+
+func uiActionCandidates(tree []object,operation string) []int {
     type key struct{role,label string}
     counts:=map[key]int{}
     for _,n:=range tree {
@@ -72,15 +86,12 @@ func uiPressCandidates(tree []object) []int {
     for _,n:=range tree {
         role,_:=n["role"].(string)
         label,_:=n["label"].(string)
-        switch role {
-        case "AXButton","AXCheckBox","AXRadioButton","AXMenuButton","AXPopUpButton":
-        default:continue
-        }
+        if !uiActionRole(role,operation){continue}
         id,okID:=n["id"].(int)
         actions,okActions:=n["actions"].([]string)
         if !okID||!okActions||n["actions_known"]!=true||n["enabled"]!="enabled"||
             !validUIControlLabel(role,label)||protectedControl(label)||counts[key{role,label}]!=1{continue}
-        for _,action:=range actions{if action=="press"{out=append(out,id);break}}
+        for _,action:=range actions{if action==operation{out=append(out,id);break}}
     }
     return out
 }
@@ -132,7 +143,7 @@ func uiStructureResult(s uiStructure) object {
     }
     tree,err:=validateUITree(s)
     if err!=nil{return failure(err)}
-    return ok(object{"status":"ui_structure_read", "nodes":s.Visited, "partial":s.Partial, "roles":roles, "tree":tree, "press_candidates":uiPressCandidates(tree), "candidate_note":"Индексы — подсказки, не разрешение на действие. Требуется свежая проверка и отдельное подтверждение."})
+    return ok(object{"status":"ui_structure_read", "nodes":s.Visited, "partial":s.Partial, "roles":roles, "tree":tree, "press_candidates":uiPressCandidates(tree), "adjust_candidates":object{"increment":uiActionCandidates(tree,"increment"),"decrement":uiActionCandidates(tree,"decrement")}, "candidate_note":"Индексы — подсказки, не разрешение на действие. Требуется свежая проверка и отдельное подтверждение."})
 }
 
 // A stale frontmost application invalidates the snapshot. Only bounded
