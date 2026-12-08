@@ -1,6 +1,6 @@
-reviewed_base=88dbf4dae1f7b5650cb8d12245192a4c6a7a0cae
-batch=Obhodus 35.6.18 - approved PDF screen redesign with existing motion
-version_name=35.6.18
+reviewed_base=c04c75cd52916ffe2b1c447ef358b5cfc5a476c9
+batch=Obhodus 35.6.19 - PDF fidelity, actual settings root, normalized reference icons and dialogs
+version_name=35.6.19
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
