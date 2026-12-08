@@ -25,7 +25,7 @@ func TestUIStructureResult(t *testing.T) {
 }
 
 func TestUIStructureReadRejectsStaleAndCancelled(t *testing.T) {
-    valid:=uiStructure{Roles:[9]int{1},Visited:1,Tree:[]uiNode{{-1,0,"AXButton",1,true}}}
+    valid:=uiStructure{Roles:[9]int{0,0,0,0,0,0,0,1,0},Visited:1,Tree:[]uiNode{{-1,7,"AXWindow",0,true}}}
     calls:=0
     read:=func(_ context.Context,pid int32)(uiStructure,error){
         calls++
@@ -125,4 +125,14 @@ func TestUIControlLabelLimits(t *testing.T) {
     for i:=range long{long[i]='a'}
     if validUIControlLabel("AXButton",string(long)){t.Fatal("overlong label accepted")}
     if !validUIControlLabel("AXButton",string(long[:128])){t.Fatal("valid boundary rejected")}
+}
+
+func TestUIStructureBudgetAndRoot(t *testing.T){
+ s:=uiStructure{Roles:[9]int{0,0,0,0,0,0,0,1,0},Visited:1,Tree:[]uiNode{{-1,7,"AXWindow",0,true}},Partial:true,BudgetLimited:true}
+ if r:=uiStructureResult(s);r["ok"]!=true||r["budget_limited"]!=true||r["partial"]!=true{t.Fatal(r)}
+ s.Partial=false
+ if r:=uiStructureResult(s);r["ok"]!=false{t.Fatal("budget flag without partial",r)}
+ s.Partial=true
+ s.Tree[0].Role="AXGroup"
+ if r:=uiStructureResult(s);r["ok"]!=false{t.Fatal("non-window root accepted",r)}
 }
