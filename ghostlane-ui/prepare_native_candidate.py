@@ -220,4 +220,33 @@ grep -F "pixel356_stall_deadline_tracks_live_pending_connections ... ok" "$cargo
 grep -F "pixel356_stall_clock_preserves_timeout_close_and_diagnostic_deadlines ... ok" "$cargo_log"
 say "VPNFLOW_PIXEL356_SHA256 STALL_SHA"
 '''.replace("STALL_SHA", stall_sha))
+# V35.8 isolated Android-only two-worker candidate. Fail closed on pin/fixture drift.
+if os.environ.get("VPNFLOW_PIXEL358") == "1":
+    if os.environ.get("VPNFLOW_PIXEL356") != "1":
+        raise SystemExit("V35.8 requires the complete V35.6 stack")
+    lab = Path(__file__).parent / "pixel358"
+    runtime = lab / "prepare_android_runtime.py"
+    matrix = lab / "runtime_matrix.rs"
+    runtime_sha = hashlib.sha256(runtime.read_bytes()).hexdigest()
+    matrix_sha = hashlib.sha256(matrix.read_bytes()).hexdigest()
+    replace('python3 "$stall_file" "$src"\n', '''python3 "$stall_file" "$src"
+runtime_file="$candidate_dir/../pixel358/prepare_android_runtime.py"
+matrix_file="$candidate_dir/../pixel358/runtime_matrix.rs"
+test "$(sha256sum "$runtime_file" | cut -d ' ' -f 1)" = "RUNTIME_SHA"
+test "$(sha256sum "$matrix_file" | cut -d ' ' -f 1)" = "MATRIX_SHA"
+python3 "$runtime_file" "$src"
+mkdir -p "$src/crates/ghostlane-runtime/tests"
+cp "$matrix_file" "$src/crates/ghostlane-runtime/tests/pixel358_runtime.rs"
+git -C "$src" diff --check
+'''.replace("RUNTIME_SHA", runtime_sha).replace("MATRIX_SHA", matrix_sha))
+    replace('say "VPNFLOW_PIXEL356_SHA256 STALL_SHA"\n'.replace("STALL_SHA", stall_sha), '''say "VPNFLOW_PIXEL356_SHA256 STALL_SHA"
+(cd "$src" && $cargo_ test --locked -p ghostlane-runtime --lib) 2>&1 | tee -a "$cargo_log"
+for workers in 6 2 6 2 6 2; do
+    (cd "$src" && VPNFLOW_WORKERS="$workers" $cargo_ test --locked --release -p ghostlane-runtime --test pixel358_runtime -- --nocapture) 2>&1 | tee -a "$cargo_log"
+done
+test "$(grep -c '^RUNTIME_MATRIX workers=2 ' "$cargo_log")" -eq 3
+test "$(grep -c '^RUNTIME_MATRIX workers=6 ' "$cargo_log")" -eq 3
+say "VPNFLOW_PIXEL358_SHA256 RUNTIME_SHA MATRIX_SHA"
+say "VPNFLOW_PIXEL358_RUNTIME_TESTS PASS"
+'''.replace("STALL_SHA", stall_sha).replace("RUNTIME_SHA", runtime_sha).replace("MATRIX_SHA", matrix_sha))
 p.write_text(s)

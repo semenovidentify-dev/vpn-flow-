@@ -1,8 +1,8 @@
-name: Obhodus ARM64 (manual, after motion approval)
+name: Obhodus 35.6.30 Pixel optimization ARM64
 on:
   # Owner authorized the full build after integrating the three approved animations.
   push:
-    branches: ['feature/obhodus-rebranding']
+    branches: ['lab/obhodus-35.6.30-pixel-optimization']
     paths:
       - 'build/preview-request.txt'
   workflow_dispatch:
@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: ${{ github.ref == 'refs/heads/audit/v33-network-stability' }}
 jobs:
   build:
-    if: github.ref == 'refs/heads/feature/obhodus-rebranding'
+    if: github.ref == 'refs/heads/lab/obhodus-35.6.30-pixel-optimization'
     runs-on: ubuntu-latest
     timeout-minutes: 150
     outputs:
@@ -26,6 +26,7 @@ jobs:
       VPNFLOW_PIXEL354: "1"
       VPNFLOW_PIXEL355: "1"
       VPNFLOW_PIXEL356: "1"
+      VPNFLOW_PIXEL358: "1"
       VPNFLOW_CONNECTION_PATCH: ${{ github.workspace }}/ghostlane-ui/connection/gateway.patch
       UPSTREAM_COMMIT: '9bde5e4c023a96cabc04d43f3a111f9c5d7b433c'
       ANDROID_NDK_VERSION: '28.2.13676358'
@@ -33,22 +34,24 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Verify optimization scope and base
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor b9896fa70348bf6aab210b40842f2157edc2081d HEAD
+          git diff --check b9896fa70348bf6aab210b40842f2157edc2081d HEAD
+          git diff --exit-code b9896fa70348bf6aab210b40842f2157edc2081d HEAD -- ghostlane-ui/obhodus ghostlane-ui/connection ghostlane-ui/native-candidates ghostlane-ui/pixel35 ghostlane-ui/pixel351 ghostlane-ui/pixel352 ghostlane-ui/pixel353 ghostlane-ui/pixel354 ghostlane-ui/pixel355 ghostlane-ui/pixel356 ghostlane-ui/apply_polish.py
       - name: Require explicit owner-approved build request
         run: |
           grep -qx 'obhodus_ready=true' build/preview-request.txt || { echo 'Motion and build approval still pending; no compilation.'; exit 1; }
-      - name: Check release signing readiness before expensive build
-        env:
-          VPNFLOW_SIGNING_KEYSTORE_B64: ${{ secrets.VPNFLOW_SIGNING_KEYSTORE_B64 }}
-          VPNFLOW_SIGNING_PASSWORD: ${{ secrets.VPNFLOW_SIGNING_PASSWORD }}
-          VPNFLOW_SIGNING_CERT_SHA256: ${{ vars.VPNFLOW_SIGNING_CERT_SHA256 }}
+      - name: Enforce temporary lab signing and no publication
         run: |
           set -euo pipefail
-          if grep -qx 'release_signing=true' build/preview-request.txt; then
-            if [[ -z "$VPNFLOW_SIGNING_KEYSTORE_B64" || -z "$VPNFLOW_SIGNING_PASSWORD" || ! "$VPNFLOW_SIGNING_CERT_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
-              echo "::error::Configure the owner-local signing key, both Actions secrets and certificate pin before requesting a signed APK."
-              exit 1
-            fi
-          fi
+          for flag in release_signing publish_release release_check profile_lab profile_capture; do
+            grep -Fx "$flag=false" build/preview-request.txt
+          done
+          grep -Fx 'release_temporary=true' build/preview-request.txt
+          grep -Fx 'native_candidate=vp8-mtslink-stability' build/preview-request.txt
       - name: Compare stock, V32 and V33 VP8 behavior before Android build
         if: github.ref == 'refs/heads/audit/v33-network-stability'
         run: bash ghostlane-ui/native-candidates/compare-network.sh
@@ -73,7 +76,7 @@ jobs:
         working-directory: upstream
         run: bash ../ghostlane-ui/native-candidates/check-mapped-udp.sh
       - name: Apply pinned V33 mapped UDP fix for V34
-        if: github.ref == 'refs/heads/feature/obhodus-rebranding'
+        if: github.ref == 'refs/heads/lab/obhodus-35.6.30-pixel-optimization'
         working-directory: upstream
         run: |
           git apply --include='androidApp/src/main/jni/hev-socks5-tunnel/src/hev-socks5-session-udp.c' ../ghostlane-ui/native-candidates/hev-mapdns-udp.patch
@@ -154,7 +157,7 @@ jobs:
               echo "VPNFLOW_NATIVE_PATCH=$patch" >> "$GITHUB_ENV"
               echo "VPNFLOW_NATIVE_PATCH_SHA256=$digest" >> "$GITHUB_ENV"
               extra="$(sha256sum "$VPNFLOW_CONNECTION_PATCH" | cut -d ' ' -f 1)"
-              pixel="$(sha256sum ghostlane-ui/native-candidates/kcp-read-wake-lab.patch ghostlane-ui/pixel35/{kcp-idle.patch,idle_timer_test.rs} ghostlane-ui/pixel351/{ack-retry.patch,ack-refusal-test.patch} ghostlane-ui/pixel352/{pacing-refusal.patch,pacing-refusal-test.patch} ghostlane-ui/pixel353/prepare_idle_clock.py ghostlane-ui/pixel354/prepare_udp_admission.py ghostlane-ui/pixel355/prepare_tcp_buffer.py ghostlane-ui/pixel356/prepare_tcp_stall_clock.py | sha256sum | cut -d ' ' -f 1)"
+              pixel="$(sha256sum ghostlane-ui/native-candidates/kcp-read-wake-lab.patch ghostlane-ui/pixel35/{kcp-idle.patch,idle_timer_test.rs} ghostlane-ui/pixel351/{ack-retry.patch,ack-refusal-test.patch} ghostlane-ui/pixel352/{pacing-refusal.patch,pacing-refusal-test.patch} ghostlane-ui/pixel353/prepare_idle_clock.py ghostlane-ui/pixel354/prepare_udp_admission.py ghostlane-ui/pixel355/prepare_tcp_buffer.py ghostlane-ui/pixel356/prepare_tcp_stall_clock.py ghostlane-ui/pixel358/{prepare_android_runtime.py,runtime_matrix.rs} | sha256sum | cut -d ' ' -f 1)"
               echo "cache_suffix=-vp8-$digest-$extra-$pixel-arm64" >> "$GITHUB_OUTPUT"
               python3 ghostlane-ui/prepare_native_candidate.py upstream
               bash -n upstream/scripts/build-ghostlane-core-android.sh
@@ -245,6 +248,8 @@ jobs:
             grep -Fx "VPNFLOW_PIXEL354_SHA256 $(sha256sum ../ghostlane-ui/pixel354/prepare_udp_admission.py | cut -d ' ' -f 1)" out/core/report.txt
             grep -Fx "VPNFLOW_PIXEL355_SHA256 $(sha256sum ../ghostlane-ui/pixel355/prepare_tcp_buffer.py | cut -d ' ' -f 1)" out/core/report.txt
             grep -Fx "VPNFLOW_PIXEL356_SHA256 $(sha256sum ../ghostlane-ui/pixel356/prepare_tcp_stall_clock.py | cut -d ' ' -f 1)" out/core/report.txt
+            grep -Fx "VPNFLOW_PIXEL358_SHA256 $(sha256sum ../ghostlane-ui/pixel358/prepare_android_runtime.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel358/runtime_matrix.rs | cut -d ' ' -f 1)" out/core/report.txt
+            grep -Fx "VPNFLOW_PIXEL358_RUNTIME_TESTS PASS" out/core/report.txt
             grep -Fx "VPNFLOW_CONNECTION_SHA256 $(sha256sum "$VPNFLOW_CONNECTION_PATCH" | cut -d ' ' -f 1)" out/core/report.txt
             if [[ "$(basename "$VPNFLOW_NATIVE_PATCH")" == vp8-mtslink-stability.patch ]]; then
               fixture="$(dirname "$VPNFLOW_NATIVE_PATCH")/mtslink-mixed-regression.patch"
@@ -354,28 +359,6 @@ jobs:
           test -s "$mapping"
           cp "$mapping" ../dist/r8-mapping.txt
           printf "app_commit=%s\nupstream_commit=%s\n" "$GITHUB_SHA" "$UPSTREAM_COMMIT" > ../dist/build-revisions.txt
-      - name: Sign personal release with pinned private certificate
-        if: steps.personal-signing.outputs.enabled == 'true'
-        env:
-          VPNFLOW_SIGNING_KEYSTORE_B64: ${{ secrets.VPNFLOW_SIGNING_KEYSTORE_B64 }}
-          VPNFLOW_SIGNING_PASSWORD: ${{ secrets.VPNFLOW_SIGNING_PASSWORD }}
-          VPNFLOW_SIGNING_CERT_SHA256: ${{ vars.VPNFLOW_SIGNING_CERT_SHA256 }}
-        run: |
-          set -euo pipefail
-          umask 077
-          test -n "$VPNFLOW_SIGNING_KEYSTORE_B64" && test -n "$VPNFLOW_SIGNING_PASSWORD"
-          [[ "$VPNFLOW_SIGNING_CERT_SHA256" =~ ^[0-9a-f]{64}$ ]]
-          keydir="$(mktemp -d)"
-          trap 'rm -rf "$keydir"' EXIT
-          printf '%s' "$VPNFLOW_SIGNING_KEYSTORE_B64" | base64 --decode > "$keydir/vpnflow.p12"
-          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
-          align="$ANDROID_HOME/build-tools/36.0.0/zipalign"
-          "$align" -f -P 16 4 dist/VPNFlow-unsigned.apk "$keydir/aligned.apk"
-          "$signer" sign --ks "$keydir/vpnflow.p12" --ks-key-alias vpnflow --ks-pass env:VPNFLOW_SIGNING_PASSWORD --key-pass env:VPNFLOW_SIGNING_PASSWORD --out dist/VPNFlow-theme-arm64.apk "$keydir/aligned.apk"
-          "$signer" verify --verbose --print-certs dist/VPNFlow-theme-arm64.apk > "$keydir/cert.txt"
-          grep -Fx "Signer #1 certificate SHA-256 digest: $VPNFLOW_SIGNING_CERT_SHA256" "$keydir/cert.txt"
-          grep -Fx "Number of signers: 1" "$keydir/cert.txt"
-          rm -f dist/VPNFlow-unsigned.apk
       - name: Sign release APK with disposable test certificate
         if: steps.personal-signing.outputs.temporary == 'true'
         run: |
@@ -454,6 +437,7 @@ jobs:
           assert re.search(r"android:label[^\n]*=@" + re.escape(label.group(1)), service, re.I), "Tile label reference mismatch"
           assert re.search(r"android:icon[^\n]*=@" + re.escape(icon.group(1)), service, re.I), "Tile icon reference mismatch"
           PY
+          unzip -tq VPNFlow-theme-arm64.apk
           unzip -Z1 VPNFlow-theme-arm64.apk > entries.txt
           grep -Fx 'lib/arm64-v8a/libghostlane_core.so' entries.txt
           if grep -Eq '^native_candidate=(vp8-network-stability|vp8-mtslink-stability)$' ../build/preview-request.txt; then
@@ -645,36 +629,3 @@ jobs:
             upstream/androidApp/build/test-results/
           if-no-files-found: ignore
 
-  publish-personal-release:
-    needs: build
-    if: needs.build.outputs.publish == 'true' && github.ref == 'refs/heads/audit/pixel-idle'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: VPNFlow-pixel-arm64
-          path: release-dist
-      - name: Publish reviewed personal APK without replacing an existing release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VPNFLOW_SIGNING_CERT_SHA256: ${{ vars.VPNFLOW_SIGNING_CERT_SHA256 }}
-        working-directory: release-dist
-        run: |
-          set -euo pipefail
-          [[ "$VPNFLOW_SIGNING_CERT_SHA256" =~ ^[0-9a-f]{64}$ ]]
-          grep -Fx "Signer #1 certificate SHA-256 digest: $VPNFLOW_SIGNING_CERT_SHA256" signature.txt
-          grep -Fx 'Number of signers: 1' signature.txt
-          if grep -F 'application-debuggable' badging.txt; then exit 1; fi
-          grep -Fx 'ZIP alignment: PASS' native-audit.txt
-          if grep -F '16KB=FAIL' native-audit.txt; then exit 1; fi
-          sha256sum --check SHA256SUMS.txt
-          version="$(sed -n "s/.*versionName='\([^']*\)'.*/\1/p" badging.txt | head -n 1)"
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          tag="v$version"
-          mv VPNFlow-theme-arm64.apk VPNFlow-android-arm64.apk
-          sha256sum VPNFlow-android-arm64.apk > SHA256SUMS.txt
-          gh release create "$tag" VPNFlow-android-arm64.apk SHA256SUMS.txt LICENSE THIRD_PARTY_NOTICES.md \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "VPN Flow $tag" \
-            --notes "Personal ARM64 release; verified APK signature, native ABI and build tests. Android will verify the signature before installation." --latest
