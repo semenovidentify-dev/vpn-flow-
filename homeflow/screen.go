@@ -23,6 +23,7 @@ type screenControl struct {
 }
 type screenStore struct {
  mu sync.Mutex
+ operationMu sync.Mutex // Serialize observation and action; do not queue stale requests.
  snapshotID string
  app string
  pid string
@@ -121,8 +122,24 @@ func parseScreenSnapshot(raw string)(string,string,string,[]screenControl,error)
  }
  return app,head[1],window,controls,nil
 }
+// Caller holds mu. A previous observation cannot authorize a new action.
+func (s *screenStore) invalidateControlsLocked(){
+ s.snapshotID="";s.app="";s.pid="";s.window="";s.controls=nil
+ s.expires=time.Time{};s.proposalID="";s.proposal=screenControl{}
+}
+func (s *screenStore) invalidateControls(){
+ s.mu.Lock();defer s.mu.Unlock();s.invalidateControlsLocked()
+}
 func (s *screenStore) inspect(ctx context.Context)object{
- app,pid,window,controls,e:=nativeAXInspect(ctx);if e!=nil{return failure(e)}
+ return s.inspectWith(ctx,nativeAXInspect)
+}
+func (s *screenStore) inspectWith(ctx context.Context,read func(context.Context)(string,string,string,[]screenControl,error))object{
+ if !s.operationMu.TryLock(){return failure(errors.New("Другая операция с интерфейсом выполняется"))}
+ defer s.operationMu.Unlock()
+ if ctx.Err()!=nil{return failure(ctx.Err())}
+ s.invalidateControls()
+ app,pid,window,controls,e:=read(ctx);if e!=nil{return failure(e)}
+ if ctx.Err()!=nil{return failure(ctx.Err())}
  id:=screenID();if id==""{return failure(errors.New("Не удалось создать снимок интерфейса"))}
  s.mu.Lock();s.snapshotID=id;s.app=app;s.pid=pid;s.window=window;s.controls=controls;s.expires=time.Now().Add(90*time.Second);s.proposalID="";s.mu.Unlock()
  return ok(object{"id":id,"app":app,"controls":controls,"note":"Нативный AX API, только доступные подписанные элементы активного окна (до 50), не содержимое экрана. Пустой список не означает отказ разрешения. Для нажатия требуется локальное подтверждение."})
@@ -138,6 +155,8 @@ func protectedControl(label string)bool{
  return false
 }
 func (s *screenStore) prepare(id,value string)object{
+ if !s.operationMu.TryLock(){return failure(errors.New("Другая операция с интерфейсом выполняется"))}
+ defer s.operationMu.Unlock()
  s.mu.Lock();defer s.mu.Unlock()
  i,e:=strconv.Atoi(value)
  if e!=nil||id==""||id!=s.snapshotID||time.Now().After(s.expires)||i<1||i>len(s.controls){return failure(errors.New("Список элементов устарел; снова осмотри окно"))}
@@ -228,14 +247,21 @@ tell application "System Events"
 end tell
 end run`
 func (s *screenStore) press(ctx context.Context,id string)object{
+ return s.pressWith(ctx,id,nativeAXPress)
+}
+func (s *screenStore) pressWith(ctx context.Context,id string,perform func(context.Context,string,string,string,string,string)(string,error))object{
+ if !s.operationMu.TryLock(){return failure(errors.New("Другая операция с интерфейсом выполняется"))}
+ defer s.operationMu.Unlock()
+ if ctx.Err()!=nil{return failure(ctx.Err())}
  s.mu.Lock()
  if id==""||id!=s.proposalID||time.Now().After(s.expires){s.mu.Unlock();return failure(errors.New("Действие устарело"))}
- app,pid,window,c:=s.app,s.pid,s.window,s.proposal;s.proposalID="";s.mu.Unlock()
+ app,pid,window,c:=s.app,s.pid,s.window,s.proposal;s.invalidateControlsLocked();s.mu.Unlock()
+ if ctx.Err()!=nil{return failure(ctx.Err())}
  if protectedScreenApp(app)||protectedScreenApp(window)||protectedControl(c.Label){return failure(errors.New("Действие только вручную"))}
- status,e:=nativeAXPress(ctx,app,pid,window,c.Role,c.Label)
+ status,e:=perform(ctx,app,pid,window,c.Role,c.Label)
  if e!=nil{return failure(e)}
  if status!="press_accepted"{return failure(errors.New("Элемент изменился или недоступен ("+short(status,60)+"); повторно не нажимаю"))}
- return ok(object{"status":"press_accepted","note":"macOS приняла AXPress; состояние приложения не проверено. При необходимости снова осмотри окно."})
+ return ok(object{"status":"press_accepted","note":"macOS приняла AXPress; состояние приложения не проверено. Старый список аннулирован; перед следующим действием снова осмотри окно."})
 }
 func (s *screenStore) capture(ctx context.Context)object{
  if runtime.GOOS!="darwin"{return failure(errors.New("Требуется macOS"))}
