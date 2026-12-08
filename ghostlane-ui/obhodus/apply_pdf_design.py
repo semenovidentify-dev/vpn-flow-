@@ -69,7 +69,7 @@ internal object ObhodusPdfIcons {
     val Globe by lazy { glyph("PDFGlobe", "M12 2 A10 10 0 1 1 12 22 A10 10 0 1 1 12 2 Z M12 4 A8 8 0 1 1 12 20 A8 8 0 1 1 12 4 Z M11 4 H13 V20 H11 Z M4 11 H20 V13 H4 Z M8 4 Q3 12 8 20 L9.8 19 Q5.6 12 9.8 5 Z M16 4 Q21 12 16 20 L14.2 19 Q18.4 12 14.2 5 Z") }
     val Back by lazy { glyph("PDFBack", "M16.1 2 Q18.7 2 17.7 4 L9 12 L17.7 20 Q18.7 22 16.1 22 L5.8 12 Z", true) }
     val Chevron by lazy { glyph("PDFChevron", "M8 5 Q6 4 6 6 L13 12 L6 18 Q6 20 8 19 L16 12 Z", true) }
-    val Server by lazy { glyph("PDFServer", "M10.5 17.8 Q12 16.7 13.5 17.8 A2.3 2.3 0 1 1 10.5 17.8 Z M6 13.3 Q12 5 18 13.3 V16 Q17 17 16 15 Q16 11.5 12 11.5 Q8 11.5 8 15 Q7 17 6 16 Z M2 9.3 Q2 2 12 2 Q22 2 22 9.3 V12 Q20 14 20 10 Q19 4 12 4 Q5 4 4 10 Q4 14 2 12 Z") }
+    val Server by lazy { glyph("PDFServer", "M5 3 H19 Q22 3 22 6 V9 Q22 12 19 12 H5 Q2 12 2 9 V6 Q2 3 5 3 Z M5 5 Q4 5 4 6 V9 Q4 10 5 10 H19 Q20 10 20 9 V6 Q20 5 19 5 Z M5 13 H19 Q22 13 22 16 V19 Q22 22 19 22 H5 Q2 22 2 19 V16 Q2 13 5 13 Z M5 15 Q4 15 4 16 V19 Q4 20 5 20 H19 Q20 20 20 19 V16 Q20 15 19 15 Z M7 6.2 A1.3 1.3 0 1 1 7 8.8 A1.3 1.3 0 1 1 7 6.2 Z M7 16.2 A1.3 1.3 0 1 1 7 18.8 A1.3 1.3 0 1 1 7 16.2 Z M12 7 H18 V8 H12 Z M12 17 H18 V18 H12 Z") }
     val Route by lazy { glyph("PDFRoute", "M4.38 18.19 L6.29 17.71 L7.24 18.67 L7.24 19.62 L5.81 20.57 L4.38 19.62 Z M16.76 4.38 L18.67 3.43 L19.62 4.38 L19.62 5.81 L17.71 6.29 L16.76 5.33 Z M20.57 2.48 L16.76 2 L14.38 4.38 H6.29 Q3.43 5.5 3.43 7.71 Q3.43 12.95 7.24 12.95 H16.76 Q18.67 13.5 18.67 15.81 Q18.67 18.19 16.29 18.19 H9.62 L7.24 15.81 H4.38 L2.48 17.71 V20.10 L3.43 21.52 L7.24 22 L9.62 19.62 H17.24 Q20.57 18.19 20.57 14.86 Q20.57 11.05 16.76 11.05 H7.24 Q5.33 10.57 5.33 8.19 Q5.33 5.81 7.71 5.81 H14.38 L16.29 7.71 L19.14 8.19 L21.52 6.29 V3.9 Z") }
     private const val Boxes = "M4 3 H10 Q12 3 12 5 Q12 3 14 3 H20 Q22 3 22 5 V10 Q22 12 20 12 Q22 12 22 14 V19 Q22 21 20 21 H14 Q12 21 12 19 Q12 21 10 21 H4 Q2 21 2 19 V14 Q2 12 4 12 Q2 12 2 10 V5 Q2 3 4 3 Z"
     private const val TL = "M4 5 H10 V10 H4 Z"
@@ -106,7 +106,7 @@ a,b,old=function(s,"FlowHome")
 legacy=one(old,"private fun FlowHome(","private fun LegacyFlowHome(")
 prefix=old[:old.index("    Scaffold(")]
 prefix=one(prefix,"    var motionRevision by remember { mutableStateOf(0) }","""    var motionRevision by remember { mutableStateOf(0) }
-    var details by remember { mutableStateOf(false) }
+    var details by remember(phase) { mutableStateOf(false) }
     val displayLabel = if (!empty && !choose && !blocked && phase == ObhodusPhase.Failed)
         stringResource(Res.string.obhodus_pdf_retry) else label
     val errorText = chrome.notice ?: chrome.statusMeta()
@@ -179,8 +179,7 @@ body=prefix+action+'''
                     color = MaterialTheme.colorScheme.onSurface)
                 if (connected) {
                     Spacer(Modifier.height(6.dp))
-                    Text(chrome.statusValue(), color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium))
+                    PdfConnectionTimer(chrome.statusValue)
                 }
                 if (failed) {
                     if (errorText.isNotBlank()) {
@@ -233,7 +232,15 @@ def power(old):
     }
 }
 '''
-s=update_fn(s,"FlowPowerButton",power);write(p,s)
+s=update_fn(s,"FlowPowerButton",power)
+s+='''
+@Composable
+private fun PdfConnectionTimer(value: @Composable () -> String) {
+    Text(value(), color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium))
+}
+'''
+write(p,s)
 # Settings open only from the upper icon; the previous hidden pull target and
 # floating duplicate header are removed. Opaque page eliminates persistent blur.
 p=android+"activities/AndroidMainScreen.kt";s=read(p)
@@ -329,8 +336,8 @@ new='''    if (directSettings) {
             if (note != LockdownNote.None) Text(stringResource(if (note == LockdownNote.UnselectedAppsOffline)
                 Res.string.lockdown_unselected_note else Res.string.lockdown_bypass_note),
                 style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-            Spacer(Modifier.weight(1f))
-            Spacer(Modifier.height(24.dp))
+            }
+            Column(Modifier.fillMaxWidth().padding(top = 24.dp)) {
             ObhodusStamp()
             Text("Обходус · v" + CurrentAppInfo.value.version.removePrefix("v"),
                 modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -345,8 +352,9 @@ new=one(new,"        Column(Modifier.fillMaxSize().verticalScroll(rememberScroll
 """        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         val viewport = maxHeight
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = viewport)
-            .padding(start = 20.dp, end = 20.dp, bottom = 16.dp)) {""")
-new=one(new,"        }\n        return","        }\n        }\n        return")
+            .padding(start = 20.dp, end = 20.dp, bottom = 16.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Column(Modifier.fillMaxWidth()) {""")
+new=one(new,"        }\n        return","        }\n        }\n        }\n        return")
 conn=conn[:pos]+new+conn[pos:];s=s[:a]+conn+s[b:]
 s+='''
 
