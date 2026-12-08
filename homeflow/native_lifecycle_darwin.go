@@ -56,15 +56,25 @@ func HomeFlowDidReopen(){reopenEvents.Add(1);openNativeBrowser()}
 //export HomeFlowDidRequestQuit
 func HomeFlowDidRequestQuit(){if nativeShutdown!=nil{go nativeShutdown()}}
 func nativeString(p *C.char)string{if p==nil{return ""};defer C.free(unsafe.Pointer(p));return C.GoString(p)}
-func nativeApplicationIdentity()object{
+func nativePermissionBundleIdentity()object{
  return object{
   "appkit_ready":appKitReady.Load(),
   "reopen_events":reopenEvents.Load(),
   "bundle_id":nativeString(C.homeflow_main_bundle_id()),
   "bundle_path":nativeString(C.homeflow_main_bundle_path()),
   "running_bundle_id":nativeString(C.homeflow_running_bundle_id()),
-  "frontmost_pid":nativeFrontmostPID(),
  }
+}
+func nativeApplicationIdentity()object{
+ result:=nativePermissionBundleIdentity()
+ result["frontmost_pid"]=nativeFrontmostPID()
+ return result
+}
+
+//export HomeFlowPermissionTargetReady
+func HomeFlowPermissionTargetReady() C.int {
+ if _,err:=permissionTargetBundlePath();err!=nil{return 0}
+ return 1
 }
 
 // These AppKit queries do not launch subprocesses or ask for permissions.
