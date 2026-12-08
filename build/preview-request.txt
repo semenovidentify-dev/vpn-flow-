@@ -1,6 +1,6 @@
-reviewed_base=cacb8072d88b97365bdeff667a476d92a1959efb
-batch=Obhodus 35.6.9 - replace morph with pixel finger swipe
-version_name=35.6.9
+reviewed_base=e0cde9d115e9a9023b4fdae7f30a64338da11e03
+batch=Obhodus 35.6.10 - single original paw pair in stamp motion
+version_name=35.6.10
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
