@@ -15,7 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -77,7 +76,7 @@ internal fun ObhodusArtwork(
                     if (speed <= 0f) break
                     val t = (clock.elapsedNow().inWholeMilliseconds / speed.coerceAtLeast(1f))
                     // Preserve entrance before wrapping the repeating part.
-                    frame.floatValue = if (t < 3200f) t else 1600f + (t % 4800f)
+                    frame.floatValue = t
                     delay(34L)
                 }
             } else {
@@ -131,7 +130,7 @@ private val Lime = Color(0xFFC6FF4D)
 
 private fun path(data: String): Path = PathParser().parsePathString(data).toPath()
 private fun rounded(x: Float, y: Float, w: Float, h: Float, r: Float) =
-    Path().apply { addRoundRect(RoundRect(Rect(x, y, x + w, y + h), CornerRadius(r, r))) }
+    Path().apply { addRoundRect(RoundRect(x, y, x + w, y + h, r, r)) }
 
 // Artwork coordinates adapted from approved PNG contours and the supplied SVG.
 // All three scenarios share these exact shapes. Geometry is created once.
@@ -149,7 +148,7 @@ private class ObhodusGeometry {
     private val starStroke = Stroke(width = 9f, join = StrokeJoin.Round)
     private val glyphStroke = Stroke(width = 1.4f, cap = StrokeCap.Round, join = StrokeJoin.Round)
     // Small outline lettering avoids per-frame text shaping or font measurement.
-    private val paperTitle = path("M0 0 H6 L3 4 L6 8 H0 M9 8 L12 0 L15 8 M10 5 H14 M18 0 H23 Q26 0 26 2 Q26 4 23 4 H18 M18 0 V8 H23 Q26 8 26 6 Q26 4 23 4 M29 0 H35 M32 0 V8 M38 8 V0 H44 M38 4 H43 M38 8 H44 M47 0 V8 M53 0 V8 M47 4 H53 M56 0 V8 L62 0 V8 M65 0 V8 H71 M65 4 H70 M65 0 H71")
+    private val paperTitle = path("M0 0 H4 Q7 0 7 2 Q7 4 4 4 H2 M4 4 Q7 4 7 6 Q7 8 4 8 H0 M9 8 L12 0 L15 8 M10 5 H14 M23 8 V0 H19 Q16 0 16 2 Q16 4 19 4 H23 M19 4 L16 8 M25 8 V0 H29 Q32 0 32 2 Q32 4 29 4 H25 M29 4 Q32 4 32 6 Q32 8 29 8 H25 M34 8 L37 0 H41 V8 M43 8 V0 H49 M43 4 H48 M43 8 H49 M51 0 V8 M57 0 V8 M51 4 H57 M59 0 V8 L65 0 V8 M67 0 V8 H73 M67 4 H72 M67 0 H73")
     private val approvalTitle = path("M0 4 Q0 0 3 0 Q6 0 6 4 Q6 8 3 8 Q0 8 0 4 Z M9 8 L11 0 H15 V8 M8 8 H16 V10 M19 4 Q19 0 22 0 Q25 0 25 4 Q25 8 22 8 Q19 8 19 4 Z M28 0 H34 M28 0 V8 H32 Q35 8 35 6 Q35 4 32 4 H28 M38 8 V0 H42 Q45 0 45 2 Q45 4 42 4 H38 M48 0 V8 H54 M48 4 H53 M48 0 H54 M57 0 V8 M63 0 V8 M57 4 H63 M66 4 Q66 0 69 0 Q72 0 72 4 Q72 8 69 8 Q66 8 66 4 Z")
 
     private val portalTrack = floatArrayOf(0f,.8f,160f,1f,690f,1f,970f,0f)
