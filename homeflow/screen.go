@@ -292,7 +292,12 @@ func (s *screenStore) pressObserved(ctx context.Context,id string,perform func(c
 }
 
 func finishScreenPress(ctx context.Context,pid string,observe func(context.Context,string)object)object{
+ return finishScreenAction(ctx,pid,observe,"press")
+}
+func finishScreenAction(ctx context.Context,pid string,observe func(context.Context,string)object,operation string)object{
  result:=object{"status":"press_accepted","note":"macOS приняла AXPress; результат действия не подтверждён. Старый список аннулирован; перед следующим действием снова осмотри окно.","verification":"unconfirmed"}
+ result["operation"]=operation
+ if operation!="press"{result["status"]="adjustment_accepted";result["note"]="macOS приняла изменение элемента на один шаг; достижение цели не подтверждено."}
  if observe!=nil&&ctx.Err()==nil{
   // Read only once, within the original operation gate and request budget.
   observationCtx,cancel:=context.WithTimeout(ctx,4*time.Second)
@@ -304,7 +309,7 @@ func finishScreenPress(ctx context.Context,pid string,observe func(context.Conte
    if valid&&semantic["ok"]==true{
     result["post_observation"]=semantic
     result["verification"]="observed_not_confirmed"
-    result["note"]="macOS приняла AXPress, получена новая структура окна. Цель действия ещё не подтверждена; старый список аннулирован."
+    result["note"]="macOS приняла действие, получена новая структура окна. Цель действия ещё не подтверждена; старый список аннулирован."
    }
   }
  }
@@ -340,6 +345,7 @@ func (s *screenStore) command(ctx context.Context,a map[string]string)object{
  case "scene_capture":return s.scene(ctx,true)
  case "scene_select":return s.selectScene(ctx,a["id"],a["value"])
  case "scene_prepare":return s.prepareScene(ctx,a["id"],a["value"])
- default:return failure(fmt.Errorf("Доступны inspect, prepare_press, capture, scene, scene_capture, scene_select, scene_prepare"))
+ case "scene_adjust":return s.prepareSceneAdjust(ctx,a["id"],a["value"],a["target"])
+ default:return failure(fmt.Errorf("Доступны inspect, prepare_press, capture, scene, scene_capture, scene_select, scene_prepare, scene_adjust"))
  }
 }
