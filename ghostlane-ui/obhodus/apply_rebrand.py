@@ -33,8 +33,11 @@ def imports(s, names):
     return s[:p+1] + "".join("import "+n+"\n" for n in names if "import "+n+"\n" not in s) + s[p+1:]
 def replace_function(s, name, following, body):
     start = s.index("private fun "+name+"(")
-    end = s.index(following, start)
-    return s[:start] + body.rstrip() + "\n" + s[end:]
+    match = re.search(r"(?m)^}\s*$", s[start:])
+    if match is None:
+        raise SystemExit("Missing top-level closing brace for " + name)
+    end = start + match.end()
+    return s[:start] + body.rstrip() + "\n\n" + s[end:].lstrip("\n")
 
 # The light primary is a readable dark olive; lime is the action container,
 # never small text on white. Dark primary is the approved lime.
@@ -205,7 +208,7 @@ s=replace_function(s,"FlowPowerButton","\n/**",'''private fun FlowPowerButton(
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) 0.975f else 1f,
+        targetValue = if (pressed && enabled && LocalFlowHomeVisible.current) 0.975f else 1f,
         animationSpec = tween(120), label = "obhodus-press"
     )
     androidx.compose.material3.Button(
@@ -246,12 +249,34 @@ internal fun obhodusPhase(active: Boolean, busy: Boolean, stopping: Boolean, fai
         else -> ObhodusPhase.Disconnected
     }
 ''')
+# Add state-priority tests without requiring changes to transport or action callbacks.
+write("sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/ObhodusPhaseTest.kt",'''package org.olcbox.app.ui.features.home
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class ObhodusPhaseTest {
+    @Test fun onlyConfirmedNonBusyConnectionShowsSuccess() {
+        for (active in listOf(false, true)) for (busy in listOf(false, true))
+            for (stopping in listOf(false, true)) for (failure in listOf(false, true)) {
+                val phase = obhodusPhase(active, busy, stopping, failure)
+                assertEquals(active && !busy && !stopping, phase == ObhodusPhase.Connected)
+            }
+    }
+    @Test fun reconnectAndStopTakePriorityOverPreviousSuccess() {
+        assertEquals(ObhodusPhase.Reconnecting, obhodusPhase(true, true, false, false))
+        assertEquals(ObhodusPhase.Stopping, obhodusPhase(true, true, true, false))
+        assertEquals(ObhodusPhase.Failed, obhodusPhase(false, false, false, true))
+        assertEquals(ObhodusPhase.Disconnected, obhodusPhase(false, false, false, false))
+    }
+}
+''')
 # Keep actual state strings technical, brand copy is separate.
 labels = {
     "values": {"obhodus_on":"Outside censorship","obhodus_off":"Censorship is on","obhodus_starting":"Lifting censorship…","obhodus_stopping":"Disconnecting…","obhodus_failed":"Couldn't connect","obhodus_reconnecting":"Restoring the connection…","obhodus_technical_stopping":"Disconnecting","obhodus_technical_reconnecting":"Reconnecting",
-               "flow_connect":"Unblock","flow_disconnect":"Disconnect","settings_routing":"Bypass routes","split_tunneling":"Selective bypass","split_tunneling_title":"Selective bypass","flow_notifications_title":"Notifications","flow_notifications_summary":"Connection status notifications","routing_region_subtitle":"Manage traffic routes."},
+               "flow_connect":"Unblock","flow_disconnect":"Disconnect","settings_routing":"Bypass routes","split_tunneling":"Selective bypass","split_tunneling_title":"Selective bypass","flow_notifications_title":"Notifications","flow_notifications_summary":"Connection status notifications","obhodus_routes_summary":"Manage traffic routes.","obhodus_apps_summary":"Choose which apps use Obhodus."},
     "values-ru":{"obhodus_on":"Вне цензуры","obhodus_off":"Цензура включена","obhodus_starting":"Снимаем цензуру…","obhodus_stopping":"Отключаем обход…","obhodus_failed":"Обход не удался","obhodus_reconnecting":"Восстанавливаем обход…","obhodus_technical_stopping":"Отключение","obhodus_technical_reconnecting":"Переподключение",
-                 "flow_connect":"Разблокировать","flow_disconnect":"Отключить","settings_routing":"Пути обхода","split_tunneling":"Выборочный обход","split_tunneling_title":"Выборочный обход","flow_notifications_title":"Извещения","flow_notifications_summary":"Уведомления о состоянии подключения.","routing_region_subtitle":"Управление маршрутами трафика."}
+                 "flow_connect":"Разблокировать","flow_disconnect":"Отключить","settings_routing":"Пути обхода","split_tunneling":"Выборочный обход","split_tunneling_title":"Выборочный обход","flow_notifications_title":"Извещения","flow_notifications_summary":"Уведомления о состоянии подключения.","obhodus_routes_summary":"Управление маршрутами трафика.","obhodus_apps_summary":"Выберите, какие приложения используют Обходус."}
 }
 for f in sorted((root/resources).glob("values*/strings.xml")):
     p=f.relative_to(root).as_posix()
@@ -293,10 +318,10 @@ private fun ObhodusStamp() {
 }
 '''
 # Add concise descriptions in place of formerly blank row values.
-for key, value in [("settings_routing","routing_region_subtitle"),("flow_notifications_title","flow_notifications_summary")]:
+for key, value in [("settings_routing","obhodus_routes_summary"),("split_tunneling_title","obhodus_apps_summary"),("flow_notifications_title","flow_notifications_summary")]:
     s=s.replace('title = stringResource(Res.string.'+key+'),\n                value = "",',
                 'title = stringResource(Res.string.'+key+'),\n                value = stringResource(Res.string.'+value+'),')
-s=imports(s,["multiplatform_app.sharedui.generated.resources.routing_region_subtitle"])
+s=imports(s,["multiplatform_app.sharedui.generated.resources.obhodus_routes_summary","multiplatform_app.sharedui.generated.resources.obhodus_apps_summary"])
 write(p,s)
 
 # Only visible literal names in the manifest and resources, not internal identifiers.
