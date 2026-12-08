@@ -60,8 +60,9 @@ const run=s=>vm.runInContext(s,c), reply=(workstation,protocol='24.1')=>({ok:tru
  assert(screenStart>=0&&screenEnd>screenStart);
  const elements=new Map();
  const element=id=>{if(!elements.has(id))elements.set(id,{hidden:true,textContent:'',disabled:false,src:''});return elements.get(id)};
- let pressResolve,pressReject,pressCalls=0;
- const sc=vm.createContext({$:element,window:{confirm:()=>true},safe:String,desktopPost:(path,args)=>{
+ let pressResolve,pressReject,pressCalls=0,discardCalls=0,confirmPress=true,discardResolve;
+ const sc=vm.createContext({$:element,window:{confirm:()=>confirmPress},safe:String,hfScreenDiscard:true,desktopPost:(path,args)=>{
+  if(path==='/screen_discard'){assert.equal(args.id,'fixture');discardCalls++;return new Promise(resolve=>discardResolve=resolve);}
   assert.equal(path,'/screen_press');assert.equal(args.id,'fixture');pressCalls++;
   return new Promise((resolve,reject)=>{pressResolve=resolve;pressReject=reject});
  }});
@@ -84,5 +85,15 @@ const run=s=>vm.runInContext(s,c), reply=(workstation,protocol='24.1')=>({ok:tru
  pressResolve({ok:true,status:'press_accepted'});await press;
  assert.match(element('screenStatus').textContent,/не подтверждено/);
  assert.equal(element('screenTools').hidden,false);assert.equal(pressCalls,3);
- console.log('PASS capability, scene observation and stale post-action UI fencing');
+ sr("screenActionID='fixture'");confirmPress=false;
+ let cancelled=element('screenPress').onclick();
+ assert.equal(discardCalls,1);assert.equal(pressCalls,3);
+ discardResolve({ok:true,status:'discarded'});await cancelled;
+ assert.match(element('screenStatus').textContent,/отозваны/);
+ sr("screenPendingID='fixture'");cancelled=element('screenDiscard').onclick();
+ assert.equal(discardCalls,2);
+ sr("clearScreenPreview()");element('screenStatus').textContent='new observation 3';
+ discardResolve({ok:true,status:'discarded'});await cancelled;
+ assert.equal(element('screenStatus').textContent,'new observation 3');
+ console.log('PASS capability, scene observation, explicit revocation and stale UI fencing');
 })().catch(e=>{console.error(e);process.exitCode=1});
