@@ -241,7 +241,7 @@ s=one(s,"val glassBackdrop = android.os.Build.VERSION.SDK_INT >= 31 && currentSc
 s=one(s,"if (!opening && !canCloseSettings) return@awaitEachGesture","if (opening || !canCloseSettings) return@awaitEachGesture")
 s=one(s,"translationY = sharedSettingsTravelPx * settingsFraction.floatValue.coerceIn(0f,1f)","translationY = size.height * settingsFraction.floatValue.coerceIn(0f,1f)") if s.count("translationY = sharedSettingsTravelPx * settingsFraction.floatValue.coerceIn(0f,1f)")==1 else s.replace("translationY = sharedSettingsTravelPx * settingsFraction.floatValue.coerceIn(0f,1f)","translationY = size.height * settingsFraction.floatValue.coerceIn(0f,1f)",1)
 start=s.index("    // One title above the moving screens: no duplicate text or background.")
-end=s.index("\n    }\n}",start)
+end=s.index("\n    }\n    }",start)
 # First closing brace is the former title condition; retain surrounding root/function.
 s=s[:start]+s[end+len("\n    }"):]
 # Collapsed server entry. Existing import/select/delete controls retained in its expanded panel.
@@ -262,7 +262,7 @@ s=one(s,anchor,'''    val selected = locations.firstOrNull { it.storageId == sel
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = scheme.onSurface)
                 val count = if (locations.size == 1) stringResource(Res.string.obhodus_pdf_server_one)
                     else stringResource(Res.string.obhodus_pdf_server_list) + " · " + locations.size
-                Text(count + if (state.isVpnConnected) " · " + stringResource(Res.string.obhodus_pdf_working) else "",
+                Text(count + if (state.isVpnConnected && selected.storageId == selectedId) " · " + stringResource(Res.string.obhodus_pdf_working) else "",
                     style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
             }
             Icon(ObhodusPdfIcons.Chevron, null, tint = scheme.onSurfaceVariant)
@@ -278,7 +278,7 @@ write(p,s)
 # otherwise open the project's releases, never claim a version is up to date.
 p=android+"activities/AndroidAppSettingsSheets.kt";s=read(p)
 s=imports(s,names+["org.olcbox.app.ui.icons.ObhodusPdfIcons","androidx.compose.ui.platform.LocalUriHandler","org.olcbox.app.ui.components.localizedTitle","androidx.compose.material3.HorizontalDivider"])
-s=one(s,"initialRoute == AppSettingsInitialRoute.Hub && subscriptions.isEmpty() && !showUpdates","initialRoute == AppSettingsInitialRoute.Hub")
+s=one(s,"initialRoute == AppSettingsInitialRoute.Hub && !showUpdates","initialRoute == AppSettingsInitialRoute.Hub")
 s=one(s,"                        directSettings = directSettings,","                        directSettings = directSettings,\n                        pdfShowUpdates = showUpdates,\n                        onPdfUpdatesClick = { route = AppSettingsRoute.Updates },")
 s=one(s,"    directSettings: Boolean,\n    serverContent:","    directSettings: Boolean,\n    pdfShowUpdates: Boolean,\n    onPdfUpdatesClick: () -> Unit,\n    serverContent:") if "    directSettings: Boolean,\n    serverContent:" in s else one(s,"private fun ConnectionSettingsContent(\n    serverContent: @Composable () -> Unit,\n    directSettings: Boolean,","private fun ConnectionSettingsContent(\n    serverContent: @Composable () -> Unit,\n    directSettings: Boolean,\n    pdfShowUpdates: Boolean,\n    onPdfUpdatesClick: () -> Unit,")
 s=one(s,"                Spacer(Modifier.fillMaxWidth().height(48.dp))","                org.olcbox.app.ui.components.FlowSettingsDetailHeader(stringResource(Res.string.settings_title), onBack = { closeSheet() })")
@@ -291,7 +291,7 @@ new='''    if (directSettings && !AdminState.configuratorVisible) {
         val scheme = MaterialTheme.colorScheme
         val context = LocalContext.current
         val uri = LocalUriHandler.current
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, bottom = 24.dp)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
             org.olcbox.app.ui.components.FlowSettingsDetailHeader(stringResource(Res.string.settings_title), onBack)
             Spacer(Modifier.height(12.dp))
             Text(stringResource(Res.string.obhodus_pdf_connection), color = scheme.onSurfaceVariant,
@@ -340,11 +340,11 @@ new='''    if (directSettings && !AdminState.configuratorVisible) {
 '''
 # A weight inside scrolling Column does not pin the footer. Give the column a
 # finite minimum height using BoxWithConstraints, while allowing large text scroll.
-new=one(new,"        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, bottom = 24.dp)) {",
+new=one(new,"        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {",
 """        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         val viewport = maxHeight
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = viewport)
-            .padding(horizontal = 20.dp, bottom = 24.dp)) {""")
+            .padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {""")
 new=one(new,"        }\n        return","        }\n        }\n        return")
 conn=conn[:pos]+new+conn[pos:];s=s[:a]+conn+s[b:]
 s+='''
