@@ -2,7 +2,7 @@ name: Home Flow Intel to ARM64 verification
 on:
   push:
     branches: [homeflow-library25-codex-audit]
-    paths: ['.github/workflows/homeflow-intel-cross-verify.yml', 'homeflow/window_target*', 'homeflow/test-module-capabilities.cjs', 'homeflow/ui_structure*']
+    paths: ['.github/workflows/homeflow-intel-cross-verify.yml', 'homeflow/window_target*', 'homeflow/test-module-capabilities.cjs', 'homeflow/ui_structure*', 'homeflow/screen_scene*']
   workflow_dispatch:
 permissions:
   contents: read
