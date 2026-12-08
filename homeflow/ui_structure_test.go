@@ -6,7 +6,7 @@ import (
 )
 
 func TestUIStructureResult(t *testing.T) {
-    valid:=uiStructure{Roles:[9]int{2,1,1,0,0,0,0,1,0},Visited:5}
+    valid:=uiStructure{Roles:[9]int{2,1,1,0,0,0,0,1,0},Visited:5,Tree:[]uiNode{{-1,7,"AXWindow",0,true},{0,0,"AXButton",1,true},{0,1,"AXTextField",0,false},{0,2,"AXCheckBox",1,true},{0,0,"AXButton",1,true}}}
     r:=uiStructureResult(valid)
     if r["ok"]!=true || r["status"]!="ui_structure_read" || r["partial"]!=false || r["nodes"]!=5 {t.Fatal(r)}
     roles,ok:=r["roles"].(object)
@@ -25,7 +25,7 @@ func TestUIStructureResult(t *testing.T) {
 }
 
 func TestUIStructureReadRejectsStaleAndCancelled(t *testing.T) {
-    valid:=uiStructure{Roles:[9]int{1},Visited:1}
+    valid:=uiStructure{Roles:[9]int{1},Visited:1,Tree:[]uiNode{{-1,0,"AXButton",1,true}}}
     calls:=0
     read:=func(_ context.Context,pid int32)(uiStructure,error){
         calls++
@@ -45,4 +45,30 @@ func TestUIStructureReadRejectsStaleAndCancelled(t *testing.T) {
         cancel()
         return valid,nil
     });r["ok"]!=false{t.Fatal(r)}
+}
+
+func TestUIStructureGenericTree(t *testing.T) {
+    s:=uiStructure{Roles:[9]int{0,0,0,0,0,0,0,1,1},Visited:2,Tree:[]uiNode{
+        {-1,7,"AXWindow",0,true},{0,8,"AXCustomControl",3,true},
+    }}
+    r:=uiStructureResult(s)
+    if r["ok"]!=true{t.Fatal(r)}
+    tree:=r["tree"].([]object)
+    if tree[1]["role"]!="AXCustomControl"||tree[1]["parent"]!=0{t.Fatal(tree)}
+    actions:=tree[1]["actions"].([]string)
+    if len(actions)!=2||actions[0]!="press"||actions[1]!="increment"{t.Fatal(actions)}
+    for _,bad:=range []uiNode{
+        {1,8,"AXCustomControl",3,true},
+        {-1,8,"AXCustomControl",3,true},
+        {0,8,"not a role",3,true},
+        {0,8,"AXButton",128,true},
+        {0,8,"AXButton",1,false},
+        {0,9,"AXButton",1,true},
+        {0,0,"AXButton",1,true},
+    } {
+        s.Tree[1]=bad
+        if r:=uiStructureResult(s);r["ok"]!=false{t.Fatal("invalid node accepted",bad,r)}
+    }
+    s.Tree=nil
+    if r:=uiStructureResult(s);r["ok"]!=false{t.Fatal(r)}
 }
