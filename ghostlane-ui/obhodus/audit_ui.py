@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Check materialized source/resources without compiling anything."""
+from pathlib import Path
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+import re
+root=Path(sys.argv[1])
+ui="sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/"
+android="sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/"
+res="androidApp/src/main/res/"
+cr="sharedUI/src/commonMain/composeResources/"
+def read(p): return (root/p).read_text()
+def base(p): return subprocess.check_output(["git","-C",str(root),"show","HEAD:"+p],text=True)
+changed=subprocess.check_output(["git","-C",str(root),"diff","--name-only"],text=True).splitlines()
+allowed={
+    ui+"theme/ObhodusColors.kt", android+"theme/Theme.android.kt",
+    ui+"features/home/HomeScreenModel.kt", ui+"features/home/HomeScreen.kt",
+    ui+"features/home/HomeScreenContent.kt",ui+"features/home/ObhodusPhase.kt",
+    "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/ObhodusPhaseTest.kt",
+    android+"activities/AndroidAppSettingsSheets.kt","androidApp/src/main/AndroidManifest.xml",
+    res+"values/strings.xml",res+"drawable/obhodus_monochrome.xml",
+    *[res+q+"/vpnflow_theme.xml" for q in ["values","values-v31","values-night","values-night-v31"]],
+    *[res+q+"/"+name+".xml" for q,name in [("drawable","vpnflow_launcher"),("drawable","vpnflow_launcher_bg"),("drawable","vpnflow_launcher_fg"),("drawable","vpnflow_qs_tile"),("drawable-v26","vpnflow_launcher"),("drawable-v33","vpnflow_launcher")]],
+    *[cr+"drawable/obhodus_"+k+".xml" for k in ["connected","disconnected"]],
+}
+assert changed, "Empty rebrand"
+for p in changed:
+    assert p in allowed or re.fullmatch(re.escape(cr)+r"values[^/]*/strings\.xml",p),p
+    if p.endswith(".xml"): ET.fromstring(read(p))
+    if p.endswith(".kt"):
+        imports=re.findall(r"(?m)^import (.*)$",read(p))
+        assert len(imports)==len(set(imports)), "Duplicate import: "+p
+theme=read(android+"theme/Theme.android.kt")
+assert "if (dark) ObhodusDark else ObhodusLight" in theme
+assert "isSystemInDarkTheme()" in theme
+assert "dynamicLightColorScheme" not in theme and "dynamicDarkColorScheme" not in theme
+for q in ["values","values-v31","values-night","values-night-v31"]:
+    assert "@android:color/system_" not in read(res+q+"/vpnflow_theme.xml")
+manifest="androidApp/src/main/AndroidManifest.xml"
+assert read(manifest)==base(manifest).replace('android:label="VPN Flow"','android:label="Обходус"')
+model=ui+"features/home/HomeScreenModel.kt"
+s=read(model)
+assert s.replace(",\n    val presentationStopping: Boolean = false","",1).replace("}.copy(presentationStopping = status == VpnStatus.Stopping)","}",1)==base(model), "Unexpected state-model change"
+home=read(ui+"features/home/HomeScreenContent.kt")
+assert "val connected = phase == ObhodusPhase.Connected" in home
+assert "if (connected) Res.drawable.obhodus_connected else Res.drawable.obhodus_disconnected" in home
+assert "if (choose) showServers = true else callbacks.onActionClick()" in home
+assert "HomeNotice(chrome, callbacks, below = true)" in home
+assert "ОДОБРЕНО РОСКОМОБХОДОМ" in read(android+"activities/AndroidAppSettingsSheets.kt")
+for q in ["values","values-ru"]:
+    data=ET.fromstring(read(cr+q+"/strings.xml"))
+    d={el.attrib.get("name"):el.text for el in data if el.tag=="string"}
+    for k in ["obhodus_on","obhodus_off","obhodus_starting","obhodus_stopping","obhodus_failed","obhodus_reconnecting","obhodus_technical_stopping","obhodus_technical_reconnecting","obhodus_routes_summary","obhodus_apps_summary"]:
+        assert d.get(k), (q,k)
+    for k in ["status_connected","status_not_connected","status_connecting","notification_tunnel_error"]:
+        before=ET.fromstring(base(cr+q+"/strings.xml")).find("string[@name='"+k+"']")
+        assert before is not None and d.get(k)==before.text,(q,k)
+def luminance(rgb):
+    rgb=[int(rgb[i:i+2],16)/255 for i in [0,2,4]]
+    return sum(c*w for c,w in zip([(v/12.92 if v<=.04045 else ((v+.055)/1.055)**2.4) for v in rgb],[.2126,.7152,.0722]))
+for a,b in [("111318","C6FF4D"),("111318","E8E6FF"),("111318","F5F5F4"),("53545B","F5F5F4"),("405800","F5F5F4"),("FFFFFF","405800"),("C5C6CC","111318"),("F5F5F4","111318")]:
+    x,y=sorted([luminance(a),luminance(b)])
+    contrast=(y+.05)/(x+.05)
+    assert contrast>=4.5,(a,b,contrast)
+    print("CONTRAST",a,b,round(contrast,2))
+print("OBHODUS_SOURCE_AUDIT PASS",len(changed),"presentation/resource files only; no compilation")
