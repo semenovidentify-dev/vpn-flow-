@@ -5,6 +5,7 @@ package main
 /*
 #cgo LDFLAGS: -framework AppKit -framework Foundation -framework ApplicationServices
 #include "ui_structure.h"
+#include <stdlib.h>
 */
 import "C"
 
@@ -12,6 +13,7 @@ import (
     "context"
     "errors"
     "runtime/cgo"
+    "unsafe"
 )
 
 func nativeUIStructure(ctx context.Context,pid int32)(uiStructure,error) {
@@ -90,5 +92,27 @@ func nativeSceneWindowGuard(ctx context.Context,pid int32)(sceneWindowBinding,er
         return c.Err()==nil&&haveOriginal&&haveLatest&&index>=0&&index<uiStructureMaxNodes&&
             C.homeflow_ui_refs_same(&original,&latest,C.int(index))==1&&c.Err()==nil
     }
-    return sceneWindowBinding{matches:matches,read:read,release:release,sameTarget:sameTarget},nil
+    describe:=func(c context.Context)(sceneActionIdentity,error){
+        if c.Err()!=nil{return sceneActionIdentity{},c.Err()}
+        var title [C.HF_UI_LABEL_BYTES]C.char
+        if C.homeflow_ui_window_title(C.int(pid),held,&title[0],C.int(len(title)))!=1{return sceneActionIdentity{},errors.New("Название исходного окна недоступно")}
+        result:=sceneActionIdentity{app:nativeAppName(pid),bundle:nativeAppBundleID(pid),window:C.GoString(&title[0])}
+        if c.Err()!=nil||!validSceneActionIdentity(result){return sceneActionIdentity{},errors.New("Приложение или окно недоступно для действия")}
+        return result,nil
+    }
+    press:=func(c context.Context,target sceneTarget,identity sceneActionIdentity)(string,error){
+        if !sameTarget(c,target.id)||!validSceneActionIdentity(identity)||protectedControl(target.label){return "",errors.New("Элемент изменился")}
+        actual,err:=describe(c)
+        if err!=nil||actual!=identity||c.Err()!=nil{return "",errors.New("Исходное приложение или окно изменилось")}
+        role,label,title:=C.CString(target.role),C.CString(target.label),C.CString(identity.window)
+        defer C.free(unsafe.Pointer(role));defer C.free(unsafe.Pointer(label));defer C.free(unsafe.Pointer(title))
+        h:=cgo.NewHandle(c);defer h.Delete()
+        status:=C.homeflow_ui_refs_press(C.int(pid),C.uintptr_t(h),held,&original,&latest,C.int(target.id),role,label,title)
+        switch status{
+        case 0:return "press_accepted",nil
+        case 9:return "",errors.New("Нажатие могло выполниться; результат неизвестен. Не повторяю.")
+        default:return "",errors.New("Исходное окно или элемент больше не подтверждены")
+        }
+    }
+    return sceneWindowBinding{matches:matches,read:read,release:release,sameTarget:sameTarget,describe:describe,press:press},nil
 }
