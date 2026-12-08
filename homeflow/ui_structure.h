@@ -19,6 +19,7 @@ typedef struct {
     int roles[HF_UI_ROLE_COUNT];
     int visited;
     int partial;
+    int budget_limited;
     HFUINode nodes[HF_UI_MAX_NODES];
 } HFUIStructure;
 /* Read-only snapshot. Only bounded control labels; no field values, document or window titles, URLs or coordinates. */
