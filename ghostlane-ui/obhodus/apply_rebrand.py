@@ -526,55 +526,18 @@ for qualifier,dark,modern in [("values",False,False),("values-v31",False,True),(
 </resources>
 ''')
 
-# All vector contours originate in the three approved images. Use flat brand
-# backgrounds, preserving contour geometry. Adaptive foreground fits the
-# central 66dp safe zone, including the three rays.
-art=json.loads((Path(__file__).parent/"approved_contours.json").read_text())
-def path(fill,d):
-    return f'    <path android:fillColor="{fill}" android:fillType="evenOdd" android:pathData="{d}"/>\n'
-def vector(body,viewport=320,dp=160):
-    return f'''<?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="{dp}dp" android:height="{dp}dp" android:viewportWidth="{viewport}" android:viewportHeight="{viewport}">
-{body}</vector>
-'''
-rounded="M76,8 H244 Q312,8 312,76 V244 Q312,312 244,312 H76 Q8,312 8,244 V76 Q8,8 76,8 Z"
-def drawing(key, background=None):
-    a=art[key]
-    return (path(background,rounded) if background else "")+path("#FFFFFF",a["white"])+path("#111318",a["dark"])
-for key,bg in [("connected","#C6FF4D"),("disconnected","#E8E6FF")]:
-    write(resources+"drawable/obhodus_"+key+".xml",vector(drawing(key,bg)))
-# The launcher uses the same smooth silhouette as the animated mascot.
-# The continuous white fill plus a centered black stroke cannot separate.
+# Shared smooth vectors: launcher, settings avatar, onboarding, themed and QS.
+from mascot_vectors import (fill, vector, launcher, launcher_foreground,
+    monochrome, tile, static_scene, validate)
+validate()
 motion_source=(Path(__file__).parent/"motion/ObhodusArtwork.kt").read_text()
-head_match=re.search(r'private val head = path\("([^"]+)"\)',motion_source)
-assert head_match, "Canonical mascot head missing"
-head_d=head_match.group(1)
-portal_d="M42 228 C42 208 97 195 164 195 C231 195 286 208 286 228 C286 248 231 261 164 261 C97 261 42 248 42 228 Z"
-lip_d="M0 0 H320 V217 C267 237 217 245 164 245 C111 245 61 237 0 217 Z"
-# Three round rays follow a compact 22-degree fan and sit closer to the raised head.
-rays_d="M205 94 L216 67 M229 111 L249 90 M246 136 L272 123"
-def stroked(d,fill,stroke,width):
-    return f'    <path android:pathData="{d}" android:fillColor="{fill}" android:strokeColor="{stroke}" android:strokeWidth="{width}" android:strokeLineCap="round" android:strokeLineJoin="round"/>\n'
-def smooth_icon():
-    return ('    <group android:translateX="-5" android:translateY="-19">\n'
-        +path("#111318",portal_d)
-        +'    <group>\n'
-        +f'    <clip-path android:pathData="{lip_d}"/>\n'
-        +'    <group android:pivotX="143" android:pivotY="110" android:scaleX="0.88" android:scaleY="0.88" android:translateX="21" android:translateY="25">\n'
-        +stroked(head_d,"#FFFFFF","#111318",11)
-        +path("#111318","M117 176.5 A7.5 7.5 0 1 1 117 191.5 A7.5 7.5 0 1 1 117 176.5 Z M174 176.5 A7.5 7.5 0 1 1 174 191.5 A7.5 7.5 0 1 1 174 176.5 Z")
-        +stroked("M137 197.5 H153","#00000000","#111318",7)
-        +'    </group>\n    </group>\n'
-        +"    </group>\n"
-        +stroked(rays_d,"#00000000","#111318",13))
-write(resources+"drawable/obhodus_setup_art.xml",vector(path("#E8E6FF",rounded)+smooth_icon()))
-write(res+"drawable/vpnflow_launcher.xml",vector(path("#C6FF4D",rounded)+smooth_icon(),320,108))
-write(res+"drawable/vpnflow_launcher_bg.xml",vector(path("#C6FF4D","M0,0 H108 V108 H0 Z"),108,108))
-def safe(body):
-    return '    <group android:scaleX="0.25" android:scaleY="0.25" android:translateX="14" android:translateY="14">\n'+body+"    </group>\n"
-write(res+"drawable/vpnflow_launcher_fg.xml",vector(safe(smooth_icon()),108,108))
-# Keep the already-tested themed icon and tile masks separate for now.
-write(res+"drawable/obhodus_monochrome.xml",vector(safe(path("#FFFFFFFF",art["icon"]["dark"])),108,108))
+for key in ("connected","disconnected"):
+    write(resources+"drawable/obhodus_"+key+".xml",static_scene(motion_source,key=="connected"))
+write(resources+"drawable/obhodus_setup_art.xml",launcher("#E8E6FF",160))
+write(res+"drawable/vpnflow_launcher.xml",launcher())
+write(res+"drawable/vpnflow_launcher_bg.xml",vector(fill("#C6FF4D","M0,0 H108 V108 H0 Z"),108,108))
+write(res+"drawable/vpnflow_launcher_fg.xml",launcher_foreground())
+write(res+"drawable/obhodus_monochrome.xml",monochrome())
 adaptive='''<?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@drawable/vpnflow_launcher_bg"/>
@@ -583,9 +546,8 @@ adaptive='''<?xml version="1.0" encoding="utf-8"?>
 '''
 write(res+"drawable-v26/vpnflow_launcher.xml",adaptive)
 write(res+"drawable-v33/vpnflow_launcher.xml",adaptive.replace("</adaptive-icon>",'    <monochrome android:drawable="@drawable/obhodus_monochrome"/>\n</adaptive-icon>'))
-# Preserve the exact approved QS contour, enlarge and center only.
-from qs_tile import vector as qs_vector
-write(res+"drawable/vpnflow_qs_tile.xml",qs_vector(art["icon"]["dark"]))
+# Same geometry as the launcher, as an alpha mask for SystemUI.
+write(res+"drawable/vpnflow_qs_tile.xml",tile())
 for p in changed:
     if p.endswith(".xml"): ET.fromstring(read(p))
 print("OBHODUS_UI_ONLY",len(changed))

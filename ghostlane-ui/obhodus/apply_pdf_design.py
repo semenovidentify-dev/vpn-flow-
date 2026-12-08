@@ -463,7 +463,7 @@ new=one(new,"        Column(Modifier.fillMaxSize().verticalScroll(rememberScroll
 """        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         val viewport = maxHeight
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = viewport)
-            .padding(start = 20.dp, end = 20.dp, bottom = 32.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            .padding(start = 20.dp, end = 20.dp, bottom = 52.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Column(Modifier.fillMaxWidth()) {""")
 new=one(new,"        }\n        return","        }\n        }\n        }\n        return")
 conn=conn[:pos]+new+conn[pos:];s=s[:a]+conn+s[b:]
@@ -858,7 +858,7 @@ home=read(ui+"features/home/HomeScreenContent.kt")
 assert "Icon(ObhodusPdfIcons.Settings" in home
 assert 'Text("Обходус", Modifier.weight(1f).clickable(onClick = callbacks.onBrandTap)' not in home
 assert "indication = null, onClick = callbacks.onBrandTap" in home
-assert "bottom = 32.dp), verticalArrangement = Arrangement.SpaceBetween" in read(android+"activities/AndroidAppSettingsSheets.kt")
+assert "bottom = 52.dp), verticalArrangement = Arrangement.SpaceBetween" in read(android+"activities/AndroidAppSettingsSheets.kt")
 assert "IconButton(onClick = callbacks.onSettingsClick, modifier = Modifier.size(56.dp))" in home
 assert "IconButton(onClick = onBack, modifier = Modifier.offset(x = 4.dp).size(56.dp))" in read(android+"activities/AndroidAppSettingsSheets.kt")
 # Preserve both icon centers and the following content position.

@@ -42,18 +42,13 @@ allowed.update(brand_only)
 # No changes to the previously tested tile service or state handling.
 tile_path="androidApp/src/main/kotlin/org/olcbox/app/QuickSettingsTileService.kt"
 assert read(tile_path)==base(tile_path), "Unexpected tile logic change"
-import json
-from qs_tile import vector as qs_vector
-original=json.loads((Path(__file__).parent/"approved_contours.json").read_text())["icon"]["dark"]
-qs=read(res+"drawable/vpnflow_qs_tile.xml")
-assert qs==qs_vector(original)
+from mascot_vectors import launcher, launcher_foreground, monochrome, tile, static_scene, validate
+validate()
 ns="{http://schemas.android.com/apk/res/android}"
-v=ET.fromstring(qs)
-assert v.get(ns+"width")=="24dp" and v.get(ns+"height")=="24dp"
-g=v.find("group")
-assert g.get(ns+"scaleX")==g.get(ns+"scaleY")=="1.2"
-assert g.find("path").get(ns+"pathData")==original
-assert g.find("path").get(ns+"fillType")=="evenOdd"
+assert read(res+"drawable/vpnflow_qs_tile.xml")==tile()
+assert read(res+"drawable/obhodus_monochrome.xml")==monochrome()
+v=ET.fromstring(tile())
+assert v.get(ns+"width")==v.get(ns+"height")=="24dp"
 for name in ["obhodus_qs_on","obhodus_qs_enable","obhodus_qs_disable"]:
     assert not (root/(res+"drawable/"+name+".xml")).exists()
 for p,pairs in brand_only.items():
@@ -101,12 +96,11 @@ assert "entryWait" in artwork and "lastWaiting" in artwork
 assert "val bodyBottom = minOf" in artwork
 assert "private val roundedBodyCut = path(" in artwork
 assert "clipPath(roundedBodyCut)" in artwork
-head=re.search(r'private val head = path\("([^"]+)"\)',artwork).group(1)
-for p in ["drawable/vpnflow_launcher.xml","drawable/vpnflow_launcher_fg.xml"]:
-    icon=read(res+p)
-    assert head in icon and "android:strokeWidth" in icon and "clip-path" in icon
-    assert 'android:translateX="-5" android:translateY="-19"' in icon
-    assert "M205 94 L216 67 M229 111 L249 90 M246 136 L272 123" in icon
+assert read(res+"drawable/vpnflow_launcher.xml")==launcher()
+assert read(res+"drawable/vpnflow_launcher_fg.xml")==launcher_foreground()
+assert read(cr+"drawable/obhodus_setup_art.xml")==launcher("#E8E6FF",160)
+for key in ("connected","disconnected"):
+    assert read(cr+"drawable/obhodus_"+key+".xml")==static_scene(artwork,key=="connected")
 assert "onClick" not in artwork
 power=home.split("private fun FlowPowerButton(",1)[1].split("\n}",1)[0]
 assert "animateFloatAsState" not in power and "graphicsLayer" not in power
