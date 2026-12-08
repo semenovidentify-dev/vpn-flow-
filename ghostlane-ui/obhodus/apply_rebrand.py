@@ -437,11 +437,33 @@ def drawing(key, background=None):
     return (path(background,rounded) if background else "")+path("#FFFFFF",a["white"])+path("#111318",a["dark"])
 for key,bg in [("connected","#C6FF4D"),("disconnected","#E8E6FF")]:
     write(resources+"drawable/obhodus_"+key+".xml",vector(drawing(key,bg)))
-write(res+"drawable/vpnflow_launcher.xml",vector(drawing("icon","#C6FF4D"),320,108))
+# The launcher uses the same smooth silhouette as the animated mascot.
+# The continuous white fill plus a centered black stroke cannot separate.
+motion_source=(Path(__file__).parent/"motion/ObhodusArtwork.kt").read_text()
+head_match=re.search(r'private val head = path\("([^"]+)"\)',motion_source)
+assert head_match, "Canonical mascot head missing"
+head_d=head_match.group(1)
+portal_d="M42 228 C42 208 97 195 164 195 C231 195 286 208 286 228 C286 248 231 261 164 261 C97 261 42 248 42 228 Z"
+lip_d="M0 0 H320 V217 C267 237 217 245 164 245 C111 245 61 237 0 217 Z"
+rays_d="M205 102 L212 73 M233 116 L252 93 M253 141 L280 131"
+def stroked(d,fill,stroke,width):
+    return f'    <path android:pathData="{d}" android:fillColor="{fill}" android:strokeColor="{stroke}" android:strokeWidth="{width}" android:strokeLineCap="round" android:strokeLineJoin="round"/>\n'
+def smooth_icon():
+    return (path("#111318",portal_d)
+        +'    <group>\n'
+        +f'    <clip-path android:pathData="{lip_d}"/>\n'
+        +'    <group android:pivotX="143" android:pivotY="110" android:scaleX="0.88" android:scaleY="0.88" android:translateX="21" android:translateY="25">\n'
+        +stroked(head_d,"#FFFFFF","#111318",11)
+        +path("#111318","M117 176.5 A7.5 7.5 0 1 1 117 191.5 A7.5 7.5 0 1 1 117 176.5 Z M174 176.5 A7.5 7.5 0 1 1 174 191.5 A7.5 7.5 0 1 1 174 176.5 Z")
+        +stroked("M137 197.5 H153","#00000000","#111318",7)
+        +'    </group>\n    </group>\n'
+        +stroked(rays_d,"#00000000","#111318",13))
+write(res+"drawable/vpnflow_launcher.xml",vector(path("#C6FF4D",rounded)+smooth_icon(),320,108))
 write(res+"drawable/vpnflow_launcher_bg.xml",vector(path("#C6FF4D","M0,0 H108 V108 H0 Z"),108,108))
 def safe(body):
-    return '    <group android:scaleX="0.22" android:scaleY="0.22" android:translateX="17.7" android:translateY="17.9">\n'+body+"    </group>\n"
-write(res+"drawable/vpnflow_launcher_fg.xml",vector(safe(drawing("icon")),108,108))
+    return '    <group android:scaleX="0.25" android:scaleY="0.25" android:translateX="14" android:translateY="14">\n'+body+"    </group>\n"
+write(res+"drawable/vpnflow_launcher_fg.xml",vector(safe(smooth_icon()),108,108))
+# Keep the already-tested themed icon and tile masks separate for now.
 write(res+"drawable/obhodus_monochrome.xml",vector(safe(path("#FFFFFFFF",art["icon"]["dark"])),108,108))
 adaptive='''<?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
