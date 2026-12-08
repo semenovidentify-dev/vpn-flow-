@@ -11,6 +11,7 @@ func TestObserveScreenScene(t *testing.T){
  for _,tc:=range []struct{
   name string
   image,axFail,captureFail,changeAfterAX,changeAfterImage,cancelCapture bool
+  guardFail,windowChangeAfterAX,windowChangeAfterImage bool
   wantOK bool
   wantCaptures,wantDiscard int
  }{
@@ -22,13 +23,23 @@ func TestObserveScreenScene(t *testing.T){
   {name:"stale after image",image:true,changeAfterImage:true,wantCaptures:1,wantDiscard:1},
   {name:"cancel after image",image:true,cancelCapture:true,wantCaptures:1,wantDiscard:1},
   {name:"capture failed",image:true,captureFail:true,wantCaptures:1},
+  {name:"same PID new window before capture",image:true,windowChangeAfterAX:true},
+  {name:"same PID new window after capture",image:true,windowChangeAfterImage:true,wantCaptures:1,wantDiscard:1},
+  {name:"no binding no semantic observation",guardFail:true},
+  {name:"unbound visual only",image:true,guardFail:true,wantOK:true,wantCaptures:1},
  }{
   t.Run(tc.name,func(t *testing.T){
    ctx,cancel:=context.WithCancel(context.Background());defer cancel()
-   samples,captures,discards:=0,0,0
+   samples,captures,discards,checks,releases,reads:=0,0,0,0,0,0
    d:=sceneDependencies{
-    frontmost:func()int32{samples++;if tc.changeAfterAX&&samples>=2||tc.changeAfterImage&&samples>=3{return 43};return 42},
+    frontmost:func()int32{samples++;if tc.changeAfterAX&&samples>=3||tc.changeAfterImage&&samples>=4{return 43};return 42},
+    windowGuard:func(_ context.Context,pid int32)(func(context.Context)bool,func(),error){
+     if pid!=42{t.Fatal(pid)}
+     if tc.guardFail{return nil,nil,errors.New("no AX window")}
+     return func(context.Context)bool{checks++;return !(tc.windowChangeAfterAX&&checks>=2||tc.windowChangeAfterImage&&checks>=3)},func(){releases++},nil
+    },
     structure:func(_ context.Context,pid int32)(uiStructure,error){
+     reads++
      if pid!=42{t.Fatal(pid)}
      if tc.axFail{return uiStructure{},errors.New("AX blocked")}
      return uiStructure{Roles:[9]int{0,0,0,0,0,0,0,1,0},Visited:1,Tree:[]uiNode{{-1,7,"AXWindow",0,true}}},nil
@@ -43,12 +54,13 @@ func TestObserveScreenScene(t *testing.T){
    }
    r:=observeScreenScene(ctx,tc.image,d)
    if r["ok"]!=tc.wantOK||captures!=tc.wantCaptures||discards!=tc.wantDiscard{t.Fatal(r,captures,discards)}
+   if tc.guardFail{if reads!=0||releases!=0{t.Fatal(reads,releases)}}else if releases!=1{t.Fatal("AX guard not released",releases)}
    if tc.wantOK{
     if r["status"]!="scene_observed"||r["data"]!=nil{t.Fatal(r)}
     if tc.image&&r["preview_id"]!="fixture"{t.Fatal(r)}
     if !tc.image&&r["preview_id"]!=nil{t.Fatal(r)}
     semantic,ok:=r["semantic"].(object)
-    if !ok||semantic["ok"]==tc.axFail{t.Fatal(r)}
+    if !ok||semantic["ok"]!=( !tc.axFail&&!tc.guardFail )||r["window_bound"]!=(!tc.guardFail){t.Fatal(r)}
    }
   })
  }
