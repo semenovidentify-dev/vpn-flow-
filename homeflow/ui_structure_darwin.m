@@ -109,7 +109,7 @@ static void HFUIVisit(AXUIElementRef node,pid_t pid,int depth,int parent,uintptr
     CFRelease(children);
 }
 
-int homeflow_ui_structure(int pid,uintptr_t handle,HFUIStructure *out) {
+int homeflow_ui_structure_bound(int pid,uintptr_t handle,uintptr_t expected,HFUIStructure *out) {
     @autoreleasepool {
         if(!out)return 6;
         memset(out,0,sizeof(*out));
@@ -129,6 +129,8 @@ int homeflow_ui_structure(int pid,uintptr_t handle,HFUIStructure *out) {
         if(err==kAXErrorAPIDisabled){result=1;goto done;}
         if(err!=kAXErrorSuccess||!window||CFGetTypeID(window)!=AXUIElementGetTypeID()||
            AXUIElementGetPid((AXUIElementRef)window,&actual)!=kAXErrorSuccess||actual!=pid){result=2;goto done;}
+        // Reject A -> B -> A races at the exact point where the root is selected.
+        if(expected&&!CFEqual((CFTypeRef)expected,window)) {result=3;goto done;}
         seen=CFSetCreateMutable(kCFAllocatorDefault,0,&kCFTypeSetCallBacks);
         if(!seen)goto done;
         HFUIVisit((AXUIElementRef)window,pid,0,-1,handle,seen,out);
