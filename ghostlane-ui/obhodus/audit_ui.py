@@ -63,7 +63,7 @@ assert s.replace(",\n    val presentationStopping: Boolean = false","",1).replac
 home=read(ui+"features/home/HomeScreenContent.kt")
 assert "val connected = phase == ObhodusPhase.Connected" in home
 assert "ObhodusArtwork(phase = phase, session = motionSession, revision = motionRevision," in home
-assert "Modifier.size(buttonSize + 12.dp)" in home
+assert "Modifier.size(buttonSize + 22.dp)" in home
 assert ".semantics { stateDescription = technical }" in home
 assert ".clickable(interactionSource = remember { MutableInteractionSource() }, indication = null," in home
 assert "enabled = !blocked, onClickLabel = label, role = Role.Button, onClick = onPrimaryAction)" in home
@@ -127,6 +127,11 @@ main=read(main_path)
 from settings_host import patch_settings_host
 assert main == patch_settings_host(base(main_path)), "Unexpected settings host change"
 assert "serverContent = {" in main
+assert main.count("Text(stringResource(Res.string.settings_title)") == 1
+assert "sharedSettingsTitleVisible" in main and "translationY = distance.coerceAtLeast(0f) * f" in main
+assert "Text(stringResource(Res.string.flow_add_server)" not in main
+assert "Icon(Icons.Default.Add" in main
+assert "text = stringResource(Res.string.settings_title)" not in settings
 assert "onLocationSelected" in main and "locationViewModel.deleteLocation" in main
 assert "performHapticFeedback" in main and "hapticOnOpen" in main
 assert settings.count("serverContent()") == 3  # two slots and guarded forwarding lambda

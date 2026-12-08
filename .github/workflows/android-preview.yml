@@ -453,7 +453,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
-          expected = {"noImmediateRepeatsAndOnlyThreeScenarios", "fastSuccessIsConsumedOnceAndInitialConnectedIsStatic", "waitingNeverClaimsSuccessAndFailureCancels", "hiddenAndCancelledAttemptsNeverReplaySuccess", "resumeWaitingAndDisconnectAreBounded"}
+          expected = {"noImmediateRepeatsAndAllFiveScenarios", "eachNewScenarioWaitsForSuccessAndCanBeCancelled", "fastSuccessIsConsumedOnceAndInitialConnectedIsStatic", "waitingNeverClaimsSuccessAndFailureCancels", "hiddenAndCancelledAttemptsNeverReplaySuccess", "resumeWaitingAndDisconnectAreBounded"}
           passed = set()
           for f in Path("upstream/sharedUI/build/test-results").rglob("TEST-*ObhodusMotionTest.xml"):
               for case in ET.parse(f).getroot().iter("testcase"):

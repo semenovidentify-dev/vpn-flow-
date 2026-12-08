@@ -195,7 +195,7 @@ home=home[:a]+'''                    val onPrimaryAction: () -> Unit = {
                             callbacks.onActionClick()
                         }
                     }
-                    val artworkModifier = Modifier.size(buttonSize + 12.dp)
+                    val artworkModifier = Modifier.size(buttonSize + 22.dp)
                         .semantics { stateDescription = technical }
                         .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
                             enabled = !blocked, onClickLabel = label, role = Role.Button, onClick = onPrimaryAction)
@@ -209,7 +209,7 @@ home=home[:a]+'''                    val onPrimaryAction: () -> Unit = {
                     Spacer(Modifier.height(18.dp))
                     FlowSessionStatus(status, connected, chrome.statusValue,
                         failed = phase == ObhodusPhase.Failed)
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(16.dp))
                     FlowPowerButton(label, busy, connected, !blocked, onClick = onPrimaryAction)
 ''' +home[b:]
 # Android moves server controls to settings. Other hosts retain their existing list.
@@ -219,17 +219,8 @@ home=one(home,"                Spacer(Modifier.height(14.dp))","                
 home=one(home,"                Column(Modifier.fillMaxWidth().widthIn(max = 440.dp), horizontalAlignment = Alignment.CenterHorizontally) {",
     "                if (!chrome.showAppSettingsButton) Column(Modifier.fillMaxWidth().widthIn(max = 440.dp), horizontalAlignment = Alignment.CenterHorizontally) {")
 home=one(home,".offset(y = with(LocalDensity.current) { (-10).toDp() })","")
-home=one(home,"                Spacer(Modifier.fillMaxWidth().navigationBarsPadding().height(48.dp))",
-    """                Box(Modifier.fillMaxWidth().navigationBarsPadding().height(48.dp)
-                    .clickable(role = Role.Button, onClick = callbacks.onSettingsClick),
-                    contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(Modifier.size(32.dp, 3.dp).background(scheme.outlineVariant, RoundedCornerShape(2.dp)))
-                        Spacer(Modifier.height(5.dp))
-                        Text(stringResource(Res.string.settings_title), style = MaterialTheme.typography.labelMedium,
-                            color = scheme.onSurfaceVariant)
-                    }
-                }""")
+# The Android root owns a single shared settings title, outside both moving screens.
+# Reserve the bottom inset without painting a separate control.
 home=home.replace('text = "VPN Flow"', 'text = "Обходус"')
 s=s[:start]+home+s[end:]
 s=replace_function(s,"FlowSessionStatus","\n/**",'''private fun FlowSessionStatus(
@@ -409,6 +400,20 @@ s=one(s,"    var autoBypassPackages by remember { mutableStateOf<Set<String>>(em
     }
     var autoBypassPackages by remember { mutableStateOf<Set<String>>(emptySet()) }""")
 s=imports(s,["androidx.compose.ui.draw.rotate","androidx.compose.foundation.border","org.olcbox.app.ui.theme.ObhodusLime","org.olcbox.app.ui.theme.ObhodusInk"])
+# Shared title is rendered once by AndroidMainScreen, not by either settings root.
+s=one(s,"    onDismissGesturePriorityChanged: (Boolean) -> Unit = {},",
+    "    onDismissGesturePriorityChanged: (Boolean) -> Unit = {},\n    onSharedTitleVisibilityChanged: (Boolean) -> Unit = {},")
+s=one(s,"    LaunchedEffect(route) {\n        onDismissGesturePriorityChanged(",
+    """    LaunchedEffect(route) {
+        onSharedTitleVisibilityChanged(route == AppSettingsRoute.Hub ||
+            (directSettings && route == AppSettingsRoute.ConnectionSettings))
+        onDismissGesturePriorityChanged(""")
+# Hub and direct settings use the same height as the previous direct title box.
+s=one(s,"                PkScreenHeader(title = stringResource(Res.string.settings_title), onBack = { closeSheet() })",
+    "                Spacer(Modifier.fillMaxWidth().height(64.dp))")
+header=r'(?s)            Box\(Modifier\.fillMaxWidth\(\)\.padding\(horizontal = 16\.dp, vertical = 10\.dp\)\.height\(44\.dp\),.*?text = stringResource\(Res\.string\.settings_title\),.*?\n            }'
+s,count=re.subn(header,"            Spacer(Modifier.fillMaxWidth().height(64.dp))",s,count=1)
+assert count == 1, "Direct settings header anchor"
 # Server slot lives at the top of either actual settings root, never both.
 s=one(s,"    onDismissGesturePriorityChanged: (Boolean) -> Unit = {},",
     "    onDismissGesturePriorityChanged: (Boolean) -> Unit = {},\n    serverContent: @Composable () -> Unit = {},")

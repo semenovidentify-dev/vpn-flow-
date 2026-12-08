@@ -7,6 +7,19 @@ def one(s, old, new):
 def patch_settings_host(s):
     names=[
         "androidx.compose.ui.platform.LocalView",
+        "androidx.compose.foundation.layout.Box",
+        "androidx.compose.foundation.layout.WindowInsets",
+        "androidx.compose.foundation.layout.navigationBars",
+        "androidx.compose.foundation.layout.statusBars",
+        "androidx.compose.foundation.layout.statusBarsPadding",
+        "androidx.compose.ui.layout.onSizeChanged",
+        "androidx.compose.ui.platform.LocalDensity",
+        "androidx.compose.foundation.interaction.MutableInteractionSource",
+        "androidx.compose.ui.semantics.semantics",
+        "androidx.compose.ui.semantics.heading",
+        "androidx.compose.material.icons.Icons",
+        "androidx.compose.material.icons.filled.Add",
+        "multiplatform_app.sharedui.generated.resources.settings_title",
         "androidx.compose.foundation.background",
         "androidx.compose.foundation.clickable",
         "androidx.compose.foundation.layout.Column",
@@ -45,6 +58,20 @@ def patch_settings_host(s):
     s=s[:pos+1]+"".join("import "+n+"\n" for n in names if "import "+n+"\n" not in s)+s[pos+1:]
     s=one(s,"    var settingsMotionJob by remember { mutableStateOf<Job?>(null) }",
         "    var settingsMotionJob by remember { mutableStateOf<Job?>(null) }\n    val settingsDismissFromContent = remember { mutableStateOf(false) }\n    val settingsHapticView = LocalView.current")
+    s=one(s,"    val settingsHapticView = LocalView.current",
+        """    val settingsHapticView = LocalView.current
+    var sharedSettingsTitleVisible by remember { mutableStateOf(true) }
+    var settingsViewportHeight by remember { mutableStateOf(0) }
+    val sharedTitleDensity = LocalDensity.current
+    val sharedTitleTopInset = WindowInsets.statusBars.getTop(sharedTitleDensity)
+    val sharedTitleBottomInset = WindowInsets.navigationBars.getBottom(sharedTitleDensity)""")
+    s=one(s,"    Box(Modifier.fillMaxSize().pointerInput(Unit) {",
+        "    Box(Modifier.fillMaxSize().onSizeChanged { settingsViewportHeight = it.height }.pointerInput(Unit) {")
+    s=one(s,"        if (opening) appSettingsInitialRoute = AppSettingsInitialRoute.Hub",
+        """        if (opening) {
+            appSettingsInitialRoute = AppSettingsInitialRoute.Hub
+            sharedSettingsTitleVisible = true
+        }""")
     s=one(s,"val priority = opening || down.position.y <= 112.dp.toPx()",
         "val priority = opening || settingsDismissFromContent.value || down.position.y <= 112.dp.toPx()")
     s=one(s,"fun settleSettings(open: Boolean, releaseVelocity: Float = 0f) {",
@@ -72,11 +99,59 @@ def patch_settings_host(s):
     s=one(s,"            onDismiss = { settleSettings(false) },",
         """            onDismiss = { settleSettings(false) },
             onDismissGesturePriorityChanged = { settingsDismissFromContent.value = it },
+            onSharedTitleVisibilityChanged = { sharedSettingsTitleVisible = it },
             serverContent = {
                 ObhodusSettingsServers(viewModel, locationViewModel,
                     enabled = !homeState.isVpnLoading,
                     onImported = { reloadLocationsAfterImport() })
             },""")
+    s=one(s,"""                vpnManager.setSplitTunnelApps(list, packages)
+                markSplitTunnelChanged()
+            }
+        )
+        }
+    }
+    }""", """                vpnManager.setSplitTunnelApps(list, packages)
+                markSplitTunnelChanged()
+            }
+        )
+        }
+    }
+    // One title above the moving screens: no duplicate text or background.
+    if (currentScreen is AppScreen.Home &&
+        (!isAppSettingsOpen || sharedSettingsTitleVisible)) {
+        val closed = !isAppSettingsOpen
+        val titleInteraction = remember { MutableInteractionSource() }
+        val titleStyle = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium)
+        Box(
+            Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 26.dp)
+                .height(44.dp).graphicsLayer {
+                    val f = settingsFraction.floatValue.coerceIn(0f,1f)
+                    val distance = settingsViewportHeight - sharedTitleBottomInset -
+                        sharedTitleTopInset - 72.dp.toPx()
+                    translationY = distance.coerceAtLeast(0f) * f
+                }
+                .then(if (closed) Modifier.clickable(interactionSource = titleInteraction,
+                    indication = null, role = Role.Button, onClick = {
+                        sharedSettingsTitleVisible = true
+                        appSettingsInitialRoute = AppSettingsInitialRoute.Hub
+                        settleSettings(true, hapticOnOpen = true)
+                    }) else Modifier.semantics { heading() }),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(stringResource(Res.string.settings_title),
+                modifier = Modifier.graphicsLayer {
+                    val f = settingsFraction.floatValue.coerceIn(0f,1f)
+                    scaleX = 1f - .42f*f
+                    scaleY = scaleX
+                },
+                style = titleStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Box(Modifier.align(Alignment.TopCenter).size(28.dp, 3.dp)
+                .graphicsLayer { alpha = settingsFraction.floatValue.coerceIn(0f,1f) }
+                .background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(2.dp)))
+        }
+    }
+    }""")
     s+="""
 
 @Composable
@@ -125,8 +200,31 @@ private fun ObhodusSettingsServers(
             .background(scheme.secondaryContainer).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(stringResource(Res.string.flow_server), style = MaterialTheme.typography.labelLarge,
-            color = scheme.onSecondaryContainer)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(Res.string.flow_server), modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.labelLarge, color = scheme.onSecondaryContainer)
+            IconButton(
+                enabled = enabled && !importing,
+                modifier = Modifier.size(48.dp),
+                    onClick = {
+                        importing = true
+                        viewModel.onPasteFromClipboard(
+                            onComplete = {
+                                importing = false
+                                onImported()
+                                Toast.makeText(context, importedText, Toast.LENGTH_SHORT).show()
+                            },
+                            onError = { message ->
+                                importing = false
+                                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                            }
+                        )
+                    }
+            ) {
+                Icon(Icons.Default.Add, contentDescription = stringResource(Res.string.flow_add_server),
+                    tint = scheme.onSecondaryContainer, modifier = Modifier.size(20.dp))
+            }
+        }
         locations.forEach { item ->
             androidx.compose.runtime.key(item.storageId) {
                 val chosen = item.storageId == selectedId
@@ -153,26 +251,7 @@ private fun ObhodusSettingsServers(
                 }
             }
         }
-        TextButton(
-            enabled = enabled && !importing,
-            modifier = Modifier.fillMaxWidth(),
-            onClick = {
-                importing = true
-                viewModel.onPasteFromClipboard(
-                    onComplete = {
-                        importing = false
-                        onImported()
-                        Toast.makeText(context, importedText, Toast.LENGTH_SHORT).show()
-                    },
-                    onError = { message ->
-                        importing = false
-                        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-                    }
-                )
-            }
-        ) {
-            Text(stringResource(Res.string.flow_add_server), color = scheme.onSecondaryContainer)
-        }
+
     }
     deletingId?.let { id ->
         locations.firstOrNull { it.storageId == id }?.let { item ->
