@@ -24,6 +24,7 @@ type sceneDependencies struct {
  windowGuard func(context.Context,int32)(sceneWindowBinding,error)
  capture func(context.Context)object
  discard func(string)
+ publish func(int32,sceneWindowBinding,object)string
 }
 
 func observeScreenScene(ctx context.Context, withImage bool, d sceneDependencies) object {
@@ -35,7 +36,8 @@ func observeScreenScene(ctx context.Context, withImage bool, d sceneDependencies
  if err:=ctx.Err();err!=nil{return failure(err)}
  binding,guardErr:=d.windowGuard(ctx,pid)
  bound:=guardErr==nil&&binding.matches!=nil&&binding.read!=nil&&binding.release!=nil
- if binding.release!=nil{defer binding.release()}
+ transferred:=false
+ if binding.release!=nil{defer func(){if !transferred{binding.release()}}()}
  if !bound&&!withImage{return failure(errors.New("Не удалось привязать активное окно"))}
  current:=func()bool{
   return ctx.Err()==nil&&d.frontmost()==pid&&ctx.Err()==nil&&(!bound||binding.matches(ctx))&&ctx.Err()==nil
@@ -61,7 +63,16 @@ func observeScreenScene(ctx context.Context, withImage bool, d sceneDependencies
  if !withImage&&semantic["ok"]!=true{return failure(errors.New("Структура окна недоступна"))}
  scene:=object{"status":"scene_observed","semantic":semantic,"image_status":"not_requested","window_bound":bound,
   "note":"Наблюдение не является разрешением на действие. Индексы дерева действуют только в этом наблюдении."}
- if !withImage{return ok(scene)}
+ if !withImage{
+  if bound&&semantic["ok"]==true&&d.publish!=nil&&ctx.Err()==nil{
+   if id:=d.publish(pid,binding,semantic);id!=""{
+    transferred=true
+    scene["scene_id"]=id
+    scene["selection_ttl_seconds"]=int(sceneSelectionTTL/time.Second)
+   }
+  }
+  return ok(scene)
+ }
  image:=d.capture(ctx)
  id,_:=image["id"].(string)
  if image["ok"]!=true||image["status"]!="preview_ready"||id==""{
@@ -99,6 +110,7 @@ func(s *screenStore) scene(ctx context.Context,withImage bool)object{
   windowGuard:nativeSceneWindowGuard,
   capture:s.capture,
   discard:s.discardSceneImage,
+  publish:s.storeSceneLease,
  })
 }
 
