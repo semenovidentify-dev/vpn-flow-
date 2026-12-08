@@ -16,7 +16,7 @@ changed=subprocess.check_output(["git","-C",str(root),"diff","--name-only"],text
 allowed={
     ui+"theme/ObhodusColors.kt", android+"theme/Theme.android.kt",
     ui+"features/home/HomeScreenModel.kt", ui+"features/home/HomeScreen.kt",
-    ui+"features/home/HomeScreenContent.kt",ui+"features/home/ObhodusPhase.kt",
+    ui+"features/home/HomeScreenContent.kt",ui+"features/home/ObhodusPhase.kt",ui+"features/home/ObhodusArtwork.kt",
     "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/ObhodusPhaseTest.kt",
     android+"activities/AndroidAppSettingsSheets.kt","androidApp/src/main/AndroidManifest.xml",
     res+"values/strings.xml",res+"drawable/obhodus_monochrome.xml",
@@ -44,7 +44,15 @@ s=read(model)
 assert s.replace(",\n    val presentationStopping: Boolean = false","",1).replace("}.copy(presentationStopping = status == VpnStatus.Stopping)","}",1)==base(model), "Unexpected state-model change"
 home=read(ui+"features/home/HomeScreenContent.kt")
 assert "val connected = phase == ObhodusPhase.Connected" in home
-assert "if (connected) Res.drawable.obhodus_connected else Res.drawable.obhodus_disconnected" in home
+assert "ObhodusArtwork(phase = phase, modifier = Modifier.size(buttonSize))" in home
+artwork=read(ui+"features/home/ObhodusArtwork.kt")
+assert "if (phase == ObhodusPhase.Connected)" in artwork
+assert "Res.drawable.obhodus_connected else Res.drawable.obhodus_disconnected" in artwork
+assert "onClick" not in artwork
+power=home.split("private fun FlowPowerButton(",1)[1].split("\n}",1)[0]
+assert "animateFloatAsState" not in power and "graphicsLayer" not in power
+assert "obhodus-press" not in home
+assert "onClick = onClick, enabled = enabled" in power
 assert "if (choose) showServers = true else callbacks.onActionClick()" in home
 assert "HomeNotice(chrome, callbacks, below = true)" in home
 assert "ОДОБРЕНО РОСКОМОБХОДОМ" in read(android+"activities/AndroidAppSettingsSheets.kt")
