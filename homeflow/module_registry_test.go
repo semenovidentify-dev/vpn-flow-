@@ -23,7 +23,7 @@ func TestModule05CapabilitiesAuth(t *testing.T){
   req.Header.Set("Origin","http://127.0.0.1:1234");req.Header.Set("X-Home-Flow",token)
   w:=httptest.NewRecorder();h.ServeHTTP(w,req)
   if token=="bad"{if w.Code!=403{t.Fatal(w.Code)};continue}
-  for _,want:=range []string{"\"modules_api\":1","\"window_api\":1","\"window_center\":true","\"ui_sha256\":","\"file_search\"","\"screenshot\"","\"automation\":\"unchecked\""}{if w.Code!=200||!strings.Contains(w.Body.String(),want){t.Fatal(w.Code,w.Body.String())}}
+  for _,want:=range []string{"\"modules_api\":1","\"window_api\":1","\"window_center\":true","\"window_tile\":true","\"screen_scene\":true","\"ui_sha256\":","\"file_search\"","\"screenshot\"","\"automation\":\"unchecked\""}{if w.Code!=200||!strings.Contains(w.Body.String(),want){t.Fatal(w.Code,w.Body.String())}}
   if strings.Contains(w.Body.String(),"fake"){t.Fatal("key leaked")}
  }
 }
