@@ -96,6 +96,7 @@ func TestWindowActionSpec(t *testing.T) {
 		{"restore", 1, "visible"},
 		{"fullscreen", 2, "fullscreen_changed"},
 		{"unfullscreen", 3, "fullscreen_changed"},
+		{"center", 4, "window_centered"},
 	} {
 		op, status, ok := windowActionSpec(tt.action)
 		if !ok || op != tt.operation || status != tt.confirmed {
@@ -107,4 +108,11 @@ func TestWindowActionSpec(t *testing.T) {
 			t.Fatalf("unexpected native mutation: %q", action)
 		}
 	}
+}
+
+func TestWindowCenterRejectsCancelledAndInvalidTarget(t *testing.T) {
+ ctx, cancel := context.WithCancel(context.Background())
+ cancel()
+ if r := runNativeWindowAction(ctx, "Freeform", "center"); r["ok"] != false { t.Fatal(r) }
+ if r := runNativeWindowAction(context.Background(), "/bin/sh", "center"); r["ok"] != false { t.Fatal(r) }
 }
