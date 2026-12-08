@@ -1,7 +1,6 @@
 package org.olcbox.app.ui.features.home
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -30,7 +29,6 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.PathParser
-import androidx.compose.ui.layout.ContentScale
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.delay
@@ -39,10 +37,6 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.time.TimeSource
-import org.jetbrains.compose.resources.painterResource
-import multiplatform_app.sharedui.generated.resources.Res
-import multiplatform_app.sharedui.generated.resources.obhodus_connected
-import multiplatform_app.sharedui.generated.resources.obhodus_disconnected
 
 @Composable
 internal fun ObhodusArtwork(
@@ -57,16 +51,24 @@ internal fun ObhodusArtwork(
     var plan by remember { mutableStateOf(ObhodusMotionPlan(ObhodusMotionKind.Static)) }
     val frame = remember { mutableFloatStateOf(0f) }
     val geometry = remember { ObhodusGeometry() }
+    val lastWaiting = remember { WaitingSnapshot() }
+    val entry = remember { mutableFloatStateOf(-1f) }
     // Key changes cancel the prior animation. A frame's state is read only in
     // Canvas draw, not in composition. No work is scheduled in static states.
     LaunchedEffect(phase, visible, revision, session) {
         val next = session.observe(phase, visible)
-        plan = ObhodusMotionPlan(ObhodusMotionKind.Static)
-        frame.floatValue = 0f
         val scale = coroutineContext[MotionDurationScale]
         if (!visible || next.kind == ObhodusMotionKind.Static ||
-            (scale?.scaleFactor ?: 1f) <= 0f) return@LaunchedEffect
+            (scale?.scaleFactor ?: 1f) <= 0f) {
+            lastWaiting.scenario = null
+            plan = ObhodusMotionPlan(ObhodusMotionKind.Static)
+            return@LaunchedEffect
+        }
         val scenario = next.scenario ?: return@LaunchedEffect
+        entry.floatValue = if (next.kind == ObhodusMotionKind.Success && lastWaiting.scenario == scenario)
+            lastWaiting.ms else -1f
+        lastWaiting.scenario = null
+        frame.floatValue = 0f
         plan = next
         try {
             if (next.kind == ObhodusMotionKind.Waiting) {
@@ -76,6 +78,8 @@ internal fun ObhodusArtwork(
                     if (speed <= 0f) break
                     val t = (clock.elapsedNow().inWholeMilliseconds / speed.coerceAtLeast(1f))
                     // Preserve entrance before wrapping the repeating part.
+                    lastWaiting.scenario = scenario
+                    lastWaiting.ms = t
                     frame.floatValue = t
                     delay(34L)
                 }
@@ -93,34 +97,37 @@ internal fun ObhodusArtwork(
                 }
             }
         } finally {
-            plan = ObhodusMotionPlan(ObhodusMotionKind.Static)
+            if (next.kind != ObhodusMotionKind.Waiting)
+                plan = ObhodusMotionPlan(ObhodusMotionKind.Static)
         }
     }
 
     val valid = visible && when (plan.kind) {
-        ObhodusMotionKind.Waiting -> phase == ObhodusPhase.Connecting
+        ObhodusMotionKind.Waiting -> phase == ObhodusPhase.Connecting || phase == ObhodusPhase.Connected
         ObhodusMotionKind.Success -> phase == ObhodusPhase.Connected
         ObhodusMotionKind.Reverse -> phase == ObhodusPhase.Stopping || phase == ObhodusPhase.Disconnected
         ObhodusMotionKind.Static -> false
     }
-    if (!valid) {
-        Image(
-            painter = painterResource(if (phase == ObhodusPhase.Connected)
-                Res.drawable.obhodus_connected else Res.drawable.obhodus_disconnected),
-            contentDescription = null, contentScale = ContentScale.Fit, modifier = modifier
-        )
-    } else {
-        val scenario = plan.scenario ?: ObhodusScenario.Barrier
-        val kind = plan.kind
-        Canvas(modifier) {
-            val factor = minOf(size.width, size.height) / 320f
-            translate((size.width - 320f * factor) / 2f, (size.height - 320f * factor) / 2f) {
-                scale(factor, factor, Offset.Zero) {
-                    geometry.render(this, scenario, kind, frame.floatValue)
-                }
+    // One Canvas, one geometry, including the idle and final connected frames.
+    // In static state no animation frame clock or periodic state updates are active.
+    val scenario = plan.scenario ?: ObhodusScenario.Barrier
+    val kind = if (valid) plan.kind else ObhodusMotionKind.Static
+    Canvas(modifier) {
+        val factor = minOf(size.width, size.height) / 320f
+        translate((size.width - 320f * factor) / 2f, (size.height - 320f * factor) / 2f) {
+            scale(factor, factor, Offset.Zero) {
+                geometry.render(this, scenario, kind,
+                    if (kind == ObhodusMotionKind.Static) 0f else frame.floatValue,
+                    connectedStatic = phase == ObhodusPhase.Connected,
+                    entryWait = if (kind == ObhodusMotionKind.Success) entry.floatValue else -1f)
             }
         }
     }
+}
+
+private class WaitingSnapshot {
+    var scenario: ObhodusScenario? = null
+    var ms = 0f
 }
 
 private val Ink = Color(0xFF111318)
@@ -136,10 +143,10 @@ private fun rounded(x: Float, y: Float, w: Float, h: Float, r: Float) =
 // All three scenarios share these exact shapes. Geometry is created once.
 private class ObhodusGeometry {
     private val scene = rounded(8f, 8f, 304f, 304f, 68f)
-    private val head = path("M43 216 Q44 192 61 168 L71 133 Q77 110 86 110 Q96 107 109 118 L124 132 Q142 130 160 132 L183 112 Q196 105 205 116 Q215 132 219 158 L232 184 Q245 210 244 230 Q242 255 227 271 Q218 277 207 277 H82 Q68 277 58 268 Q42 249 42 232 Z")
-    private val glasses = path("M58 170 H124 Q136 170 142 175 Q149 171 159 174 Q166 170 178 170 H225 Q239 170 235 182 L218 185 Q215 215 194 215 H171 Q153 215 149 190 Q144 184 140 190 Q135 215 116 215 H96 Q76 214 72 185 L56 182 Q49 177 58 170 Z")
-    private val star = path("M244 61 Q250 88 279 96 Q250 103 244 131 Q237 103 209 96 Q237 88 244 61 Z")
-    private val paw = path("M0 13 Q0 1 11 -4 Q24 -10 36 -2 Q45 4 45 14 Q44 20 36 20 Q32 20 28 17 Q24 22 18 18 Q13 22 8 18 Q0 20 0 13 Z")
+    private val head = path("M85 292 C62 278 47 255 47 230 C47 207 56 184 69 162 C74 141 80 111 90 115 C101 115 119 134 125 139 C138 138 150 138 163 139 C174 127 188 114 196 115 C207 115 213 145 218 162 C232 185 239 207 239 230 C239 255 224 278 201 292 Z")
+    private val glasses = path("M60 170 C69 169 108 170 122 170 C132 170 138 173 143 175 C148 173 154 170 164 170 H225 C231 170 235 173 235 177 C235 181 231 184 226 184 L216 184 C213 208 205 215 190 216 H174 C158 216 152 205 149 190 C148 187 146 186 143 186 C140 186 138 187 137 190 C134 205 128 216 112 216 H96 C81 216 74 208 71 184 H60 C54 184 51 181 51 177 C51 173 54 170 60 170 Z")
+    private val star = path("M244 62 C249 80 254 89 278 96 C254 103 249 112 244 130 C239 112 234 103 210 96 C234 89 239 80 244 62 Z")
+    private val paw = path("M0 13 C0 1 11 -7 23 -7 C35 -7 45 2 45 13 C45 19 41 22 35 21 C31 21 28 20 26 18 C22 22 17 22 13 19 C9 21 3 21 1 18 C0 17 0 15 0 13 Z")
     private val beam = rounded(48f, 185f, 224f, 56f, 11f)
     private val stripes = path("M30 241 L86 185 H126 L70 241 Z M106 241 L162 185 H202 L146 241 Z M182 241 L238 185 H278 L222 241 Z M258 241 L314 185 H354 L298 241 Z")
     private val contour = Stroke(width = 10f, cap = StrokeCap.Round, join = StrokeJoin.Round)
@@ -159,7 +166,8 @@ private class ObhodusGeometry {
     private val stampY = floatArrayOf(0f,-45f,230f,0f,430f,-42f)
     private val stampAlpha = floatArrayOf(0f,0f,80f,1f,330f,1f,430f,0f)
 
-    fun render(scope: DrawScope, scenario: ObhodusScenario, kind: ObhodusMotionKind, t: Float) = with(scope) {
+    fun render(scope: DrawScope, scenario: ObhodusScenario, kind: ObhodusMotionKind, t: Float,
+        connectedStatic: Boolean, entryWait: Float) = with(scope) {
         var mix = 0f
         var pose = 0f
         var barrierAlpha = 1f
@@ -178,7 +186,12 @@ private class ObhodusGeometry {
         var stampOffset = 0f
         var blink = false
         var dots = 0f
-        if (kind == ObhodusMotionKind.Waiting) {
+        if (kind == ObhodusMotionKind.Static) {
+            if (connectedStatic) {
+                mix = 1f; pose = 1f; glassesAlpha = 1f; starScale = 1f
+                barrierAlpha = 0f; postAlpha = 0f
+            }
+        } else if (kind == ObhodusMotionKind.Waiting) {
             val f = (t % 1600f) / 1600f
             blink = f > .75f && f < .83f
             when (scenario) {
@@ -238,30 +251,55 @@ private class ObhodusGeometry {
                 }
             }
         }
+        // Match the exact waiting pose at the beginning of success.
+        if (kind == ObhodusMotionKind.Success && t < 140f) {
+            val blend = obhodusEase(t,0,140)
+            val f = (entryWait.coerceAtLeast(0f) % 1600f) / 1600f
+            when (scenario) {
+                ObhodusScenario.Barrier -> {
+                    val initial = -4f * (.5f - .5f * cos(f * 2f * PI.toFloat()))
+                    barrierAngle = initial + (barrierAngle-initial)*blend
+                }
+                ObhodusScenario.Portal -> {
+                    val initial = if (entryWait < 0f) 0f else
+                        .8f * obhodusEase(entryWait,0,260) * (.96f + .04f * sin(entryWait / 340f))
+                    portal = initial + (portal-initial)*blend
+                }
+                ObhodusScenario.Stamp -> {
+                    val initial = obhodusEase(entryWait.coerceAtLeast(0f),0,240)
+                    paperAlpha = initial + (paperAlpha-initial)*blend
+                    paperY = 100f*(1f-initial)*(1f-blend) + paperY*blend
+                    val initialDots = entryWait.coerceAtLeast(0f) % 1200f
+                    dots = initialDots + (dots-initialDots)*blend
+                }
+            }
+        }
         drawPath(scene, lerp(Lavender,Lime,mix))
         clipPath(scene) {
             if (portal > 0f) drawOval(Ink, Offset(160f-111f*portal, 244f-22f*portal), Size(222f*portal,44f*portal))
-            clipRect(bottom = if (portal > 0f) 244f else 278f) {
-                translate(17f * (1f-pose), -16f*(1f-pose)+catY) {
-                    scale(.80f+.20f*pose, .80f+.20f*pose, Offset(143f,110f)) {
+            val bodyBottom = minOf(241f + 36f*pose, 277f - 33f*portal)
+            clipRect(bottom = bodyBottom) {
+                translate(16f * (1f-pose), -16f*(1f-pose)+catY) {
+                    scale(.90f+.10f*pose, .90f+.10f*pose, Offset(143f,110f)) {
                         drawPath(head,White)
                         drawPath(head,Ink,style=contour)
                         val eyes = 1f-glassesAlpha
                         if (!blink && eyes > 0f) {
-                            drawCircle(Ink,7f,Offset(112f,188f),alpha=eyes)
-                            drawCircle(Ink,7f,Offset(177f,188f),alpha=eyes)
+                            drawCircle(Ink,7.5f,Offset(117f,184f),alpha=eyes)
+                            drawCircle(Ink,7.5f,Offset(174f,184f),alpha=eyes)
                         }
-                        if (eyes > 0f) drawRoundRect(Ink,Offset(135f,199f),Size(20f,7f),CornerRadius(3.5f),alpha=eyes)
+                        if (eyes > 0f) drawRoundRect(Ink,Offset(135f,194f),Size(20f,7f),CornerRadius(3.5f),alpha=eyes)
                         if (glassesAlpha > 0f) translate(top=glassesY) {
                             drawPath(glasses,Ink,alpha=glassesAlpha)
                         }
                     }
                 }
             }
-            if (kind == ObhodusMotionKind.Waiting) {
-                drawLine(Ink,Offset(215f,55f),Offset(221f,78f),strokeWidth=6f,cap=StrokeCap.Round)
-                drawLine(Ink,Offset(254f,65f),Offset(235f,86f),strokeWidth=6f,cap=StrokeCap.Round)
-                drawLine(Ink,Offset(274f,99f),Offset(251f,107f),strokeWidth=6f,cap=StrokeCap.Round)
+            val rayAlpha = 1f-pose
+            if (rayAlpha > 0f) {
+                drawLine(Ink,Offset(214f,58f),Offset(220f,35f),strokeWidth=11f,cap=StrokeCap.Round,alpha=rayAlpha)
+                drawLine(Ink,Offset(237f,70f),Offset(253f,51f),strokeWidth=11f,cap=StrokeCap.Round,alpha=rayAlpha)
+                drawLine(Ink,Offset(251f,90f),Offset(272f,83f),strokeWidth=11f,cap=StrokeCap.Round,alpha=rayAlpha)
             }
             if (postAlpha > 0f) {
                 drawRoundRect(Ink,Offset(68f,225f),Size(23f,51f),CornerRadius(9f),alpha=postAlpha)
