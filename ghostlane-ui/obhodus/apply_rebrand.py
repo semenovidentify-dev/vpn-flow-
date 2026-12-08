@@ -126,6 +126,10 @@ p=ui+"features/home/HomeScreenContent.kt"
 s=read(p)
 s=imports(s,[
     "androidx.compose.runtime.saveable.rememberSaveable",
+    "androidx.compose.foundation.clickable",
+    "androidx.compose.ui.semantics.Role",
+    "androidx.compose.ui.semantics.semantics",
+    "androidx.compose.ui.semantics.stateDescription",
     "androidx.compose.foundation.Image",
     "androidx.compose.ui.layout.ContentScale",
     "org.jetbrains.compose.resources.painterResource",
@@ -171,12 +175,7 @@ segment=home[a:b]
 assert "FlowPowerButton(" in segment and "callbacks.onActionClick()" in segment
 assert "if (empty) callbacks.onAddClick()" in segment
 assert "serverScrollScope.launch { scrollState.animateScrollTo(scrollState.maxValue) }" in segment
-home=home[:a]+'''                    ObhodusArtwork(phase = phase, session = motionSession, revision = motionRevision, modifier = Modifier.size(buttonSize))
-                    Spacer(Modifier.height(18.dp))
-                    FlowSessionStatus(status, technical, connected, chrome.statusValue,
-                        failed = phase == ObhodusPhase.Failed)
-                    Spacer(Modifier.height(24.dp))
-                    FlowPowerButton(label, busy, connected, !blocked) {
+home=home[:a]+'''                    val onPrimaryAction: () -> Unit = {
                         if (empty) callbacks.onAddClick()
                         else if (choose) serverScrollScope.launch { scrollState.animateScrollTo(scrollState.maxValue) }
                         else {
@@ -191,24 +190,30 @@ home=home[:a]+'''                    ObhodusArtwork(phase = phase, session = mot
                             callbacks.onActionClick()
                         }
                     }
+                    ObhodusArtwork(phase = phase, session = motionSession, revision = motionRevision,
+                        modifier = Modifier.size(buttonSize + 12.dp)
+                            .semantics { stateDescription = technical }
+                            .clickable(enabled = !blocked, onClickLabel = label, role = Role.Button, onClick = onPrimaryAction))
+                    Spacer(Modifier.height(18.dp))
+                    FlowSessionStatus(status, connected, chrome.statusValue,
+                        failed = phase == ObhodusPhase.Failed)
+                    Spacer(Modifier.height(24.dp))
+                    FlowPowerButton(label, busy, connected, !blocked, onClick = onPrimaryAction)
 ''' +home[b:]
 home=home.replace('text = "VPN Flow"', 'text = "Обходус"')
 s=s[:start]+home+s[end:]
 s=replace_function(s,"FlowSessionStatus","\n/**",'''private fun FlowSessionStatus(
-    status: String, technical: String, active: Boolean, value: () -> String, failed: Boolean
+    status: String, active: Boolean, value: () -> String, failed: Boolean
 ) {
     val scheme = MaterialTheme.colorScheme
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(status, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
             style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
             color = if (failed) scheme.error else scheme.onSurface)
+        // Reserve an identical text line in every phase. Only the timer changes.
         Spacer(Modifier.height(6.dp))
-        Text(technical, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium,
-            color = scheme.onSurfaceVariant)
-        if (active) {
-            Spacer(Modifier.height(6.dp))
-            Text(value(), style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
-        }
+        Text(if (active) value() else " ", style = MaterialTheme.typography.titleMedium,
+            color = scheme.onSurface, maxLines = 1)
     }
 }
 ''')

@@ -62,7 +62,14 @@ s=read(model)
 assert s.replace(",\n    val presentationStopping: Boolean = false","",1).replace("}.copy(presentationStopping = status == VpnStatus.Stopping)","}",1)==base(model), "Unexpected state-model change"
 home=read(ui+"features/home/HomeScreenContent.kt")
 assert "val connected = phase == ObhodusPhase.Connected" in home
-assert "ObhodusArtwork(phase = phase, session = motionSession, revision = motionRevision, modifier = Modifier.size(buttonSize))" in home
+assert "ObhodusArtwork(phase = phase, session = motionSession, revision = motionRevision," in home
+assert "Modifier.size(buttonSize + 12.dp)" in home
+assert ".semantics { stateDescription = technical }" in home
+assert ".clickable(enabled = !blocked, onClickLabel = label, role = Role.Button, onClick = onPrimaryAction)" in home
+assert "FlowPowerButton(label, busy, connected, !blocked, onClick = onPrimaryAction)" in home
+assert "val onPrimaryAction: () -> Unit" in home
+assert "Text(technical," not in home
+assert 'Text(if (active) value() else " ",' in home
 artwork=read(ui+"features/home/ObhodusArtwork.kt")
 assert "connectedStatic = phase == ObhodusPhase.Connected" in artwork
 assert "if (kind == ObhodusMotionKind.Static) 0f else frame.floatValue" in artwork
