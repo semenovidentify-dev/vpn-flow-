@@ -1,6 +1,6 @@
-reviewed_base=54ed4614d768119bc27cebb2bf9feeae65a7667e
-batch=Obhodus 35.6.6 - frosted settings backdrop
-version_name=35.6.6
+reviewed_base=de87090e0a8826cdbe615d5207b04e1944f1bf6e
+batch=Obhodus 35.6.7 - staged pull-to-action settings
+version_name=35.6.7
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
