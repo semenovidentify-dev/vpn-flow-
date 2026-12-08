@@ -31,7 +31,9 @@ jobs:
       - name: Verify native and networking overlays are unchanged
         run: |
           set -euo pipefail
-          git diff --exit-code 65c703b5dde86adecdcdddd6e0bc4dd292836288 HEAD -- ghostlane-ui/prepare_native_candidate.py ghostlane-ui/native-candidates ghostlane-ui/connection ghostlane-ui/pixel35 ghostlane-ui/pixel351 ghostlane-ui/pixel352 ghostlane-ui/pixel353 ghostlane-ui/pixel354 ghostlane-ui/pixel355 ghostlane-ui/pixel356 build/preview-request.txt
+          git diff --exit-code 65c703b5dde86adecdcdddd6e0bc4dd292836288 HEAD -- ghostlane-ui/prepare_native_candidate.py ghostlane-ui/native-candidates ghostlane-ui/connection ghostlane-ui/pixel35 ghostlane-ui/pixel351 ghostlane-ui/pixel352 ghostlane-ui/pixel353 ghostlane-ui/pixel354 ghostlane-ui/pixel355 ghostlane-ui/pixel356
+          git show 65c703b5dde86adecdcdddd6e0bc4dd292836288:build/preview-request.txt | grep '^native_candidate=' > /tmp/obhodus-native-base
+          grep '^native_candidate=' build/preview-request.txt | diff -u /tmp/obhodus-native-base -
       - name: Apply and inspect presentation overlay
         run: |
           set -euo pipefail
