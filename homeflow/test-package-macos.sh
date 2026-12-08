@@ -65,6 +65,16 @@ newhash="$(hash "$P/Home Flow.host-bundle")"
 check_running "$oldhash"
 cmp "$ALT/Voice UI.html" "$UI/index.html"
 printf 'preserve-fixture\n' > "$STATE/ci-state"
+# Check the live predecessor without stopping it or modifying state.
+prior_pid="$(pgrep -u "$(id -u)" -x HomeFlow)"
+[ -n "$prior_pid" ]
+cp "$STATE/last-install-status.txt" "$RUNNER_TEMP/fixture-status-before"
+ /bin/bash "$P/Install Home Flow.command" --check-update
+[ "$(pgrep -u "$(id -u)" -x HomeFlow)" = "$prior_pid" ]
+cmp "$STATE/last-install-status.txt" "$RUNNER_TEMP/fixture-status-before"
+cmp "$ALT/Voice UI.html" "$UI/index.html"
+[ "$(hash "$APP")" = "$oldhash" ]
+echo "PASS: read-only update preflight left actual prior process, signature and UI unchanged"
 # Upgrade a differently sealed but protocol-compatible actual running host.
 # The installer snapshots current live permissions and rejects regressions.
  /bin/bash "$P/Install Home Flow.command" --install
