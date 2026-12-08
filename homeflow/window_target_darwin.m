@@ -6,6 +6,9 @@
 #include <string.h>
 #include <stdint.h>
 #include "window_restore_policy.h"
+#include "window_geometry_policy.h"
+#import <CoreGraphics/CoreGraphics.h>
+#import <dispatch/dispatch.h>
 
 extern int HomeFlowWindowCancelled(uintptr_t handle);
 
@@ -74,13 +77,151 @@ static int HFReadRestoreWindow(AXUIElementRef ax, pid_t pid, uintptr_t handle,
     return result;
 }
 
+// Read only AX geometry. Unsupported or malformed data is not a frame.
+static BOOL HFReadWindowFrame(AXUIElementRef window, HFWindowRect *out) {
+    CFTypeRef position = NULL, size = NULL;
+    CGPoint p = CGPointZero;
+    CGSize z = CGSizeZero;
+    BOOL valid = AXUIElementCopyAttributeValue(window, kAXPositionAttribute, &position) == kAXErrorSuccess &&
+        position && CFGetTypeID(position) == AXValueGetTypeID() &&
+        AXValueGetValue((AXValueRef)position, kAXValueCGPointType, &p) &&
+        AXUIElementCopyAttributeValue(window, kAXSizeAttribute, &size) == kAXErrorSuccess &&
+        size && CFGetTypeID(size) == AXValueGetTypeID() &&
+        AXValueGetValue((AXValueRef)size, kAXValueCGSizeType, &z);
+    if (position) CFRelease(position);
+    if (size) CFRelease(size);
+    HFWindowRect frame = {p.x, p.y, z.width, z.height};
+    if (!valid || !HFWindowRectValid(frame)) return NO;
+    *out = frame;
+    return YES;
+}
+
+static BOOL HFFrameNear(HFWindowRect a, HFWindowRect b, double tolerance) {
+    return fabs(a.x-b.x) <= tolerance && fabs(a.y-b.y) <= tolerance &&
+           fabs(a.width-b.width) <= tolerance && fabs(a.height-b.height) <= tolerance;
+}
+
+typedef struct {
+    HFWindowRect area;
+    CGDirectDisplayID display;
+    BOOL valid;
+} HFWindowScreen;
+
+// AppKit's primary screen defines the vertical conversion to AX's
+// top-left origin. Cross-check full screen bounds against CoreGraphics.
+// A window spanning displays is deliberately not relocated on a guess.
+static HFWindowScreen HFWindowScreenOnMain(HFWindowRect frame) {
+    HFWindowScreen result = {0};
+    @autoreleasepool {
+        NSArray<NSScreen *> *screens = NSScreen.screens;
+        if (screens.count == 0 || screens.count > 16) return result;
+        NSScreen *primary = screens.firstObject;
+        NSNumber *primaryID = primary.deviceDescription[@"NSScreenNumber"];
+        if (!primaryID || primaryID.unsignedIntValue != CGMainDisplayID()) return result;
+        double top = NSMaxY(primary.frame);
+        CGRect window = CGRectMake(frame.x, frame.y, frame.width, frame.height);
+        for (NSScreen *screen in screens) {
+            NSNumber *number = screen.deviceDescription[@"NSScreenNumber"];
+            if (!number) return (HFWindowScreen){0};
+            CGDirectDisplayID display = number.unsignedIntValue;
+            NSRect full = screen.frame, visible = screen.visibleFrame;
+            HFWindowRect fullAX = {NSMinX(full), top-NSMaxY(full), full.size.width, full.size.height};
+            HFWindowRect area = {NSMinX(visible), top-NSMaxY(visible), visible.size.width, visible.size.height};
+            CGRect bounds = CGDisplayBounds(display);
+            HFWindowRect cg = {bounds.origin.x, bounds.origin.y, bounds.size.width, bounds.size.height};
+            if (!HFWindowRectValid(fullAX) || !HFWindowRectValid(area) ||
+                !HFWindowRectValid(cg) || !HFFrameNear(fullAX, cg, 0.5) ||
+                !CGRectContainsRect(bounds, CGRectMake(area.x, area.y, area.width, area.height)))
+                return (HFWindowScreen){0};
+            if (!CGRectContainsRect(bounds, window)) continue;
+            if (result.valid) return (HFWindowScreen){0};
+            result = (HFWindowScreen){area, display, YES};
+        }
+    }
+    return result;
+}
+
+static HFWindowScreen HFWindowScreenSnapshot(HFWindowRect frame) {
+    if ([NSThread isMainThread]) return HFWindowScreenOnMain(frame);
+    // Capture only values, not the caller's stack or cancellation handle.
+    __block HFWindowScreen sampled = {0};
+    dispatch_group_t group = dispatch_group_create();
+    dispatch_group_async(group, dispatch_get_main_queue(), ^{
+        sampled = HFWindowScreenOnMain(frame);
+    });
+    long wait = dispatch_group_wait(group, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC));
+    HFWindowScreen result = {0};
+    if (wait == 0) result = sampled;
+    dispatch_release(group);
+    return result;
+}
+
+// Position-only mutation; size and fullscreen state must remain unchanged.
+// No retries after an accepted or uncertain write.
+static int HFCenterSelectedWindow(AXUIElementRef ax, AXUIElementRef window,
+                                  NSRunningApplication *target, pid_t pid,
+                                  BOOL usedFocus, uintptr_t handle) {
+    if (HomeFlowWindowCancelled(handle)) return 8;
+    if (target.hidden || target.terminated ||
+        HFWindowBoolean(window, kAXMinimizedAttribute) != 0 ||
+        HFWindowBoolean(window, CFSTR("AXFullScreen")) != 0) return 6;
+    HFWindowRect before, wanted, fresh;
+    if (!HFReadWindowFrame(window, &before)) return 6;
+    HFWindowScreen screen = HFWindowScreenSnapshot(before);
+    if (!screen.valid || !HFPlanWindowFrame(screen.area, before, HFWindowCenter, &wanted)) return 6;
+    if (HomeFlowWindowCancelled(handle)) return 8;
+    Boolean writable = false;
+    if (AXUIElementIsAttributeSettable(window, kAXPositionAttribute, &writable) != kAXErrorSuccess ||
+        !writable) return 6;
+    HFWindowScreen again = HFWindowScreenSnapshot(before);
+    if (!again.valid || again.display != screen.display || !HFFrameNear(again.area, screen.area, 0.0)) return 6;
+    if (HomeFlowWindowCancelled(handle)) return 8;
+    CFTypeRef current = NULL;
+    AXError err = AXUIElementCopyAttributeValue(ax, usedFocus ? kAXFocusedWindowAttribute : kAXWindowsAttribute, &current);
+    BOOL same = NO;
+    if (err == kAXErrorSuccess && current) {
+        if (usedFocus) {
+            same = HFWindowHasPID((AXUIElementRef)current, pid) && CFEqual(current, window);
+        } else if (CFGetTypeID(current) == CFArrayGetTypeID() && CFArrayGetCount((CFArrayRef)current) == 1) {
+            AXUIElementRef only = (AXUIElementRef)CFArrayGetValueAtIndex((CFArrayRef)current, 0);
+            same = HFWindowHasPID(only, pid) && CFEqual(only, window);
+        }
+    }
+    if (current) CFRelease(current);
+    if (!same || !AXIsProcessTrusted() || target.hidden || target.terminated ||
+        ![target isEqual:[NSRunningApplication runningApplicationWithProcessIdentifier:pid]] ||
+        !HFReadWindowFrame(window, &fresh) || !HFFrameNear(fresh, before, 0.0) ||
+        HFWindowBoolean(window, kAXMinimizedAttribute) != 0 ||
+        HFWindowBoolean(window, CFSTR("AXFullScreen")) != 0) return 6;
+    if (HomeFlowWindowCancelled(handle)) return 8;
+    if (HFFrameNear(before, wanted, 1.0)) return 0;
+    CGPoint p = CGPointMake(wanted.x, wanted.y);
+    AXValueRef value = AXValueCreate(kAXValueCGPointType, &p);
+    if (!value) return 6;
+    if (HomeFlowWindowCancelled(handle)) { CFRelease(value); return 8; }
+    err = AXUIElementSetAttributeValue(window, kAXPositionAttribute, value);
+    CFRelease(value);
+    if (err != kAXErrorSuccess) return 6;
+    for (int attempt = 0; attempt < 4; ++attempt) {
+        if (target.hidden || target.terminated) break;
+        if (HFReadWindowFrame(window, &fresh) &&
+            HFFrameNear(fresh, wanted, 1.0) &&
+            fresh.width == before.width && fresh.height == before.height &&
+            HFWindowBoolean(window, kAXMinimizedAttribute) == 0 &&
+            HFWindowBoolean(window, CFSTR("AXFullScreen")) == 0) return 0;
+        if (HomeFlowWindowCancelled(handle)) break;
+        [NSThread sleepForTimeInterval:0.1];
+    }
+    return 6;
+}
+
 // One exact running application, one uniquely selected window. No menu
 // shortcuts, synthesized keystrokes, application-specific scripts or quit.
 int homeflow_set_matching_window(const char *raw, int operation, uintptr_t handle) {
     @autoreleasepool {
         if (HomeFlowWindowCancelled(handle)) return 8;
         if (!AXIsProcessTrusted()) return 1;
-        if (!raw || operation < 0 || operation > 3) return 7;
+        if (!raw || operation < 0 || operation > 4) return 7;
         CFStringRef attribute = operation < 2 ? kAXMinimizedAttribute : CFSTR("AXFullScreen");
         int desired = operation == 0 || operation == 2 ? 1 : 0;
         CFBooleanRef desiredValue = desired ? kCFBooleanTrue : kCFBooleanFalse;
@@ -137,6 +278,10 @@ int homeflow_set_matching_window(const char *raw, int operation, uintptr_t handl
             ![target isEqual:[NSRunningApplication runningApplicationWithProcessIdentifier:pid]]) goto done;
         AXUIElementSetMessagingTimeout(window, 1.0f);
         if (HomeFlowWindowCancelled(handle)) { result = 8; goto done; }
+        if (operation == 4) {
+            result = HFCenterSelectedWindow(ax, window, target, pid, usedFocus, handle);
+            goto done;
+        }
         // Full-screen transitions on a minimized or unreadable window are
         // not attempted. Restore/minimize use an explicit state, never toggle.
         if (operation != 0 && target.hidden) goto done;
