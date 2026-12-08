@@ -41,3 +41,15 @@ func nativeUIStructure(ctx context.Context,pid int32)(uiStructure,error) {
     }
     return out,nil
 }
+
+func nativeSceneWindowGuard(ctx context.Context,pid int32)(func(context.Context)bool,func(),error) {
+    if ctx.Err()!=nil||!appKitReady.Load(){return nil,nil,errors.New("Активное окно недоступно")}
+    held:=C.homeflow_ui_window_hold(C.int(pid))
+    if held==0{return nil,nil,errors.New("Не удалось привязать активное окно")}
+    release:=func(){C.homeflow_ui_window_release(held)}
+    if ctx.Err()!=nil{release();return nil,nil,ctx.Err()}
+    matches:=func(c context.Context)bool{
+        return c.Err()==nil&&appKitReady.Load()&&C.homeflow_ui_window_matches(C.int(pid),held)==1&&c.Err()==nil
+    }
+    return matches,release,nil
+}
