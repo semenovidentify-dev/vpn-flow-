@@ -298,7 +298,14 @@ labels = {
     "values": {"obhodus_on":"Outside censorship","obhodus_off":"Censorship is on","obhodus_starting":"Lifting censorship…","obhodus_stopping":"Disconnecting…","obhodus_failed":"Couldn't connect","obhodus_reconnecting":"Restoring the connection…","obhodus_technical_stopping":"Disconnecting","obhodus_technical_reconnecting":"Reconnecting",
                "flow_connect":"Unblock","flow_disconnect":"Disconnect","settings_routing":"Bypass routes","split_tunneling":"Selective bypass","split_tunneling_title":"Selective bypass","flow_notifications_title":"Notifications","flow_notifications_summary":"Connection status notifications","obhodus_routes_summary":"Manage traffic routes.","obhodus_apps_summary":"Choose which apps use Obhodus."},
     "values-ru":{"obhodus_on":"Вне цензуры","obhodus_off":"Цензура включена","obhodus_starting":"Снимаем цензуру…","obhodus_stopping":"Отключаем обход…","obhodus_failed":"Обход не удался","obhodus_reconnecting":"Восстанавливаем обход…","obhodus_technical_stopping":"Отключение","obhodus_technical_reconnecting":"Переподключение",
-                 "flow_connect":"Разблокировать","flow_disconnect":"Отключить","settings_routing":"Пути обхода","split_tunneling":"Выборочный обход","split_tunneling_title":"Выборочный обход","flow_notifications_title":"Извещения","flow_notifications_summary":"Уведомления о состоянии подключения.","obhodus_routes_summary":"Управление маршрутами трафика.","obhodus_apps_summary":"Выберите, какие приложения используют Обходус."}
+                 "flow_connect":"Разблокировать","flow_disconnect":"Отключить","settings_routing":"Пути обхода","split_tunneling":"Выборочный обход","split_tunneling_title":"Выборочный обход","flow_notifications_title":"Извещения","flow_notifications_summary":"Уведомления о состоянии подключения.","obhodus_routes_summary":"Управление маршрутами трафика.","obhodus_apps_summary":"Выберите, какие приложения используют Обходус.",
+                 "split_choose_bypassing":"Выберите приложения, которые работают без VPN",
+                 "split_choose_using":"Выберите приложения, которые используют VPN",
+                 "routing_global_title":"Весь трафик через VPN",
+                 "routing_global_summary":"Кроме заданных исключений.",
+                 "routing_russia_summary":"Российские сайты и локальная сеть — напрямую, остальное через VPN.",
+                 "routing_blocked_title":"Только заблокированное",
+                 "routing_blocked_summary":"Заблокированные сайты — через VPN. Для olcRTC этот режим не ограничивает трафик."}
 }
 # The complete resource catalog must be present in every shipped language.
 labels["values-zh"] = {
@@ -355,8 +362,29 @@ for p, pairs in brand_only.items():
         s=one(s,old,new)
     write(p,s)
 
+# Give the compact settings hub full-area downward dismiss priority.
+# Nested long lists keep scroll priority; horizontal gestures/taps keep their slop checks.
+p=android+"activities/AndroidMainScreen.kt"
+s=read(p)
+s=one(s,"    var settingsMotionJob by remember { mutableStateOf<Job?>(null) }",
+    "    var settingsMotionJob by remember { mutableStateOf<Job?>(null) }\n    val settingsDismissFromContent = remember { mutableStateOf(false) }")
+s=one(s,"val priority = opening || down.position.y <= 112.dp.toPx()",
+    "val priority = opening || settingsDismissFromContent.value || down.position.y <= 112.dp.toPx()")
+s=one(s,"            onDismiss = { settleSettings(false) },",
+    "            onDismiss = { settleSettings(false) },\n            onDismissGesturePriorityChanged = { settingsDismissFromContent.value = it },")
+write(p,s)
+
 p=android+"activities/AndroidAppSettingsSheets.kt"
 s=read(p).replace("VPN Flow","Обходус")
+s=one(s,"    onDismiss: () -> Unit,",
+    "    onDismiss: () -> Unit,\n    onDismissGesturePriorityChanged: (Boolean) -> Unit = {},")
+s=one(s,"    var autoBypassPackages by remember { mutableStateOf<Set<String>>(emptySet()) }",
+    """    LaunchedEffect(route) {
+        onDismissGesturePriorityChanged(
+            route == AppSettingsRoute.Hub || route == AppSettingsRoute.ConnectionSettings
+        )
+    }
+    var autoBypassPackages by remember { mutableStateOf<Set<String>>(emptySet()) }""")
 s=imports(s,["androidx.compose.ui.draw.rotate","androidx.compose.foundation.border","org.olcbox.app.ui.theme.ObhodusLime","org.olcbox.app.ui.theme.ObhodusInk"])
 # Stamp after existing true version footer, not a clickable or official badge.
 pat=r'(Text\(\s*text = "Обходус · v" \+ CurrentAppInfo\.value\.version\.removePrefix\("v"\),.*?\n\s*\))'

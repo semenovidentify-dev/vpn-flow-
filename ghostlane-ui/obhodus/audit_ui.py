@@ -19,7 +19,7 @@ allowed={
     ui+"features/home/HomeScreenContent.kt",ui+"features/home/ObhodusPhase.kt",ui+"features/home/ObhodusArtwork.kt",ui+"features/home/ObhodusMotion.kt",
     "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/ObhodusMotionTest.kt",
     "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/ObhodusPhaseTest.kt",
-    android+"activities/AndroidAppSettingsSheets.kt","androidApp/src/main/AndroidManifest.xml",
+    android+"activities/AndroidAppSettingsSheets.kt",android+"activities/AndroidMainScreen.kt","androidApp/src/main/AndroidManifest.xml",
     res+"values/strings.xml",res+"drawable/obhodus_monochrome.xml",
     *[res+q+"/vpnflow_theme.xml" for q in ["values","values-v31","values-night","values-night-v31"]],
     *[res+q+"/"+name+".xml" for q,name in [("drawable","vpnflow_launcher"),("drawable","vpnflow_launcher_bg"),("drawable","vpnflow_launcher_fg"),("drawable","vpnflow_qs_tile"),("drawable-v26","vpnflow_launcher"),("drawable-v33","vpnflow_launcher")]],
@@ -102,7 +102,18 @@ motion=read(ui+"features/home/ObhodusMotion.kt")
 assert "Barrier(1600, 920), Portal(1600, 1050), Stamp(1200, 1100)" in motion
 assert "old != ObhodusPhase.Connected && continuouslyVisible" in motion
 assert "HomeNotice(chrome, callbacks, below = true)" in home
-assert "ОДОБРЕНО РОСКОМОБХОДОМ" in read(android+"activities/AndroidAppSettingsSheets.kt")
+settings=read(android+"activities/AndroidAppSettingsSheets.kt")
+assert "ОДОБРЕНО РОСКОМОБХОДОМ" in settings
+assert "route == AppSettingsRoute.Hub || route == AppSettingsRoute.ConnectionSettings" in settings
+main_path=android+"activities/AndroidMainScreen.kt"
+main=read(main_path)
+assert main==base(main_path).replace(
+    "    var settingsMotionJob by remember { mutableStateOf<Job?>(null) }",
+    "    var settingsMotionJob by remember { mutableStateOf<Job?>(null) }\n    val settingsDismissFromContent = remember { mutableStateOf(false) }",1
+).replace("val priority = opening || down.position.y <= 112.dp.toPx()",
+    "val priority = opening || settingsDismissFromContent.value || down.position.y <= 112.dp.toPx()",1
+).replace("            onDismiss = { settleSettings(false) },",
+    "            onDismiss = { settleSettings(false) },\n            onDismissGesturePriorityChanged = { settingsDismissFromContent.value = it },",1), "Unexpected settings host change"
 for q in ["values","values-ru","values-zh","values-fa"]:
     data=ET.fromstring(read(cr+q+"/strings.xml"))
     d={el.attrib.get("name"):el.text for el in data if el.tag=="string"}
