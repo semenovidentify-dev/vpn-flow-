@@ -1,6 +1,6 @@
-reviewed_base=e99653b1b5ea7cc6cdd9ac844c1761543eb446a0
-batch=Obhodus 35.6.20 - PDF fidelity and timer callback compilation fix
-version_name=35.6.20
+reviewed_base=7db0cdd400444efe43955c71439d8f13d8e5205c
+batch=Obhodus 35.6.21 - revised PDF and exact supplied SVG icons, top settings retained
+version_name=35.6.21
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
