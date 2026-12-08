@@ -39,8 +39,9 @@ func permissionPane(ctx context.Context,action string)object{
  default:return failure(errors.New("Неизвестный раздел"))
  }
  if runtime.GOOS!="darwin"{return failure(errors.New("Требуется macOS"))}
- if e:=exec.CommandContext(ctx,"/usr/bin/open","x-apple.systempreferences:com.apple.preference.security?"+pane).Run();e!=nil{return failure(errors.New("Не удалось открыть настройки"))}
- return ok(object{"status":"opened","note":"Раздел открыт. macOS требует, чтобы пользователь сам подтвердил разрешение."})
+ if _,e:=permissionTargetBundlePath();e!=nil{return failure(e)}
+ if e:=permissionSettings(ctx,pane);e!=nil{return failure(errors.New("Не удалось открыть настройки"))}
+ return ok(object{"status":"open_accepted","note":"Запрос открытия раздела принят. macOS требует, чтобы пользователь сам подтвердил разрешение."})
 }
 // Write the image as public.png, not a path or text. The fixed script only
 // receives a private local screenshot path. Do not read the previous clipboard.
