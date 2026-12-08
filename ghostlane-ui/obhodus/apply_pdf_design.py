@@ -122,12 +122,14 @@ for q,vals in [("values",en),("values-ru",ru),("values-zh",zh),("values-fa",fa)]
     ET.fromstring(s);write(p,s)
 # Main layout: Android reference screens, retaining the already tested non-Android fallback.
 p=ui+"features/home/HomeScreenContent.kt";s=read(p)
-s=imports(s,names+["org.olcbox.app.ui.icons.ObhodusPdfIcons","androidx.compose.foundation.BorderStroke"])
+s=imports(s,names+["org.olcbox.app.ui.icons.ObhodusPdfIcons","androidx.compose.foundation.BorderStroke","androidx.compose.animation.animateColorAsState","androidx.compose.animation.Crossfade","androidx.compose.animation.core.tween","androidx.compose.runtime.compositionLocalOf","androidx.compose.runtime.LaunchedEffect"])
 a,b,old=function(s,"FlowHome")
 legacy=one(old,"private fun FlowHome(","private fun LegacyFlowHome(")
 prefix=old[:old.index("    Scaffold(")]
 prefix=one(prefix,"    var motionRevision by remember { mutableStateOf(0) }","""    var motionRevision by remember { mutableStateOf(0) }
     var details by remember(phase) { mutableStateOf(false) }
+    var pendingHaptic by remember { mutableStateOf(0) }
+    val haptic = LocalObhodusHaptic.current
     val displayLabel = if (!empty && !choose && !blocked && phase == ObhodusPhase.Failed)
         stringResource(Res.string.obhodus_pdf_retry) else label
     val failed = !empty && phase == ObhodusPhase.Failed
@@ -136,7 +138,24 @@ prefix=one(prefix,"    var motionRevision by remember { mutableStateOf(0) }","""
 action_start=old.index("                    val onPrimaryAction: () -> Unit")
 action_end=old.index("                    val artworkModifier",action_start)
 action="\n".join(line[16:] if line.startswith(" "*16) else line for line in old[action_start:action_end].splitlines())
+action=one(action,"lastMotion = motionSession.begin(lastMotion)","pendingHaptic = 1\n                lastMotion = motionSession.begin(lastMotion)")
+action=one(action,"motionSession.cancel()","pendingHaptic = 0\n                motionSession.cancel()")
+action=one(action,"callbacks.onActionClick()","if (phase == ObhodusPhase.Connected) pendingHaptic = 2\n            callbacks.onActionClick()")
 body=prefix+action+'''
+    LaunchedEffect(phase) {
+        when {
+            pendingHaptic == 1 && (phase == ObhodusPhase.Connected || phase == ObhodusPhase.Failed) -> {
+                pendingHaptic = 0
+                haptic(phase)
+            }
+            pendingHaptic == 2 && phase == ObhodusPhase.Disconnected -> {
+                pendingHaptic = 0
+                haptic(phase)
+            }
+            pendingHaptic == 2 && phase == ObhodusPhase.Failed -> pendingHaptic = 0
+            pendingHaptic == 1 && phase == ObhodusPhase.Disconnected -> pendingHaptic = 0
+        }
+    }
     if (details && failed) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { details = false },
@@ -233,27 +252,33 @@ def power(old):
     label: String, busy: Boolean, active: Boolean, enabled: Boolean, onClick: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
-    val content: @Composable () -> Unit = {
-        Text(label.replaceFirstChar { it.titlecase() }, textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-    }
-    if (busy || active) {
-        androidx.compose.material3.OutlinedButton(onClick = onClick, enabled = enabled,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-            shape = RoundedCornerShape(32.dp), border = BorderStroke(2.dp, scheme.onSurface),
-            colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = scheme.onSurface)) { content() }
-    } else {
-        androidx.compose.material3.Button(onClick = onClick, enabled = enabled,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-            shape = RoundedCornerShape(32.dp),
-            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                containerColor = ObhodusLime,
-                contentColor = ObhodusInk)) { content() }
+    val outlined = busy || active
+    val background by animateColorAsState(
+        targetValue = if (outlined) androidx.compose.ui.graphics.Color.Transparent else ObhodusLime,
+        animationSpec = tween(220))
+    val borderColor by animateColorAsState(
+        targetValue = if (outlined) scheme.onSurface else androidx.compose.ui.graphics.Color.Transparent,
+        animationSpec = tween(220))
+    val ink by animateColorAsState(
+        targetValue = if (outlined) scheme.onSurface else ObhodusInk,
+        animationSpec = tween(220))
+    androidx.compose.material3.Button(
+        onClick = onClick, enabled = enabled,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+        shape = RoundedCornerShape(32.dp), border = BorderStroke(2.dp, borderColor),
+        colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = background, contentColor = ink)
+    ) {
+        Crossfade(targetState = label, animationSpec = tween(180)) { text ->
+            Text(text.replaceFirstChar { it.titlecase() }, textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+        }
     }
 }
 '''
 s=update_fn(s,"FlowPowerButton",power)
 s+='''
+internal val LocalObhodusHaptic = compositionLocalOf<(ObhodusPhase) -> Unit> { {} }
+
 @Composable
 private fun PdfConnectionTimer(value: () -> String) {
     Text(value(), color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -266,6 +291,24 @@ write(p,s)
 p=android+"activities/AndroidMainScreen.kt";s=read(p)
 s=imports(s,names+["org.olcbox.app.ui.icons.ObhodusPdfIcons","androidx.compose.foundation.border","multiplatform_app.sharedui.generated.resources.obhodus_pdf_cat_avatar","org.jetbrains.compose.resources.painterResource"])
 s=one(s,"val glassBackdrop = android.os.Build.VERSION.SDK_INT >= 31 && currentScreen is AppScreen.Home","val glassBackdrop = false")
+s=imports(s,["org.olcbox.app.ui.features.home.LocalObhodusHaptic","org.olcbox.app.ui.features.home.ObhodusPhase"])
+s=one(s,"CompositionLocalProvider(LocalFlowHomeVisible provides !isAppSettingsOpen) {",'''CompositionLocalProvider(
+        LocalFlowHomeVisible provides !isAppSettingsOpen,
+        LocalObhodusHaptic provides { phase: ObhodusPhase ->
+            if (android.os.Build.VERSION.SDK_INT >= 30 &&
+                android.os.Build.MANUFACTURER.equals("Google", ignoreCase = true) &&
+                android.os.Build.MODEL.equals("Pixel 10", ignoreCase = true) &&
+                settingsHapticView.isShown && settingsHapticView.hasWindowFocus()) {
+                val effect = when (phase) {
+                    ObhodusPhase.Connected -> android.view.HapticFeedbackConstants.CONFIRM
+                    ObhodusPhase.Failed -> android.view.HapticFeedbackConstants.REJECT
+                    ObhodusPhase.Disconnected -> android.view.HapticFeedbackConstants.CLOCK_TICK
+                    else -> null
+                }
+                if (effect != null) settingsHapticView.performHapticFeedback(effect)
+            }
+        }
+    ) {''')
 s=one(s,"if (!opening && !canCloseSettings) return@awaitEachGesture","if (opening || !canCloseSettings) return@awaitEachGesture")
 s=one(s,"translationY = sharedSettingsTravelPx * settingsFraction.floatValue.coerceIn(0f,1f)","translationY = size.height * settingsFraction.floatValue.coerceIn(0f,1f)") if s.count("translationY = sharedSettingsTravelPx * settingsFraction.floatValue.coerceIn(0f,1f)")==1 else s.replace("translationY = sharedSettingsTravelPx * settingsFraction.floatValue.coerceIn(0f,1f)","translationY = size.height * settingsFraction.floatValue.coerceIn(0f,1f)",1)
 start=s.index("    // One title above the moving screens: no duplicate text or background.")
@@ -273,7 +316,7 @@ end=s.index("\n    }\n    }",start)
 # First closing brace is the former title condition; retain surrounding root/function.
 s=s[:start]+s[end+len("\n    }"):]
 # Collapsed server entry. Existing import/select/delete controls retained in its expanded panel.
-s=one(s,"    var importing by remember { mutableStateOf(false) }","    var importing by remember { mutableStateOf(false) }\n    var expanded by remember { mutableStateOf(false) }")
+# Existing importing state prevents repeat taps.
 anchor="""    Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
             .background(scheme.secondaryContainer.copy(alpha = 0.90f)).padding(horizontal = 16.dp, vertical = 14.dp),"""
@@ -296,14 +339,27 @@ s=one(s,anchor,'''    val selected = locations.firstOrNull { it.storageId == sel
             }
             Spacer(Modifier.size(8.dp))
             androidx.compose.material3.OutlinedButton(
-                onClick = { expanded = !expanded }, enabled = enabled,
+                onClick = {
+                    importing = true
+                    viewModel.onReplaceActiveFromClipboard(
+                        expectedId = selected.storageId,
+                        onComplete = {
+                            importing = false
+                            onImported()
+                            Toast.makeText(context, "Сервер заменён", Toast.LENGTH_SHORT).show()
+                        },
+                        onError = { message ->
+                            importing = false
+                            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                        })
+                }, enabled = enabled && !importing,
                 shape = RoundedCornerShape(28.dp),
                 border = androidx.compose.foundation.BorderStroke(2.dp, scheme.onSurface.copy(alpha = if (enabled) 1f else .38f)),
                 colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = scheme.onSurface)
             ) { Text(stringResource(Res.string.obhodus_pdf_replace_server), fontWeight = FontWeight.Bold) }
         }
     }
-    if (expanded || locations.isEmpty()) Column(
+    if (locations.isEmpty()) Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
             .background(scheme.surfaceContainerLow).border(1.dp, scheme.outlineVariant, RoundedCornerShape(20.dp))
             .padding(horizontal = 16.dp, vertical = 8.dp),''')
@@ -581,8 +637,116 @@ s=s.replace(".padding(horizontal = 24.dp)",".padding(horizontal = 20.dp)")
 assert "if (directSettings) {" in s and "if (directSettings && !AdminState.configuratorVisible)" not in s
 assert "PdfSettingsRow(stringResource(Res.string.updates_title)" in s
 write(p,s)
+
+# Atomic replacement through the existing import resolver; do not mutate a refused list.
+repoPath="sharedUI/src/commonMain/kotlin/org/olcbox/app/data/repository/LocationsRepository.kt"
+p=repoPath;s=read(p)
+s=one(s,"    suspend fun importReport(text: String, subscriptionProxy: SubscriptionFetchProxy? = null): ImportReport",
+"""    suspend fun importReport(text: String, subscriptionProxy: SubscriptionFetchProxy? = null): ImportReport
+
+    // Only a single valid location can replace the selected server.
+    suspend fun replaceActiveFromImport(text: String, expectedId: String,
+        subscriptionProxy: SubscriptionFetchProxy? = null): Boolean = false""")
+write(p,s)
+dataPath="sharedUI/src/commonMain/kotlin/org/olcbox/app/data/datasource/LocationsDatasource.kt"
+p=dataPath;s=read(p)
+s=one(s,"    override suspend fun refreshSubscriptions(",
+'''    override suspend fun replaceActiveFromImport(text: String, expectedId: String,
+        subscriptionProxy: SubscriptionFetchProxy?): Boolean {
+        val resolved = resolveParsedImport(text = text, subscriptionProxy = subscriptionProxy)
+            as? Resolution.Parsed ?: return false
+        val candidate = resolved.parsed.bundle.normalized().locations.singleOrNull() ?: return false
+        if (!candidate.location.isComplete()) return false
+        return mutationMutex.withLock {
+            val current = getBundleUnlocked()
+            if (current.activeLocationId != expectedId ||
+                current.locations.none { it.storageId == expectedId }) return@withLock false
+            // Never remove the old server before validation. Preserve unrelated locations and preferences.
+            val occupied = current.locations.mapTo(mutableSetOf()) { it.storageId }
+            val replacement = candidate.copy(storageId = uniqueStorageId(candidate.storageId, occupied)).normalized()
+            saveBundleUnlocked(current.copy(
+                activeLocationId = replacement.storageId,
+                selectionWithdrawn = false,
+                locations = current.locations.map { if (it.storageId == expectedId) replacement else it }
+            ))
+            true
+        }
+    }
+
+    override suspend fun refreshSubscriptions(''')
+write(p,s)
+p=ui+"features/home/HomeScreenModel.kt";s=read(p)
+s=one(s,"    fun onPasteFromClipboard(",
+'''    private var obhodusReplacing = false
+
+    fun onReplaceActiveFromClipboard(expectedId: String, onComplete: () -> Unit,
+        onError: (String) -> Unit) {
+        if (obhodusReplacing) {
+            viewModelScope.launch { onError("Замена уже выполняется") }
+            return
+        }
+        obhodusReplacing = true
+        viewModelScope.launch {
+            try {
+                // Read exactly once, only after the explicit Replace press.
+                val raw = configImporter.getFromClipboard()
+                if (raw.isNullOrBlank()) {
+                    onError(getString(Res.string.clipboard_empty))
+                    return@launch
+                }
+                val payload = ImportLink.payloadOf(raw) ?: raw
+                val replaced = withContext(Dispatchers.IO) {
+                    locationsRepository.replaceActiveFromImport(payload, expectedId,
+                        vpnManager.subscriptionFetchProxy())
+                }
+                if (!replaced) {
+                    onError("Не удалось заменить сервер. Скопируйте одну действующую ключ-ссылку.")
+                    return@launch
+                }
+                loadCurrentConfigNow()
+                restartVpnIfRunning()
+                onComplete()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                onError("Не удалось заменить сервер. Проверьте ключ и попробуйте ещё раз.")
+            } finally {
+                obhodusReplacing = false
+            }
+        }
+    }
+
+    fun onPasteFromClipboard(''')
+write(p,s)
+testPath="sharedUI/src/commonTest/kotlin/org/olcbox/app/data/datasource/LocationsRepositoryImplTest.kt"
+p=testPath;s=read(p)
+s=one(s,"class LocationsRepositoryImplTest {",'''class LocationsRepositoryImplTest {
+    @Test fun obhodusReplaceSingleKeyIsAtomicAndPreservesPreferences() = runTest {
+        val repo = LocationsRepositoryImpl(FakeLocationsDataSource())
+        val old = "olcrtc://wbstream?vp8channel@first#" + "c".repeat(64) + "$" + "First"
+        val next = "olcrtc://wbstream?vp8channel@second#" + "d".repeat(64) + "$" + "Second"
+        assertTrue(repo.importText(old))
+        repo.saveSubscriptionSettings(SubscriptionSettings(autoUpdate = false))
+        val before = repo.getBundle()
+        val id = before.activeLocationId!!
+        assertFalse(repo.replaceActiveFromImport("invalid", id))
+        assertEquals(before, repo.getBundle())
+        assertFalse(repo.replaceActiveFromImport(next, "stale-id"))
+        assertEquals(before, repo.getBundle())
+        assertTrue(repo.replaceActiveFromImport(next, id))
+        val after = repo.getBundle()
+        assertEquals(1, after.locations.size)
+        assertEquals("second", after.locations.single().location.id)
+        assertEquals(after.locations.single().storageId, after.activeLocationId)
+        assertTrue(after.locations.none { it.storageId == id })
+        assertEquals(before.settings, after.settings)
+        assertEquals(before.routing, after.routing)
+    }
+''')
+write(p,s)
+
 # Guard scope, exact XML, no duplicate imports, no changes to identity or engine.
-allowed={cr+"drawable/obhodus_pdf_cat_avatar.xml",ui+"theme/ObhodusColors.kt",ui+"features/home/ObhodusArtwork.kt",ui+"features/home/HomeScreenContent.kt",ui+"icons/ObhodusPdfIcons.kt",android+"activities/AndroidMainScreen.kt",android+"activities/AndroidAppSettingsSheets.kt",ui+"components/RoutingSettingsScreen.kt",*[cr+q+"/strings.xml" for q in ["values","values-ru","values-zh","values-fa"]]}
+allowed={repoPath,dataPath,testPath,ui+"features/home/HomeScreenModel.kt",cr+"drawable/obhodus_pdf_cat_avatar.xml",ui+"theme/ObhodusColors.kt",ui+"features/home/ObhodusArtwork.kt",ui+"features/home/HomeScreenContent.kt",ui+"icons/ObhodusPdfIcons.kt",android+"activities/AndroidMainScreen.kt",android+"activities/AndroidAppSettingsSheets.kt",ui+"components/RoutingSettingsScreen.kt",*[cr+q+"/strings.xml" for q in ["values","values-ru","values-zh","values-fa"]]}
 assert changed == allowed, (changed-allowed,allowed-changed)
 for p in changed:
     s=read(p)
@@ -600,6 +764,10 @@ assert "lastMotion = motionSession.begin(lastMotion)" in home and "motionSession
 main=read(android+"activities/AndroidMainScreen.kt")
 assert "val glassBackdrop = false" in main and "if (opening || !canCloseSettings)" in main
 assert "locationViewModel.deleteLocation" in main and "viewModel.onPasteFromClipboard(" in main
+assert "viewModel.onReplaceActiveFromClipboard(" in main
+assert "LocalObhodusHaptic provides" in main
+assert "animateColorAsState" in home and "Crossfade(targetState = label" in home
+assert "replaceActiveFromImport" in read(dataPath)
 assert "painterResource(Res.drawable.obhodus_pdf_cat_avatar)" in main
 assert "ObhodusPdfIcons.Close" in read(android+"activities/AndroidAppSettingsSheets.kt")
 settings=read(android+"activities/AndroidAppSettingsSheets.kt")
