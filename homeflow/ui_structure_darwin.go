@@ -43,6 +43,7 @@ func nativeUIStructureRead(ctx context.Context,pid int32,expected C.uintptr_t,re
     }
     out.Visited=int(raw.visited)
     out.Partial=raw.partial!=0
+    out.BudgetLimited=raw.budget_limited!=0
     for i:=range out.Roles {out.Roles[i]=int(raw.roles[i])}
     if out.Visited<1||out.Visited>uiStructureMaxNodes{return uiStructure{},errors.New("Некорректный размер AX дерева")}
     out.Tree=make([]uiNode,0,out.Visited)
