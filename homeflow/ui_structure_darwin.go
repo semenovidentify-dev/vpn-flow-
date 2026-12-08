@@ -38,11 +38,15 @@ func nativeUIStructureBound(ctx context.Context,pid int32,expected C.uintptr_t)(
     for i:=range out.Roles {out.Roles[i]=int(raw.roles[i])}
     if out.Visited<1||out.Visited>uiStructureMaxNodes{return uiStructure{},errors.New("Некорректный размер AX дерева")}
     out.Tree=make([]uiNode,0,out.Visited)
+    out.Details=make([]uiNodeDetails,0,out.Visited)
     for i:=0;i<out.Visited;i++{
         n:=raw.nodes[i]
         role:=make([]byte,0,len(n.role))
         for _,c:=range n.role {if c==0{break};role=append(role,byte(c))}
         out.Tree=append(out.Tree,uiNode{Parent:int(n.parent),Category:int(n.category),Role:string(role),Actions:uint32(n.actions),ActionsKnown:n.actions_known!=0})
+        label:=make([]byte,0,len(n.label))
+        for _,c:=range n.label{if c==0{break};label=append(label,byte(c))}
+        out.Details=append(out.Details,uiNodeDetails{Enabled:int(n.enabled),Label:string(label)})
     }
     return out,nil
 }
