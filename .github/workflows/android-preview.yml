@@ -628,4 +628,3 @@ jobs:
             upstream/sharedUI/build/test-results/
             upstream/androidApp/build/test-results/
           if-no-files-found: ignore
-

@@ -1,6 +1,6 @@
-reviewed_base=b9896fa70348bf6aab210b40842f2157edc2081d
-batch=35.6.301 - isolated two-worker Android runtime A/B
-version_name=35.6.301
+reviewed_base=f0064e1a87757c0f8f6822e25ec465a6edd29790
+batch=35.6.302 - retry unchanged runtime A/B after CI whitespace fix
+version_name=35.6.302
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
