@@ -122,7 +122,7 @@ assert main == patch_settings_host(base(main_path)), "Unexpected settings host c
 assert "serverContent = {" in main
 assert "onLocationSelected" in main and "locationViewModel.deleteLocation" in main
 assert "performHapticFeedback" in main and "hapticOnOpen" in main
-assert settings.count("serverContent()") == 2
+assert settings.count("serverContent()") == 3  # two slots and guarded forwarding lambda
 assert "serverContent = { if (directSettings) serverContent() }" in settings
 for q in ["values","values-ru","values-zh","values-fa"]:
     data=ET.fromstring(read(cr+q+"/strings.xml"))
