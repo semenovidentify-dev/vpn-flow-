@@ -1,6 +1,6 @@
-reviewed_base=13dc8143efa24978b4af836de9e8b1780e8411c6
-batch=Obhodus 35.6.5 - five motions and unified interactive settings title
-version_name=35.6.5
+reviewed_base=54ed4614d768119bc27cebb2bf9feeae65a7667e
+batch=Obhodus 35.6.6 - frosted settings backdrop
+version_name=35.6.6
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
