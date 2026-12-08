@@ -1,6 +1,6 @@
-reviewed_base=2d331503d635abb919bd3dac54b0ba12ffdb5b18
-batch=Obhodus 35.6.29 - minimal header, lavender avatar, aligned settings and larger touch targets
-version_name=35.6.29
+reviewed_base=a502ff6267d33f2932b844c9c2c7977d78d47b0a
+batch=Obhodus 35.6.30 - canonical smooth cat vectors and settings footer +20dp
+version_name=35.6.30
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
