@@ -84,9 +84,41 @@ jobs:
           path: ${{ runner.temp }}/HomeFlow-native-verification/
           if-no-files-found: error
           retention-days: 7
-      - name: Verify no release produced
+      - name: Build sealed preflight candidate (public UI only)
+        if: success()
+        run: |
+          set -euo pipefail
+          label="CI-${GITHUB_RUN_NUMBER}-${GITHUB_SHA:0:12}"
+          p="$RUNNER_TEMP/Home-Flow-$label"
+          /bin/bash -n package-candidate.sh
+          /bin/bash package-candidate.sh "$RUNNER_TEMP/HomeFlow-verify" "$p" "$label"
+          # The manifest can be recomputed by an attacker; the signed resource
+          # seal must still reject tampering. Never invoke installation here.
+          bad="$RUNNER_TEMP/candidate-tampered"
+          ditto "$p" "$bad"
+          printf tampered >> "$bad/Home Flow.host-bundle/Contents/Resources/HomeFlow.icns"
+          (
+            cd "$bad"
+            /usr/bin/sed -i '' '/  Home Flow.host-bundle\/Contents\/Resources\/HomeFlow.icns$/d' Package.sha256
+            shasum -a 256 "Home Flow.host-bundle/Contents/Resources/HomeFlow.icns" >> Package.sha256
+            shasum -a 256 -c Package.sha256
+          )
+          if /bin/bash "$bad/Install Home Flow.command" --check; then
+            echo "Tampered bundle passed preflight"; exit 1
+          fi
+          echo "PASS: altered signed resource rejected despite updated manifest"
+          ditto -c -k --keepParent "$p" "$RUNNER_TEMP/HomeFlow-preflight-candidate.zip"
+      - name: Upload sealed preflight candidate (not a release)
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: HomeFlow-sealed-preflight-${{ github.sha }}
+          path: ${{ runner.temp }}/HomeFlow-preflight-candidate.zip
+          retention-days: 7
+          if-no-files-found: error
+      - name: Confirm no deployment performed
         if: always()
-        run: echo "Verification only. No package, signing, notarization, deployment or installation on owner Mac."
+        run: echo "Preflight only. No notarization, actual owner permissions or runtime validation, or installation on owner Mac."
   portable-audit:
     name: Linux portable regression
     runs-on: ubuntu-latest
@@ -119,6 +151,7 @@ jobs:
         if: success() || failure()
         run: |
           bash -n repair-install.command
+          bash -n package-candidate.sh
           bash -n '../homeflow-core-module-05/Permission Snapshot.command'
       - name: Embedded legacy voice regression
         if: success() || failure()
