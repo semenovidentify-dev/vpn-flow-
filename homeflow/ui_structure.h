@@ -19,7 +19,7 @@ typedef struct {
     HFUINode nodes[HF_UI_MAX_NODES];
 } HFUIStructure;
 /* Internal, read-only snapshot. No text, titles, values, URLs or coordinates. */
-int homeflow_ui_structure(int pid, uintptr_t handle, HFUIStructure *out);
+int homeflow_ui_structure_bound(int pid, uintptr_t handle, uintptr_t expected, HFUIStructure *out);
 /* Retained, process-local AX reference; only synchronous scene callers use it. */
 uintptr_t homeflow_ui_window_hold(int pid);
 int homeflow_ui_window_matches(int pid, uintptr_t window);
