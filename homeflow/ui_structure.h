@@ -3,10 +3,20 @@
 #include <stdint.h>
 #define HF_UI_ROLE_COUNT 9
 #define HF_UI_MAX_NODES 96
+#define HF_UI_ROLE_BYTES 64
+#define HF_UI_ACTION_COUNT 7
+typedef struct {
+    int parent;
+    int category;
+    char role[HF_UI_ROLE_BYTES];
+    uint32_t actions;
+    int actions_known;
+} HFUINode;
 typedef struct {
     int roles[HF_UI_ROLE_COUNT];
     int visited;
     int partial;
+    HFUINode nodes[HF_UI_MAX_NODES];
 } HFUIStructure;
 /* Internal, read-only snapshot. No text, titles, values, URLs or coordinates. */
 int homeflow_ui_structure(int pid, uintptr_t handle, HFUIStructure *out);
