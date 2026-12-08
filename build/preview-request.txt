@@ -1,5 +1,5 @@
-reviewed_base=a006db9b59044397c6887aacb68b4976a37f6062
-batch=Obhodus 35.6.5 - centered home, server settings, onboarding portal and tactile swipe
+reviewed_base=22b61485b321dae2743260d69222ca817c42cb8f
+batch=Obhodus 35.6.5 - retry after typed Compose server slot correction
 version_name=35.6.5
 native_candidate=vp8-mtslink-stability
 profile_lab=false
