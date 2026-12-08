@@ -54,7 +54,10 @@ power=home.split("private fun FlowPowerButton(",1)[1].split("\n}",1)[0]
 assert "animateFloatAsState" not in power and "graphicsLayer" not in power
 assert "obhodus-press" not in home
 assert "onClick = onClick, enabled = enabled" in power
-assert "if (choose) showServers = true else {" in home
+assert "showServers" not in home
+assert "if (empty) callbacks.onAddClick()" in home
+assert "val serverScrollScope = rememberCoroutineScope()" in home
+assert "else if (choose) serverScrollScope.launch { scrollState.animateScrollTo(scrollState.maxValue) }" in home
 assert "lastMotion = motionSession.begin(lastMotion)" in home
 assert "motionSession.cancel()" in home
 assert "callbacks.onActionClick()" in home
