@@ -36,29 +36,23 @@ brand_only = {
     "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/HomeScreenModelImportLinkTest.kt":[("error: Not a VPN Flow import link","error: Not a Обходус import link")],
 }
 allowed.update(brand_only)
-from qs_tile import TILE, patch_tile, resources as qs_resources
-allowed.add(TILE)
-allowed.update(qs_resources())
-assert read(TILE)==patch_tile(base(TILE)), "Unexpected tile logic change"
-for qs_path,qs_xml in qs_resources().items():
-    assert read(qs_path)==qs_xml, qs_path
-    ET.fromstring(qs_xml)
-tile_source=read(TILE)
-assert "val connected = status is VpnStatus.Connected" in tile_source
-assert "if (previous != connected)" in tile_source
-assert "lastIconConnected = null" in tile_source
-for qs_name in ["vpnflow_qs_tile","obhodus_qs_on"]:
-    qs_vector=ET.fromstring(read(res+"drawable/"+qs_name+".xml"))
-    ns="{http://schemas.android.com/apk/res/android}"
-    assert qs_vector.attrib[ns+"viewportWidth"]=="24"
-    assert qs_vector.attrib[ns+"viewportHeight"]=="24"
-    expected_on=qs_name=="obhodus_qs_on"
-    qs_paths={el.get(ns+"name"):el for el in qs_vector if el.get(ns+"name")}
-    for name in ["glasses","star","eyes","portal","rays"]:
-        assert qs_paths[name].get(ns+"fillAlpha")==str(int(expected_on==(name in ["glasses","star"])))
-for direction in ["in","out"]:
-    animation=ET.fromstring(read(res+"animator/obhodus_qs_fade_"+direction+".xml"))
-    assert animation.get(ns+"duration")=="200" and animation.get(ns+"repeatCount") is None
+# No changes to the previously tested tile service or state handling.
+tile_path="androidApp/src/main/kotlin/org/olcbox/app/QuickSettingsTileService.kt"
+assert read(tile_path)==base(tile_path), "Unexpected tile logic change"
+import json
+from qs_tile import vector as qs_vector
+original=json.loads((Path(__file__).parent/"approved_contours.json").read_text())["icon"]["dark"]
+qs=read(res+"drawable/vpnflow_qs_tile.xml")
+assert qs==qs_vector(original)
+ns="{http://schemas.android.com/apk/res/android}"
+v=ET.fromstring(qs)
+assert v.get(ns+"width")=="24dp" and v.get(ns+"height")=="24dp"
+g=v.find("group")
+assert g.get(ns+"scaleX")==g.get(ns+"scaleY")=="1.2"
+assert g.find("path").get(ns+"pathData")==original
+assert g.find("path").get(ns+"fillType")=="evenOdd"
+for name in ["obhodus_qs_on","obhodus_qs_enable","obhodus_qs_disable"]:
+    assert not (root/(res+"drawable/"+name+".xml")).exists()
 for p,pairs in brand_only.items():
     expected=base(p)
     for old,new in pairs:
