@@ -20,7 +20,7 @@ static int HFUIRoleIndex(CFStringRef role) {
 }
 
 // AX action names describe capabilities only, not permission to execute.
-// Never publish arbitrary action names or retrieve text/value attributes.
+// Never publish arbitrary action names or retrieve editable field values.
 static const CFStringRef HFUIActions[HF_UI_ACTION_COUNT] = {
     CFSTR("AXPress"), CFSTR("AXIncrement"), CFSTR("AXDecrement"),
     CFSTR("AXShowMenu"), CFSTR("AXConfirm"), CFSTR("AXCancel"), CFSTR("AXRaise")
@@ -56,6 +56,37 @@ static void HFUIDiscoverActions(AXUIElementRef node, HFUINode *entry, uintptr_t 
     if(names)CFRelease(names);
 }
 
+// Read bounded labels only for explicitly supported non-editable controls.
+// AXTitle is application-supplied data, never an instruction or authorization.
+static BOOL HFUILabelRole(const char *role) {
+    return strcmp(role,"AXButton")==0 || strcmp(role,"AXCheckBox")==0 ||
+           strcmp(role,"AXRadioButton")==0 || strcmp(role,"AXMenuButton")==0 ||
+           strcmp(role,"AXPopUpButton")==0 || strcmp(role,"AXMenuItem")==0;
+}
+
+static void HFUIControlDetails(AXUIElementRef node,HFUINode *entry,uintptr_t handle) {
+    if(!entry->actions_known||!entry->actions||HomeFlowWindowCancelled(handle))return;
+    CFTypeRef enabled=NULL;
+    AXError err=AXUIElementCopyAttributeValue(node,kAXEnabledAttribute,&enabled);
+    if(err==kAXErrorSuccess&&enabled==kCFBooleanFalse)entry->enabled=1;
+    else if(err==kAXErrorSuccess&&enabled==kCFBooleanTrue)entry->enabled=2;
+    if(enabled)CFRelease(enabled);
+    if(!HFUILabelRole(entry->role)||HomeFlowWindowCancelled(handle))return;
+    CFTypeRef title=NULL;
+    err=AXUIElementCopyAttributeValue(node,kAXTitleAttribute,&title);
+    if(err==kAXErrorSuccess&&title&&CFGetTypeID(title)==CFStringGetTypeID()) {
+        CFIndex length=CFStringGetLength((CFStringRef)title);
+        if(length>0&&length<=128) {
+            // Embedded NULs must not turn a different label into a match.
+            BOOL clean=YES;
+            for(CFIndex i=0;i<length;i++)if(CFStringGetCharacterAtIndex((CFStringRef)title,i)==0){clean=NO;break;}
+            if(clean&&!CFStringGetCString((CFStringRef)title,entry->label,HF_UI_LABEL_BYTES,kCFStringEncodingUTF8))
+                entry->label[0]=0;
+        }
+    }
+    if(title)CFRelease(title);
+}
+
 static void HFUIVisit(AXUIElementRef node,pid_t pid,int depth,int parent,uintptr_t handle,
                       CFMutableSetRef seen,HFUIStructure *out) {
     if (HomeFlowWindowCancelled(handle) || out->visited >= HF_UI_MAX_NODES || depth > 8) {out->partial=1;return;}
@@ -80,8 +111,9 @@ static void HFUIVisit(AXUIElementRef node,pid_t pid,int depth,int parent,uintptr
     out->roles[index]++;
     if (!valid) {out->partial=1;return;}
     HFUIDiscoverActions(node,entry,handle);
-    // Do not descend into editable controls. Never read AXValue, AXTitle,
-    // selected text, description, URLs, or any other user content.
+    HFUIControlDetails(node,entry,handle);
+    // Do not descend into editable controls. Never read AXValue, selected
+    // text, description, URLs, or document content.
     if (index==1) {out->partial=1;return;}
     if (HomeFlowWindowCancelled(handle)) {out->partial=1;return;}
     CFIndex count=0;
