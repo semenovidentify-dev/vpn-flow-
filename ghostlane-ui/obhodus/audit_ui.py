@@ -36,6 +36,29 @@ brand_only = {
     "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/HomeScreenModelImportLinkTest.kt":[("error: Not a VPN Flow import link","error: Not a Обходус import link")],
 }
 allowed.update(brand_only)
+from qs_tile import TILE, patch_tile, resources as qs_resources
+allowed.add(TILE)
+allowed.update(qs_resources())
+assert read(TILE)==patch_tile(base(TILE)), "Unexpected tile logic change"
+for qs_path,qs_xml in qs_resources().items():
+    assert read(qs_path)==qs_xml, qs_path
+    ET.fromstring(qs_xml)
+tile_source=read(TILE)
+assert "val connected = status is VpnStatus.Connected" in tile_source
+assert "if (previous != connected)" in tile_source
+assert "lastIconConnected = null" in tile_source
+for qs_name in ["vpnflow_qs_tile","obhodus_qs_on"]:
+    qs_vector=ET.fromstring(read(res+"drawable/"+qs_name+".xml"))
+    ns="{http://schemas.android.com/apk/res/android}"
+    assert qs_vector.attrib[ns+"viewportWidth"]=="24"
+    assert qs_vector.attrib[ns+"viewportHeight"]=="24"
+    expected_on=qs_name=="obhodus_qs_on"
+    qs_paths={el.get(ns+"name"):el for el in qs_vector if el.get(ns+"name")}
+    for name in ["glasses","star","eyes","portal","rays"]:
+        assert qs_paths[name].get(ns+"fillAlpha")==str(int(expected_on==(name in ["glasses","star"])))
+for direction in ["in","out"]:
+    animation=ET.fromstring(read(res+"animator/obhodus_qs_fade_"+direction+".xml"))
+    assert animation.get(ns+"duration")=="200" and animation.get(ns+"repeatCount") is None
 for p,pairs in brand_only.items():
     expected=base(p)
     for old,new in pairs:

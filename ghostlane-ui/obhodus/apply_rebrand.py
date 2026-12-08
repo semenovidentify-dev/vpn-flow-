@@ -572,8 +572,11 @@ adaptive='''<?xml version="1.0" encoding="utf-8"?>
 '''
 write(res+"drawable-v26/vpnflow_launcher.xml",adaptive)
 write(res+"drawable-v33/vpnflow_launcher.xml",adaptive.replace("</adaptive-icon>",'    <monochrome android:drawable="@drawable/obhodus_monochrome"/>\n</adaptive-icon>'))
-# QS tile uses one-color glyph; keep name and reference unchanged.
-write(res+"drawable/vpnflow_qs_tile.xml",vector(path("#FFFFFFFF",art["icon"]["dark"]),320,24))
+# Quick Settings is a separate optical-size vector, not the launcher mask.
+from qs_tile import TILE, patch_tile, resources as qs_resources
+write(TILE,patch_tile(read(TILE)))
+for qs_path,qs_xml in qs_resources().items():
+    write(qs_path,qs_xml)
 for p in changed:
     if p.endswith(".xml"): ET.fromstring(read(p))
 print("OBHODUS_UI_ONLY",len(changed))
