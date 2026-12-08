@@ -70,10 +70,11 @@ func(s *screenStore) attachSceneLease(lease *sceneLease){
  s.mu.Lock()
  old:=s.detachSceneLeaseLocked()
  s.sceneLease=lease
+ timerID:=lease.id
  lease.timer=time.AfterFunc(time.Until(lease.until),func(){
   s.mu.Lock()
   var expired *sceneLease
-  if s.sceneLease==lease{expired=s.detachSceneLeaseLocked()}
+  if s.sceneLease==lease&&lease.id==timerID{expired=s.detachSceneLeaseLocked()}
   s.mu.Unlock()
   releaseSceneLease(expired)
  })
