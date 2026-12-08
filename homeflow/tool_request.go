@@ -76,3 +76,18 @@ func decodeVoiceToolRequest(r io.Reader) (voiceToolRequest, error) {
 	}
 	return req, nil
 }
+
+// Only an exact, single opaque ID is accepted. Reject duplicate keys,
+// unexpected fields, alternate casing, malformed values and trailing JSON.
+func decodeScreenRequestID(r io.Reader)(string,error){
+ bad:=errors.New("invalid screen request")
+ d:=json.NewDecoder(r)
+ if t,e:=d.Token();e!=nil||t!=json.Delim('{'){return "",bad}
+ if t,e:=d.Token();e!=nil||t!="id"{return "",bad}
+ t,e:=d.Token();id,ok:=t.(string)
+ if e!=nil||!ok||len(id)!=32{return "",bad}
+ for _,c:=range id{if !(c>='0'&&c<='9'||c>='a'&&c<='f'){return "",bad}}
+ if t,e:=d.Token();e!=nil||t!=json.Delim('}'){return "",bad}
+ if _,e:=d.Token();e!=io.EOF{return "",bad}
+ return id,nil
+}
