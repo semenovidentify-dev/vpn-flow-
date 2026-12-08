@@ -515,7 +515,7 @@ fi
 EXPECTED_HASH="${PACKAGE_HASH#CDHash=}"
 # A title match cannot prove that the correct native app is running.
 # Use the actual authenticated local endpoint. Never echo the token or HTML.
-post(){ printf 'header = "X-Home-Flow: %s"\n' "$TOKEN" | curl --config - --noproxy '*' -fsS --max-time 3 -H 'Origin: http://127.0.0.1:8766' -H 'Content-Type: application/json' --data '{}' "http://127.0.0.1:8766/$1" 2>/dev/null; }
+post(){ printf 'header = "X-Home-Flow: %s"\n' "$TOKEN" | curl -q --config - --noproxy '*' -fsS --max-time 3 -H 'Origin: http://127.0.0.1:8766' -H 'Content-Type: application/json' --data '{}' "http://127.0.0.1:8766/$1" 2>/dev/null; }
 # Use an explicit private temporary JSON file with plutil, rather than a
 # pipe whose stdin behavior differs between system versions.
 field(){
@@ -535,7 +535,7 @@ expect(){
 }
 ready(){
  local TOKEN identity code pid actualpath
- TOKEN="$(curl --noproxy '*' -fsS --max-time 1 http://127.0.0.1:8766/ 2>/dev/null | sed -nE 's/^const LOCAL_TOKEN="([[:xdigit:]]{64})";$/\1/p' | head -n 1)" || { reject "HTTP: интерфейс не отвечает"; return 1; }
+ TOKEN="$(curl -q --noproxy '*' -fsS --max-time 1 http://127.0.0.1:8766/ 2>/dev/null | sed -nE 's/^const LOCAL_TOKEN="([[:xdigit:]]{64})";$/\1/p' | head -n 1)" || { reject "HTTP: интерфейс не отвечает"; return 1; }
  [[ "$TOKEN" =~ ^[[:xdigit:]]{64}$ ]] || { reject "HTTP: сессия не распознана"; return 1; }
  identity="$(post lab_identity)" || { reject "HTTP: lab_identity не отвечает"; return 1; }
  expect "$identity" host_protocol 24.1 || return 1
