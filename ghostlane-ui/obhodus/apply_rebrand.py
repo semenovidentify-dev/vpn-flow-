@@ -344,6 +344,14 @@ for locale,title in {"values":"One step to freedom","values-ru":"Свобода 
     labels[locale]["obhodus_setup"]=title
 for locale,(title,keep) in {"values":("Remove server?","Keep"),"values-ru":("Удалить сервер?","Оставить"),"values-zh":("删除服务器？","保留"),"values-fa":("سرور حذف شود؟","نگه داشتن")}.items():
     labels[locale].update(obhodus_remove_server=title,obhodus_keep_server=keep)
+# Notification copy only: the existing localization map and service states
+# stay intact. Proxy mode and error/waiting warnings remain explicit.
+for locale in labels:
+    words=labels[locale]
+    words.update(notification_vpn_connected=words["obhodus_on"],
+                 notification_connecting=words["obhodus_starting"],
+                 notification_reconnecting=words["obhodus_reconnecting"],
+                 notification_stop={"values":"Disconnect","values-ru":"Отключить","values-zh":"断开连接","values-fa":"قطع اتصال"}[locale])
 for f in sorted((root/resources).glob("values*/strings.xml")):
     p=f.relative_to(root).as_posix()
     s=read(p).replace("VPN Flow","Обходус")
@@ -361,6 +369,9 @@ for f in sorted((root/resources).glob("values*/strings.xml")):
 # Update exact expected display text in existing regression tests; never
 # weaken their assertions or change import parsing/validation.
 brand_only = {
+    "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt": [
+        ('.setContentTitle("VPN Flow")', '.setContentTitle("Обходус")')
+    ],
     ui+"components/VpnDisclosureScreen.kt": [
         ("VPN Flow connects using", "Обходус connects using"),
         ("VPN Flow does not run it", "Обходус does not run it")

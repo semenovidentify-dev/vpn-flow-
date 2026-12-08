@@ -29,6 +29,9 @@ allowed={
 # Test expectations stay strict, and legal disclosure remains word-for-word
 # identical apart from the name.
 brand_only = {
+    "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt": [
+        ('.setContentTitle("VPN Flow")', '.setContentTitle("Обходус")')
+    ],
     ui+"components/VpnDisclosureScreen.kt":[("VPN Flow connects using","Обходус connects using"),("VPN Flow does not run it","Обходус does not run it")],
     ui+"features/home/TransportMismatch.kt":[("VPN Flow runs","Обходус runs")],
     "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/components/DisclosureBlocksTest.kt":[("VPN Flow connects using","Обходус connects using")],
@@ -187,6 +190,15 @@ for q in ["values","values-ru","values-zh","values-fa"]:
     d={el.attrib.get("name"):el.text for el in data if el.tag=="string"}
     for k in ["obhodus_on","obhodus_off","obhodus_starting","obhodus_stopping","obhodus_failed","obhodus_reconnecting","obhodus_technical_stopping","obhodus_technical_reconnecting","obhodus_routes_summary","obhodus_apps_summary","obhodus_setup","obhodus_remove_server","obhodus_keep_server"]:
         assert d.get(k), (q,k)
+    # Notification branding follows the main screen. Preserve error/hold messages.
+    for key,source in [("notification_vpn_connected","obhodus_on"),
+                       ("notification_connecting","obhodus_starting"),
+                       ("notification_reconnecting","obhodus_reconnecting")]:
+        assert d.get(key)==d[source],(q,key)
+    assert d.get("notification_stop")=={"values":"Disconnect","values-ru":"Отключить","values-zh":"断开连接","values-fa":"قطع اتصال"}[q]
+    for key in ["notification_proxy_connected","notification_holding","notification_waiting_network","notification_lists_not_applied","notification_connection_failed"]:
+        before=ET.fromstring(base(cr+q+"/strings.xml")).find("string[@name='"+key+"']")
+        assert before is not None and d.get(key)==before.text,(q,key)
     # Ensure no locale loses existing strings or lacks any newly added keys.
     english=ET.fromstring(read(cr+"values/strings.xml"))
     english_keys={el.attrib.get("name") for el in english if el.tag=="string"}
