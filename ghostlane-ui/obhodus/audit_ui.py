@@ -123,7 +123,7 @@ assert "serverContent = {" in main
 assert "onLocationSelected" in main and "locationViewModel.deleteLocation" in main
 assert "performHapticFeedback" in main and "hapticOnOpen" in main
 assert settings.count("serverContent()") == 2
-assert "serverContent = if (directSettings) serverContent else @Composable {}" in settings
+assert "serverContent = { if (directSettings) serverContent() }" in settings
 for q in ["values","values-ru","values-zh","values-fa"]:
     data=ET.fromstring(read(cr+q+"/strings.xml"))
     d={el.attrib.get("name"):el.text for el in data if el.tag=="string"}
