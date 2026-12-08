@@ -1,0 +1,13 @@
+#ifndef HF_UI_STRUCTURE_H
+#define HF_UI_STRUCTURE_H
+#include <stdint.h>
+#define HF_UI_ROLE_COUNT 9
+#define HF_UI_MAX_NODES 96
+typedef struct {
+    int roles[HF_UI_ROLE_COUNT];
+    int visited;
+    int partial;
+} HFUIStructure;
+/* Internal, read-only snapshot. No text, titles, values, URLs or coordinates. */
+int homeflow_ui_structure(int pid, uintptr_t handle, HFUIStructure *out);
+#endif
