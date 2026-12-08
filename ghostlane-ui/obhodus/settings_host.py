@@ -66,7 +66,7 @@ def patch_settings_host(s):
     val sharedTitleBottomInset = WindowInsets.navigationBars.getBottom(sharedTitleDensity)
     // One travel distance for the glass edge and the shared title in both directions.
     val sharedSettingsTravelPx = (settingsViewportHeight - sharedTitleBottomInset -
-        sharedTitleTopInset - with(sharedTitleDensity) { 72.dp.toPx() }).coerceAtLeast(0f)""")
+        sharedTitleTopInset - with(sharedTitleDensity) { 56.dp.toPx() }).coerceAtLeast(0f)""")
     # Real hardware backdrop blur: keep only the underlying home on API 31+.
     # LocalFlowHomeVisible remains false while settings are mounted.
     s=one(s,"    if (!isAppSettingsOpen || settingsMoving) {",
@@ -147,7 +147,7 @@ def patch_settings_host(s):
         val titleInteraction = remember { MutableInteractionSource() }
         val titleStyle = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium)
         Box(
-            Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 26.dp)
+            Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 10.dp)
                 .height(44.dp).graphicsLayer {
                     translationY = sharedSettingsTravelPx * settingsFraction.floatValue.coerceIn(0f,1f)
                 }

@@ -192,6 +192,18 @@ assert "opening && commit && !hapticSent" in main
 assert main.count("translationY = sharedSettingsTravelPx * settingsFraction.floatValue.coerceIn(0f,1f)") == 2
 assert "sheetProgress" not in main
 assert "val sharedSettingsTravelPx" in main
+# Move the open title 16dp up, compensate travel by 16dp so the
+# closed title stays at its original position. Both layers share travel.
+assert "sharedTitleTopInset - with(sharedTitleDensity) { 56.dp.toPx() }" in main
+assert "Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 10.dp)" in main
+assert settings.count("Spacer(Modifier.fillMaxWidth().height(48.dp))") >= 2
+assert "Box(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 8.dp), contentAlignment = Alignment.Center)" in settings
+assert 'text = "ОДОБРЕНО РОСКОМОБХОДОМ"' in settings
+for f in [i/100 for i in range(101)]:
+    old_travel = 700 - 72
+    new_travel = 700 - 56
+    assert abs((10 + new_travel*f) - (26 + old_travel*f) + 16*(1-f)) < 1e-8
+    assert abs((10 + new_travel*f) - new_travel*f - 10) < 1e-8
 assert "scaleX = .58f + .12f * early + .30f * late" in main
 assert "VIRTUAL_KEY" not in main
 assert settings.count("serverContent()") == 3  # two slots and guarded forwarding lambda

@@ -435,9 +435,9 @@ s=one(s,"    LaunchedEffect(route) {\n        onDismissGesturePriorityChanged(",
         onDismissGesturePriorityChanged(""")
 # Hub and direct settings use the same height as the previous direct title box.
 s=one(s,"                PkScreenHeader(title = stringResource(Res.string.settings_title), onBack = { closeSheet() })",
-    "                Spacer(Modifier.fillMaxWidth().height(64.dp))")
+    "                Spacer(Modifier.fillMaxWidth().height(48.dp))")
 header=r'(?s)            Box\(Modifier\.fillMaxWidth\(\)\.padding\(horizontal = 16\.dp, vertical = 10\.dp\)\.height\(44\.dp\),.*?text = stringResource\(Res\.string\.settings_title\),.*?\n            }'
-s,count=re.subn(header,"            Spacer(Modifier.fillMaxWidth().height(64.dp))",s,count=1)
+s,count=re.subn(header,"            Spacer(Modifier.fillMaxWidth().height(48.dp))",s,count=1)
 assert count == 1, "Direct settings header anchor"
 # Server slot lives at the top of either actual settings root, never both.
 s=one(s,"    onDismissGesturePriorityChanged: (Boolean) -> Unit = {},",
@@ -469,7 +469,7 @@ for m in reversed(matches):
 s+='''
 @Composable
 private fun ObhodusStamp() {
-    Box(Modifier.fillMaxWidth().padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 8.dp), contentAlignment = Alignment.Center) {
         Text(
             text = "ОДОБРЕНО РОСКОМОБХОДОМ",
             modifier = Modifier.rotate(-3f)
