@@ -169,13 +169,17 @@ a=home.index("                    if (!empty) {")
 b=home.index("                    if (blocked) {",a)
 segment=home[a:b]
 assert "FlowPowerButton(" in segment and "callbacks.onActionClick()" in segment
+assert "if (empty) callbacks.onAddClick()" in segment
+assert "serverScrollScope.launch { scrollState.animateScrollTo(scrollState.maxValue) }" in segment
 home=home[:a]+'''                    ObhodusArtwork(phase = phase, session = motionSession, revision = motionRevision, modifier = Modifier.size(buttonSize))
                     Spacer(Modifier.height(18.dp))
                     FlowSessionStatus(status, technical, connected, chrome.statusValue,
                         failed = phase == ObhodusPhase.Failed)
                     Spacer(Modifier.height(24.dp))
                     FlowPowerButton(label, busy, connected, !blocked) {
-                        if (choose) showServers = true else {
+                        if (empty) callbacks.onAddClick()
+                        else if (choose) serverScrollScope.launch { scrollState.animateScrollTo(scrollState.maxValue) }
+                        else {
                             if (!empty && !blocked && !busy &&
                                 (phase == ObhodusPhase.Disconnected || phase == ObhodusPhase.Failed)) {
                                 lastMotion = motionSession.begin(lastMotion)
