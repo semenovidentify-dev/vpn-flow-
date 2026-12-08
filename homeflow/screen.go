@@ -263,6 +263,8 @@ func (s *screenStore) command(ctx context.Context,a map[string]string)object{
  case "inspect":return s.inspect(ctx)
  case "prepare_press":return s.prepare(a["id"],a["value"])
  case "capture":return s.capture(ctx)
- default:return failure(fmt.Errorf("Доступны inspect, prepare_press, capture"))
+ case "scene":return s.scene(ctx,false)
+ case "scene_capture":return s.scene(ctx,true)
+ default:return failure(fmt.Errorf("Доступны inspect, prepare_press, capture, scene, scene_capture"))
  }
 }
