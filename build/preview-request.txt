@@ -1,6 +1,6 @@
-reviewed_base=de87090e0a8826cdbe615d5207b04e1944f1bf6e
-batch=Obhodus 35.6.7 - staged pull-to-action settings
-version_name=35.6.7
+reviewed_base=17854955b1d1fd8dce5eac2341a957d22b54e34c
+batch=Obhodus 35.6.8 - concise server removal confirmation
+version_name=35.6.8
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
