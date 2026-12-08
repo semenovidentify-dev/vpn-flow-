@@ -64,8 +64,17 @@ home=read(ui+"features/home/HomeScreenContent.kt")
 assert "val connected = phase == ObhodusPhase.Connected" in home
 assert "ObhodusArtwork(phase = phase, session = motionSession, revision = motionRevision, modifier = Modifier.size(buttonSize))" in home
 artwork=read(ui+"features/home/ObhodusArtwork.kt")
-assert "if (phase == ObhodusPhase.Connected)" in artwork
-assert "Res.drawable.obhodus_connected else Res.drawable.obhodus_disconnected" in artwork
+assert "connectedStatic = phase == ObhodusPhase.Connected" in artwork
+assert "if (kind == ObhodusMotionKind.Static) 0f else frame.floatValue" in artwork
+assert artwork.count("Canvas(modifier)") == 1
+assert "painterResource(" not in artwork and "Image(" not in artwork
+assert "drawPath(head,White)" in artwork and "drawPath(head,Ink,style=contour)" in artwork
+assert "entryWait" in artwork and "lastWaiting" in artwork
+assert "val bodyBottom = minOf" in artwork
+head=re.search(r'private val head = path\("([^"]+)"\)',artwork).group(1)
+for p in ["drawable/vpnflow_launcher.xml","drawable/vpnflow_launcher_fg.xml"]:
+    icon=read(res+p)
+    assert head in icon and "android:strokeWidth" in icon and "clip-path" in icon
 assert "onClick" not in artwork
 power=home.split("private fun FlowPowerButton(",1)[1].split("\n}",1)[0]
 assert "animateFloatAsState" not in power and "graphicsLayer" not in power
