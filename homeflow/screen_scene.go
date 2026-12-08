@@ -132,3 +132,24 @@ func(s *screenStore) observeAfterPress(ctx context.Context,pid string)object{
   windowGuard:nativeSceneWindowGuard,
  })
 }
+
+// The local approval panel may take foreground focus. For this approved,
+// exact-window action only, inspect the target application's own focused
+// AX window rather than whatever application is now globally foreground.
+// Never capture an image, activate an application, or publish a lease.
+func(s *screenStore) observeAfterBoundPress(ctx context.Context,pid string)object{
+ expected,e:=strconv.ParseInt(pid,10,32)
+ if e!=nil||expected<=0{return failure(errors.New("Приложение не определено"))}
+ p:=int32(expected)
+ app,bundle:=nativeAppName(p),nativeAppBundleID(p)
+ if app==""||bundle==""||protectedScreenApp(app)||protectedScreenApp(bundle){
+  return failure(errors.New("Приложение не подтверждено"))
+ }
+ return observeScreenScene(ctx,false,sceneDependencies{
+  frontmost:func()int32{
+   if ctx.Err()!=nil||nativeAppName(p)!=app||nativeAppBundleID(p)!=bundle{return 0}
+   return p
+  },
+  windowGuard:nativeSceneWindowGuard,
+ })
+}
