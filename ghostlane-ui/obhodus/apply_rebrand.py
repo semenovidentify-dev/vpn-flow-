@@ -415,7 +415,7 @@ s=one(s,"    onDismissGesturePriorityChanged: (Boolean) -> Unit = {},",
 s=one(s,"                    AppSettingsRoute.Hub -> AppSettingsHubContent(\n",
     "                    AppSettingsRoute.Hub -> AppSettingsHubContent(\n                        serverContent = serverContent,\n")
 s=one(s,"                    AppSettingsRoute.ConnectionSettings -> ConnectionSettingsContent(\n",
-    "                    AppSettingsRoute.ConnectionSettings -> ConnectionSettingsContent(\n                        serverContent = if (directSettings) serverContent else @Composable {},\n")
+    "                    AppSettingsRoute.ConnectionSettings -> ConnectionSettingsContent(\n                        serverContent = { if (directSettings) serverContent() },\n")
 s=one(s,"private fun AppSettingsHubContent(\n","private fun AppSettingsHubContent(\n    serverContent: @Composable () -> Unit,\n")
 s=one(s,"private fun ConnectionSettingsContent(\n","private fun ConnectionSettingsContent(\n    serverContent: @Composable () -> Unit,\n")
 hub_start=s.index("private fun AppSettingsHubContent(")
