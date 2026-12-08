@@ -303,7 +303,7 @@ $('screenDiscard').onclick=()=>hfDismissScreen();
 function hfScreenPressStatus(r){
  if(r?.ok!==true)return typeof r?.error==='string'?r.error:'Действие не подтверждено';
  if(!['press_accepted','adjustment_accepted'].includes(r.status))return 'Результат действия не подтверждён.';
- const accepted=r.status==='press_accepted'?'Нажатие принято macOS.':'Изменение на один шаг принято macOS.';
+ const accepted=r.status==='press_accepted'?'Нажатие принято macOS.':r.adjustment_direction_observed===true?'Наблюдалось изменение в нужном направлении.':'Изменение на один шаг принято macOS.';
  const tree=r.post_observation;
  if(r.verification==='observed_not_confirmed'&&tree?.ok===true&&tree.status==='ui_structure_read'&&Number.isInteger(tree.nodes)&&tree.nodes>=1&&tree.nodes<=96){
   return accepted+' Получено новое состояние окна: '+tree.nodes+' элементов'+(tree.partial===true?' (частичный анализ)':'')+'. Достижение цели не подтверждено.';
