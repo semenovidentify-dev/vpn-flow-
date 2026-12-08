@@ -154,6 +154,7 @@ body=prefix+action+'''
             }
             pendingHaptic == 2 && phase == ObhodusPhase.Failed -> pendingHaptic = 0
             pendingHaptic == 1 && phase == ObhodusPhase.Disconnected -> pendingHaptic = 0
+            else -> Unit
         }
     }
     if (details && failed) {
@@ -732,6 +733,8 @@ s=one(s,"class LocationsRepositoryImplTest {",'''class LocationsRepositoryImplTe
         assertFalse(repo.replaceActiveFromImport("invalid", id))
         assertEquals(before, repo.getBundle())
         assertFalse(repo.replaceActiveFromImport(next, "stale-id"))
+        assertEquals(before, repo.getBundle())
+        assertFalse(repo.replaceActiveFromImport(old + "\\n" + next, id))
         assertEquals(before, repo.getBundle())
         assertTrue(repo.replaceActiveFromImport(next, id))
         val after = repo.getBundle()
