@@ -34,7 +34,7 @@ int homeflow_ui_window_matches(int pid, uintptr_t window);
 void homeflow_ui_window_release(uintptr_t window);
 /* Local confirmation metadata and one explicitly approved press. */
 int homeflow_ui_window_title(int pid, uintptr_t window, char *out, int capacity);
-int homeflow_ui_refs_press(int pid, uintptr_t handle, uintptr_t window,
+int homeflow_ui_refs_action(int pid, uintptr_t handle, uintptr_t window,
     const HFUIRefs *original, const HFUIRefs *latest, int index,
-    const char *role, const char *label, const char *window_title);
+    const char *role, const char *label, const char *window_title, int action);
 #endif
