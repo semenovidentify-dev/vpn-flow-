@@ -17,6 +17,8 @@ type sceneLease struct {
  until time.Time
  binding sceneWindowBinding
  targets map[int]sceneTarget
+ adjustTargets map[string]map[int]sceneTarget
+ operation string
  timer *time.Timer
  prepared *sceneTarget
  identity sceneActionIdentity
@@ -40,16 +42,23 @@ func(s *screenStore) clearSceneLease(){
 }
 
 func sceneTargets(semantic object)map[int]sceneTarget{
+ return sceneTargetsForAction(semantic,"press")
+}
+func sceneTargetsForAction(semantic object,operation string)map[int]sceneTarget{
  if semantic["ok"]!=true||semantic["status"]!="ui_structure_read"{return nil}
  tree,okTree:=semantic["tree"].([]object)
- ids,okIDs:=semantic["press_candidates"].([]int)
+ var ids []int
+ var okIDs bool
+ if operation=="press"{ids,okIDs=semantic["press_candidates"].([]int)}else if operation=="increment"||operation=="decrement"{
+  if adjust,ok:=semantic["adjust_candidates"].(object);ok{ids,okIDs=adjust[operation].([]int)}
+ }
  if !okTree||!okIDs||len(tree)>uiStructureMaxNodes{return nil}
  targets:=map[int]sceneTarget{}
  for _,id:=range ids{
   if id<0||id>=len(tree){return nil}
   n:=tree[id]
   role,_:=n["role"].(string);label,_:=n["label"].(string)
-  if n["id"]!=id||!validUIControlLabel(role,label)||protectedControl(label){return nil}
+  if n["id"]!=id||!uiActionRole(role,operation)||!validUIControlLabel(role,label)||protectedControl(label){return nil}
   targets[id]=sceneTarget{id,role,label}
  }
  return targets
@@ -59,9 +68,11 @@ func sceneTargets(semantic object)map[int]sceneTarget{
 // held. Ownership of the native binding transfers on a nonempty ID.
 func(s *screenStore) storeSceneLease(pid int32,b sceneWindowBinding,semantic object)string{
  targets:=sceneTargets(semantic)
- if pid<=0||len(targets)==0||b.release==nil||b.read==nil||b.matches==nil||b.sameTarget==nil{return ""}
+ adjustments:=map[string]map[int]sceneTarget{}
+ if b.adjust!=nil{for _,op:=range []string{"increment","decrement"}{adjustments[op]=sceneTargetsForAction(semantic,op)}}
+ if pid<=0||(len(targets)==0&&len(adjustments["increment"])==0&&len(adjustments["decrement"])==0)||b.release==nil||b.read==nil||b.matches==nil||b.sameTarget==nil{return ""}
  id:=screenID();if id==""{return ""}
- lease:=&sceneLease{id:id,pid:pid,until:time.Now().Add(sceneSelectionTTL),binding:b,targets:targets}
+ lease:=&sceneLease{id:id,pid:pid,until:time.Now().Add(sceneSelectionTTL),binding:b,targets:targets,adjustTargets:adjustments}
  s.attachSceneLease(lease)
  return id
 }
@@ -89,6 +100,10 @@ func(s *screenStore) selectSceneWith(ctx context.Context,id,value string,frontmo
  return s.selectSceneMode(ctx,id,value,frontmost,false)
 }
 func(s *screenStore) selectSceneMode(ctx context.Context,id,value string,frontmost func()int32,prepare bool)object{
+ return s.selectSceneAction(ctx,id,value,frontmost,prepare,"press")
+}
+func(s *screenStore) selectSceneAction(ctx context.Context,id,value string,frontmost func()int32,prepare bool,operation string)object{
+ if operation!="press"&&operation!="increment"&&operation!="decrement"{return failure(errors.New("Действие не поддерживается"))}
  if !s.operationMu.TryLock(){return failure(errors.New("Другая операция с интерфейсом выполняется"))}
  defer s.operationMu.Unlock()
  ctx,cancel:=context.WithTimeout(ctx,5*time.Second);defer cancel()
@@ -101,24 +116,26 @@ func(s *screenStore) selectSceneMode(ctx context.Context,id,value string,frontmo
  s.mu.Unlock()
  transferred:=false
  defer func(){if !transferred{releaseSceneLease(lease)}}()
- wanted,exists:=lease.targets[index]
+ targets:=lease.targets
+ if operation!="press"{targets=lease.adjustTargets[operation]}
+ wanted,exists:=targets[index]
  if !exists||!time.Now().Before(lease.until){return failure(errors.New("Элемент недоступен или наблюдение устарело"))}
  current:=func()bool{return ctx.Err()==nil&&time.Now().Before(lease.until)&&frontmost()==lease.pid&&ctx.Err()==nil&&lease.binding.matches(ctx)&&ctx.Err()==nil}
  if !current(){return failure(errors.New("Исходное окно изменилось"))}
  tree,err:=lease.binding.read(ctx)
  if err!=nil||!current(){return failure(errors.New("Не удалось повторно проверить окно"))}
- fresh:=sceneTargets(uiStructureResult(tree))
+ fresh:=sceneTargetsForAction(uiStructureResult(tree),operation)
  if actual,exists:=fresh[index];!exists||actual!=wanted{return failure(errors.New("Выбранный элемент изменился или неоднозначен"))}
  if !lease.binding.sameTarget(ctx,index)||!current(){return failure(errors.New("Нативный объект элемента изменился или недоступен"))}
  if prepare{
-  if lease.binding.describe==nil||lease.binding.press==nil{return failure(errors.New("Нативный исполнитель недоступен"))}
+  if lease.binding.describe==nil||(operation=="press"&&lease.binding.press==nil)||(operation!="press"&&lease.binding.adjust==nil){return failure(errors.New("Нативный исполнитель недоступен"))}
   identity,err:=lease.binding.describe(ctx)
   if err!=nil||!validSceneActionIdentity(identity)||!current(){return failure(errors.New("Исходное приложение или окно недоступно для подтверждения"))}
   proposal:=screenID();if proposal==""{return failure(errors.New("Не удалось создать подтверждение"))}
-  lease.id=proposal;lease.prepared=&wanted;lease.identity=identity
+  lease.id=proposal;lease.prepared=&wanted;lease.identity=identity;lease.operation=operation
   lease.until=time.Now().Add(sceneSelectionTTL)
   s.attachSceneLease(lease);transferred=true
-  return ok(object{"id":proposal,"status":"confirmation_required","note":"Нативная цель проверена. Покажи локальный запрос подтверждения; нажатие ещё не выполнено."})
+  return ok(object{"id":proposal,"status":"confirmation_required","operation":operation,"note":"Нативная цель проверена. Покажи локальный запрос подтверждения; действие ещё не выполнено."})
  }
  return ok(object{"status":"scene_target_verified","role":wanted.role,"label":wanted.label,
   "native_identity_verified":true,"action_executed":false,"note":"Нативная AX-идентичность элемента повторно проверена в исходном окне. Нажатие не выполнялось."})
