@@ -12,11 +12,12 @@ import (
 // local preview/explicit-consent flow. Never embed screenshot bytes here.
 var errSceneWindowChanged=errors.New("Исходное окно изменилось при чтении структуры")
 
-// The binding owns one retained native root. Read never reacquires an
-// unrelated root. Used synchronously and released before returning.
+// The binding owns a retained native root and bounded element references.
+// A successful semantic lease may transfer ownership until selection or expiry.
 type sceneWindowBinding struct {
  matches func(context.Context)bool
  read func(context.Context)(uiStructure,error)
+ sameTarget func(context.Context,int)bool
  release func()
 }
 type sceneDependencies struct {
