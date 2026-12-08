@@ -61,7 +61,8 @@ static void HFUIDiscoverActions(AXUIElementRef node, HFUINode *entry, uintptr_t 
 static BOOL HFUILabelRole(const char *role) {
     return strcmp(role,"AXButton")==0 || strcmp(role,"AXCheckBox")==0 ||
            strcmp(role,"AXRadioButton")==0 || strcmp(role,"AXMenuButton")==0 ||
-           strcmp(role,"AXPopUpButton")==0 || strcmp(role,"AXMenuItem")==0;
+           strcmp(role,"AXPopUpButton")==0 || strcmp(role,"AXMenuItem")==0 ||
+           strcmp(role,"AXSlider")==0 || strcmp(role,"AXIncrementor")==0 || strcmp(role,"AXScrollBar")==0;
 }
 
 static void HFUIControlDetails(AXUIElementRef node,HFUINode *entry,uintptr_t handle) {
@@ -112,7 +113,7 @@ static void HFUIVisit(AXUIElementRef node,pid_t pid,int depth,int parent,uintptr
     if (!valid) {out->partial=1;return;}
     HFUIDiscoverActions(node,entry,handle);
     HFUIControlDetails(node,entry,handle);
-    if(refs&&entry->enabled==2&&entry->actions_known&&(entry->actions&1u)&&entry->label[0]&&
+    if(refs&&entry->enabled==2&&entry->actions_known&&(entry->actions&7u)&&entry->label[0]&&
        HFUILabelRole(entry->role)&&!HomeFlowWindowCancelled(handle)) {
         refs->items[id]=(uintptr_t)CFRetain(node);
     }
@@ -276,14 +277,21 @@ static BOOL HFUIWritableWindow(AXUIElementRef window) {
     return valid;
 }
 
-int homeflow_ui_refs_press(int pid,uintptr_t handle,uintptr_t held,
+int homeflow_ui_refs_action(int pid,uintptr_t handle,uintptr_t held,
     const HFUIRefs *original,const HFUIRefs *latest,int index,
-    const char *role,const char *label,const char *window_title) {
+    const char *role,const char *label,const char *window_title,int action) {
     @autoreleasepool {
         if(HomeFlowWindowCancelled(handle))return 8;
         if(!held||!role||!label||!window_title||!AXIsProcessTrusted()||
            !homeflow_ui_refs_same(original,latest,index)||!HFUIWritableWindow((AXUIElementRef)held))return 6;
-        if(!HFUILabelRole(role)||strcmp(role,"AXMenuItem")==0)return 6;
+        // Explicit action/role combinations only. Never accept arbitrary AX action names.
+        BOOL allowed=NO;
+        if(action==0)allowed=strcmp(role,"AXButton")==0||strcmp(role,"AXCheckBox")==0||
+            strcmp(role,"AXRadioButton")==0||strcmp(role,"AXMenuButton")==0||strcmp(role,"AXPopUpButton")==0;
+        else if(action==1||action==2)allowed=strcmp(role,"AXSlider")==0||
+            strcmp(role,"AXIncrementor")==0||strcmp(role,"AXScrollBar")==0;
+        if(!allowed)return 6;
+        uint32_t mask=(uint32_t)1<<action;
         AXUIElementRef target=(AXUIElementRef)latest->items[index];
         pid_t actual=0;
         if(AXUIElementGetPid(target,&actual)!=kAXErrorSuccess||actual!=pid)return 6;
@@ -307,12 +315,12 @@ int homeflow_ui_refs_press(int pid,uintptr_t handle,uintptr_t held,
         if(!roleOK)return 6;
         HFUIDiscoverActions(target,&details,handle);
         HFUIControlDetails(target,&details,handle);
-        if(!details.actions_known||!(details.actions&1u)||details.enabled!=2||strcmp(details.label,label)!=0)return 6;
+        if(!details.actions_known||!(details.actions&mask)||details.enabled!=2||strcmp(details.label,label)!=0)return 6;
         if(!AXIsProcessTrusted()||app.terminated||app.hidden||
            ![app isEqual:[NSRunningApplication runningApplicationWithProcessIdentifier:pid]]||
            !HFUIWritableWindow((AXUIElementRef)held)||!homeflow_ui_window_matches(pid,held)||HomeFlowWindowCancelled(handle))return 6;
         // Exactly one native action. An AX error may still mean it was applied.
-        err=AXUIElementPerformAction(target,kAXPressAction);
+        err=AXUIElementPerformAction(target,HFUIActions[action]);
         return err==kAXErrorSuccess?0:9;
     }
 }
