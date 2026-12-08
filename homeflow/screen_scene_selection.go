@@ -18,6 +18,9 @@ type sceneLease struct {
  binding sceneWindowBinding
  targets map[int]sceneTarget
  timer *time.Timer
+ prepared *sceneTarget
+ identity sceneActionIdentity
+ viewed bool
 }
 
 // All access to the lease pointer is under s.mu. A detached lease has
@@ -59,10 +62,15 @@ func(s *screenStore) storeSceneLease(pid int32,b sceneWindowBinding,semantic obj
  if pid<=0||len(targets)==0||b.release==nil||b.read==nil||b.matches==nil||b.sameTarget==nil{return ""}
  id:=screenID();if id==""{return ""}
  lease:=&sceneLease{id:id,pid:pid,until:time.Now().Add(sceneSelectionTTL),binding:b,targets:targets}
+ s.attachSceneLease(lease)
+ return id
+}
+
+func(s *screenStore) attachSceneLease(lease *sceneLease){
  s.mu.Lock()
  old:=s.detachSceneLeaseLocked()
  s.sceneLease=lease
- lease.timer=time.AfterFunc(sceneSelectionTTL,func(){
+ lease.timer=time.AfterFunc(time.Until(lease.until),func(){
   s.mu.Lock()
   var expired *sceneLease
   if s.sceneLease==lease{expired=s.detachSceneLeaseLocked()}
@@ -71,13 +79,15 @@ func(s *screenStore) storeSceneLease(pid int32,b sceneWindowBinding,semantic obj
  })
  s.mu.Unlock()
  releaseSceneLease(old)
- return id
 }
 
 func(s *screenStore) selectScene(ctx context.Context,id,value string)object{
  return s.selectSceneWith(ctx,id,value,nativeFrontmostPID)
 }
 func(s *screenStore) selectSceneWith(ctx context.Context,id,value string,frontmost func()int32)object{
+ return s.selectSceneMode(ctx,id,value,frontmost,false)
+}
+func(s *screenStore) selectSceneMode(ctx context.Context,id,value string,frontmost func()int32,prepare bool)object{
  if !s.operationMu.TryLock(){return failure(errors.New("Другая операция с интерфейсом выполняется"))}
  defer s.operationMu.Unlock()
  ctx,cancel:=context.WithTimeout(ctx,5*time.Second);defer cancel()
@@ -85,10 +95,11 @@ func(s *screenStore) selectSceneWith(ctx context.Context,id,value string,frontmo
  index,e:=strconv.Atoi(value)
  if e!=nil||index<0||index>=uiStructureMaxNodes||strconv.Itoa(index)!=value{return failure(errors.New("Некорректный номер элемента"))}
  s.mu.Lock()
- if id==""||s.sceneLease==nil||id!=s.sceneLease.id{s.mu.Unlock();return failure(errors.New("Наблюдение устарело"))}
+ if id==""||s.sceneLease==nil||id!=s.sceneLease.id||s.sceneLease.prepared!=nil{s.mu.Unlock();return failure(errors.New("Наблюдение устарело"))}
  lease:=s.detachSceneLeaseLocked()
  s.mu.Unlock()
- defer releaseSceneLease(lease)
+ transferred:=false
+ defer func(){if !transferred{releaseSceneLease(lease)}}()
  wanted,exists:=lease.targets[index]
  if !exists||!time.Now().Before(lease.until){return failure(errors.New("Элемент недоступен или наблюдение устарело"))}
  current:=func()bool{return ctx.Err()==nil&&time.Now().Before(lease.until)&&frontmost()==lease.pid&&ctx.Err()==nil&&lease.binding.matches(ctx)&&ctx.Err()==nil}
@@ -98,6 +109,16 @@ func(s *screenStore) selectSceneWith(ctx context.Context,id,value string,frontmo
  fresh:=sceneTargets(uiStructureResult(tree))
  if actual,exists:=fresh[index];!exists||actual!=wanted{return failure(errors.New("Выбранный элемент изменился или неоднозначен"))}
  if !lease.binding.sameTarget(ctx,index)||!current(){return failure(errors.New("Нативный объект элемента изменился или недоступен"))}
+ if prepare{
+  if lease.binding.describe==nil||lease.binding.press==nil{return failure(errors.New("Нативный исполнитель недоступен"))}
+  identity,err:=lease.binding.describe(ctx)
+  if err!=nil||!validSceneActionIdentity(identity)||!current(){return failure(errors.New("Исходное приложение или окно недоступно для подтверждения"))}
+  proposal:=screenID();if proposal==""{return failure(errors.New("Не удалось создать подтверждение"))}
+  lease.id=proposal;lease.prepared=&wanted;lease.identity=identity
+  lease.until=time.Now().Add(sceneSelectionTTL)
+  s.attachSceneLease(lease);transferred=true
+  return ok(object{"id":proposal,"status":"confirmation_required","note":"Нативная цель проверена. Покажи локальный запрос подтверждения; нажатие ещё не выполнено."})
+ }
  return ok(object{"status":"scene_target_verified","role":wanted.role,"label":wanted.label,
   "native_identity_verified":true,"action_executed":false,"note":"Нативная AX-идентичность элемента повторно проверена в исходном окне. Нажатие не выполнялось."})
 }
