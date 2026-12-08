@@ -1,0 +1,43 @@
+name: Obhodus source audit (no compilation)
+on:
+  push:
+    branches: ['feature/obhodus-rebranding']
+    paths:
+      - 'ghostlane-ui/obhodus/**'
+      - '.github/workflows/obhodus-source-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Materialize reviewed UI from V35.6 (no Gradle or Rust)
+        run: |
+          set -euo pipefail
+          git init upstream
+          git -C upstream fetch --depth 1 https://github.com/ghostlane-project/ghostlane.git 9bde5e4c023a96cabc04d43f3a111f9c5d7b433c
+          git -C upstream checkout --detach FETCH_HEAD
+          python3 ghostlane-ui/apply_polish.py upstream
+          git -C upstream apply --check ../ghostlane-ui/connection/android.patch
+          git -C upstream apply ../ghostlane-ui/connection/android.patch
+          git -C upstream add -A
+          git -C upstream -c user.email=ci@example.invalid -c user.name=source-audit commit -m 'V35.6 UI baseline'
+      - name: Verify native and networking overlays are unchanged
+        run: |
+          set -euo pipefail
+          git fetch --depth 1 origin 65c703b5dde86adecdcdddd6e0bc4dd292836288
+          git diff --exit-code 65c703b5dde86adecdcdddd6e0bc4dd292836288 HEAD -- ghostlane-ui/prepare_native_candidate.py ghostlane-ui/native-candidates ghostlane-ui/connection ghostlane-ui/pixel35 ghostlane-ui/pixel351 ghostlane-ui/pixel352 ghostlane-ui/pixel353 ghostlane-ui/pixel354 ghostlane-ui/pixel355 ghostlane-ui/pixel356 build/preview-request.txt
+      - name: Apply and inspect presentation overlay
+        run: |
+          set -euo pipefail
+          python3 ghostlane-ui/obhodus/apply_rebrand.py upstream
+          git -C upstream add -N .
+          git -C upstream diff --check
+          python3 ghostlane-ui/obhodus/audit_ui.py upstream
+          git -C upstream diff --stat
+          echo "SOURCE AUDIT ONLY — APK compilation not requested."
