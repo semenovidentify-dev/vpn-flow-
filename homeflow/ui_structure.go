@@ -4,6 +4,9 @@ import (
     "context"
     "errors"
     "time"
+    "strings"
+    "unicode"
+    "unicode/utf8"
 )
 
 const uiStructureMaxNodes = 96
@@ -16,11 +19,17 @@ type uiNode struct {
     ActionsKnown bool
 }
 
+type uiNodeDetails struct {
+    Enabled int // unknown, disabled, enabled
+    Label string
+}
+
 type uiStructure struct {
     Roles [9]int
     Visited int
     Partial bool
     Tree []uiNode
+    Details []uiNodeDetails
 }
 
 var uiRoleNames = [9]string{"buttons", "text_fields", "checkboxes", "menus", "tabs", "lists", "tables", "containers", "other"}
@@ -35,9 +44,23 @@ func validUIRole(role string) bool {
     return true
 }
 
+// Control titles are untrusted application data. Do not truncate or normalize
+// ambiguous labels into a different actionable identity.
+func validUIControlLabel(role,label string) bool {
+    switch role {
+    case "AXButton","AXCheckBox","AXRadioButton","AXMenuButton","AXPopUpButton","AXMenuItem":
+    default:return false
+    }
+    if label==""||len(label)>384||!utf8.ValidString(label)||utf8.RuneCountInString(label)>128||strings.TrimSpace(label)==""{return false}
+    for _,r:=range label {
+        if unicode.IsControl(r)||unicode.In(r,unicode.Cf,unicode.Zl,unicode.Zp){return false}
+    }
+    return true
+}
+
 // Ordinal IDs are snapshot-local; never usable as action handles.
 func validateUITree(s uiStructure)([]object,error) {
-    if len(s.Tree)!=s.Visited {return nil,errors.New("Размер дерева не соответствует снимку")}
+    if len(s.Tree)!=s.Visited || (len(s.Details)!=0&&len(s.Details)!=s.Visited) {return nil,errors.New("Размер дерева не соответствует снимку")}
     counts:=[9]int{}
     tree:=make([]object,0,len(s.Tree))
     for i,n:=range s.Tree {
@@ -49,7 +72,16 @@ func validateUITree(s uiStructure)([]object,error) {
         counts[n.Category]++
         actions:=[]string{}
         for bit,name:=range uiActionNames {if n.Actions&(1<<bit)!=0 {actions=append(actions,name)}}
-        tree=append(tree,object{"id":i,"parent":n.Parent,"role":n.Role,"actions":actions,"actions_known":n.ActionsKnown})
+        entry:=object{"id":i,"parent":n.Parent,"role":n.Role,"actions":actions,"actions_known":n.ActionsKnown,"enabled":"unknown"}
+        if len(s.Details)!=0 {
+            d:=s.Details[i]
+            if d.Enabled<0||d.Enabled>2||((d.Enabled!=0||d.Label!="")&&(!n.ActionsKnown||n.Actions==0)){
+                return nil,errors.New("Некорректное состояние элемента")
+            }
+            if d.Enabled==1{entry["enabled"]="disabled"}else if d.Enabled==2{entry["enabled"]="enabled"}
+            if validUIControlLabel(n.Role,d.Label){entry["label"]=d.Label}
+        }
+        tree=append(tree,entry)
     }
     if counts!=s.Roles{return nil,errors.New("Несогласованное дерево интерфейса")}
     return tree,nil
@@ -76,8 +108,8 @@ func uiStructureResult(s uiStructure) object {
     return ok(object{"status":"ui_structure_read", "nodes":s.Visited, "partial":s.Partial, "roles":roles, "tree":tree})
 }
 
-// A stale frontmost application invalidates the snapshot. No application
-// content is returned, and no UI action is executed by this function.
+// A stale frontmost application invalidates the snapshot. Only bounded
+// control labels are returned; no UI action is executed by this function.
 func readUIStructure(ctx context.Context, frontmost func() int32, read func(context.Context,int32)(uiStructure,error)) object {
     ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
     defer cancel()
