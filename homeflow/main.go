@@ -325,7 +325,7 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
     json.NewEncoder(w).Encode(closeMac(ctx,req.Args["app"]))
    } else if req.Name == "window_app" {
     switch req.Args["action"] {
-    case "restore", "fullscreen", "unfullscreen", "center":
+    case "restore", "fullscreen", "unfullscreen", "center", "tile_left", "tile_right", "fill":
      json.NewEncoder(w).Encode(runNativeWindowAction(ctx, req.Args["app"], req.Args["action"]))
     default:
      json.NewEncoder(w).Encode(windowMac(ctx,req.Args["app"],req.Args["action"]))
