@@ -16,6 +16,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Materialize reviewed UI from V35.6 (no Gradle or Rust)
         run: |
           set -euo pipefail
@@ -30,7 +31,6 @@ jobs:
       - name: Verify native and networking overlays are unchanged
         run: |
           set -euo pipefail
-          git fetch --depth 1 origin 65c703b5dde86adecdcdddd6e0bc4dd292836288
           git diff --exit-code 65c703b5dde86adecdcdddd6e0bc4dd292836288 HEAD -- ghostlane-ui/prepare_native_candidate.py ghostlane-ui/native-candidates ghostlane-ui/connection ghostlane-ui/pixel35 ghostlane-ui/pixel351 ghostlane-ui/pixel352 ghostlane-ui/pixel353 ghostlane-ui/pixel354 ghostlane-ui/pixel355 ghostlane-ui/pixel356 build/preview-request.txt
       - name: Apply and inspect presentation overlay
         run: |
