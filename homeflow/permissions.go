@@ -98,7 +98,7 @@ func validatePermissionBundleIdentity(identity object,exeBundle,home string)erro
 func permissionTargetBundlePath()(string,error){
  path,e:=runningBundlePath();if e!=nil{return "",e}
  home,e:=os.UserHomeDir();if e!=nil{return "",e}
- if e=validatePermissionBundleIdentity(nativeApplicationIdentity(),path,home);e!=nil{return "",e}
+ if e=validatePermissionBundleIdentity(nativePermissionBundleIdentity(),path,home);e!=nil{return "",e}
  resolved,e:=filepath.EvalSymlinks(path)
  if e!=nil||resolved!=path{return "",errors.New("Путь Home Flow не подтверждён: символическая ссылка или отсутствующий пакет")}
  return path,nil
