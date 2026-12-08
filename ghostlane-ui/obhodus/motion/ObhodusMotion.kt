@@ -5,7 +5,7 @@ import kotlin.random.Random
 internal enum class ObhodusScenario(val loopMs: Int, val finishMs: Int) {
     Barrier(1600, 920), Portal(1600, 1050), Stamp(1200, 1100), PixelSwipe(1400, 1250), Error451(1600, 1250)
 }
-internal enum class ObhodusMotionKind { Static, Waiting, Success, Reverse }
+internal enum class ObhodusMotionKind { Static, Waiting, Success, Reverse, Failure }
 internal data class ObhodusMotionPlan(
     val kind: ObhodusMotionKind, val scenario: ObhodusScenario? = null
 )
@@ -44,6 +44,9 @@ internal class ObhodusMotionSession(initial: ObhodusPhase) {
             selected = null
         }
         if (!visible) return ObhodusMotionPlan(ObhodusMotionKind.Static)
+        if (phase == ObhodusPhase.Failed && old != phase && continuouslyVisible &&
+            (scenario != null || old == ObhodusPhase.Connecting || old == ObhodusPhase.Reconnecting))
+            return ObhodusMotionPlan(ObhodusMotionKind.Failure, ObhodusScenario.Barrier)
         if (phase == ObhodusPhase.Connecting && selected != null)
             return ObhodusMotionPlan(ObhodusMotionKind.Waiting, selected)
         if (continuouslyVisible && old == ObhodusPhase.Connected &&

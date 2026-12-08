@@ -49,6 +49,11 @@ s=one(s,"""                            drawCircle(Ink,7.5f,Offset(117f,184f),alp
                                 drawCircle(Ink,7.5f,Offset(117f,184f),alpha=eyes)
                                 drawCircle(Ink,7.5f,Offset(174f,184f),alpha=eyes)
                             }""")
+s=one(s,"        var mix = 0f","""        if (kind == ObhodusMotionKind.Failure || failedStatic) {
+            renderFailure(scope, if (kind == ObhodusMotionKind.Failure) t else 1900f)
+            return@with
+        }
+        var mix = 0f""")
 write(p,s)
 # Native vectors traced from the PDF small glyphs, without raster assets or icon fonts.
 icons='''package org.olcbox.app.ui.icons
@@ -100,18 +105,19 @@ launcher=read("androidApp/src/main/res/drawable/vpnflow_launcher.xml")
 avatar=launcher.replace('android:width="108dp"','android:width="40dp"').replace('android:height="108dp"','android:height="40dp"')
 assert avatar != launcher and 'android:width="40dp"' in avatar and 'android:height="40dp"' in avatar
 write(cr+"drawable/obhodus_pdf_cat_avatar.xml",avatar)
-keys=["retry","details","error_help","connection","parameters","server_one","server_list","working","version","rule_hint","reconnect","close","replace_server"]
+keys=["retry","details","error_help","failure_caption","connection","parameters","server_one","server_list","working","version","rule_hint","reconnect","close","replace_server"]
 names=["multiplatform_app.sharedui.generated.resources.obhodus_pdf_"+k for k in keys]
 # Localized strings: dynamic server/version/error information must not be hard-coded.
-en=["Retry","Details","Check your internet connection and try again.","Connection","Parameters","Only server","Servers","working","Version","Domain, IP address or subnet, for example 10.0.0.0/8","Changing mode reconnects the VPN.","Close","Replace"]
-ru=["Повторить","Подробности","Проверьте интернет и попробуйте ещё раз.","Подключение","Параметры","Единственный сервер","Серверы","работает","Версия","Домен, IP-адрес или подсеть, например 10.0.0.0/8","Выбор переподключит VPN","Закрыть","Заменить"]
-zh=["重试","详情","请检查网络连接并重试。","连接","参数","唯一服务器","服务器","运行中","版本","域名、IP 地址或子网，例如 10.0.0.0/8","切换模式将重新连接 VPN。","关闭","替换"]
-fa=["تلاش دوباره","جزئیات","اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.","اتصال","پارامترها","تنها سرور","سرورها","فعال","نسخه","دامنه، نشانی IP یا زیرشبکه، مانند 10.0.0.0/8","تغییر حالت VPN را دوباره وصل می‌کند.","بستن","جایگزینی"]
+en=["Retry","Details","Check your internet connection and try again.","Nine lives. Restrictions miscalculated.","Connection","Parameters","Only server","Servers","working","Version","Domain, IP address or subnet, for example 10.0.0.0/8","Changing mode reconnects the VPN.","Close","Replace"]
+ru=["Повторить","Подробности","Проверьте интернет и попробуйте ещё раз.","Девять жизней. РКН просчитался.","Подключение","Параметры","Единственный сервер","Серверы","работает","Версия","Домен, IP-адрес или подсеть, например 10.0.0.0/8","Выбор переподключит VPN","Закрыть","Заменить"]
+zh=["重试","详情","请检查网络连接并重试。","九条命。限制算错了。","连接","参数","唯一服务器","服务器","运行中","版本","域名、IP 地址或子网，例如 10.0.0.0/8","切换模式将重新连接 VPN。","关闭","替换"]
+fa=["تلاش دوباره","جزئیات","اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.","نه جان. محدودیت‌ها اشتباه حساب کردند.","اتصال","پارامترها","تنها سرور","سرورها","فعال","نسخه","دامنه، نشانی IP یا زیرشبکه، مانند 10.0.0.0/8","تغییر حالت VPN را دوباره وصل می‌کند.","بستن","جایگزینی"]
 for q,vals in [("values",en),("values-ru",ru),("values-zh",zh),("values-fa",fa)]:
     p=cr+q+"/strings.xml";s=read(p)
+    assert len(keys)==len(vals) and len(set(keys))==len(keys)
     for k,v in zip(keys,vals): s=one(s,"</resources>",'    <string name="obhodus_pdf_'+k+'">'+v+'</string>\n</resources>')
     if q=="values-ru":
-        for k,v in {"settings_routing":"Маршруты","obhodus_failed":"Не получилось","routing_rules_add_direct":"+ Напрямую","routing_rules_add_tunnel":"+ Через VPN"}.items():
+        for k,v in {"settings_routing":"Маршруты","obhodus_failed":"Несмертельно","routing_rules_add_direct":"+ Напрямую","routing_rules_add_tunnel":"+ Через VPN"}.items():
             pat=r'(<string name="'+k+r'">)[^<]*(</string>)'
             s,n=re.subn(pat,lambda m:m[1]+v+m[2],s)
             assert n==1,k
@@ -215,16 +221,8 @@ body=prefix+action+'''
                     PdfConnectionTimer(chrome.statusValue)
                 }
                 if (failed) {
-                    if (errorText.isNotBlank()) {
-                        Spacer(Modifier.height(10.dp))
-                        Text("●  " + errorText, Modifier.clip(RoundedCornerShape(28.dp))
-                            .background(MaterialTheme.colorScheme.errorContainer)
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Text(stringResource(Res.string.obhodus_pdf_error_help), textAlign = TextAlign.Center,
+                    Spacer(Modifier.height(8.dp))
+                    Text(stringResource(Res.string.obhodus_pdf_failure_caption), textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 } else HomeNotice(chrome, callbacks, below = true)
                 if (blocked) Text(chrome.statusMeta(), textAlign = TextAlign.Center,
@@ -819,8 +817,31 @@ s=imports(read(p),["org.olcbox.app.ui.theme.obhodusSettingsIconColor"])
 s=update_fn(s,"ObhodusSettingsServers",gray_settings_icons)
 write(p,s)
 
+# Android cold-start offline terminal state. Keep verified sessions and
+# system always-on on the existing recovery path. No Rust/RTC/routing changes.
+service="sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt"
+v=read(service)
+v=one(v, """            addLog("No upstream network")
+            setStatus(VpnStatus.Reconnecting)
+            updateNotification("Waiting for network...")
+            if (retries) {
+                scheduleTransportRetry(requestedGeneration, "no upstream network", NETWORK_RETRY_BASE_DELAY_MS)
+            }
+            return""", """            addLog("No upstream network")
+            if (requestedGeneration != generation) return
+            if (retries) {
+                setStatus(VpnStatus.Reconnecting)
+                updateNotification("Waiting for network...")
+                scheduleTransportRetry(requestedGeneration, "no upstream network", NETWORK_RETRY_BASE_DELAY_MS)
+            } else {
+                setStatus(VpnStatus.Error("No upstream network"))
+                updateNotification("Connection failed")
+            }
+            return""")
+write(service,v)
+
 # Guard scope, exact XML, no duplicate imports, no changes to identity or engine.
-allowed={repoPath,dataPath,testPath,ui+"features/home/HomeScreenModel.kt",cr+"drawable/obhodus_pdf_cat_avatar.xml",ui+"theme/ObhodusColors.kt",ui+"features/home/ObhodusArtwork.kt",ui+"features/home/HomeScreenContent.kt",ui+"icons/ObhodusPdfIcons.kt",android+"activities/AndroidMainScreen.kt",android+"activities/AndroidAppSettingsSheets.kt",ui+"components/RoutingSettingsScreen.kt",*[cr+q+"/strings.xml" for q in ["values","values-ru","values-zh","values-fa"]]}
+allowed={service,repoPath,dataPath,testPath,ui+"features/home/HomeScreenModel.kt",cr+"drawable/obhodus_pdf_cat_avatar.xml",ui+"theme/ObhodusColors.kt",ui+"features/home/ObhodusArtwork.kt",ui+"features/home/HomeScreenContent.kt",ui+"icons/ObhodusPdfIcons.kt",android+"activities/AndroidMainScreen.kt",android+"activities/AndroidAppSettingsSheets.kt",ui+"components/RoutingSettingsScreen.kt",*[cr+q+"/strings.xml" for q in ["values","values-ru","values-zh","values-fa"]]}
 assert changed == allowed, (changed-allowed,allowed-changed)
 for p in changed:
     s=read(p)
@@ -833,6 +854,10 @@ assert "Icon(ObhodusPdfIcons.Settings" in home and 'Text("Обходус", Modif
 assert "IconButton(onClick = callbacks.onSettingsClick, modifier = Modifier.size(48.dp))" in home
 assert "private fun PdfConnectionTimer(value: () -> String)" in home
 assert "val errorText = if (failed)" in home
+assert 'Text("●  " + errorText' not in home
+assert "obhodus_pdf_failure_caption" in home
+assert "setStatus(VpnStatus.Error(\"No upstream network\"))" in read(service)
+assert "renderFailure(scope, if (kind == ObhodusMotionKind.Failure) t else 1900f)" in read(ui+"features/home/ObhodusArtwork.kt")
 assert "val top = originalTop + statusShift" in home
 assert "val statusMinHeight = originalStatusMin - statusShift" in home
 assert "PdfConnectionTimer(chrome.statusValue)" in home
@@ -855,5 +880,5 @@ assert "Modifier.size(36.dp, 4.dp).background(scheme.outlineVariant" not in read
 assert "canCloseSettings" in main and "awaitEachGesture" in main
 settings=read(android+"activities/AndroidAppSettingsSheets.kt")
 assert "onSplitTunnelingClick" in settings and "onRoutingClick" in settings and "onModeSelected(mode)" in settings
-print("OBHODUS_PDF_DESIGN PASS",len(changed),"UI files; no launcher, tile, transport or native changes")
+print("OBHODUS_PDF_DESIGN PASS",len(changed),"presentation files and Android offline-state fix; no launcher, tile, transport or native changes")
 for p in sorted(changed): print(p,hashlib.sha256((root/p).read_bytes()).hexdigest())

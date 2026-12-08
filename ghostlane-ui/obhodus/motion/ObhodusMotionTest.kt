@@ -64,8 +64,24 @@ class ObhodusMotionTest {
             assertEquals(ObhodusMotionKind.Waiting,wait.kind)
             assertEquals(n,wait.scenario?.ordinal)
         }
+        assertEquals(ObhodusMotionKind.Failure,s.observe(ObhodusPhase.Failed,true).kind)
         assertEquals(ObhodusMotionKind.Static,s.observe(ObhodusPhase.Failed,true).kind)
         assertEquals(ObhodusMotionKind.Static,s.observe(connected,true).kind)
+    }
+    @Test fun failurePlaysOncePerAttemptAndNeverOnResume() {
+        val s = fresh()
+        repeat(3) {
+            s.begin(-1)
+            assertEquals(ObhodusMotionKind.Waiting, s.observe(connecting,true).kind)
+            assertEquals(ObhodusMotionKind.Failure, s.observe(ObhodusPhase.Failed,true).kind)
+            assertEquals(ObhodusMotionKind.Static, s.observe(ObhodusPhase.Failed,true).kind)
+        }
+        s.begin(-1)
+        s.observe(connecting,true)
+        s.observe(connecting,false)
+        assertEquals(ObhodusMotionKind.Static,s.observe(ObhodusPhase.Failed,false).kind)
+        assertEquals(ObhodusMotionKind.Static,s.observe(ObhodusPhase.Failed,true).kind)
+        assertEquals(ObhodusMotionKind.Static,ObhodusMotionSession(ObhodusPhase.Failed).observe(ObhodusPhase.Failed,true).kind)
     }
     @Test fun hiddenAndCancelledAttemptsNeverReplaySuccess() {
         val s = fresh()

@@ -84,7 +84,11 @@ internal fun ObhodusArtwork(
                     delay(34L)
                 }
             } else {
-                val duration = if (next.kind == ObhodusMotionKind.Reverse) 260f else scenario.finishMs.toFloat()
+                val duration = when (next.kind) {
+                    ObhodusMotionKind.Reverse -> 260f
+                    ObhodusMotionKind.Failure -> 1900f
+                    else -> scenario.finishMs.toFloat()
+                }
                 var previous = withFrameNanos { it }
                 var elapsed = 0f
                 while (elapsed < duration && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
@@ -106,6 +110,7 @@ internal fun ObhodusArtwork(
         ObhodusMotionKind.Waiting -> phase == ObhodusPhase.Connecting || phase == ObhodusPhase.Connected
         ObhodusMotionKind.Success -> phase == ObhodusPhase.Connected
         ObhodusMotionKind.Reverse -> phase == ObhodusPhase.Stopping || phase == ObhodusPhase.Disconnected
+        ObhodusMotionKind.Failure -> phase == ObhodusPhase.Failed
         ObhodusMotionKind.Static -> false
     }
     // One Canvas, one geometry, including the idle and final connected frames.
@@ -181,6 +186,96 @@ private class ObhodusGeometry {
     private val stampStar = floatArrayOf(820f,0f,1000f,1.15f,1100f,1f)
     private val stampY = floatArrayOf(0f,-45f,230f,0f,430f,-42f)
     private val stampAlpha = floatArrayOf(0f,0f,80f,1f,330f,1f,430f,0f)
+
+    // Failure: same approved head, beam and paws. Cached SVG paths, no bitmap,
+    // font measurement, infinite loop or changes to successful motion timelines.
+    private val injuredHead = path("M85 292 C62 278 47 255 47 230 C47 207 56 184 69 162 C74 141 80 111 90 115 C101 115 119 134 125 139 C138 138 150 138 163 139 C180 124 196 118 209 131 C223 143 224 158 213 161 C232 185 239 207 239 230 C239 255 224 278 201 292 Z")
+    private val panHandle = path("M191 69 L272 39 Q282 36 286 45 Q289 54 279 58 L199 90 Z")
+    private val panBody = path("M68 64 Q68 105 135 111 Q202 108 202 64 Z")
+    private val panLetters = path("M0 16 V0 H7 Q13 0 13 5 Q13 10 7 10 H0 M20 0 V16 M32 0 L20 8 L32 16 M39 0 V16 M51 0 V16 M39 8 H51")
+    private val band = rounded(-24f,-10f,48f,20f,8f)
+    private val bandPad = rounded(-9f,-8f,18f,16f,3f)
+    private val heart = path("M160 91 C148 80 123 67 123 49 C123 29 147 25 160 42 C173 25 197 29 197 49 C197 67 172 80 160 91 Z")
+    private val impactLeft = path("M76 104 L55 93 L72 84 L62 65 L86 74 L100 53 L107 82 L127 93 L102 101 Z")
+    private val impactRight = path("M220 107 L237 89 L234 113 L257 121 L233 129 L228 149 L215 128 L196 121 Z")
+    private val failureY = floatArrayOf(0f,0f,570f,0f,670f,25f,900f,150f,1110f,150f,1550f,8f,1900f,8f)
+    private val panX = floatArrayOf(0f,145f,180f,145f,570f,0f,670f,0f,850f,-20f,1200f,-270f,1900f,-270f)
+    private val panY = floatArrayOf(0f,-170f,180f,-170f,570f,-12f,670f,22f,850f,-44f,1200f,-180f,1900f,-180f)
+    private val panAngle = floatArrayOf(0f,65f,180f,65f,570f,-13f,670f,-18f,850f,-42f,1200f,-100f,1900f,-100f)
+    private val failureStroke = Stroke(5f,cap=StrokeCap.Round,join=StrokeJoin.Round)
+    private val bandStroke = Stroke(3f,cap=StrokeCap.Round,join=StrokeJoin.Round)
+    private fun DrawScope.plaster(x: Float,y: Float,angle: Float,factor: Float) {
+        translate(x,y) { rotate(angle,Offset.Zero) { scale(factor,factor,Offset.Zero) {
+            drawPath(band,Color(0xFFF2DDBB)); drawPath(band,Ink,style=bandStroke)
+            drawPath(bandPad,White); drawPath(bandPad,Ink,style=Stroke(1.8f))
+            for (dx in listOf(-16f,16f)) {
+                drawCircle(Ink,1.7f,Offset(dx,-4f)); drawCircle(Ink,1.7f,Offset(dx,4f))
+            }
+        } } }
+    }
+    private fun renderFailure(scope: DrawScope, time: Float) = with(scope) {
+        val t = time.coerceIn(0f,1900f)
+        val y = obhodusTrack(t,failureY)
+        val injured = t >= 950f
+        val pawAlpha = 1f-obhodusEase(t,620,880)+obhodusEase(t,1190,1530)
+        val heartScale = obhodusEase(t,1500,1780)
+        val panActive = t < 1200f
+        drawPath(scene,Lavender)
+        clipPath(scene) {
+            // Clip at the beam top so the falling cat never leaks below the barrier.
+            clipRect(bottom=185f) {
+                translate(16f,-16f+y) {
+                    scale(.9f,.9f,Offset(143f,110f)) {
+                        val h = if (injured) injuredHead else head
+                        drawPath(h,White); drawPath(h,Ink,style=contour)
+                        if (injured) {
+                            drawLine(Ink,Offset(185f,139f),Offset(211f,160f),6f,StrokeCap.Round)
+                            drawOval(Color(0xFFD6C8EB),Offset(100f,166f),Size(34f,30f))
+                            drawLine(Ink,Offset(110f,177f),Offset(124f,191f),6f,StrokeCap.Round)
+                            drawLine(Ink,Offset(124f,177f),Offset(110f,191f),6f,StrokeCap.Round)
+                            drawLine(Ink,Offset(165f,178f),Offset(183f,178f),6f,StrokeCap.Round)
+                            drawCircle(Ink,4f,Offset(174f,182f))
+                            drawRoundRect(Ink,Offset(137f,194f),Size(16f,6f),CornerRadius(3f))
+                            plaster(104f,143f,-27f,.85f)
+                        } else {
+                            drawCircle(Ink,7.5f,Offset(117f,184f))
+                            drawCircle(Ink,7.5f,Offset(174f,184f))
+                            drawRoundRect(Ink,Offset(135f,194f),Size(20f,7f),CornerRadius(3.5f))
+                        }
+                    }
+                }
+            }
+            drawRoundRect(Ink,Offset(68f,225f),Size(23f,51f),CornerRadius(9f))
+            drawRoundRect(Ink,Offset(229f,225f),Size(23f,51f),CornerRadius(9f))
+            drawPath(beam,Lavender)
+            clipPath(beam) { drawPath(stripes,Ink) }
+            drawPath(beam,Ink,style=beamStroke)
+            if (pawAlpha > 0f) for (x in listOf(62f,213f)) {
+                translate(x,176f) {
+                    drawPath(paw,White,alpha=pawAlpha); drawPath(paw,Ink,alpha=pawAlpha,style=beamStroke)
+                }
+            }
+            val flash = obhodusEase(t,600,650)*(1f-obhodusEase(t,700,780))
+            if (flash > 0f) {
+                drawPath(impactLeft,Lime,alpha=flash); drawPath(impactLeft,Ink,alpha=flash,style=bandStroke)
+                drawPath(impactRight,Lime,alpha=flash); drawPath(impactRight,Ink,alpha=flash,style=bandStroke)
+            }
+            if (panActive) translate(obhodusTrack(t,panX),obhodusTrack(t,panY)) {
+                rotate(obhodusTrack(t,panAngle),Offset(160f,94f)) {
+                    drawPath(panHandle,Ink); drawPath(panBody,Ink,style=failureStroke); drawPath(panBody,Ink)
+                    drawOval(Color(0xFF777981),Offset(68f,34f),Size(134f,58f))
+                    drawOval(Ink,Offset(68f,34f),Size(134f,58f),style=failureStroke)
+                    drawOval(Color(0xFF383940),Offset(82f,44f),Size(106f,40f))
+                    drawOval(Ink,Offset(82f,44f),Size(106f,40f),style=bandStroke)
+                    translate(109f,56f) { drawPath(panLetters,White,style=bandStroke) }
+                }
+            }
+            if (heartScale > 0f) scale(heartScale,heartScale,Offset(160f,59f)) {
+                drawPath(heart,Lime); drawPath(heart,Ink,style=failureStroke)
+                plaster(160f,59f,-35f,.7f)
+            }
+        }
+    }
 
     fun render(scope: DrawScope, scenario: ObhodusScenario, kind: ObhodusMotionKind, t: Float,
         connectedStatic: Boolean, entryWait: Float) = with(scope) {
