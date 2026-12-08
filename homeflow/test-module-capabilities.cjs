@@ -56,6 +56,14 @@ const run=s=>vm.runInContext(s,c), reply=(workstation,protocol='24.1')=>({ok:tru
   assert.equal(run(scenePressAllowed),expected);
   assert.equal(run("hfModuleDeclarations([{name:'screen',description:'Screen',parameters:{properties:{action:{enum:['inspect','scene_prepare']}}}}])[0].parameters.properties.action.enum.includes('scene_prepare')"),expected);
  }
+ for(const [scene,press,adjust,expected] of [[true,true,true,true],[true,true,'true',false],[false,true,true,false],[true,false,true,false],[true,true,undefined,false]]){
+  handler=async()=>({ok:true,json:async()=>({ok:true,modules_api:1,screen_scene:scene,screen_scene_press:press,screen_scene_adjust:adjust,host_protocol:'24.1',workstation:[]})});
+  await run('hfProbeModules(epoch)');
+  assert.equal(run("hfModuleActionAvailable('screen',{action:'scene_adjust',target:'increment'})"),expected);
+  assert.equal(run("hfModuleActionAvailable('screen',{action:'scene_adjust',target:'arbitrary'})"),false);
+  assert.equal(run("hfModuleDeclarations([{name:'screen',description:'Screen',parameters:{properties:{action:{enum:['inspect','scene_adjust']},target:{type:'STRING'}}}}])[0].parameters.properties.action.enum.includes('scene_adjust')"),expected);
+  assert.equal(run("!!hfModuleDeclarations([{name:'screen',description:'Screen',parameters:{properties:{action:{enum:['inspect','scene_adjust']},target:{type:'STRING'}}}}])[0].parameters.properties.target"),expected);
+ }
  const screenStart=html.indexOf('let screenImageID='),screenEnd=html.indexOf("$('screenSend').onclick",screenStart);
  assert(screenStart>=0&&screenEnd>screenStart);
  const elements=new Map();
@@ -71,6 +79,10 @@ const run=s=>vm.runInContext(s,c), reply=(workstation,protocol='24.1')=>({ok:tru
  assert.match(sr("hfScreenPressStatus({ok:true,status:'press_accepted',verification:'observed_not_confirmed',post_observation:{ok:true,status:'ui_structure_read',nodes:12,partial:true}})"),/12 элементов.*частичный анализ.*не подтверждено/);
  assert.match(sr("hfScreenPressStatus({ok:true,status:'press_accepted',verification:'observed_not_confirmed',post_observation:{ok:true,status:'ui_structure_read',nodes:97}})"),/требуется новый анализ/);
  assert.match(sr("hfScreenPressStatus({ok:true,status:'press_accepted'})"),/не подтверждено/);
+ assert.match(sr("hfScreenPressStatus({ok:true,status:'adjustment_accepted'})"),/Изменение на один шаг.*не подтверждено/);
+ assert.equal(sr("hfScreenVerb('increment')"),'Увеличить на один шаг');
+ assert.equal(sr("hfScreenVerb('decrement')"),'Уменьшить на один шаг');
+ assert.equal(sr("hfScreenVerb('arbitrary')"),null);
  assert.equal(sr("hfScreenPressStatus({ok:false,error:'AX denied'})"),'AX denied');
  sr("screenActionID='fixture'");let press=element('screenPress').onclick();
  sr("clearScreenPreview()");element('screenStatus').textContent='new observation';
