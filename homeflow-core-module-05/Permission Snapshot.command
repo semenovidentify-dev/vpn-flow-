@@ -44,10 +44,29 @@ post permission_state '{}' > "$TMP/perms"
 [ "$(field "$TMP/perms" ok)" = true ]
 ax="$(field "$TMP/perms" ax)"
 screen="$(field "$TMP/perms" screen)"
-for state in "$ax" "$screen"; do case "$state" in granted|denied|unchecked|blocked|unconfirmed|unknown) ;; *) exit 1;; esac; done
+# Missing or ambiguous baseline must never be treated as a denial.
+for state in "$ax" "$screen"; do
+ case "$state" in granted|denied) ;; *) echo "Permission baseline unavailable" >&2; exit 1;; esac
+done
+probe=not_granted
+if [ "$ax" = granted ]; then
+ # Read-only IPC on the live host. No prompt, Apple Event or content.
+ post lab_ax_probe '{}' > "$TMP/probe" || { echo "Finder AX probe unavailable" >&2; exit 1; }
+ [ "$(field "$TMP/probe" ok)" = true ] &&
+ [ "$(field "$TMP/probe" status)" = pass ] &&
+ [ "$(field "$TMP/probe" trust_before)" = true ] &&
+ [ "$(field "$TMP/probe" trust_after)" = true ] &&
+ [ "$(field "$TMP/probe" attempted)" = true ] &&
+ [ "$(field "$TMP/probe" ax_code)" = 0 ] || { echo "AX trust reported but real Finder IPC not confirmed" >&2; exit 1; }
+ probe=pass
+fi
+post permission_state '{}' > "$TMP/perms-after"
+[ "$(field "$TMP/perms-after" ok)" = true ] &&
+[ "$(field "$TMP/perms-after" ax)" = "$ax" ] &&
+[ "$(field "$TMP/perms-after" screen)" = "$screen" ] || { echo "Permissions changed during observation" >&2; exit 1; }
 pid_after="$(check_identity)" || exit 1
 [ "$pid_before" = "$pid_after" ] || exit 1
 [ -d "$APP" ] && [ ! -L "$APP" ] || exit 1
 codesign --verify --deep --strict "$APP" 2>/dev/null || exit 1
 [ "$(codesign -dv --verbose=4 "$APP" 2>&1 | sed -n 's/^CDHash=//p')" = "$HASH" ] || exit 1
-printf 'accessibility=%s\nscreen_capture=%s\n' "$ax" "$screen"
+printf 'accessibility=%s\nscreen_capture=%s\naccessibility_probe=%s\n' "$ax" "$screen" "$probe"
