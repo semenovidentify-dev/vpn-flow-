@@ -95,3 +95,31 @@ func TestSceneAdjustmentApproval(t *testing.T){
   })
  }
 }
+
+func TestObservedAdjustmentNotMistakenForGoal(t *testing.T){
+ for _,status:=range []string{"adjustment_accepted","adjustment_direction_observed","press_accepted"}{
+  t.Run(status,func(t *testing.T){
+   s:=&screenStore{};defer s.clearSceneLease()
+   identity:=sceneActionIdentity{"Fixture","com.example.fixture","Window"}
+   calls:=0
+   binding:=sceneWindowBinding{
+    matches:func(context.Context)bool{return true},
+    sameTarget:func(context.Context,int)bool{return true},
+    read:func(context.Context)(uiStructure,error){return adjustmentFixture(6,2),nil},
+    describe:func(context.Context)(sceneActionIdentity,error){return identity,nil},
+    adjust:func(context.Context,sceneTarget,sceneActionIdentity,string)(string,error){calls++;return status,nil},
+    release:func(){},
+   }
+   scene:=s.storeSceneLease(42,binding,uiStructureResult(adjustmentFixture(6,2)))
+   p:=s.selectSceneAction(context.Background(),scene,"1",func()int32{return 42},true,"increment")
+   id,hasID:=p["id"].(string);if !hasID{t.Fatal(p)}
+   if s.proposalView(id)["ok"]!=true{t.Fatal("not viewed")}
+   r:=s.pressScene(context.Background(),id,nil)
+   if calls!=1{t.Fatal(calls)}
+   if status=="press_accepted"{if r["ok"]!=false{t.Fatal(r)};return}
+   if r["ok"]!=true||r["verification"]!="unconfirmed"||r["status"]!="adjustment_accepted"{t.Fatal(r)}
+   if (r["adjustment_direction_observed"]==true)!=(status=="adjustment_direction_observed"){t.Fatal(r)}
+   if r["before"]!=nil||r["after"]!=nil||r["value"]!=nil{t.Fatal("raw numeric value escaped")}
+  })
+ }
+}
