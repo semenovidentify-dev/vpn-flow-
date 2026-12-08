@@ -24,6 +24,7 @@ type screenControl struct {
 type screenStore struct {
  mu sync.Mutex
  operationMu sync.Mutex // Serialize observation and action; do not queue stale requests.
+ sceneLease *sceneLease
  snapshotID string
  app string
  pid string
@@ -128,7 +129,8 @@ func (s *screenStore) invalidateControlsLocked(){
  s.expires=time.Time{};s.proposalID="";s.proposal=screenControl{}
 }
 func (s *screenStore) invalidateControls(){
- s.mu.Lock();defer s.mu.Unlock();s.invalidateControlsLocked()
+ s.mu.Lock();s.invalidateControlsLocked();lease:=s.detachSceneLeaseLocked();s.mu.Unlock()
+ releaseSceneLease(lease)
 }
 func (s *screenStore) inspect(ctx context.Context)object{
  return s.inspectWith(ctx,nativeAXInspect)
@@ -258,7 +260,8 @@ func (s *screenStore) pressObserved(ctx context.Context,id string,perform func(c
  if ctx.Err()!=nil{return failure(ctx.Err())}
  s.mu.Lock()
  if id==""||id!=s.proposalID||time.Now().After(s.expires){s.mu.Unlock();return failure(errors.New("Действие устарело"))}
- app,pid,window,c:=s.app,s.pid,s.window,s.proposal;s.invalidateControlsLocked();s.mu.Unlock()
+ app,pid,window,c:=s.app,s.pid,s.window,s.proposal;s.invalidateControlsLocked();lease:=s.detachSceneLeaseLocked();s.mu.Unlock()
+ releaseSceneLease(lease)
  if ctx.Err()!=nil{return failure(ctx.Err())}
  if protectedScreenApp(app)||protectedScreenApp(window)||protectedControl(c.Label){return failure(errors.New("Действие только вручную"))}
  status,e:=perform(ctx,app,pid,window,c.Role,c.Label)
@@ -310,6 +313,7 @@ func (s *screenStore) command(ctx context.Context,a map[string]string)object{
  case "capture":return s.capture(ctx)
  case "scene":return s.scene(ctx,false)
  case "scene_capture":return s.scene(ctx,true)
- default:return failure(fmt.Errorf("Доступны inspect, prepare_press, capture, scene, scene_capture"))
+ case "scene_select":return s.selectScene(ctx,a["id"],a["value"])
+ default:return failure(fmt.Errorf("Доступны inspect, prepare_press, capture, scene, scene_capture, scene_select"))
  }
 }
