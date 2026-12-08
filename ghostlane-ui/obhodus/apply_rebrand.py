@@ -1,0 +1,366 @@
+#!/usr/bin/env python3
+"""Presentation-only Obhodus overlay, applied after the pinned V35.6 UI.
+Approved contours traced from the supplied 724x724 images at 320px.
+No network/service/settings-store edits. Fail closed on changed anchors."""
+from pathlib import Path
+import json
+import re
+import sys
+import xml.etree.ElementTree as ET
+import hashlib
+
+root = Path(sys.argv[1])
+ui = "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/"
+android = "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/"
+resources = "sharedUI/src/commonMain/composeResources/"
+res = "androidApp/src/main/res/"
+changed = set()
+def read(p):
+    return (root / p).read_text()
+def write(p, s):
+    f = root / p
+    if f.exists() and f.read_text() == s:
+        return
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(s)
+    changed.add(p)
+def one(s, old, new):
+    if s.count(old) != 1:
+        raise SystemExit("Obhodus anchor count mismatch: " + repr(old[:180]) + " count=" + str(s.count(old)))
+    return s.replace(old, new, 1)
+def imports(s, names):
+    p = s.index("\n", s.index("package "))
+    return s[:p+1] + "".join("import "+n+"\n" for n in names if "import "+n+"\n" not in s) + s[p+1:]
+def replace_function(s, name, following, body):
+    start = s.index("private fun "+name+"(")
+    end = s.index(following, start)
+    return s[:start] + body.rstrip() + "\n" + s[end:]
+
+# The light primary is a readable dark olive; lime is the action container,
+# never small text on white. Dark primary is the approved lime.
+palette = '''package org.olcbox.app.ui.theme
+
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.ui.graphics.Color
+
+internal val ObhodusLime = Color(0xFFC6FF4D)
+internal val ObhodusLavender = Color(0xFFE8E6FF)
+internal val ObhodusInk = Color(0xFF111318)
+
+internal val ObhodusLight = lightColorScheme(
+    primary = Color(0xFF405800), onPrimary = Color.White,
+    primaryContainer = ObhodusLime, onPrimaryContainer = ObhodusInk,
+    inversePrimary = ObhodusLime,
+    secondary = Color(0xFF55516E), onSecondary = Color.White,
+    secondaryContainer = ObhodusLavender, onSecondaryContainer = ObhodusInk,
+    tertiary = Color(0xFF615D7A), onTertiary = Color.White,
+    tertiaryContainer = ObhodusLavender, onTertiaryContainer = ObhodusInk,
+    background = Color(0xFFF5F5F4), onBackground = ObhodusInk,
+    surface = Color(0xFFF5F5F4), onSurface = ObhodusInk,
+    surfaceVariant = Color(0xFFE8E8E6), onSurfaceVariant = Color(0xFF53545B),
+    surfaceTint = Color(0xFF405800), inverseSurface = ObhodusInk,
+    inverseOnSurface = Color.White,
+    surfaceBright = Color.White, surfaceDim = Color(0xFFDEDEDC),
+    surfaceContainerLowest = Color.White, surfaceContainerLow = Color.White,
+    surfaceContainer = Color(0xFFEEEEEC), surfaceContainerHigh = Color(0xFFE8E8E6),
+    surfaceContainerHighest = Color(0xFFE1E2E0),
+    outline = Color(0xFF74757A), outlineVariant = Color(0xFFD4D5D2),
+    error = Color(0xFFB3261E), onError = Color.White,
+    errorContainer = Color(0xFFFCE4E0), onErrorContainer = Color(0xFF410002),
+    scrim = Color.Black
+)
+
+internal val ObhodusDark = darkColorScheme(
+    primary = ObhodusLime, onPrimary = ObhodusInk,
+    primaryContainer = ObhodusLime, onPrimaryContainer = ObhodusInk,
+    inversePrimary = Color(0xFF405800),
+    secondary = ObhodusLavender, onSecondary = ObhodusInk,
+    secondaryContainer = Color(0xFF37334D), onSecondaryContainer = ObhodusLavender,
+    tertiary = ObhodusLavender, onTertiary = ObhodusInk,
+    tertiaryContainer = Color(0xFF37334D), onTertiaryContainer = ObhodusLavender,
+    background = ObhodusInk, onBackground = Color(0xFFF5F5F4),
+    surface = ObhodusInk, onSurface = Color(0xFFF5F5F4),
+    surfaceVariant = Color(0xFF30323A), onSurfaceVariant = Color(0xFFC5C6CC),
+    surfaceTint = ObhodusLime, inverseSurface = Color(0xFFF5F5F4),
+    inverseOnSurface = ObhodusInk,
+    surfaceBright = Color(0xFF383A40), surfaceDim = ObhodusInk,
+    surfaceContainerLowest = Color(0xFF0C0D10), surfaceContainerLow = Color(0xFF1B1D22),
+    surfaceContainer = Color(0xFF22242A), surfaceContainerHigh = Color(0xFF2A2C33),
+    surfaceContainerHighest = Color(0xFF34363D),
+    outline = Color(0xFF94959D), outlineVariant = Color(0xFF41434B),
+    error = Color(0xFFFFB4AB), onError = Color(0xFF690005),
+    errorContainer = Color(0xFF93000A), onErrorContainer = Color(0xFFFFDAD6),
+    scrim = Color.Black
+)
+'''
+write(ui+"theme/ObhodusColors.kt", palette)
+p = android+"theme/Theme.android.kt"
+s = read(p)
+start = s.index("    val context = LocalContext.current")
+end = s.index("    val darkState", start)
+s = s[:start] + "    val scheme = if (dark) ObhodusDark else ObhodusLight\n" + s[end:]
+for n in ["android.os.Build","androidx.compose.material3.dynamicDarkColorScheme","androidx.compose.material3.dynamicLightColorScheme","androidx.compose.ui.platform.LocalConfiguration","androidx.compose.ui.platform.LocalContext"]:
+    s = s.replace("import "+n+"\n","")
+s = s.replace("V31 experimental Android build: always follow system appearance.", "Obhodus: follow system dark mode, never wallpaper colors.")
+assert "dynamicLightColorScheme" not in s and "dynamicDarkColorScheme" not in s
+write(p,s)
+
+# Read-only presentation bit: Stopping was previously collapsed into the
+# disconnected state. Do not alter action availability or any network state.
+p=ui+"features/home/HomeScreenModel.kt"
+s=read(p)
+s=one(s,"    val heldForPick: Boolean = false\n) {","    val heldForPick: Boolean = false,\n    val presentationStopping: Boolean = false\n) {")
+start=s.index("fun applying(status: VpnStatus,")
+end=s.index("\n    }\n}",start)
+s=s[:end]+s[end:].replace("\n    }\n}","\n    }.copy(presentationStopping = status == VpnStatus.Stopping)\n}",1)
+write(p,s)
+p=ui+"features/home/HomeScreen.kt"
+s=read(p)
+s=one(s,"            isBusy = state.isVpnLoading,","            isBusy = state.isVpnLoading,\n            presentationStopping = state.presentationStopping,\n            presentationFailure = state.failure != null,")
+write(p,s)
+p=ui+"features/home/HomeScreenContent.kt"
+s=read(p)
+s=imports(s,[
+    "androidx.compose.foundation.Image",
+    "androidx.compose.foundation.interaction.MutableInteractionSource",
+    "androidx.compose.foundation.interaction.collectIsPressedAsState",
+    "androidx.compose.animation.core.animateFloatAsState",
+    "androidx.compose.ui.layout.ContentScale",
+    "org.jetbrains.compose.resources.painterResource",
+    "multiplatform_app.sharedui.generated.resources.obhodus_connected",
+    "multiplatform_app.sharedui.generated.resources.obhodus_disconnected",
+    *["multiplatform_app.sharedui.generated.resources."+n for n in [
+        "obhodus_on","obhodus_off","obhodus_starting","obhodus_stopping","obhodus_failed",
+        "obhodus_reconnecting","obhodus_technical_stopping","obhodus_technical_reconnecting"]],
+    "org.olcbox.app.ui.theme.ObhodusLime","org.olcbox.app.ui.theme.ObhodusLavender","org.olcbox.app.ui.theme.ObhodusInk"
+])
+s=one(s,"    val secondaryAction: PkAction? = null\n)","    val secondaryAction: PkAction? = null,\n    val presentationStopping: Boolean = false,\n    val presentationFailure: Boolean = false\n)")
+start=s.index("private fun FlowHome(")
+end=s.index("private fun FlowSessionStatus(",start)
+home=s[start:end]
+a=home.index("    val status = when {")
+b=home.index("\n    Scaffold(",a)
+home=home[:a]+'''    val phase = obhodusPhase(chrome.isActive, chrome.isBusy,
+        chrome.presentationStopping, chrome.presentationFailure)
+    val status = when (phase) {
+        ObhodusPhase.Connected -> stringResource(Res.string.obhodus_on)
+        ObhodusPhase.Connecting -> stringResource(Res.string.obhodus_starting)
+        ObhodusPhase.Reconnecting -> stringResource(Res.string.obhodus_reconnecting)
+        ObhodusPhase.Stopping -> stringResource(Res.string.obhodus_stopping)
+        ObhodusPhase.Failed -> stringResource(Res.string.obhodus_failed)
+        ObhodusPhase.Disconnected -> stringResource(Res.string.obhodus_off)
+    }
+    val technical = when (phase) {
+        ObhodusPhase.Connected -> stringResource(Res.string.status_connected)
+        ObhodusPhase.Connecting -> stringResource(Res.string.status_connecting)
+        ObhodusPhase.Reconnecting -> stringResource(Res.string.obhodus_technical_reconnecting)
+        ObhodusPhase.Stopping -> stringResource(Res.string.obhodus_technical_stopping)
+        else -> stringResource(Res.string.status_not_connected)
+    }.replaceFirstChar { it.titlecase() }
+    val connected = phase == ObhodusPhase.Connected
+''' +home[b:]
+# Keep original callbacks, selection rules, notices, server layout and scroll.
+a=home.index("                    if (!empty) {")
+b=home.index("                    if (blocked) {",a)
+segment=home[a:b]
+assert "FlowPowerButton(" in segment and "callbacks.onActionClick()" in segment
+home=home[:a]+'''                    Image(
+                        painter = painterResource(if (connected) Res.drawable.obhodus_connected else Res.drawable.obhodus_disconnected),
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(buttonSize)
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    FlowSessionStatus(status, technical, connected, chrome.statusValue,
+                        failed = phase == ObhodusPhase.Failed)
+                    Spacer(Modifier.height(24.dp))
+                    FlowPowerButton(label, busy, connected, !blocked) {
+                        if (choose) showServers = true else callbacks.onActionClick()
+                    }
+''' +home[b:]
+home=home.replace('text = "VPN Flow"', 'text = "Обходус"')
+s=s[:start]+home+s[end:]
+s=replace_function(s,"FlowSessionStatus","\n/**",'''private fun FlowSessionStatus(
+    status: String, technical: String, active: Boolean, value: () -> String, failed: Boolean
+) {
+    val scheme = MaterialTheme.colorScheme
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(status, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = if (failed) scheme.error else scheme.onSurface)
+        Spacer(Modifier.height(6.dp))
+        Text(technical, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium,
+            color = scheme.onSurfaceVariant)
+        if (active) {
+            Spacer(Modifier.height(6.dp))
+            Text(value(), style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
+        }
+    }
+}
+''')
+s=replace_function(s,"FlowPowerButton","\n/**",'''private fun FlowPowerButton(
+    label: String, busy: Boolean, active: Boolean, enabled: Boolean, onClick: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && enabled) 0.975f else 1f,
+        animationSpec = tween(120), label = "obhodus-press"
+    )
+    androidx.compose.material3.Button(
+        onClick = onClick, enabled = enabled, interactionSource = interaction,
+        modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        },
+        shape = RoundedCornerShape(28.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 24.dp, vertical = 16.dp),
+        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+            containerColor = if (active) ObhodusLavender else ObhodusLime,
+            contentColor = ObhodusInk
+        )
+    ) {
+        if (busy && LocalFlowHomeVisible.current) {
+            CircularProgressIndicator(modifier = Modifier.size(20.dp), color = ObhodusInk, strokeWidth = 2.dp)
+            Spacer(Modifier.size(10.dp))
+        }
+        Text(label.replaceFirstChar { it.titlecase() }, textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+    }
+}
+''')
+assert 'callbacks.onActionClick()' in s
+write(p,s)
+write(ui+"features/home/ObhodusPhase.kt",'''package org.olcbox.app.ui.features.home
+
+internal enum class ObhodusPhase { Disconnected, Connecting, Reconnecting, Connected, Stopping, Failed }
+
+internal fun obhodusPhase(active: Boolean, busy: Boolean, stopping: Boolean, failure: Boolean): ObhodusPhase =
+    when {
+        stopping -> ObhodusPhase.Stopping
+        active && busy -> ObhodusPhase.Reconnecting
+        busy -> ObhodusPhase.Connecting
+        active -> ObhodusPhase.Connected
+        failure -> ObhodusPhase.Failed
+        else -> ObhodusPhase.Disconnected
+    }
+''')
+# Keep actual state strings technical, brand copy is separate.
+labels = {
+    "values": {"obhodus_on":"Outside censorship","obhodus_off":"Censorship is on","obhodus_starting":"Lifting censorship…","obhodus_stopping":"Disconnecting…","obhodus_failed":"Couldn't connect","obhodus_reconnecting":"Restoring the connection…","obhodus_technical_stopping":"Disconnecting","obhodus_technical_reconnecting":"Reconnecting",
+               "flow_connect":"Unblock","flow_disconnect":"Disconnect","settings_routing":"Bypass routes","split_tunneling":"Selective bypass","split_tunneling_title":"Selective bypass","flow_notifications_title":"Notifications","flow_notifications_summary":"Connection status notifications","routing_region_subtitle":"Manage traffic routes."},
+    "values-ru":{"obhodus_on":"Вне цензуры","obhodus_off":"Цензура включена","obhodus_starting":"Снимаем цензуру…","obhodus_stopping":"Отключаем обход…","obhodus_failed":"Обход не удался","obhodus_reconnecting":"Восстанавливаем обход…","obhodus_technical_stopping":"Отключение","obhodus_technical_reconnecting":"Переподключение",
+                 "flow_connect":"Разблокировать","flow_disconnect":"Отключить","settings_routing":"Пути обхода","split_tunneling":"Выборочный обход","split_tunneling_title":"Выборочный обход","flow_notifications_title":"Извещения","flow_notifications_summary":"Уведомления о состоянии подключения.","routing_region_subtitle":"Управление маршрутами трафика."}
+}
+for f in sorted((root/resources).glob("values*/strings.xml")):
+    p=f.relative_to(root).as_posix()
+    s=read(p).replace("VPN Flow","Обходус")
+    for key,value in labels.get(f.parent.name,{}).items():
+        pattern=r'(<string name="'+re.escape(key)+r'">)[^<]*(</string>)'
+        if re.search(pattern,s):
+            s=re.sub(pattern,lambda m:m[1]+value+m[2],s,count=1)
+        elif key.startswith("obhodus_"):
+            s=one(s,"</resources>",'    <string name="'+key+'">'+value+'</string>\n</resources>')
+    ET.fromstring(s)
+    write(p,s)
+
+p=android+"activities/AndroidAppSettingsSheets.kt"
+s=read(p).replace("VPN Flow","Обходус")
+s=imports(s,["androidx.compose.ui.draw.rotate","androidx.compose.foundation.border","org.olcbox.app.ui.theme.ObhodusLime","org.olcbox.app.ui.theme.ObhodusInk"])
+# Stamp after existing true version footer, not a clickable or official badge.
+pat=r'(Text\(\s*text = "Обходус · v" \+ CurrentAppInfo\.value\.version\.removePrefix\("v"\),.*?\n\s*\))'
+matches=list(re.finditer(pat,s,re.S))
+if len(matches) != 2 and len(matches) != 1:
+    raise SystemExit("Unexpected version footer count: "+str(len(matches)))
+for m in reversed(matches):
+    s=s[:m.end()]+"\n                ObhodusStamp()"+s[m.end():]
+s+='''
+@Composable
+private fun ObhodusStamp() {
+    Box(Modifier.fillMaxWidth().padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
+        Text(
+            text = "ОДОБРЕНО РОСКОМОБХОДОМ",
+            modifier = Modifier.rotate(-3f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(ObhodusLime)
+                .border(1.5.dp, ObhodusInk, RoundedCornerShape(8.dp))
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            color = ObhodusInk, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+        )
+    }
+}
+'''
+# Add concise descriptions in place of formerly blank row values.
+for key, value in [("settings_routing","routing_region_subtitle"),("flow_notifications_title","flow_notifications_summary")]:
+    s=s.replace('title = stringResource(Res.string.'+key+'),\n                value = "",',
+                'title = stringResource(Res.string.'+key+'),\n                value = stringResource(Res.string.'+value+'),')
+s=imports(s,["multiplatform_app.sharedui.generated.resources.routing_region_subtitle"])
+write(p,s)
+
+# Only visible literal names in the manifest and resources, not internal identifiers.
+p="androidApp/src/main/AndroidManifest.xml"
+s=read(p)
+s=one(s,'android:label="VPN Flow"','android:label="Обходус"')
+write(p,s)
+p=res+"values/strings.xml"
+s=read(p).replace("VPN Flow","Обходус")
+write(p,s)
+
+# Fixed platform window/splash colors in all four existing qualifiers.
+for qualifier,dark,modern in [("values",False,False),("values-v31",False,True),("values-night",True,False),("values-night-v31",True,True)]:
+    bg="#111318" if dark else "#F5F5F4"
+    fg="false" if dark else "true"
+    accent="#C6FF4D" if dark else "#405800"
+    parent="@android:style/Theme.Material.NoActionBar" if dark else "@android:style/Theme.Material.Light.NoActionBar"
+    splash='        <item name="android:windowSplashScreenBackground">'+bg+'</item>\n' if modern else ""
+    write(res+qualifier+"/vpnflow_theme.xml",f'''<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="VpnFlowTheme" parent="{parent}">
+        <item name="android:windowBackground">{bg}</item>
+{splash}        <item name="android:colorAccent">{accent}</item>
+        <item name="android:windowLightStatusBar">{fg}</item>
+        <item name="android:windowLightNavigationBar">{fg}</item>
+    </style>
+</resources>
+''')
+
+# All vector contours originate in the three approved images. Use flat brand
+# backgrounds, preserving contour geometry. Adaptive foreground fits the
+# central 66dp safe zone, including the three rays.
+art=json.loads((Path(__file__).parent/"approved_contours.json").read_text())
+def path(fill,d):
+    return f'    <path android:fillColor="{fill}" android:fillType="evenOdd" android:pathData="{d}"/>\n'
+def vector(body,viewport=320,dp=160):
+    return f'''<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="{dp}dp" android:height="{dp}dp" android:viewportWidth="{viewport}" android:viewportHeight="{viewport}">
+{body}</vector>
+'''
+rounded="M76,8 H244 Q312,8 312,76 V244 Q312,312 244,312 H76 Q8,312 8,244 V76 Q8,8 76,8 Z"
+def drawing(key, background=None):
+    a=art[key]
+    return (path(background,rounded) if background else "")+path("#FFFFFF",a["white"])+path("#111318",a["dark"])
+for key,bg in [("connected","#C6FF4D"),("disconnected","#E8E6FF")]:
+    write(resources+"drawable/obhodus_"+key+".xml",vector(drawing(key,bg)))
+write(res+"drawable/vpnflow_launcher.xml",vector(drawing("icon","#C6FF4D"),320,108))
+write(res+"drawable/vpnflow_launcher_bg.xml",vector(path("#C6FF4D","M0,0 H108 V108 H0 Z"),108,108))
+def safe(body):
+    return '    <group android:scaleX="0.22" android:scaleY="0.22" android:translateX="17.7" android:translateY="17.9">\n'+body+"    </group>\n"
+write(res+"drawable/vpnflow_launcher_fg.xml",vector(safe(drawing("icon")),108,108))
+write(res+"drawable/obhodus_monochrome.xml",vector(safe(path("#FFFFFFFF",art["icon"]["dark"])),108,108))
+adaptive='''<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@drawable/vpnflow_launcher_bg"/>
+    <foreground android:drawable="@drawable/vpnflow_launcher_fg"/>
+</adaptive-icon>
+'''
+write(res+"drawable-v26/vpnflow_launcher.xml",adaptive)
+write(res+"drawable-v33/vpnflow_launcher.xml",adaptive.replace("</adaptive-icon>",'    <monochrome android:drawable="@drawable/obhodus_monochrome"/>\n</adaptive-icon>'))
+# QS tile uses one-color glyph; keep name and reference unchanged.
+write(res+"drawable/vpnflow_qs_tile.xml",vector(path("#FFFFFFFF",art["icon"]["dark"]),320,24))
+for p in changed:
+    if p.endswith(".xml"): ET.fromstring(read(p))
+print("OBHODUS_UI_ONLY",len(changed))
+for p in sorted(changed):
+    print(p,hashlib.sha256((root/p).read_bytes()).hexdigest())
