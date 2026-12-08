@@ -42,6 +42,8 @@ jobs:
           go version
           go build -trimpath -o "$RUNNER_TEMP/HomeFlow-verify" .
           file "$RUNNER_TEMP/HomeFlow-verify"
+      - name: Installer permission transition policy
+        run: /bin/bash test-permission-transition.sh
       - name: Test numeric adjustment readback policy
         run: |
           set -euo pipefail
@@ -147,6 +149,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Installer permission transition policy
+        run: /bin/bash test-permission-transition.sh
       - name: Test numeric adjustment readback policy
         run: |
           set -euo pipefail
