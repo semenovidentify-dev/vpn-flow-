@@ -3,7 +3,7 @@ package org.olcbox.app.ui.features.home
 import kotlin.random.Random
 
 internal enum class ObhodusScenario(val loopMs: Int, val finishMs: Int) {
-    Barrier(1600, 920), Portal(1600, 1050), Stamp(1200, 1100)
+    Barrier(1600, 920), Portal(1600, 1050), Stamp(1200, 1100), Transform(1400, 1250), Error451(1600, 1250)
 }
 internal enum class ObhodusMotionKind { Static, Waiting, Success, Reverse }
 internal data class ObhodusMotionPlan(
@@ -18,10 +18,11 @@ internal class ObhodusMotionSession(initial: ObhodusPhase) {
     private var selected: ObhodusScenario? = null
     fun begin(last: Int, random: Random = Random.Default): Int {
         selected?.let { return it.ordinal }
-        val pick = if (last in 0..2) {
-            val n = random.nextInt(2)
+        val count = ObhodusScenario.entries.size
+        val pick = if (last in 0 until count) {
+            val n = random.nextInt(count - 1)
             if (n >= last) n + 1 else n
-        } else random.nextInt(3)
+        } else random.nextInt(count)
         selected = ObhodusScenario.entries[pick]
         return pick
     }

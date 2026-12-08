@@ -109,7 +109,14 @@ assert "MotionDurationScale" in artwork and "Lifecycle.State.RESUMED" in artwork
 assert "LocalFlowHomeVisible.current" in artwork
 assert "WebView" not in artwork
 motion=read(ui+"features/home/ObhodusMotion.kt")
-assert "Barrier(1600, 920), Portal(1600, 1050), Stamp(1200, 1100)" in motion
+assert "Barrier(1600, 920), Portal(1600, 1050), Stamp(1200, 1100), Transform(1400, 1250), Error451(1600, 1250)" in motion
+assert "ObhodusScenario.entries.size" in motion and "random.nextInt(count - 1)" in motion
+assert "private val errorDigits = path(" in artwork
+assert "PathFillType.EvenOdd" in artwork
+assert "private val errorCaption = path(" in artwork
+assert "ObhodusScenario.Transform" in artwork and "ObhodusScenario.Error451" in artwork
+assert "barJoin = obhodusEase" in artwork
+assert "noImmediateRepeatsAndAllFiveScenarios" in read("sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/ObhodusMotionTest.kt")
 assert "old != ObhodusPhase.Connected && continuouslyVisible" in motion
 assert "HomeNotice(chrome, callbacks, below = true)" in home
 settings=read(android+"activities/AndroidAppSettingsSheets.kt")

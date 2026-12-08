@@ -12,7 +12,7 @@ class ObhodusMotionTest {
     private val connected = ObhodusPhase.Connected
     private fun fresh() = ObhodusMotionSession(idle).also { it.observe(idle,true) }
 
-    @Test fun noImmediateRepeatsAndOnlyThreeScenarios() {
+    @Test fun noImmediateRepeatsAndAllFiveScenarios() {
         val seen = mutableSetOf<Int>()
         val r = Random(21)
         var last = -1
@@ -25,7 +25,28 @@ class ObhodusMotionTest {
             s.cancel()
             last = n
         }
-        assertEquals(setOf(0,1,2),seen)
+        assertEquals(setOf(0,1,2,3,4),seen)
+    }
+    @Test fun eachNewScenarioWaitsForSuccessAndCanBeCancelled() {
+        for (scenario in listOf(ObhodusScenario.Transform, ObhodusScenario.Error451)) {
+            val random = Random(37)
+            var found = false
+            repeat(100) {
+                val session = fresh()
+                if (session.begin(-1, random) == scenario.ordinal) {
+                    assertEquals(ObhodusMotionPlan(ObhodusMotionKind.Waiting, scenario), session.observe(connecting,true))
+                    assertEquals(ObhodusMotionPlan(ObhodusMotionKind.Success, scenario), session.observe(connected,true))
+                    assertEquals(ObhodusMotionKind.Static, session.observe(connected,true).kind)
+                    val cancelled = fresh()
+                    cancelled.begin(-1)
+                    cancelled.observe(connecting,true)
+                    cancelled.cancel()
+                    assertEquals(ObhodusMotionKind.Static, cancelled.observe(connected,true).kind)
+                    found = true
+                }
+            }
+            assertTrue(found)
+        }
     }
     @Test fun fastSuccessIsConsumedOnceAndInitialConnectedIsStatic() {
         val s = fresh()
@@ -68,7 +89,7 @@ class ObhodusMotionTest {
         assertEquals(ObhodusMotionKind.Success,s.observe(connected,true).kind)
         assertEquals(ObhodusMotionKind.Reverse,s.observe(ObhodusPhase.Stopping,true).kind)
         assertEquals(ObhodusMotionKind.Static,s.observe(idle,true).kind)
-        assertEquals(listOf(920,1050,1100),ObhodusScenario.entries.map { it.finishMs })
+        assertEquals(listOf(920,1050,1100,1250,1250),ObhodusScenario.entries.map { it.finishMs })
         val p = floatArrayOf(0f,0f,100f,1f,200f,0f)
         assertEquals(0f,obhodusTrack(-5f,p))
         assertEquals(.5f,obhodusTrack(50f,p))

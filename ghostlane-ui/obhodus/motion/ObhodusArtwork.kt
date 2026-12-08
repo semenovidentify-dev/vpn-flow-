@@ -140,7 +140,7 @@ private fun rounded(x: Float, y: Float, w: Float, h: Float, r: Float) =
     Path().apply { addRoundRect(RoundRect(x, y, x + w, y + h, r, r)) }
 
 // Artwork coordinates adapted from approved PNG contours and the supplied SVG.
-// All three scenarios share these exact shapes. Geometry is created once.
+// All five scenarios share these exact shapes. Geometry is created once.
 private class ObhodusGeometry {
     private val scene = rounded(8f, 8f, 304f, 304f, 68f)
     // Soften the external ends without changing the horizontal white baseline.
@@ -161,6 +161,14 @@ private class ObhodusGeometry {
     private val paperTitle = path("M0 0 H4 Q7 0 7 2 Q7 4 4 4 H2 M4 4 Q7 4 7 6 Q7 8 4 8 H0 M9 8 L12 0 L15 8 M10 5 H14 M23 8 V0 H19 Q16 0 16 2 Q16 4 19 4 H23 M19 4 L16 8 M25 8 V0 H29 Q32 0 32 2 Q32 4 29 4 H25 M29 4 Q32 4 32 6 Q32 8 29 8 H25 M34 8 L37 0 H41 V8 M43 8 V0 H49 M43 4 H48 M43 8 H49 M51 0 V8 M57 0 V8 M51 4 H57 M59 0 V8 L65 0 V8 M67 0 V8 H73 M67 4 H72 M67 0 H73")
     private val approvalTitle = path("M0 4 Q0 0 3 0 Q6 0 6 4 Q6 8 3 8 Q0 8 0 4 Z M9 8 L11 0 H15 V8 M8 8 H16 V10 M19 4 Q19 0 22 0 Q25 0 25 4 Q25 8 22 8 Q19 8 19 4 Z M28 0 H34 M28 0 V8 H32 Q35 8 35 6 Q35 4 32 4 H28 M38 8 V0 H42 Q45 0 45 2 Q45 4 42 4 H38 M48 0 V8 H54 M48 4 H53 M48 0 H54 M57 0 V8 M63 0 V8 M57 4 H63 M66 4 Q66 0 69 0 Q72 0 72 4 Q72 8 69 8 Q66 8 66 4 Z")
 
+    // Hand-kerned vector digits: optically balanced 4, 5 and narrow 1.
+    // 146-unit ink width centered at x160, no runtime text shaping.
+    private val errorDigits = path("M0 39 L26 0 H39 V40 H48 V51 H39 V64 H26 V51 H0 Z M13 40 H26 V20 Z M60 0 H101 V12 H73 L71 26 Q77 23 84 23 Q105 23 105 44 Q105 66 82 66 Q65 66 56 56 L64 46 Q72 54 81 54 Q92 54 92 44 Q92 34 81 34 Q74 34 68 39 L57 34 Z M116 13 L134 0 H146 V64 H132 V16 L116 26 Z").apply {
+        fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd
+    }
+    // "КОТ НЕ НАЙДЕН", cached outlines.
+    private val errorCaption = path("M0 0 V8 M6 0 L0 4 L6 8 M9 4 Q9 0 12 0 Q15 0 15 4 Q15 8 12 8 Q9 8 9 4 Z M18 0 H25 M21.5 0 V8 M32 0 V8 M38 0 V8 M32 4 H38 M41 0 V8 H47 M41 0 H47 M41 4 H46 M54 0 V8 M60 0 V8 M54 4 H60 M63 8 L66 0 L69 8 M64 5 H68 M72 0 V8 L78 0 V8 M73 -2 Q75 -0.5 77 -2 M81 8 L83 0 H87 V8 M80 8 H88 V10 M80 8 V10 M91 0 V8 H97 M91 0 H97 M91 4 H96 M100 0 V8 M106 0 V8 M100 4 H106")
+    private val newStar = floatArrayOf(1000f,0f,1170f,1.12f,1250f,1f)
     private val portalTrack = floatArrayOf(0f,.8f,160f,1f,690f,1f,970f,0f)
     private val diveTrack = floatArrayOf(0f,0f,150f,-10f,340f,152f,470f,152f,770f,0f)
     private val barrierStar = floatArrayOf(700f,0f,850f,1.15f,920f,1f)
@@ -189,6 +197,11 @@ private class ObhodusGeometry {
         var stampOffset = 0f
         var blink = false
         var dots = 0f
+        var bars = 0f
+        var barJoin = 0f
+        var barPulse = 0f
+        var errorAlpha = 0f
+        var rayVisibility = 1f
         if (kind == ObhodusMotionKind.Static) {
             if (connectedStatic) {
                 mix = 1f; pose = 1f; glassesAlpha = 1f; starScale = 1f
@@ -204,6 +217,20 @@ private class ObhodusGeometry {
                     paperAlpha = obhodusEase(t,0,240)
                     paperY = 100f * (1f - paperAlpha)
                     dots = t % 1200f
+                }
+                ObhodusScenario.Transform -> {
+                    val enter = obhodusEase(t,0,320)
+                    barrierAlpha = 1f - enter
+                    postAlpha = barrierAlpha
+                    bars = enter
+                    barPulse = t % 1400f
+                    rayVisibility = 1f - enter
+                }
+                ObhodusScenario.Error451 -> {
+                    catY = 190f * obhodusEase(t,0,320)
+                    errorAlpha = obhodusEase(t,250,450)
+                    rayVisibility = 1f - obhodusEase(t,0,220)
+                    barrierAngle = 4f * sin(t / 180f) * errorAlpha
                 }
             }
         } else if (kind == ObhodusMotionKind.Reverse) {
@@ -252,6 +279,38 @@ private class ObhodusGeometry {
                     starScale = obhodusTrack(t,stampStar)
                     dots = 1200f
                 }
+                ObhodusScenario.Transform -> {
+                    val initial = obhodusEase(entryWait.coerceAtLeast(0f),0,320)
+                    val enter = initial + (1f-initial)*obhodusEase(t,0,200)
+                    bars = enter * (1f - obhodusEase(t,780,930))
+                    barJoin = obhodusEase(t,350,820)
+                    barPulse = entryWait.coerceAtLeast(0f) + t
+                    barrierAlpha = 1f-enter
+                    postAlpha = barrierAlpha
+                    rayVisibility = 1f-enter
+                    mix = obhodusEase(t,370,850)
+                    pose = obhodusEase(t,370,850)
+                    glassesAlpha = obhodusEase(t,780,930)
+                    starScale = obhodusTrack(t,newStar)
+                }
+                ObhodusScenario.Error451 -> {
+                    val elapsed = entryWait.coerceAtLeast(0f)
+                    val initialHide = obhodusEase(elapsed,0,320)
+                    val hide = initialHide + (1f-initialHide)*obhodusEase(t,0,260)
+                    val show = obhodusEase(t,560,1010)
+                    catY = if (t < 560f) 190f*hide else -310f*(1f-show)
+                    errorAlpha = (obhodusEase(elapsed,250,450) +
+                        (1f-obhodusEase(elapsed,250,450))*obhodusEase(t,180,360)) *
+                        (1f-obhodusEase(t,420,560))
+                    rayVisibility = (1f-obhodusEase(elapsed,0,220))*(1f-obhodusEase(t,0,180))
+                    barrierY = 105f*obhodusEase(t,380,690)
+                    barrierAlpha = 1f-obhodusEase(t,380,690)
+                    postAlpha = barrierAlpha
+                    mix = obhodusEase(t,560,1010)
+                    pose = obhodusEase(t,560,1010)
+                    glassesAlpha = obhodusEase(t,480,560)
+                    starScale = obhodusTrack(t,newStar)
+                }
             }
         }
         // Match the exact waiting pose at the beginning of success.
@@ -275,10 +334,15 @@ private class ObhodusGeometry {
                     val initialDots = entryWait.coerceAtLeast(0f) % 1200f
                     dots = initialDots + (dots-initialDots)*blend
                 }
+                ObhodusScenario.Transform, ObhodusScenario.Error451 -> Unit // entry already blended above
             }
         }
         drawPath(scene, lerp(Lavender,Lime,mix))
         clipPath(scene) {
+            if (errorAlpha > 0f) {
+                translate(87f,76f) { drawPath(errorDigits,Ink,alpha=errorAlpha) }
+                translate(107f,158f) { drawPath(errorCaption,Ink,alpha=errorAlpha,style=glyphStroke) }
+            }
             if (portal > 0f) drawOval(Ink, Offset(160f-111f*portal, 244f-22f*portal), Size(222f*portal,44f*portal))
             val bodyBottom = minOf(241f + 36f*pose, 277f - 33f*portal)
             clipRect(bottom = bodyBottom) {
@@ -300,7 +364,7 @@ private class ObhodusGeometry {
                 }
                 }
             }
-            val rayAlpha = 1f-pose
+            val rayAlpha = (1f-pose)*rayVisibility
             if (rayAlpha > 0f) {
                 drawLine(Ink,Offset(214f,58f),Offset(220f,35f),strokeWidth=11f,cap=StrokeCap.Round,alpha=rayAlpha)
                 drawLine(Ink,Offset(237f,70f),Offset(253f,51f),strokeWidth=11f,cap=StrokeCap.Round,alpha=rayAlpha)
@@ -322,6 +386,17 @@ private class ObhodusGeometry {
                         drawPath(paw,White,alpha=hand)
                         drawPath(paw,Ink,alpha=hand,style=beamStroke)
                     }
+                }
+            }
+            if (bars > 0f) {
+                for (i in 0..2) {
+                    val targetX = when(i) { 0 -> 72f; 1 -> 132f; else -> 174f }
+                    val x = 72f+67f*i + (targetX-72f-67f*i)*barJoin
+                    val wave = 13f*sin(barPulse / 155f - i*1.1f)*(1f-barJoin)
+                    val y = 206f + wave - 26f*barJoin
+                    val w = 42f + (if(i==1) -20f else 12f)*barJoin
+                    val h = 14f + (if(i==1) -5f else 28f)*barJoin
+                    drawRoundRect(Ink,Offset(x,y),Size(w,h),CornerRadius(7f+5f*barJoin),alpha=bars)
                 }
             }
             if (paperAlpha > 0f) translate(top=paperY) {
