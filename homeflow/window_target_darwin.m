@@ -5,6 +5,7 @@
 #import <Foundation/Foundation.h>
 #include <string.h>
 #include <stdint.h>
+#include "window_restore_policy.h"
 
 extern int HomeFlowWindowCancelled(uintptr_t handle);
 
@@ -43,7 +44,37 @@ static int HFWindowBoolean(AXUIElementRef window, CFStringRef attribute) {
     return result;
 }
 
-// One exact running application, one focused or sole window. No menu
+// The returned AX element is borrowed from the retained list. The caller
+// releases *list on every exit, including partial enumeration or cancellation.
+static int HFReadRestoreWindow(AXUIElementRef ax, pid_t pid, uintptr_t handle,
+                              CFTypeRef *list, AXUIElementRef *selected, int *state) {
+    if (HomeFlowWindowCancelled(handle)) return 8;
+    AXError err = AXUIElementCopyAttributeValue(ax, kAXWindowsAttribute, list);
+    if (err == kAXErrorAPIDisabled) return 1;
+    if (err != kAXErrorSuccess || !*list || CFGetTypeID(*list) != CFArrayGetTypeID()) return 6;
+    CFIndex count = CFArrayGetCount((CFArrayRef)*list);
+    if (count < 0 || count > HF_RESTORE_MAX_WINDOWS) return 6;
+    int states[HF_RESTORE_MAX_WINDOWS];
+    for (CFIndex i = 0; i < count; ++i) {
+        if (HomeFlowWindowCancelled(handle)) return 8;
+        AXUIElementRef candidate = (AXUIElementRef)CFArrayGetValueAtIndex((CFArrayRef)*list, i);
+        if (!candidate || CFGetTypeID(candidate) != AXUIElementGetTypeID()) return 6;
+        AXUIElementSetMessagingTimeout(candidate, 1.0f);
+        if (!HFWindowHasPID(candidate, pid)) return 6;
+        states[i] = HFWindowBoolean(candidate, kAXMinimizedAttribute);
+        if (states[i] < 0) return 6;
+    }
+    if (HomeFlowWindowCancelled(handle)) return 8;
+    size_t index = 0;
+    int result = HFRestoreSelection(states, (size_t)count, &index);
+    if (result == 0) {
+        *selected = (AXUIElementRef)CFArrayGetValueAtIndex((CFArrayRef)*list, (CFIndex)index);
+        *state = states[index];
+    }
+    return result;
+}
+
+// One exact running application, one uniquely selected window. No menu
 // shortcuts, synthesized keystrokes, application-specific scripts or quit.
 int homeflow_set_matching_window(const char *raw, int operation, uintptr_t handle) {
     @autoreleasepool {
@@ -77,7 +108,14 @@ int homeflow_set_matching_window(const char *raw, int operation, uintptr_t handl
         AXUIElementRef window = NULL;
         int result = 6;
         BOOL usedFocus = NO;
-        AXError err = AXUIElementCopyAttributeValue(ax, kAXFocusedWindowAttribute, &focused);
+        int restoreState = -1;
+        AXError err = kAXErrorSuccess;
+        if (operation == 1) {
+            result = HFReadRestoreWindow(ax, pid, handle, &windows, &window, &restoreState);
+            if (result != 0) goto done;
+            result = 6;
+        } else {
+        err = AXUIElementCopyAttributeValue(ax, kAXFocusedWindowAttribute, &focused);
         if (err == kAXErrorAPIDisabled) { result = 1; goto done; }
         if (err == kAXErrorSuccess && focused && HFWindowHasPID((AXUIElementRef)focused, pid)) {
             window = (AXUIElementRef)focused;
@@ -94,6 +132,7 @@ int homeflow_set_matching_window(const char *raw, int operation, uintptr_t handl
             if (count != 1) { result = 5; goto done; }
             window = (AXUIElementRef)CFArrayGetValueAtIndex((CFArrayRef)windows, 0);
         }
+        }
         if (!HFWindowHasPID(window, pid) || target.terminated ||
             ![target isEqual:[NSRunningApplication runningApplicationWithProcessIdentifier:pid]]) goto done;
         AXUIElementSetMessagingTimeout(window, 1.0f);
@@ -103,18 +142,16 @@ int homeflow_set_matching_window(const char *raw, int operation, uintptr_t handl
         if (operation != 0 && target.hidden) goto done;
         if (operation >= 2 && HFWindowBoolean(window, kAXMinimizedAttribute) != 0) goto done;
         int before = HFWindowBoolean(window, attribute);
+        if (operation == 1 && before != restoreState) goto done;
         if (before == desired) {
-            // A visible focused window does not prove which of several
-            // minimized windows the user meant to restore.
-            if (operation == 1 && usedFocus) {
+            if (operation == 1) {
                 CFTypeRef all = NULL;
-                AXError allErr = AXUIElementCopyAttributeValue(ax, kAXWindowsAttribute, &all);
-                BOOL sole = allErr == kAXErrorSuccess && all &&
-                    CFGetTypeID(all) == CFArrayGetTypeID() &&
-                    CFArrayGetCount((CFArrayRef)all) == 1 &&
-                    CFEqual(CFArrayGetValueAtIndex((CFArrayRef)all, 0), window);
+                AXUIElementRef selected = NULL;
+                int state = -1;
+                int selection = HFReadRestoreWindow(ax, pid, handle, &all, &selected, &state);
+                BOOL same = selection == 0 && state == before && CFEqual(selected, window);
                 if (all) CFRelease(all);
-                if (!sole) { result = 5; goto done; }
+                if (!same) { result = selection == 0 ? 6 : selection; goto done; }
             }
             if (HomeFlowWindowCancelled(handle)) { result = 8; goto done; }
             if (target.terminated || (operation != 0 && target.hidden)) goto done;
@@ -128,8 +165,15 @@ int homeflow_set_matching_window(const char *raw, int operation, uintptr_t handl
         // different focused window or a newly opened window.
         if (HomeFlowWindowCancelled(handle)) { result = 8; goto done; }
         CFTypeRef current = NULL;
-        err = AXUIElementCopyAttributeValue(ax, usedFocus ? kAXFocusedWindowAttribute : kAXWindowsAttribute, &current);
         BOOL same = NO;
+        if (operation == 1) {
+            AXUIElementRef selected = NULL;
+            int state = -1;
+            int selection = HFReadRestoreWindow(ax, pid, handle, &current, &selected, &state);
+            same = selection == 0 && state == before && CFEqual(selected, window);
+            if (selection != 0) result = selection;
+        } else {
+        err = AXUIElementCopyAttributeValue(ax, usedFocus ? kAXFocusedWindowAttribute : kAXWindowsAttribute, &current);
         if (err == kAXErrorSuccess && current) {
             if (usedFocus) {
                 same = HFWindowHasPID((AXUIElementRef)current, pid) && CFEqual(current, window);
@@ -137,6 +181,7 @@ int homeflow_set_matching_window(const char *raw, int operation, uintptr_t handl
                 AXUIElementRef only = (AXUIElementRef)CFArrayGetValueAtIndex((CFArrayRef)current, 0);
                 same = HFWindowHasPID(only, pid) && CFEqual(only, window);
             }
+        }
         }
         if (current) CFRelease(current);
         if (!same || !AXIsProcessTrusted() || target.terminated || (operation != 0 && target.hidden) ||
