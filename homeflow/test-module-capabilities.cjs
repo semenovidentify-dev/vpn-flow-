@@ -49,5 +49,33 @@ const run=s=>vm.runInContext(s,c), reply=(workstation,protocol='24.1')=>({ok:tru
   assert.equal(run("hfModuleActionAvailable('screen',{action:'press'})"),false);
   assert.equal(run("hfModuleActionAvailable('window_app',{app:'',action:'fill'})"),false);
  }
- console.log('PASS capability authoritative list, stale epoch, legacy compatibility, window tiling and scene observation');
+ const screenStart=html.indexOf('let screenImageID='),screenEnd=html.indexOf("$('screenSend').onclick",screenStart);
+ assert(screenStart>=0&&screenEnd>screenStart);
+ const elements=new Map();
+ const element=id=>{if(!elements.has(id))elements.set(id,{hidden:true,textContent:'',disabled:false,src:''});return elements.get(id)};
+ let pressResolve,pressReject,pressCalls=0;
+ const sc=vm.createContext({$:element,window:{confirm:()=>true},safe:String,desktopPost:(path,args)=>{
+  assert.equal(path,'/screen_press');assert.equal(args.id,'fixture');pressCalls++;
+  return new Promise((resolve,reject)=>{pressResolve=resolve;pressReject=reject});
+ }});
+ vm.runInContext(html.slice(screenStart,screenEnd),sc);
+ const sr=s=>vm.runInContext(s,sc);
+ assert.match(sr("hfScreenPressStatus({ok:true,status:'press_accepted',verification:'observed_not_confirmed',post_observation:{ok:true,status:'ui_structure_read',nodes:12,partial:true}})"),/12 элементов.*частичный анализ.*не подтверждено/);
+ assert.match(sr("hfScreenPressStatus({ok:true,status:'press_accepted',verification:'observed_not_confirmed',post_observation:{ok:true,status:'ui_structure_read',nodes:97}})"),/требуется новый анализ/);
+ assert.match(sr("hfScreenPressStatus({ok:true,status:'press_accepted'})"),/не подтверждено/);
+ assert.equal(sr("hfScreenPressStatus({ok:false,error:'AX denied'})"),'AX denied');
+ sr("screenActionID='fixture'");let press=element('screenPress').onclick();
+ sr("clearScreenPreview()");element('screenStatus').textContent='new observation';
+ pressResolve({ok:true,status:'press_accepted'});await press;
+ assert.equal(element('screenStatus').textContent,'new observation');
+ assert.equal(element('screenTools').hidden,true);
+ sr("screenActionID='fixture'");press=element('screenPress').onclick();
+ sr("clearScreenPreview()");element('screenStatus').textContent='new observation 2';
+ pressReject(new Error('old error'));await press;
+ assert.equal(element('screenStatus').textContent,'new observation 2');
+ sr("screenActionID='fixture'");press=element('screenPress').onclick();
+ pressResolve({ok:true,status:'press_accepted'});await press;
+ assert.match(element('screenStatus').textContent,/не подтверждено/);
+ assert.equal(element('screenTools').hidden,false);assert.equal(pressCalls,3);
+ console.log('PASS capability, scene observation and stale post-action UI fencing');
 })().catch(e=>{console.error(e);process.exitCode=1});
