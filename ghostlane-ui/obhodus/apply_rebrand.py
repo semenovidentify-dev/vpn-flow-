@@ -125,6 +125,7 @@ write(p,s)
 p=ui+"features/home/HomeScreenContent.kt"
 s=read(p)
 s=imports(s,[
+    "androidx.compose.runtime.saveable.rememberSaveable",
     "androidx.compose.foundation.Image",
     "androidx.compose.ui.layout.ContentScale",
     "org.jetbrains.compose.resources.painterResource",
@@ -159,19 +160,32 @@ home=home[:a]+'''    val phase = obhodusPhase(chrome.isActive, chrome.isBusy,
         else -> stringResource(Res.string.status_not_connected)
     }.replaceFirstChar { it.titlecase() }
     val connected = phase == ObhodusPhase.Connected
+    val motionSession = remember { ObhodusMotionSession(phase) }
+    var lastMotion by rememberSaveable { mutableStateOf(-1) }
+    var motionRevision by remember { mutableStateOf(0) }
 ''' +home[b:]
 # Keep original callbacks, selection rules, notices, server layout and scroll.
 a=home.index("                    if (!empty) {")
 b=home.index("                    if (blocked) {",a)
 segment=home[a:b]
 assert "FlowPowerButton(" in segment and "callbacks.onActionClick()" in segment
-home=home[:a]+'''                    ObhodusArtwork(phase = phase, modifier = Modifier.size(buttonSize))
+home=home[:a]+'''                    ObhodusArtwork(phase = phase, session = motionSession, revision = motionRevision, modifier = Modifier.size(buttonSize))
                     Spacer(Modifier.height(18.dp))
                     FlowSessionStatus(status, technical, connected, chrome.statusValue,
                         failed = phase == ObhodusPhase.Failed)
                     Spacer(Modifier.height(24.dp))
                     FlowPowerButton(label, busy, connected, !blocked) {
-                        if (choose) showServers = true else callbacks.onActionClick()
+                        if (choose) showServers = true else {
+                            if (!empty && !blocked && !busy &&
+                                (phase == ObhodusPhase.Disconnected || phase == ObhodusPhase.Failed)) {
+                                lastMotion = motionSession.begin(lastMotion)
+                                motionRevision++
+                            } else if (phase == ObhodusPhase.Connecting || phase == ObhodusPhase.Reconnecting) {
+                                motionSession.cancel()
+                                motionRevision++
+                            }
+                            callbacks.onActionClick()
+                        }
                     }
 ''' +home[b:]
 home=home.replace('text = "VPN Flow"', 'text = "Обходус"')
@@ -230,28 +244,10 @@ write(p,s)
 # Single bounded presentation slot. Await approved animation assets before
 # choosing their renderer or adding dependencies. Static vector fallback is
 # always available; the artwork never owns a connection callback.
-write(ui+"features/home/ObhodusArtwork.kt",'''package org.olcbox.app.ui.features.home
-
-import androidx.compose.foundation.Image
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.ContentScale
-import org.jetbrains.compose.resources.painterResource
-import multiplatform_app.sharedui.generated.resources.Res
-import multiplatform_app.sharedui.generated.resources.obhodus_connected
-import multiplatform_app.sharedui.generated.resources.obhodus_disconnected
-
-@Composable
-internal fun ObhodusArtwork(phase: ObhodusPhase, modifier: Modifier = Modifier) {
-    Image(
-        painter = painterResource(if (phase == ObhodusPhase.Connected)
-            Res.drawable.obhodus_connected else Res.drawable.obhodus_disconnected),
-        contentDescription = null,
-        contentScale = ContentScale.Fit,
-        modifier = modifier
-    )
-}
-''')
+motion_dir=Path(__file__).parent/"motion"
+for name in ["ObhodusArtwork.kt","ObhodusMotion.kt"]:
+    write(ui+"features/home/"+name,(motion_dir/name).read_text())
+write("sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/ObhodusMotionTest.kt",(motion_dir/"ObhodusMotionTest.kt").read_text())
 write(ui+"features/home/ObhodusPhase.kt",'''package org.olcbox.app.ui.features.home
 
 internal enum class ObhodusPhase { Disconnected, Connecting, Reconnecting, Connected, Stopping, Failed }
