@@ -1,6 +1,6 @@
-reviewed_base=8ef21a669b36ff3b8b6f856ee9e0f3af1e4b4123
-batch=Obhodus 35.6.25 - stable label, tap haptic, gray settings icons and launcher avatar
-version_name=35.6.25
+reviewed_base=c1345e6953e89d1dc6ac4b2266bf0e9b7a0f40d5
+batch=Obhodus 35.6.26 - visual polish and centered server title without caption
+version_name=35.6.26
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
