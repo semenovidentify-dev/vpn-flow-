@@ -79,30 +79,45 @@ def patch_settings_host(s):
             appSettingsInitialRoute = AppSettingsInitialRoute.Hub
             sharedSettingsTitleVisible = true
         }""")
+    # Pull from the lower affordance, without hijacking gestures on the mascot.
+    s=one(s,"            val viewport = size.height.toFloat().coerceAtLeast(1f)",
+        """            val viewport = size.height.toFloat().coerceAtLeast(1f)
+            if (opening && down.position.y < viewport - 128.dp.toPx())
+                return@awaitEachGesture""")
+    s=one(s,"stiffness = 1600f,","stiffness = 720f,")
+    s=one(s,"            translationY = size.height * settingsFraction.floatValue",
+        """            // Title leads the pull; the full screen follows only after the first short travel.
+            val progress = 1f - settingsFraction.floatValue.coerceIn(0f,1f)
+            val sheetProgress = ((progress - .10f) / .90f).coerceIn(0f,1f)
+            translationY = size.height * (1f - sheetProgress)""")
     s=one(s,"val priority = opening || down.position.y <= 112.dp.toPx()",
         "val priority = opening || settingsDismissFromContent.value || down.position.y <= 112.dp.toPx()")
     s=one(s,"fun settleSettings(open: Boolean, releaseVelocity: Float = 0f) {",
         "fun settleSettings(open: Boolean, releaseVelocity: Float = 0f, hapticOnOpen: Boolean = false) {")
     s=one(s,"            settingsFraction.floatValue = if (open) 0f else 1f\n            if (!open) {",
         """            settingsFraction.floatValue = if (open) 0f else 1f
-            if (open && hapticOnOpen)
-                settingsHapticView.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
             if (!open) {""")
+    s=one(s,"        settingsMotionJob?.cancel()\n        settingsMoving = true",
+        """        settingsMotionJob?.cancel()
+        // A fast flick or tap that bypasses the drag threshold still gets one tick.
+        if (open && hapticOnOpen)
+            settingsHapticView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+        settingsMoving = true""")
     s=one(s,"val finishPull by rememberUpdatedState<(Boolean, Float) -> Unit>({ open, velocity -> settleSettings(open, velocity) })",
         "val finishPull by rememberUpdatedState<(Boolean, Float, Boolean) -> Unit>({ open, velocity, haptic -> settleSettings(open, velocity, haptic) })")
     s=one(s,"            var dragging = false\n            var cancelled = false",
         "            var dragging = false\n            var hapticSent = false\n            var cancelled = false")
     s=one(s,"                    settingsFraction.floatValue = fraction",
-        """                    // Slight resistance at the beginning, followed by a fast finite snap.
+        """                    // Pull-to-action: the label follows the finger with light resistance.
                     val progress = 1f - fraction
-                    settingsFraction.floatValue = if (opening) 1f - progress * (0.65f + 0.35f * progress) else fraction
+                    settingsFraction.floatValue = if (opening) 1f - progress * (0.78f + 0.22f * progress) else fraction
                     if (opening && !hapticSent && SettingsMotionPolicy.shouldCommit(
                             progress, -dy / 1.dp.toPx(), 0f, false)) {
                         hapticSent = true
                         settingsHapticView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
                     }""")
     s=one(s,"finishPull(if (commit) opening else !opening, if (cancelled) 0f else velocityY / viewport)",
-        "finishPull(if (commit) opening else !opening, if (cancelled) 0f else velocityY / viewport, opening && commit)")
+        "finishPull(if (commit) opening else !opening, if (cancelled) 0f else velocityY / viewport, opening && commit && !hapticSent)")
     s=one(s,"            onDismiss = { settleSettings(false) },",
         """            onDismiss = { settleSettings(false) },
             onDismissGesturePriorityChanged = { settingsDismissFromContent.value = it },
@@ -150,12 +165,16 @@ def patch_settings_host(s):
             Text(stringResource(Res.string.settings_title),
                 modifier = Modifier.graphicsLayer {
                     val f = settingsFraction.floatValue.coerceIn(0f,1f)
-                    scaleX = 1f - .42f*f
+                    val progress = 1f - f
+                    // A small size change during the pull, then smoothly morph to titleLarge.
+                    val early = (progress / .12f).coerceIn(0f,1f)
+                    val late = ((progress - .12f) / .88f).coerceIn(0f,1f)
+                    scaleX = .58f + .12f * early + .30f * late
                     scaleY = scaleX
                 },
                 style = titleStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Box(Modifier.align(Alignment.TopCenter).size(28.dp, 3.dp)
-                .graphicsLayer { alpha = settingsFraction.floatValue.coerceIn(0f,1f) }
+                .graphicsLayer { alpha = ((settingsFraction.floatValue - .70f) / .30f).coerceIn(0f,1f) }
                 .background(MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(2.dp)))
         }
     }

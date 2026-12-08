@@ -142,6 +142,12 @@ assert "color = MaterialTheme.colorScheme.background.copy(alpha = if (glassBackd
 assert "containerColor = scheme.surfaceContainerLow.copy(alpha = 0.90f)" in settings
 assert ".background(scheme.secondaryContainer.copy(alpha = 0.90f))" in main
 assert "performHapticFeedback" in main and "hapticOnOpen" in main
+assert "viewport - 128.dp.toPx()" in main
+assert "stiffness = 720f" in main
+assert "opening && commit && !hapticSent" in main
+assert "sheetProgress = ((progress - .10f) / .90f)" in main
+assert "scaleX = .58f + .12f * early + .30f * late" in main
+assert "VIRTUAL_KEY" not in main
 assert settings.count("serverContent()") == 3  # two slots and guarded forwarding lambda
 assert "serverContent = { if (directSettings) serverContent() }" in settings
 for q in ["values","values-ru","values-zh","values-fa"]:
