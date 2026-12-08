@@ -19,12 +19,18 @@ func nativeUIStructure(ctx context.Context,pid int32)(uiStructure,error) {
 }
 
 func nativeUIStructureBound(ctx context.Context,pid int32,expected C.uintptr_t)(uiStructure,error) {
+    return nativeUIStructureRead(ctx,pid,expected,nil)
+}
+
+func nativeUIStructureRead(ctx context.Context,pid int32,expected C.uintptr_t,refs *C.HFUIRefs)(uiStructure,error) {
     var out uiStructure
+    success:=false
+    defer func(){if !success&&refs!=nil{C.homeflow_ui_refs_release(refs)}}()
     if !appKitReady.Load() { return out,errors.New("AppKit не готов") }
     h:=cgo.NewHandle(ctx)
     defer h.Delete()
     var raw C.HFUIStructure
-    status:=C.homeflow_ui_structure_bound(C.int(pid),C.uintptr_t(h),expected,&raw)
+    status:=C.homeflow_ui_structure_bound(C.int(pid),C.uintptr_t(h),expected,&raw,refs)
     switch status {
     case 0:
     case 1:return out,errors.New("Универсальный доступ не подтверждён")
@@ -48,6 +54,7 @@ func nativeUIStructureBound(ctx context.Context,pid int32,expected C.uintptr_t)(
         for _,c:=range n.label{if c==0{break};label=append(label,byte(c))}
         out.Details=append(out.Details,uiNodeDetails{Enabled:int(n.enabled),Label:string(label)})
     }
+    success=true
     return out,nil
 }
 
@@ -55,14 +62,33 @@ func nativeSceneWindowGuard(ctx context.Context,pid int32)(sceneWindowBinding,er
     if ctx.Err()!=nil||!appKitReady.Load(){return sceneWindowBinding{},errors.New("Активное окно недоступно")}
     held:=C.homeflow_ui_window_hold(C.int(pid))
     if held==0{return sceneWindowBinding{},errors.New("Не удалось привязать активное окно")}
-    release:=func(){C.homeflow_ui_window_release(held)}
+    var original,latest C.HFUIRefs
+    haveOriginal,haveLatest:=false,false
+    release:=func(){
+        C.homeflow_ui_refs_release(&original)
+        C.homeflow_ui_refs_release(&latest)
+        C.homeflow_ui_window_release(held)
+    }
     if ctx.Err()!=nil{release();return sceneWindowBinding{},ctx.Err()}
     matches:=func(c context.Context)bool{
         return c.Err()==nil&&appKitReady.Load()&&C.homeflow_ui_window_matches(C.int(pid),held)==1&&c.Err()==nil
     }
     read:=func(c context.Context)(uiStructure,error){
         if c.Err()!=nil{return uiStructure{},c.Err()}
-        return nativeUIStructureBound(c,pid,held)
+        if !haveOriginal{
+            snapshot,err:=nativeUIStructureRead(c,pid,held,&original)
+            haveOriginal=err==nil
+            return snapshot,err
+        }
+        C.homeflow_ui_refs_release(&latest)
+        haveLatest=false
+        snapshot,err:=nativeUIStructureRead(c,pid,held,&latest)
+        haveLatest=err==nil
+        return snapshot,err
     }
-    return sceneWindowBinding{matches:matches,read:read,release:release},nil
+    sameTarget:=func(c context.Context,index int)bool{
+        return c.Err()==nil&&haveOriginal&&haveLatest&&index>=0&&index<uiStructureMaxNodes&&
+            C.homeflow_ui_refs_same(&original,&latest,C.int(index))==1&&c.Err()==nil
+    }
+    return sceneWindowBinding{matches:matches,read:read,release:release,sameTarget:sameTarget},nil
 }
