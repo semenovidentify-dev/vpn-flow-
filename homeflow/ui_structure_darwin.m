@@ -38,6 +38,16 @@ static BOOL HFUIRoleToken(CFStringRef role, char out[HF_UI_ROLE_BYTES]) {
     return YES;
 }
 
+// Soft traversal deadline reserves time for final focused-window validation.
+static BOOL HFUITraversalStop(uintptr_t handle,double deadline,HFUIStructure *out) {
+    if(HomeFlowWindowCancelled(handle)){if(out)out->partial=1;return YES;}
+    if(NSProcessInfo.processInfo.systemUptime>=deadline){
+        if(out){out->partial=1;out->budget_limited=1;}
+        return YES;
+    }
+    return NO;
+}
+
 static void HFUIDiscoverActions(AXUIElementRef node, HFUINode *entry, uintptr_t handle) {
     if(HomeFlowWindowCancelled(handle))return;
     CFArrayRef names=NULL;
@@ -66,14 +76,14 @@ static BOOL HFUILabelRole(const char *role) {
            strcmp(role,"AXSlider")==0 || strcmp(role,"AXIncrementor")==0 || strcmp(role,"AXScrollBar")==0;
 }
 
-static void HFUIControlDetails(AXUIElementRef node,HFUINode *entry,uintptr_t handle) {
-    if(!entry->actions_known||!entry->actions||HomeFlowWindowCancelled(handle))return;
+static void HFUIControlDetails(AXUIElementRef node,HFUINode *entry,uintptr_t handle,double deadline,HFUIStructure *out) {
+    if(!entry->actions_known||!entry->actions||HFUITraversalStop(handle,deadline,out))return;
     CFTypeRef enabled=NULL;
     AXError err=AXUIElementCopyAttributeValue(node,kAXEnabledAttribute,&enabled);
     if(err==kAXErrorSuccess&&enabled==kCFBooleanFalse)entry->enabled=1;
     else if(err==kAXErrorSuccess&&enabled==kCFBooleanTrue)entry->enabled=2;
     if(enabled)CFRelease(enabled);
-    if(!HFUILabelRole(entry->role)||HomeFlowWindowCancelled(handle))return;
+    if(!HFUILabelRole(entry->role)||HFUITraversalStop(handle,deadline,out))return;
     CFTypeRef title=NULL;
     err=AXUIElementCopyAttributeValue(node,kAXTitleAttribute,&title);
     if(err==kAXErrorSuccess&&title&&CFGetTypeID(title)==CFStringGetTypeID()) {
@@ -90,8 +100,8 @@ static void HFUIControlDetails(AXUIElementRef node,HFUINode *entry,uintptr_t han
 }
 
 static void HFUIVisit(AXUIElementRef node,pid_t pid,int depth,int parent,uintptr_t handle,
-                      CFMutableSetRef seen,HFUIStructure *out,HFUIRefs *refs) {
-    if (HomeFlowWindowCancelled(handle) || out->visited >= HF_UI_MAX_NODES || depth > 8) {out->partial=1;return;}
+                      CFMutableSetRef seen,HFUIStructure *out,HFUIRefs *refs,double deadline) {
+    if (HFUITraversalStop(handle,deadline,out) || out->visited >= HF_UI_MAX_NODES || depth > 8) {out->partial=1;return;}
     if (!node || CFGetTypeID(node)!=AXUIElementGetTypeID()) {out->partial=1;return;}
     if (CFSetContainsValue(seen,node)) return;
     pid_t actual=0;
@@ -112,8 +122,9 @@ static void HFUIVisit(AXUIElementRef node,pid_t pid,int depth,int parent,uintptr
     if(role)CFRelease(role);
     out->roles[index]++;
     if (!valid) {out->partial=1;return;}
+    if(HFUITraversalStop(handle,deadline,out))return;
     HFUIDiscoverActions(node,entry,handle);
-    HFUIControlDetails(node,entry,handle);
+    HFUIControlDetails(node,entry,handle,deadline,out);
     if(refs&&entry->enabled==2&&entry->actions_known&&(entry->actions&7u)&&entry->label[0]&&
        HFUILabelRole(entry->role)&&!HomeFlowWindowCancelled(handle)) {
         refs->items[id]=(uintptr_t)CFRetain(node);
@@ -121,7 +132,7 @@ static void HFUIVisit(AXUIElementRef node,pid_t pid,int depth,int parent,uintptr
     // Do not descend into editable controls. Never read AXValue, selected
     // text, description, URLs, or document content.
     if (index==1) {out->partial=1;return;}
-    if (HomeFlowWindowCancelled(handle)) {out->partial=1;return;}
+    if (HFUITraversalStop(handle,deadline,out)) return;
     CFIndex count=0;
     err=AXUIElementGetAttributeValueCount(node,kAXChildrenAttribute,&count);
     if (err==kAXErrorNoValue || err==kAXErrorAttributeUnsupported) return;
@@ -131,7 +142,7 @@ static void HFUIVisit(AXUIElementRef node,pid_t pid,int depth,int parent,uintptr
     CFIndex limit=count>24?24:count;
     if (limit<count) out->partial=1;
     CFArrayRef children=NULL;
-    if (HomeFlowWindowCancelled(handle)) {out->partial=1;return;}
+    if (HFUITraversalStop(handle,deadline,out)) return;
     err=AXUIElementCopyAttributeValues(node,kAXChildrenAttribute,0,limit,&children);
     if (err!=kAXErrorSuccess || !children || CFGetTypeID(children)!=CFArrayGetTypeID()) {
         if(children)CFRelease(children);
@@ -141,8 +152,8 @@ static void HFUIVisit(AXUIElementRef node,pid_t pid,int depth,int parent,uintptr
     if(got!=limit)out->partial=1;
     if(got>limit)got=limit;
     for(CFIndex i=0;i<got;i++) {
-        if(HomeFlowWindowCancelled(handle)||out->visited>=HF_UI_MAX_NODES){out->partial=1;break;}
-        HFUIVisit((AXUIElementRef)CFArrayGetValueAtIndex(children,i),pid,depth+1,id,handle,seen,out,refs);
+        if(HFUITraversalStop(handle,deadline,out)||out->visited>=HF_UI_MAX_NODES){out->partial=1;break;}
+        HFUIVisit((AXUIElementRef)CFArrayGetValueAtIndex(children,i),pid,depth+1,id,handle,seen,out,refs,deadline);
     }
     CFRelease(children);
 }
@@ -184,9 +195,10 @@ int homeflow_ui_structure_bound(int pid,uintptr_t handle,uintptr_t expected,HFUI
         if(expected&&!CFEqual((CFTypeRef)expected,window)) {result=3;goto done;}
         seen=CFSetCreateMutable(kCFAllocatorDefault,0,&kCFTypeSetCallBacks);
         if(!seen)goto done;
-        HFUIVisit((AXUIElementRef)window,pid,0,-1,handle,seen,out,refs);
+        double deadline=NSProcessInfo.processInfo.systemUptime+2.4;
+        HFUIVisit((AXUIElementRef)window,pid,0,-1,handle,seen,out,refs,deadline);
         if(HomeFlowWindowCancelled(handle)){result=8;goto done;}
-        if(out->visited<1||app.terminated||app.hidden||!AXIsProcessTrusted()||
+        if(out->visited<1||strcmp(out->nodes[0].role,"AXWindow")!=0||app.terminated||app.hidden||!AXIsProcessTrusted()||
            ![app isEqual:[NSRunningApplication runningApplicationWithProcessIdentifier:pid]])goto done;
         err=AXUIElementCopyAttributeValue(ax,kAXFocusedWindowAttribute,&current);
         if(err==kAXErrorSuccess&&current&&CFGetTypeID(current)==AXUIElementGetTypeID()&&CFEqual(current,window))
@@ -331,7 +343,7 @@ int homeflow_ui_refs_action(int pid,uintptr_t handle,uintptr_t held,
         if(actualRole)CFRelease(actualRole);
         if(!roleOK)return 6;
         HFUIDiscoverActions(target,&details,handle);
-        HFUIControlDetails(target,&details,handle);
+        HFUIControlDetails(target,&details,handle,INFINITY,NULL);
         if(!details.actions_known||!(details.actions&mask)||details.enabled!=2||strcmp(details.label,label)!=0)return 6;
         if(!AXIsProcessTrusted()||app.terminated||app.hidden||
            ![app isEqual:[NSRunningApplication runningApplicationWithProcessIdentifier:pid]]||
