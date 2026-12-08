@@ -3,6 +3,7 @@
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
 #include "ui_structure.h"
+#include "ui_structure_readback.h"
 #include <string.h>
 
 extern int HomeFlowWindowCancelled(uintptr_t handle);
@@ -277,6 +278,25 @@ static BOOL HFUIWritableWindow(AXUIElementRef window) {
     return valid;
 }
 
+// Strictly numeric values of adjustment controls only, never text or
+// document fields. Raw numbers remain in this stack frame.
+static BOOL HFUIReadAdjustment(AXUIElementRef target,double *out) {
+    CFTypeRef value=NULL;
+    AXError err=AXUIElementCopyAttributeValue(target,kAXValueAttribute,&value);
+    BOOL valid=err==kAXErrorSuccess&&value&&CFGetTypeID(value)==CFNumberGetTypeID()&&
+        CFNumberGetValue((CFNumberRef)value,kCFNumberDoubleType,out)&&isfinite(*out);
+    if(value)CFRelease(value);
+    return valid;
+}
+
+static BOOL HFUITargetWindow(AXUIElementRef target,uintptr_t held) {
+    CFTypeRef owner=NULL;
+    AXError err=AXUIElementCopyAttributeValue(target,kAXWindowAttribute,&owner);
+    BOOL same=err==kAXErrorSuccess&&owner&&CFGetTypeID(owner)==AXUIElementGetTypeID()&&CFEqual(owner,(CFTypeRef)held);
+    if(owner)CFRelease(owner);
+    return same;
+}
+
 int homeflow_ui_refs_action(int pid,uintptr_t handle,uintptr_t held,
     const HFUIRefs *original,const HFUIRefs *latest,int index,
     const char *role,const char *label,const char *window_title,int action) {
@@ -301,11 +321,8 @@ int homeflow_ui_refs_action(int pid,uintptr_t handle,uintptr_t held,
         if(!homeflow_ui_window_title(pid,held,title,sizeof(title))||strcmp(title,window_title)!=0)return 6;
         if(HomeFlowWindowCancelled(handle))return 8;
         // The target must still belong to the exact original window.
-        CFTypeRef owner=NULL;
-        AXError err=AXUIElementCopyAttributeValue(target,kAXWindowAttribute,&owner);
-        BOOL same=err==kAXErrorSuccess&&owner&&CFGetTypeID(owner)==AXUIElementGetTypeID()&&CFEqual(owner,(CFTypeRef)held);
-        if(owner)CFRelease(owner);
-        if(!same||HomeFlowWindowCancelled(handle))return 6;
+        if(!HFUITargetWindow(target,held)||HomeFlowWindowCancelled(handle))return 6;
+        AXError err;
         HFUINode details={0};
         CFTypeRef actualRole=NULL;
         err=AXUIElementCopyAttributeValue(target,kAXRoleAttribute,&actualRole);
@@ -319,8 +336,28 @@ int homeflow_ui_refs_action(int pid,uintptr_t handle,uintptr_t held,
         if(!AXIsProcessTrusted()||app.terminated||app.hidden||
            ![app isEqual:[NSRunningApplication runningApplicationWithProcessIdentifier:pid]]||
            !HFUIWritableWindow((AXUIElementRef)held)||!homeflow_ui_window_matches(pid,held)||HomeFlowWindowCancelled(handle))return 6;
+        double before=0;
+        BOOL readable=action!=0&&HFUIReadAdjustment(target,&before);
+        // Reading the initial value is another IPC boundary.
+        if(HomeFlowWindowCancelled(handle)||!AXIsProcessTrusted()||
+           !HFUITargetWindow(target,held)||!homeflow_ui_window_matches(pid,held)||
+           HomeFlowWindowCancelled(handle))return 6;
         // Exactly one native action. An AX error may still mean it was applied.
         err=AXUIElementPerformAction(target,HFUIActions[action]);
-        return err==kAXErrorSuccess?0:9;
+        if(err!=kAXErrorSuccess)return 9;
+        if(!readable)return 0;
+        for(int attempt=0;attempt<3;attempt++){
+            if(HomeFlowWindowCancelled(handle))break;
+            if(attempt)[NSThread sleepForTimeInterval:0.08];
+            double after=0;
+            if(HomeFlowWindowCancelled(handle)||!AXIsProcessTrusted()||
+               !HFUITargetWindow(target,held)||!homeflow_ui_window_matches(pid,held)||
+               !HFUIReadAdjustment(target,&after)||HomeFlowWindowCancelled(handle))break;
+            int direction=HFUIAdjustmentDirection(action,before,after);
+            if(direction==1&&HFUITargetWindow(target,held)&&
+               homeflow_ui_window_matches(pid,held)&&!HomeFlowWindowCancelled(handle))return 10;
+            // Do not retry the action, even if a read reports no change.
+        }
+        return 0;
     }
 }
