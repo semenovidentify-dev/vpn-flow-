@@ -247,9 +247,12 @@ tell application "System Events"
 end tell
 end run`
 func (s *screenStore) press(ctx context.Context,id string)object{
- return s.pressWith(ctx,id,nativeAXPress)
+ return s.pressObserved(ctx,id,nativeAXPress,s.observeAfterPress)
 }
 func (s *screenStore) pressWith(ctx context.Context,id string,perform func(context.Context,string,string,string,string,string)(string,error))object{
+ return s.pressObserved(ctx,id,perform,nil)
+}
+func (s *screenStore) pressObserved(ctx context.Context,id string,perform func(context.Context,string,string,string,string,string)(string,error),observe func(context.Context,string)object)object{
  if !s.operationMu.TryLock(){return failure(errors.New("Другая операция с интерфейсом выполняется"))}
  defer s.operationMu.Unlock()
  if ctx.Err()!=nil{return failure(ctx.Err())}
@@ -261,7 +264,23 @@ func (s *screenStore) pressWith(ctx context.Context,id string,perform func(conte
  status,e:=perform(ctx,app,pid,window,c.Role,c.Label)
  if e!=nil{return failure(e)}
  if status!="press_accepted"{return failure(errors.New("Элемент изменился или недоступен ("+short(status,60)+"); повторно не нажимаю"))}
- return ok(object{"status":"press_accepted","note":"macOS приняла AXPress; состояние приложения не проверено. Старый список аннулирован; перед следующим действием снова осмотри окно."})
+ result:=object{"status":"press_accepted","note":"macOS приняла AXPress; результат действия не подтверждён. Старый список аннулирован; перед следующим действием снова осмотри окно.","verification":"unconfirmed"}
+ if observe!=nil&&ctx.Err()==nil{
+  // Read only once, within the original operation gate and request budget.
+  observationCtx,cancel:=context.WithTimeout(ctx,4*time.Second)
+  after:=observe(observationCtx,pid)
+  expired:=observationCtx.Err()!=nil
+  cancel()
+  if !expired&&after["ok"]==true&&after["status"]=="scene_observed"&&after["window_bound"]==true{
+   semantic,valid:=after["semantic"].(object)
+   if valid&&semantic["ok"]==true{
+    result["post_observation"]=semantic
+    result["verification"]="observed_not_confirmed"
+    result["note"]="macOS приняла AXPress, получена новая структура окна. Цель действия ещё не подтверждена; старый список аннулирован."
+   }
+  }
+ }
+ return ok(result)
 }
 func (s *screenStore) capture(ctx context.Context)object{
  if runtime.GOOS!="darwin"{return failure(errors.New("Требуется macOS"))}
