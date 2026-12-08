@@ -1,6 +1,6 @@
-reviewed_base=9a3a976d6e8cd30e2ffccb3811ef6d0ef91d981e
-batch=Obhodus 35.6.11 - consolidated UI and synchronized glass title
-version_name=35.6.11
+reviewed_base=18d55d4ddc4672169534be47dafdad717469d9a9
+batch=Obhodus 35.6.12 - consolidated UI and optical Quick Settings icon animation
+version_name=35.6.12
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
