@@ -95,15 +95,11 @@ internal object ObhodusPdfIcons {
 }
 '''
 write(ui+"icons/ObhodusPdfIcons.kt",icons)
-write(cr+"drawable/obhodus_pdf_cat_avatar.xml",'''<?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="40dp" android:height="40dp" android:viewportWidth="200" android:viewportHeight="200">
-    <path android:fillColor="#E4E2FB" android:pathData="M46 0 H154 A46 46 0 0 1 200 46 V154 A46 46 0 0 1 154 200 H46 A46 46 0 0 1 0 154 V46 A46 46 0 0 1 46 0 Z"/>
-    <group android:scaleX="0.8" android:scaleY="0.8" android:translateX="20" android:translateY="20">
-        <path android:pathData="M48 152V132C50 116 56 104 60 92L65 58C66 52 72 52 76 55L94 71C98 70 102 70 106 71L124 55C128 52 134 52 135 58L140 92C144 104 150 116 152 132V152Z" android:fillColor="#FFFFFF" android:strokeColor="#17181C" android:strokeWidth="7" android:strokeLineJoin="round"/>
-        <path android:fillColor="#17181C" android:pathData="M76 108 A6 6 0 1 0 88 108 A6 6 0 1 0 76 108 Z M112 108 A6 6 0 1 0 124 108 A6 6 0 1 0 112 108 Z M96.5 115 H103.5 A2.5 2.5 0 0 1 103.5 120 H96.5 A2.5 2.5 0 0 1 96.5 115 Z"/>
-    </group>
-</vector>
-''')
+# The very same launcher vector, scaled to the card's 40dp slot. No new tracing.
+launcher=read("androidApp/src/main/res/drawable/vpnflow_launcher.xml")
+avatar=launcher.replace('android:width="108dp"','android:width="40dp"').replace('android:height="108dp"','android:height="40dp"')
+assert avatar != launcher and 'android:width="40dp"' in avatar and 'android:height="40dp"' in avatar
+write(cr+"drawable/obhodus_pdf_cat_avatar.xml",avatar)
 keys=["retry","details","error_help","connection","parameters","server_one","server_list","working","version","rule_hint","reconnect","close","replace_server"]
 names=["multiplatform_app.sharedui.generated.resources.obhodus_pdf_"+k for k in keys]
 # Localized strings: dynamic server/version/error information must not be hard-coded.
@@ -122,7 +118,7 @@ for q,vals in [("values",en),("values-ru",ru),("values-zh",zh),("values-fa",fa)]
     ET.fromstring(s);write(p,s)
 # Main layout: Android reference screens, retaining the already tested non-Android fallback.
 p=ui+"features/home/HomeScreenContent.kt";s=read(p)
-s=imports(s,names+["org.olcbox.app.ui.icons.ObhodusPdfIcons","androidx.compose.foundation.BorderStroke","androidx.compose.animation.animateColorAsState","androidx.compose.animation.Crossfade","androidx.compose.animation.core.tween","androidx.compose.runtime.compositionLocalOf","androidx.compose.runtime.LaunchedEffect"])
+s=imports(s,names+["org.olcbox.app.ui.icons.ObhodusPdfIcons","androidx.compose.foundation.BorderStroke","androidx.compose.animation.animateColorAsState","androidx.compose.animation.core.Animatable","androidx.compose.animation.core.tween","androidx.compose.ui.graphics.graphicsLayer","androidx.compose.ui.semantics.clearAndSetSemantics","androidx.compose.ui.semantics.contentDescription","androidx.compose.runtime.compositionLocalOf","androidx.compose.runtime.LaunchedEffect"])
 a,b,old=function(s,"FlowHome")
 legacy=one(old,"private fun FlowHome(","private fun LegacyFlowHome(")
 prefix=old[:old.index("    Scaffold(")]
@@ -138,8 +134,8 @@ prefix=one(prefix,"    var motionRevision by remember { mutableStateOf(0) }","""
 action_start=old.index("                    val onPrimaryAction: () -> Unit")
 action_end=old.index("                    val artworkModifier",action_start)
 action="\n".join(line[16:] if line.startswith(" "*16) else line for line in old[action_start:action_end].splitlines())
-action=one(action,"lastMotion = motionSession.begin(lastMotion)","pendingHaptic = 1\n                lastMotion = motionSession.begin(lastMotion)")
-action=one(action,"motionSession.cancel()","pendingHaptic = 0\n                motionSession.cancel()")
+action=one(action,"lastMotion = motionSession.begin(lastMotion)","pendingHaptic = 1\n                haptic(ObhodusPhase.Connecting)\n                lastMotion = motionSession.begin(lastMotion)")
+action=one(action,"motionSession.cancel()","pendingHaptic = 0\n                haptic(ObhodusPhase.Stopping)\n                motionSession.cancel()")
 action=one(action,"callbacks.onActionClick()","if (phase == ObhodusPhase.Connected) pendingHaptic = 2\n            callbacks.onActionClick()")
 body=prefix+action+'''
     LaunchedEffect(phase) {
@@ -255,22 +251,37 @@ def power(old):
     val scheme = MaterialTheme.colorScheme
     val outlined = busy || active
     val background by animateColorAsState(
-        targetValue = if (outlined) androidx.compose.ui.graphics.Color.Transparent else ObhodusLime,
-        animationSpec = tween(220))
+        targetValue = if (outlined) scheme.background else ObhodusLime,
+        animationSpec = tween(260))
     val borderColor by animateColorAsState(
-        targetValue = if (outlined) scheme.onSurface else androidx.compose.ui.graphics.Color.Transparent,
-        animationSpec = tween(220))
+        targetValue = if (outlined) scheme.onSurface else ObhodusLime,
+        animationSpec = tween(260))
     val ink by animateColorAsState(
         targetValue = if (outlined) scheme.onSurface else ObhodusInk,
-        animationSpec = tween(220))
+        animationSpec = tween(260))
+    var shownLabel by remember { mutableStateOf(label) }
+    val labelAlpha = remember { Animatable(1f) }
+    LaunchedEffect(label) {
+        if (shownLabel != label) {
+            labelAlpha.animateTo(0f, tween(80))
+            shownLabel = label
+        }
+        labelAlpha.animateTo(1f, tween(160))
+    }
     androidx.compose.material3.Button(
         onClick = onClick, enabled = enabled,
         modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
         shape = RoundedCornerShape(32.dp), border = BorderStroke(2.dp, borderColor),
+        elevation = null,
         colors = androidx.compose.material3.ButtonDefaults.buttonColors(containerColor = background, contentColor = ink)
     ) {
-        Crossfade(targetState = label, animationSpec = tween(180)) { text ->
-            Text(text.replaceFirstChar { it.titlecase() }, textAlign = TextAlign.Center,
+        // One label, one baseline, constant full-width slot. No overlapping labels
+        // or relayout between two different text widths during the transition.
+        Box(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = label },
+            contentAlignment = Alignment.Center) {
+            Text(shownLabel.replaceFirstChar { it.titlecase() },
+                modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = labelAlpha.value },
+                textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
         }
     }
@@ -301,6 +312,7 @@ s=one(s,"CompositionLocalProvider(LocalFlowHomeVisible provides !isAppSettingsOp
                 android.os.Build.MODEL.equals("Pixel 10", ignoreCase = true) &&
                 settingsHapticView.isShown && settingsHapticView.hasWindowFocus()) {
                 val effect = when (phase) {
+                    ObhodusPhase.Connecting, ObhodusPhase.Stopping -> android.view.HapticFeedbackConstants.VIRTUAL_KEY
                     ObhodusPhase.Connected -> android.view.HapticFeedbackConstants.CONFIRM
                     ObhodusPhase.Failed -> android.view.HapticFeedbackConstants.REJECT
                     ObhodusPhase.Disconnected -> android.view.HapticFeedbackConstants.CLOCK_TICK
@@ -748,6 +760,62 @@ s=one(s,"class LocationsRepositoryImplTest {",'''class LocationsRepositoryImplTe
 ''')
 write(p,s)
 
+
+# Neutral settings glyphs. Preserve all vector paths, text, backgrounds, radio
+# selection and native app artwork. Explicit tint also covers nested icon buttons.
+p=ui+"theme/ObhodusColors.kt";s=read(p)
+s=imports(s,["androidx.compose.runtime.Composable","androidx.compose.material3.MaterialTheme","androidx.compose.ui.graphics.luminance"])
+s+='''
+@Composable
+internal fun obhodusSettingsIconColor(): Color =
+    if (MaterialTheme.colorScheme.background.luminance() > .5f) Color(0xFF74767C)
+    else Color(0xFFADAFB5)
+'''
+write(p,s)
+def gray_settings_icons(source):
+    # All targeted Kotlin calls have normal parenthesized argument lists.
+    # Split only on top-level commas, keeping nested expressions intact.
+    spans=[]
+    for match in re.finditer(r"\bIcon\(",source):
+        start=match.end();i=start;depth=0;quote=None;escaped=False;cuts=[start]
+        while i<len(source):
+            ch=source[i]
+            if quote:
+                if escaped: escaped=False
+                elif ch=="\\": escaped=True
+                elif ch==quote: quote=None
+            elif ch in ('"',"'"): quote=ch
+            elif ch in "([{": depth+=1
+            elif ch==")" and depth==0: break
+            elif ch in ")]}": depth-=1
+            elif ch=="," and depth==0: cuts.append(i+1)
+            i+=1
+        assert i<len(source), "Unclosed settings Icon"
+        args=source[start:i]
+        parts=[source[x:y-1] for x,y in zip(cuts,cuts[1:])]+[source[cuts[-1]:i]]
+        found=False
+        for n,arg in enumerate(parts):
+            if re.match(r"\s*tint\s*=",arg):
+                alpha=re.search(r"\.copy\(alpha\s*=\s*([^()]*)\)\s*$",arg)
+                leading=arg[:len(arg)-len(arg.lstrip())]
+                parts[n]=leading+"tint = obhodusSettingsIconColor()"+(".copy(alpha = "+alpha.group(1)+")" if alpha else "")
+                found=True
+        if not found:
+            if not parts[-1].strip(): parts[-1]=" tint = obhodusSettingsIconColor()"
+            else: parts.append(" tint = obhodusSettingsIconColor()")
+        spans.append((start,i,",".join(parts)))
+    for start,end,replacement in reversed(spans):
+        source=source[:start]+replacement+source[end:]
+    return source
+for p in [android+"activities/AndroidAppSettingsSheets.kt",ui+"components/RoutingSettingsScreen.kt"]:
+    s=imports(read(p),["org.olcbox.app.ui.theme.obhodusSettingsIconColor"])
+    s=gray_settings_icons(s)
+    write(p,s)
+p=android+"activities/AndroidMainScreen.kt"
+s=imports(read(p),["org.olcbox.app.ui.theme.obhodusSettingsIconColor"])
+s=update_fn(s,"ObhodusSettingsServers",gray_settings_icons)
+write(p,s)
+
 # Guard scope, exact XML, no duplicate imports, no changes to identity or engine.
 allowed={repoPath,dataPath,testPath,ui+"features/home/HomeScreenModel.kt",cr+"drawable/obhodus_pdf_cat_avatar.xml",ui+"theme/ObhodusColors.kt",ui+"features/home/ObhodusArtwork.kt",ui+"features/home/HomeScreenContent.kt",ui+"icons/ObhodusPdfIcons.kt",android+"activities/AndroidMainScreen.kt",android+"activities/AndroidAppSettingsSheets.kt",ui+"components/RoutingSettingsScreen.kt",*[cr+q+"/strings.xml" for q in ["values","values-ru","values-zh","values-fa"]]}
 assert changed == allowed, (changed-allowed,allowed-changed)
@@ -769,7 +837,10 @@ assert "val glassBackdrop = false" in main and "if (opening || !canCloseSettings
 assert "locationViewModel.deleteLocation" in main and "viewModel.onPasteFromClipboard(" in main
 assert "viewModel.onReplaceActiveFromClipboard(" in main
 assert "LocalObhodusHaptic provides" in main
-assert "animateColorAsState" in home and "Crossfade(targetState = label" in home
+assert "animateColorAsState" in home and "val labelAlpha = remember { Animatable(1f) }" in home
+assert "haptic(ObhodusPhase.Connecting)" in home and "HapticFeedbackConstants.VIRTUAL_KEY" in main
+assert read(cr+"drawable/obhodus_pdf_cat_avatar.xml").replace('android:width="40dp"','android:width="108dp"').replace('android:height="40dp"','android:height="108dp"') == launcher
+assert "tint = obhodusSettingsIconColor()" in read(android+"activities/AndroidAppSettingsSheets.kt")
 assert "replaceActiveFromImport" in read(dataPath)
 assert "painterResource(Res.drawable.obhodus_pdf_cat_avatar)" in main
 assert "ObhodusPdfIcons.Close" in read(android+"activities/AndroidAppSettingsSheets.kt")
