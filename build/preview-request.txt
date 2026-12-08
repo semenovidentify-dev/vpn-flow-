@@ -1,6 +1,6 @@
-reviewed_base=c04c75cd52916ffe2b1c447ef358b5cfc5a476c9
-batch=Obhodus 35.6.19 - PDF fidelity, actual settings root, normalized reference icons and dialogs
-version_name=35.6.19
+reviewed_base=e99653b1b5ea7cc6cdd9ac844c1761543eb446a0
+batch=Obhodus 35.6.20 - PDF fidelity and timer callback compilation fix
+version_name=35.6.20
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
