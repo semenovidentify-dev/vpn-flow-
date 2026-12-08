@@ -1,6 +1,6 @@
-reviewed_base=119677b16a7c06f2ba3643e4719c5da6688100bf
-batch=Obhodus 35.6.4 - rounded mascot contour, invisible tap feedback, launcher alignment
-version_name=35.6.4
+reviewed_base=a006db9b59044397c6887aacb68b4976a37f6062
+batch=Obhodus 35.6.5 - centered home, server settings, onboarding portal and tactile swipe
+version_name=35.6.5
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
