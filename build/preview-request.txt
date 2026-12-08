@@ -1,6 +1,6 @@
 reviewed_base=08f4eac25b9b8d34629f99e23d414a2c2327dc0c
-batch=V35.6 TCP Stall Clock Lab - event-driven stalled TCP writer on V35.5
-version_name=35.6.0
+batch=Obhodus 35.6.1 - V35.6 core, three approved native motion scenarios
+version_name=35.6.1
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
@@ -8,3 +8,4 @@ release_signing=false
 publish_release=false
 release_check=false
 release_temporary=true
+obhodus_ready=true
