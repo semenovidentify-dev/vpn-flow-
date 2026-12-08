@@ -1,0 +1,431 @@
+#!/usr/bin/env python3
+"""Approved PDF screens 2–10. UI-only overlay after the proven 35.6.16 rebrand.
+Preserves approved mascot vectors, launcher, QS, engine and all existing callbacks.
+The reference PDF is flattened: typography uses native type, small icons are vector traces.
+"""
+from pathlib import Path
+import re, sys, hashlib, xml.etree.ElementTree as ET
+root=Path(sys.argv[1])
+ui="sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/"
+android="sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/"
+cr="sharedUI/src/commonMain/composeResources/"
+changed=set()
+def read(p): return (root/p).read_text()
+def write(p,s):
+    f=root/p
+    if f.exists() and f.read_text()==s: return
+    f.parent.mkdir(parents=True,exist_ok=True)
+    f.write_text(s); changed.add(p)
+def one(s,a,b):
+    if s.count(a)!=1: raise SystemExit("PDF design anchor: "+repr(a[:150])+" count="+str(s.count(a)))
+    return s.replace(a,b,1)
+def imports(s,names):
+    i=s.index("\n",s.index("package "))
+    return s[:i+1]+"".join("import "+n+"\n" for n in names if "import "+n+"\n" not in s)+s[i+1:]
+def function(s,name):
+    a=s.index("private fun "+name+"(")
+    b=re.search(r"(?m)^}\s*$",s[a:]).end()+a
+    return a,b,s[a:b]
+def update_fn(s,name,fn):
+    a,b,p=function(s,name); return s[:a]+fn(p)+s[b:]
+# Actual colors sampled from rendered PDF pages (not the cover).
+p=ui+"theme/ObhodusColors.kt";s=read(p)
+for old,new in [("FFC6FF4D","FFD7FF3E"),("FFE8E6FF","FFE4E2FA"),("FF111318","FF17181C"),("FFF5F5F4","FFF7F7F9"),("FF405800","FF17181C"),("FFE8E8E6","FFECECF0"),("FFD4D5D2","FFE2E2E6"),("FFEEEEEC","FFFFFFFF"),("FF53545B","FF595A62")]:
+    s=s.replace(old,new)
+write(p,s)
+# Keep exactly the pre-existing mascot contours / animation timelines; only scene colors
+# are sampled from the PDF. Error pose reuses the same head and replaces eyes with Xs.
+p=ui+"features/home/ObhodusArtwork.kt";s=read(p)
+for old,new in [("FFC6FF4D","FFD7FF3E"),("FFE8E6FF","FFE4E2FA"),("FF111318","FF17181C")]: s=s.replace(old,new)
+s=one(s,"connectedStatic = phase == ObhodusPhase.Connected,","connectedStatic = phase == ObhodusPhase.Connected,\n                    failedStatic = phase == ObhodusPhase.Failed,")
+s=one(s,"connectedStatic: Boolean, entryWait: Float)","connectedStatic: Boolean, entryWait: Float, failedStatic: Boolean = false)")
+s=one(s,"""                            drawCircle(Ink,7.5f,Offset(117f,184f),alpha=eyes)
+                            drawCircle(Ink,7.5f,Offset(174f,184f),alpha=eyes)""","""                            if (failedStatic && kind == ObhodusMotionKind.Static) {
+                                for (x in listOf(117f,174f)) {
+                                    drawLine(Ink,Offset(x-7f,177f),Offset(x+7f,191f),6f,StrokeCap.Round,alpha=eyes)
+                                    drawLine(Ink,Offset(x+7f,177f),Offset(x-7f,191f),6f,StrokeCap.Round,alpha=eyes)
+                                }
+                            } else {
+                                drawCircle(Ink,7.5f,Offset(117f,184f),alpha=eyes)
+                                drawCircle(Ink,7.5f,Offset(174f,184f),alpha=eyes)
+                            }""")
+write(p,s)
+# Native vectors traced from the PDF small glyphs, without raster assets or icon fonts.
+icons='''package org.olcbox.app.ui.icons
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.unit.dp
+
+internal object ObhodusPdfIcons {
+    private fun glyph(name: String, data: String, mirror: Boolean = false): ImageVector =
+        ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f, autoMirror = mirror).apply {
+            addPath(pathData = addPathNodes(data), fill = SolidColor(Color.Black), pathFillType = PathFillType.EvenOdd)
+        }.build()
+    val Settings by lazy { glyph("PDFSettings", "M2 6 H12 A4 4 0 0 1 20 6 H22 V8 H20 A4 4 0 0 1 12 8 H2 Z M14 7 A2 2 0 1 0 18 7 A2 2 0 1 0 14 7 Z M2 16 H4 A4 4 0 0 1 12 16 H22 V18 H12 A4 4 0 0 1 4 18 H2 Z M6 17 A2 2 0 1 0 10 17 A2 2 0 1 0 6 17 Z") }
+    val Back by lazy { glyph("PDFBack", "M16.1 2 Q18.7 2 17.7 4 L9 12 L17.7 20 Q18.7 22 16.1 22 L5.8 12 Z", true) }
+    val Chevron by lazy { glyph("PDFChevron", "M8 5 Q6 4 6 6 L13 12 L6 18 Q6 20 8 19 L16 12 Z", true) }
+    val Server by lazy { glyph("PDFServer", "M10.5 17.8 Q12 16.7 13.5 17.8 A2.3 2.3 0 1 1 10.5 17.8 Z M6 13.3 Q12 5 18 13.3 V16 Q17 17 16 15 Q16 11.5 12 11.5 Q8 11.5 8 15 Q7 17 6 16 Z M2 9.3 Q2 2 12 2 Q22 2 22 9.3 V12 Q20 14 20 10 Q19 4 12 4 Q5 4 4 10 Q4 14 2 12 Z") }
+    val Route by lazy { glyph("PDFRoute", "M4.38 18.19 L6.29 17.71 L7.24 18.67 L7.24 19.62 L5.81 20.57 L4.38 19.62 Z M16.76 4.38 L18.67 3.43 L19.62 4.38 L19.62 5.81 L17.71 6.29 L16.76 5.33 Z M20.57 2.48 L16.76 2 L14.38 4.38 H6.29 Q3.43 5.5 3.43 7.71 Q3.43 12.95 7.24 12.95 H16.76 Q18.67 13.5 18.67 15.81 Q18.67 18.19 16.29 18.19 H9.62 L7.24 15.81 H4.38 L2.48 17.71 V20.10 L3.43 21.52 L7.24 22 L9.62 19.62 H17.24 Q20.57 18.19 20.57 14.86 Q20.57 11.05 16.76 11.05 H7.24 Q5.33 10.57 5.33 8.19 Q5.33 5.81 7.71 5.81 H14.38 L16.29 7.71 L19.14 8.19 L21.52 6.29 V3.9 Z") }
+    private const val Boxes = "M4 3 H10 Q12 3 12 5 Q12 3 14 3 H20 Q22 3 22 5 V10 Q22 12 20 12 Q22 12 22 14 V19 Q22 21 20 21 H14 Q12 21 12 19 Q12 21 10 21 H4 Q2 21 2 19 V14 Q2 12 4 12 Q2 12 2 10 V5 Q2 3 4 3 Z"
+    private const val TL = "M4 5 H10 V10 H4 Z"
+    private const val Other = "M14 5 H20 V10 H14 Z M4 14 H10 V19 H4 Z M14 14 H20 V19 H14 Z"
+    val Apps by lazy { glyph("PDFApps", Boxes+TL+Other) }
+    val AppsSelected by lazy { glyph("PDFAppsSelected", Boxes+Other) }
+    val AppsExcluded by lazy { glyph("PDFAppsExcluded", Boxes+Other+"M4 5 H8 L4 9 Z M10 6 V10 H6 Z") }
+    val Notifications by lazy { glyph("PDFBell", "M9 19.6 H15 V21.3 H9 Z M6 9 Q6 4.4 12 4.4 Q18 4.4 18 9 V15.7 L19 16.6 H5 L6 15.7 Z M4.2 9 Q4.2 2.6 12 2.6 Q19.8 2.6 19.8 9 V14.8 L22 17 V18.3 H2 V17 L4.2 14.8 Z") }
+    val Download by lazy { glyph("PDFDownload", "M2 20 H22 V22 H2 Z M11 2 H13 V12 L17 9 L18.5 10 L12 16 L5.5 10 L7 9 L11 12 Z") }
+    val Filter by lazy { glyph("PDFFilter", "M2 4 H22 V6 L15 14 V20 L9 17 V14 L2 6 Z M5 6 L11 13 V16 L13 17 V13 L19 6 Z") }
+}
+'''
+write(ui+"icons/ObhodusPdfIcons.kt",icons)
+keys=["retry","details","error_help","connection","parameters","server_one","server_list","working","version","rule_hint","reconnect","close"]
+names=["multiplatform_app.sharedui.generated.resources.obhodus_pdf_"+k for k in keys]
+# Localized strings: dynamic server/version/error information must not be hard-coded.
+en=["Retry","Details","Check your internet connection and try again.","Connection","Parameters","Only server","Servers","working","Version","Domain, IP address or subnet, for example 10.0.0.0/8","Changing mode reconnects the VPN.","Close"]
+ru=["Повторить","Подробности","Проверьте интернет и попробуйте ещё раз.","Подключение","Параметры","Единственный сервер","Серверы","работает","Версия","Домен, IP-адрес или подсеть, например 10.0.0.0/8","Выбор переподключит VPN","Закрыть"]
+zh=["重试","详情","请检查网络连接并重试。","连接","参数","唯一服务器","服务器","运行中","版本","域名、IP 地址或子网，例如 10.0.0.0/8","切换模式将重新连接 VPN。","关闭"]
+fa=["تلاش دوباره","جزئیات","اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.","اتصال","پارامترها","تنها سرور","سرورها","فعال","نسخه","دامنه، نشانی IP یا زیرشبکه، مانند 10.0.0.0/8","تغییر حالت VPN را دوباره وصل می‌کند.","بستن"]
+for q,vals in [("values",en),("values-ru",ru),("values-zh",zh),("values-fa",fa)]:
+    p=cr+q+"/strings.xml";s=read(p)
+    for k,v in zip(keys,vals): s=one(s,"</resources>",'    <string name="obhodus_pdf_'+k+'">'+v+'</string>\n</resources>')
+    if q=="values-ru":
+        for k,v in {"settings_routing":"Маршруты","obhodus_failed":"Не получилось","routing_rules_add_direct":"+ Напрямую","routing_rules_add_tunnel":"+ Через VPN"}.items():
+            pat=r'(<string name="'+k+r'">)[^<]*(</string>)'
+            s,n=re.subn(pat,lambda m:m[1]+v+m[2],s)
+            assert n==1,k
+    ET.fromstring(s);write(p,s)
+# Main layout: Android reference screens, retaining the already tested non-Android fallback.
+p=ui+"features/home/HomeScreenContent.kt";s=read(p)
+s=imports(s,names+["org.olcbox.app.ui.icons.ObhodusPdfIcons","androidx.compose.foundation.BorderStroke"])
+a,b,old=function(s,"FlowHome")
+legacy=one(old,"private fun FlowHome(","private fun LegacyFlowHome(")
+prefix=old[:old.index("    Scaffold(")]
+prefix=one(prefix,"    var motionRevision by remember { mutableStateOf(0) }","""    var motionRevision by remember { mutableStateOf(0) }
+    var details by remember { mutableStateOf(false) }
+    val displayLabel = if (!empty && !choose && !blocked && phase == ObhodusPhase.Failed)
+        stringResource(Res.string.obhodus_pdf_retry) else label
+    val errorText = chrome.notice ?: chrome.statusMeta()
+    val failed = !empty && phase == ObhodusPhase.Failed""")
+action_start=old.index("                    val onPrimaryAction: () -> Unit")
+action_end=old.index("                    val artworkModifier",action_start)
+action="\n".join(line[16:] if line.startswith(" "*16) else line for line in old[action_start:action_end].splitlines())
+body=prefix+action+'''
+    if (details && failed) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { details = false },
+            title = { Text(stringResource(Res.string.obhodus_pdf_details)) },
+            text = { Text(errorText.ifBlank { stringResource(Res.string.obhodus_pdf_error_help) }) },
+            confirmButton = { TextButton(onClick = { details = false }) {
+                Text(stringResource(Res.string.obhodus_pdf_close))
+            } }
+        )
+    }
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        topBar = {
+            Row(Modifier.pkTopBarsPadding().fillMaxWidth().padding(horizontal = 20.dp).heightIn(min = 60.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("Обходус", Modifier.weight(1f).clickable(onClick = callbacks.onBrandTap),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
+                IconButton(onClick = callbacks.onSettingsClick, modifier = Modifier.size(48.dp)) {
+                    Icon(ObhodusPdfIcons.Settings, stringResource(Res.string.settings_title),
+                        tint = MaterialTheme.colorScheme.onSurface)
+                }
+            }
+        },
+        bottomBar = {
+            Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                FlowPowerButton(displayLabel, busy, connected, !blocked, onClick = onPrimaryAction)
+                if (failed) {
+                    TextButton(onClick = { details = true }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text(stringResource(Res.string.obhodus_pdf_details),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                    }
+                }
+                chrome.secondaryAction?.let { secondary ->
+                    TextButton(onClick = callbacks.onSecondaryActionClick, enabled = secondary.kind != PkActionKind.Blocked) {
+                        Text(secondary.label.replaceFirstChar { it.titlecase() })
+                    }
+                }
+            }
+        }
+    ) { padding ->
+        BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
+            val artSize = (maxWidth * .52f).coerceIn(132.dp, 228.dp)
+            val top = (maxHeight * .14f).coerceIn(12.dp, 88.dp)
+            Column(Modifier.fillMaxWidth().verticalScroll(scrollState)
+                .padding(start = 20.dp, end = 20.dp, top = top, bottom = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                val artworkModifier = Modifier.size(artSize)
+                    .semantics { stateDescription = technical }
+                    .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
+                        enabled = !blocked, onClickLabel = displayLabel, role = Role.Button, onClick = onPrimaryAction)
+                if (empty) Image(painterResource(Res.drawable.obhodus_setup_art), contentDescription = null,
+                    modifier = artworkModifier, contentScale = ContentScale.Fit)
+                else ObhodusArtwork(phase = phase, session = motionSession, revision = motionRevision,
+                    modifier = artworkModifier)
+                Spacer(Modifier.height(20.dp))
+                Text(status, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    color = MaterialTheme.colorScheme.onSurface)
+                if (connected) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(chrome.statusValue(), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium))
+                }
+                if (failed) {
+                    if (errorText.isNotBlank()) {
+                        Spacer(Modifier.height(10.dp))
+                        Text(errorText, Modifier.clip(RoundedCornerShape(28.dp))
+                            .background(MaterialTheme.colorScheme.errorContainer)
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    Text(stringResource(Res.string.obhodus_pdf_error_help), textAlign = TextAlign.Center,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                } else HomeNotice(chrome, callbacks, below = true)
+                if (blocked) Text(chrome.statusMeta(), textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+'''
+# Function wrapper keeps every legacy callback available for other hosts.
+body=one(body,") {\n    val locations",") {\n    if (!chrome.showAppSettingsButton) {\n        LegacyFlowHome(chrome, board, callbacks, scrollState, snackbarHostState, modifier)\n        return\n    }\n    val locations")
+s=s[:a]+body+"\n@Composable\n"+legacy+s[b:]
+def power(old):
+    return '''private fun FlowPowerButton(
+    label: String, busy: Boolean, active: Boolean, enabled: Boolean, onClick: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val content: @Composable () -> Unit = {
+        if (busy && LocalFlowHomeVisible.current) {
+            CircularProgressIndicator(modifier = Modifier.size(16.dp), color = scheme.onSurface, strokeWidth = 2.dp)
+            Spacer(Modifier.size(10.dp))
+        }
+        Text(label.replaceFirstChar { it.titlecase() }, textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+    }
+    if (busy) {
+        androidx.compose.material3.OutlinedButton(onClick = onClick, enabled = enabled,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+            shape = RoundedCornerShape(32.dp), border = BorderStroke(2.dp, scheme.onSurface),
+            colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(contentColor = scheme.onSurface)) { content() }
+    } else {
+        androidx.compose.material3.Button(onClick = onClick, enabled = enabled,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+            shape = RoundedCornerShape(32.dp),
+            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                containerColor = if (active) scheme.inverseSurface else ObhodusLime,
+                contentColor = if (active) scheme.inverseOnSurface else ObhodusInk)) { content() }
+    }
+}
+'''
+s=update_fn(s,"FlowPowerButton",power);write(p,s)
+# Settings open only from the upper icon; the previous hidden pull target and
+# floating duplicate header are removed. Opaque page eliminates persistent blur.
+p=android+"activities/AndroidMainScreen.kt";s=read(p)
+s=imports(s,names+["org.olcbox.app.ui.icons.ObhodusPdfIcons","androidx.compose.foundation.border"])
+s=one(s,"val glassBackdrop = android.os.Build.VERSION.SDK_INT >= 31 && currentScreen is AppScreen.Home","val glassBackdrop = false")
+s=one(s,"if (!opening && !canCloseSettings) return@awaitEachGesture","if (opening || !canCloseSettings) return@awaitEachGesture")
+s=one(s,"translationY = sharedSettingsTravelPx * settingsFraction.floatValue.coerceIn(0f,1f)","translationY = size.height * settingsFraction.floatValue.coerceIn(0f,1f)") if s.count("translationY = sharedSettingsTravelPx * settingsFraction.floatValue.coerceIn(0f,1f)")==1 else s.replace("translationY = sharedSettingsTravelPx * settingsFraction.floatValue.coerceIn(0f,1f)","translationY = size.height * settingsFraction.floatValue.coerceIn(0f,1f)",1)
+start=s.index("    // One title above the moving screens: no duplicate text or background.")
+end=s.index("\n    }\n}",start)
+# First closing brace is the former title condition; retain surrounding root/function.
+s=s[:start]+s[end+len("\n    }"):]
+# Collapsed server entry. Existing import/select/delete controls retained in its expanded panel.
+s=one(s,"    var importing by remember { mutableStateOf(false) }","    var importing by remember { mutableStateOf(false) }\n    var expanded by remember { mutableStateOf(false) }")
+anchor="""    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
+            .background(scheme.secondaryContainer.copy(alpha = 0.90f)).padding(horizontal = 16.dp, vertical = 14.dp),"""
+s=one(s,anchor,'''    val selected = locations.firstOrNull { it.storageId == selectedId } ?: locations.firstOrNull()
+    if (selected != null) {
+        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+            .background(scheme.surfaceContainerLow).border(1.dp, scheme.outlineVariant, RoundedCornerShape(20.dp))
+            .clickable(role = Role.Button) { expanded = !expanded }.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(ObhodusPdfIcons.Server, null, tint = scheme.onSurface, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.size(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text(locationDisplayParts(selected).second.ifBlank { selected.fullName },
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = scheme.onSurface)
+                val count = if (locations.size == 1) stringResource(Res.string.obhodus_pdf_server_one)
+                    else stringResource(Res.string.obhodus_pdf_server_list) + " · " + locations.size
+                Text(count + if (state.isVpnConnected) " · " + stringResource(Res.string.obhodus_pdf_working) else "",
+                    style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+            }
+            Icon(ObhodusPdfIcons.Chevron, null, tint = scheme.onSurfaceVariant)
+        }
+    }
+    if (expanded || locations.isEmpty()) Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+            .background(scheme.surfaceContainerLow).border(1.dp, scheme.outlineVariant, RoundedCornerShape(20.dp))
+            .padding(horizontal = 16.dp, vertical = 8.dp),''')
+write(p,s)
+# Group settings controls in a single bordered white card. Keep existing advanced
+# routes and system notifications. A real update service is used when available;
+# otherwise open the project's releases, never claim a version is up to date.
+p=android+"activities/AndroidAppSettingsSheets.kt";s=read(p)
+s=imports(s,names+["org.olcbox.app.ui.icons.ObhodusPdfIcons","androidx.compose.ui.platform.LocalUriHandler","org.olcbox.app.ui.components.localizedTitle","androidx.compose.material3.HorizontalDivider"])
+s=one(s,"initialRoute == AppSettingsInitialRoute.Hub && subscriptions.isEmpty() && !showUpdates","initialRoute == AppSettingsInitialRoute.Hub")
+s=one(s,"                        directSettings = directSettings,","                        directSettings = directSettings,\n                        pdfShowUpdates = showUpdates,\n                        onPdfUpdatesClick = { route = AppSettingsRoute.Updates },")
+s=one(s,"    directSettings: Boolean,\n    serverContent:","    directSettings: Boolean,\n    pdfShowUpdates: Boolean,\n    onPdfUpdatesClick: () -> Unit,\n    serverContent:") if "    directSettings: Boolean,\n    serverContent:" in s else one(s,"private fun ConnectionSettingsContent(\n    serverContent: @Composable () -> Unit,\n    directSettings: Boolean,","private fun ConnectionSettingsContent(\n    serverContent: @Composable () -> Unit,\n    directSettings: Boolean,\n    pdfShowUpdates: Boolean,\n    onPdfUpdatesClick: () -> Unit,")
+s=one(s,"                Spacer(Modifier.fillMaxWidth().height(48.dp))","                org.olcbox.app.ui.components.FlowSettingsDetailHeader(stringResource(Res.string.settings_title), onBack = { closeSheet() })")
+s=one(s,"            Spacer(Modifier.fillMaxWidth().height(48.dp))","            org.olcbox.app.ui.components.FlowSettingsDetailHeader(stringResource(Res.string.settings_title), onBack = onBack)")
+s=one(s,"color = MaterialTheme.colorScheme.background.copy(alpha = if (glassBackdrop) 0.78f else 1f)","color = MaterialTheme.colorScheme.background")
+# For direct root only, use the reference layout, with actual VPN/selection state.
+a,b,conn=function(s,"ConnectionSettingsContent")
+pos=conn.index("    Column(")
+new='''    if (directSettings && !AdminState.configuratorVisible) {
+        val scheme = MaterialTheme.colorScheme
+        val context = LocalContext.current
+        val uri = LocalUriHandler.current
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, bottom = 24.dp)) {
+            org.olcbox.app.ui.components.FlowSettingsDetailHeader(stringResource(Res.string.settings_title), onBack)
+            Spacer(Modifier.height(12.dp))
+            Text(stringResource(Res.string.obhodus_pdf_connection), color = scheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+            serverContent()
+            Spacer(Modifier.height(16.dp))
+            Text(stringResource(Res.string.obhodus_pdf_parameters), color = scheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+            val shape = RoundedCornerShape(20.dp)
+            Column(Modifier.fillMaxWidth().clip(shape).border(1.dp, scheme.outlineVariant, shape)
+                .background(scheme.surfaceContainerLow)) {
+                PdfSettingsRow(stringResource(Res.string.settings_routing), routingMode.localizedTitle(), ObhodusPdfIcons.Route, enabled, onRoutingClick)
+                HorizontalDivider(color = scheme.outlineVariant)
+                PdfSettingsRow(stringResource(Res.string.split_tunneling_title), splitTunnelSettings.mode.title(), ObhodusPdfIcons.Apps, enabled, onSplitTunnelingClick)
+                HorizontalDivider(color = scheme.outlineVariant)
+                PdfSettingsRow(stringResource(Res.string.flow_notifications_title), stringResource(Res.string.flow_notifications_summary), ObhodusPdfIcons.Notifications, true) {
+                    val intent = if (android.os.Build.VERSION.SDK_INT >= 26)
+                        android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    else android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + context.packageName))
+                    context.startActivity(intent)
+                }
+                HorizontalDivider(color = scheme.outlineVariant)
+                PdfSettingsRow(stringResource(Res.string.updates_title),
+                    stringResource(Res.string.obhodus_pdf_version) + " " + CurrentAppInfo.value.version.removePrefix("v"),
+                    ObhodusPdfIcons.Download, true) {
+                    if (pdfShowUpdates) onPdfUpdatesClick()
+                    else try { uri.openUri("https://github.com/semenovidentify-dev/vpn-flow-/releases/latest") }
+                    catch (_: Exception) { android.widget.Toast.makeText(context, "Не удалось открыть обновления", android.widget.Toast.LENGTH_SHORT).show() }
+                }
+            }
+            val systemVpnMode by OlcboxVpnState.systemVpnMode.collectAsState()
+            val note = lockdownNote(systemVpnMode, splitTunnelSettings.mode == AndroidSplitTunnelMode.ProxySelected,
+                if (splitTunnelSettings.mode == AndroidSplitTunnelMode.BypassSelected) splitTunnelSettings.bypassPackages.size else 0)
+            if (note != LockdownNote.None) Text(stringResource(if (note == LockdownNote.UnselectedAppsOffline)
+                Res.string.lockdown_unselected_note else Res.string.lockdown_bypass_note),
+                style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(32.dp))
+            ObhodusStamp()
+            Text("Обходус · v" + CurrentAppInfo.value.version.removePrefix("v"),
+                modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+        }
+        return
+    }
+'''
+# A weight inside scrolling Column does not pin the footer. Give the column a
+# finite minimum height using BoxWithConstraints, while allowing large text scroll.
+new=one(new,"        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, bottom = 24.dp)) {",
+"""        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        val viewport = maxHeight
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = viewport)
+            .padding(horizontal = 20.dp, bottom = 24.dp)) {""")
+new=one(new,"        }\n        return","        }\n        }\n        return")
+conn=conn[:pos]+new+conn[pos:];s=s[:a]+conn+s[b:]
+s+='''
+
+@Composable
+private fun PdfSettingsRow(title: String, value: String, icon: ImageVector, enabled: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    androidx.compose.material3.ListItem(
+        headlineContent = { Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)) },
+        supportingContent = { Text(value, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant) },
+        leadingContent = { Icon(icon, null, tint = scheme.onSurface) },
+        trailingContent = { Icon(ObhodusPdfIcons.Chevron, null, tint = scheme.onSurfaceVariant) },
+        modifier = Modifier.fillMaxWidth().clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
+        colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = scheme.surfaceContainerLow)
+    )
+}
+'''
+# Back from updates must return to the direct settings root.
+a=s.index("AppSettingsRoute.Updates -> UpdatesSettingsContent(");b=s.index("\n                    )",a)
+part=s[a:b];part=one(part,"onBack = { route = AppSettingsRoute.Hub }","onBack = { route = if (directSettings) AppSettingsRoute.ConnectionSettings else AppSettingsRoute.Hub }");s=s[:a]+part+s[b:]
+# Split options in one group, all three choices and callbacks retained.
+a,b,split=function(s,"SplitTunnelingSettingsContent")
+start=split.index("        SplitTunnelStatusCard(");end=split.index("        Spacer(Modifier.height(16.dp))",start)
+split=split[:start]+'''        val shape = RoundedCornerShape(20.dp)
+        Column(Modifier.fillMaxWidth().clip(shape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)) {
+            AndroidSplitTunnelMode.entries.forEachIndexed { index, mode ->
+                SplitTunnelModeOption(mode, settings, settings.mode == mode, enabled) { onModeSelected(mode) }
+                if (index != AndroidSplitTunnelMode.entries.lastIndex)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            }
+        }
+        if (isConnectionActive) Text(splitTunnelStatusSubtitle(selectedMode, isConnectionActive),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+'''+split[end:]
+s=s[:a]+split+s[b:]
+s=update_fn(s,"SplitTunnelRoutingOption",lambda t:t.replace(".clip(RoundedCornerShape(24.dp))","").replace("RadioButton(selected = selected, onClick = null, enabled = enabled)","RadioButton(selected = selected, onClick = null, enabled = enabled, colors = androidx.compose.material3.RadioButtonDefaults.colors(selectedColor = scheme.onSurface))").replace("Text(title, color =","Text(title, fontWeight = FontWeight.SemiBold, color ="))
+s=update_fn(s,"SplitTunnelNoListCard",lambda t:'''private fun SplitTunnelNoListCard() {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(FlowSymbols.Check, null, modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurface)
+        Spacer(Modifier.width(10.dp))
+        Text(stringResource(Res.string.split_no_list_needed) + " · " + stringResource(Res.string.split_same_route),
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+''')
+s,n=re.subn(r'private fun AndroidSplitTunnelMode\.icon\(\) = when \(this\) \{.*?\n\}',"""private fun AndroidSplitTunnelMode.icon() = when (this) {
+    AndroidSplitTunnelMode.AllApps -> ObhodusPdfIcons.Apps
+    AndroidSplitTunnelMode.ProxySelected -> ObhodusPdfIcons.AppsSelected
+    AndroidSplitTunnelMode.BypassSelected -> ObhodusPdfIcons.AppsExcluded
+}""",s,count=1,flags=re.S);assert n==1
+s=update_fn(s,"SettingsNavigationRow",lambda t:t.replace(".clip(RoundedCornerShape(24.dp))",".clip(RoundedCornerShape(20.dp)).border(1.dp, scheme.outlineVariant, RoundedCornerShape(20.dp))").replace("Text(title, color =","Text(title, fontWeight = FontWeight.SemiBold, color =").replace("scheme.surfaceContainerLow.copy(alpha = 0.90f)","scheme.surfaceContainerLow").replace("FlowSymbols.Chevron","ObhodusPdfIcons.Chevron"))
+write(p,s)
+# Routes dialog and exceptions: presentation only, all rule handlers untouched.
+p=ui+"components/RoutingSettingsScreen.kt";s=read(p);s=imports(s,names+["org.olcbox.app.ui.icons.ObhodusPdfIcons"])
+s=s.replace("FlowSymbols.Route","ObhodusPdfIcons.Route").replace("FlowSymbols.Chevron","ObhodusPdfIcons.Chevron")
+s=s.replace("if (mode == RoutingMode.Global) FlowSymbols.Public else ObhodusPdfIcons.Route","when (mode) { RoutingMode.Global -> FlowSymbols.Public; RoutingMode.BlockedOnly -> ObhodusPdfIcons.Filter; else -> ObhodusPdfIcons.Route }")
+s=s.replace("color = MaterialTheme.colorScheme.surfaceContainer,","color = MaterialTheme.colorScheme.surfaceContainerLow,")
+s=s.replace("border = if (LocalVpnFlowDashboard.current) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)","border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)")
+s=s.replace("style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium)","style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)")
+s=s.replace("Icon(PkIcons.ArrowBack, contentDescription = stringResource(Res.string.action_back)","Icon(ObhodusPdfIcons.Back, contentDescription = stringResource(Res.string.action_back)")
+s=s.replace("            PkEvenRow(gap = 8.dp) {","            Text(stringResource(Res.string.obhodus_pdf_rule_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)\n            PkEvenRow(gap = 8.dp) {",1)
+s=s.replace("headlineContent = { Text(title, color =","headlineContent = { Text(title, fontWeight = FontWeight.SemiBold, color =")
+s=one(s,"            title = { Text(stringResource(Res.string.routing_region)) },","            title = { Text(stringResource(Res.string.routing_region), fontWeight = FontWeight.Bold) },\n            containerColor = MaterialTheme.colorScheme.background,\n            dismissButton = { Text(stringResource(Res.string.obhodus_pdf_reconnect), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) },")
+write(p,s)
+# Guard scope, exact XML, no duplicate imports, no changes to identity or engine.
+allowed={ui+"theme/ObhodusColors.kt",ui+"features/home/ObhodusArtwork.kt",ui+"features/home/HomeScreenContent.kt",ui+"icons/ObhodusPdfIcons.kt",android+"activities/AndroidMainScreen.kt",android+"activities/AndroidAppSettingsSheets.kt",ui+"components/RoutingSettingsScreen.kt",*[cr+q+"/strings.xml" for q in ["values","values-ru","values-zh","values-fa"]]}
+assert changed == allowed, (changed-allowed,allowed-changed)
+for p in changed:
+    s=read(p)
+    if p.endswith(".kt"):
+        im=re.findall(r"(?m)^import (.*)$",s)
+        assert len(im)==len(set(im)),p
+    if p.endswith(".xml"): ET.fromstring(s)
+home=read(ui+"features/home/HomeScreenContent.kt")
+assert "Icon(ObhodusPdfIcons.Settings" in home and "bottomBar = {" in home
+assert "ObhodusArtwork(phase = phase, session = motionSession" in home and "callbacks.onActionClick()" in home
+assert "lastMotion = motionSession.begin(lastMotion)" in home and "motionSession.cancel()" in home
+main=read(android+"activities/AndroidMainScreen.kt")
+assert "val glassBackdrop = false" in main and "if (opening || !canCloseSettings)" in main
+assert "locationViewModel.deleteLocation" in main and "viewModel.onPasteFromClipboard(" in main
+settings=read(android+"activities/AndroidAppSettingsSheets.kt")
+assert "onSplitTunnelingClick" in settings and "onRoutingClick" in settings and "onModeSelected(mode)" in settings
+print("OBHODUS_PDF_DESIGN PASS",len(changed),"UI files; no launcher, tile, transport or native changes")
+for p in sorted(changed): print(p,hashlib.sha256((root/p).read_bytes()).hexdigest())

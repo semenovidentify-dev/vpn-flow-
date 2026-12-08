@@ -96,6 +96,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 ghostlane-ui/obhodus/apply_rebrand.py upstream
+          python3 ghostlane-ui/obhodus/apply_pdf_design.py upstream
+          git -C upstream add -N -- sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/icons/ObhodusPdfIcons.kt
           git -C upstream add -N -- sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/ObhodusArtwork.kt sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/ObhodusMotion.kt sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/ObhodusMotionTest.kt
           git -C upstream diff --check
       - name: Enable R8 for consolidated preview

@@ -41,5 +41,8 @@ jobs:
           git -C upstream add -N .
           git -C upstream diff --check
           python3 ghostlane-ui/obhodus/audit_ui.py upstream
+          python3 ghostlane-ui/obhodus/apply_pdf_design.py upstream
+          git -C upstream add -N .
+          git -C upstream diff --check
           git -C upstream diff --stat
           echo "SOURCE AUDIT ONLY — APK compilation not requested."
