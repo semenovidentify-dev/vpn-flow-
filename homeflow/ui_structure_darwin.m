@@ -238,3 +238,65 @@ int homeflow_ui_window_matches(int pid,uintptr_t held) {
 void homeflow_ui_window_release(uintptr_t held) {
     if(held)CFRelease((CFTypeRef)held);
 }
+
+int homeflow_ui_window_title(int pid,uintptr_t held,char *out,int capacity) {
+    @autoreleasepool {
+        if(!out||capacity<2||!held||!homeflow_ui_window_matches(pid,held))return 0;
+        out[0]=0;
+        CFTypeRef title=NULL;
+        AXError err=AXUIElementCopyAttributeValue((AXUIElementRef)held,kAXTitleAttribute,&title);
+        BOOL valid=NO;
+        if(err==kAXErrorSuccess&&title&&CFGetTypeID(title)==CFStringGetTypeID()){
+            CFIndex count=CFStringGetLength((CFStringRef)title);
+            if(count>0&&count<=128){
+                valid=YES;
+                for(CFIndex i=0;i<count;i++)if(CFStringGetCharacterAtIndex((CFStringRef)title,i)==0){valid=NO;break;}
+                if(valid)valid=CFStringGetCString((CFStringRef)title,out,capacity,kCFStringEncodingUTF8);
+            }
+        }
+        if(title)CFRelease(title);
+        if(!valid)out[0]=0;
+        return valid?1:0;
+    }
+}
+
+int homeflow_ui_refs_press(int pid,uintptr_t handle,uintptr_t held,
+    const HFUIRefs *original,const HFUIRefs *latest,int index,
+    const char *role,const char *label,const char *window_title) {
+    @autoreleasepool {
+        if(HomeFlowWindowCancelled(handle))return 8;
+        if(!held||!role||!label||!window_title||!AXIsProcessTrusted()||
+           !homeflow_ui_refs_same(original,latest,index))return 6;
+        if(!HFUILabelRole(role)||strcmp(role,"AXMenuItem")==0)return 6;
+        AXUIElementRef target=(AXUIElementRef)latest->items[index];
+        pid_t actual=0;
+        if(AXUIElementGetPid(target,&actual)!=kAXErrorSuccess||actual!=pid)return 6;
+        NSRunningApplication *app=[NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+        if(!app||app.terminated||app.hidden||pid==NSRunningApplication.currentApplication.processIdentifier)return 6;
+        char title[HF_UI_LABEL_BYTES]={0};
+        if(!homeflow_ui_window_title(pid,held,title,sizeof(title))||strcmp(title,window_title)!=0)return 6;
+        if(HomeFlowWindowCancelled(handle))return 8;
+        // The target must still belong to the exact original window.
+        CFTypeRef owner=NULL;
+        AXError err=AXUIElementCopyAttributeValue(target,kAXWindowAttribute,&owner);
+        BOOL same=err==kAXErrorSuccess&&owner&&CFGetTypeID(owner)==AXUIElementGetTypeID()&&CFEqual(owner,(CFTypeRef)held);
+        if(owner)CFRelease(owner);
+        if(!same||HomeFlowWindowCancelled(handle))return 6;
+        HFUINode details={0};
+        CFTypeRef actualRole=NULL;
+        err=AXUIElementCopyAttributeValue(target,kAXRoleAttribute,&actualRole);
+        BOOL roleOK=err==kAXErrorSuccess&&actualRole&&CFGetTypeID(actualRole)==CFStringGetTypeID()&&
+            HFUIRoleToken((CFStringRef)actualRole,details.role)&&strcmp(details.role,role)==0;
+        if(actualRole)CFRelease(actualRole);
+        if(!roleOK)return 6;
+        HFUIDiscoverActions(target,&details,handle);
+        HFUIControlDetails(target,&details,handle);
+        if(!details.actions_known||!(details.actions&1u)||details.enabled!=2||strcmp(details.label,label)!=0)return 6;
+        if(!AXIsProcessTrusted()||app.terminated||app.hidden||
+           ![app isEqual:[NSRunningApplication runningApplicationWithProcessIdentifier:pid]]||
+           !homeflow_ui_window_matches(pid,held)||HomeFlowWindowCancelled(handle))return 6;
+        // Exactly one native action. An AX error may still mean it was applied.
+        err=AXUIElementPerformAction(target,kAXPressAction);
+        return err==kAXErrorSuccess?0:9;
+    }
+}
