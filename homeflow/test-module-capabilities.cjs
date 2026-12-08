@@ -37,5 +37,17 @@ const run=s=>vm.runInContext(s,c), reply=(workstation,protocol='24.1')=>({ok:tru
  }
  handler=()=>new Promise(r=>resolve=r);pending=run('hfProbeModules(epoch)');run('epoch++');resolve(windowReply(1,true));await pending;
  assert.equal(run(centerDecl),false);assert.equal(run(centerAction),false);
- console.log('PASS capability authoritative list, empty list, stale epoch, timeout, protocol, legacy app guard, window API and center capability');
+ const screenActions="hfModuleDeclarations([{name:'screen',description:'Screen',parameters:{properties:{action:{enum:['inspect','capture','prepare_press','scene','scene_capture']}}}}])[0].parameters.properties.action.enum.join(',')";
+ const tileActions="hfModuleDeclarations([{name:'window_app',description:'Window',parameters:{properties:{app:{type:'STRING'},action:{enum:['restore','tile_left','tile_right','fill']}}}}])[0].parameters.properties.action.enum.join(',')";
+ for(const [api,tile,scene,allowTile,allowScene] of [[1,undefined,undefined,false,false],[1,'true','true',false,false],[0,true,true,false,true],[1,true,true,true,true],[1,false,false,false,false]]){
+  handler=async()=>({ok:true,json:async()=>({ok:true,modules_api:1,window_api:api,window_tile:tile,screen_scene:scene,host_protocol:'24.1',workstation:[]})});
+  await run('hfProbeModules(epoch)');
+  assert.equal(run(screenActions),allowScene?'inspect,capture,prepare_press,scene,scene_capture':'inspect,capture,prepare_press');
+  assert.equal(run(tileActions),allowTile?'restore,tile_left,tile_right,fill':'restore');
+  for(const action of ['scene','scene_capture'])assert.equal(run("hfModuleActionAvailable('screen',{action:"+JSON.stringify(action)+"})"),allowScene);
+  for(const action of ['tile_left','tile_right','fill'])assert.equal(run("hfModuleActionAvailable('window_app',{app:'Freeform',action:"+JSON.stringify(action)+"})"),allowTile);
+  assert.equal(run("hfModuleActionAvailable('screen',{action:'press'})"),false);
+  assert.equal(run("hfModuleActionAvailable('window_app',{app:'',action:'fill'})"),false);
+ }
+ console.log('PASS capability authoritative list, stale epoch, legacy compatibility, window tiling and scene observation');
 })().catch(e=>{console.error(e);process.exitCode=1});
