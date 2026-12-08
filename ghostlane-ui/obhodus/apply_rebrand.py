@@ -138,7 +138,9 @@ s=imports(s,[
     "multiplatform_app.sharedui.generated.resources.obhodus_disconnected",
     *["multiplatform_app.sharedui.generated.resources."+n for n in [
         "obhodus_on","obhodus_off","obhodus_starting","obhodus_stopping","obhodus_failed",
-        "obhodus_reconnecting","obhodus_technical_stopping","obhodus_technical_reconnecting"]],
+        "obhodus_reconnecting","obhodus_technical_stopping","obhodus_technical_reconnecting","obhodus_setup"]],
+    "multiplatform_app.sharedui.generated.resources.obhodus_setup_art",
+    "multiplatform_app.sharedui.generated.resources.settings_title",
     "org.olcbox.app.ui.theme.ObhodusLime","org.olcbox.app.ui.theme.ObhodusLavender","org.olcbox.app.ui.theme.ObhodusInk"
 ])
 s=one(s,"    val secondaryAction: PkAction? = null\n)","    val secondaryAction: PkAction? = null,\n    val presentationStopping: Boolean = false,\n    val presentationFailure: Boolean = false\n)")
@@ -149,7 +151,7 @@ a=home.index("    val status = when {")
 b=home.index("\n    Scaffold(",a)
 home=home[:a]+'''    val phase = obhodusPhase(chrome.isActive, chrome.isBusy,
         chrome.presentationStopping, chrome.presentationFailure)
-    val status = when (phase) {
+    val status = if (empty) stringResource(Res.string.obhodus_setup) else when (phase) {
         ObhodusPhase.Connected -> stringResource(Res.string.obhodus_on)
         ObhodusPhase.Connecting -> stringResource(Res.string.obhodus_starting)
         ObhodusPhase.Reconnecting -> stringResource(Res.string.obhodus_reconnecting)
@@ -157,7 +159,7 @@ home=home[:a]+'''    val phase = obhodusPhase(chrome.isActive, chrome.isBusy,
         ObhodusPhase.Failed -> stringResource(Res.string.obhodus_failed)
         ObhodusPhase.Disconnected -> stringResource(Res.string.obhodus_off)
     }
-    val technical = when (phase) {
+    val technical = if (empty) stringResource(Res.string.obhodus_setup) else when (phase) {
         ObhodusPhase.Connected -> stringResource(Res.string.status_connected)
         ObhodusPhase.Connecting -> stringResource(Res.string.status_connecting)
         ObhodusPhase.Reconnecting -> stringResource(Res.string.obhodus_technical_reconnecting)
@@ -178,8 +180,10 @@ assert "if (empty) callbacks.onAddClick()" in segment
 assert "serverScrollScope.launch { scrollState.animateScrollTo(scrollState.maxValue) }" in segment
 home=home[:a]+'''                    val onPrimaryAction: () -> Unit = {
                         if (empty) callbacks.onAddClick()
-                        else if (choose) serverScrollScope.launch { scrollState.animateScrollTo(scrollState.maxValue) }
-                        else {
+                        else if (choose) {
+                            if (chrome.showAppSettingsButton) callbacks.onSettingsClick()
+                            else serverScrollScope.launch { scrollState.animateScrollTo(scrollState.maxValue) }
+                        } else {
                             if (!empty && !blocked && !busy &&
                                 (phase == ObhodusPhase.Disconnected || phase == ObhodusPhase.Failed)) {
                                 lastMotion = motionSession.begin(lastMotion)
@@ -191,17 +195,41 @@ home=home[:a]+'''                    val onPrimaryAction: () -> Unit = {
                             callbacks.onActionClick()
                         }
                     }
-                    ObhodusArtwork(phase = phase, session = motionSession, revision = motionRevision,
-                        modifier = Modifier.size(buttonSize + 12.dp)
-                            .semantics { stateDescription = technical }
-                            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
-                                enabled = !blocked, onClickLabel = label, role = Role.Button, onClick = onPrimaryAction))
+                    val artworkModifier = Modifier.size(buttonSize + 12.dp)
+                        .semantics { stateDescription = technical }
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null,
+                            enabled = !blocked, onClickLabel = label, role = Role.Button, onClick = onPrimaryAction)
+                    if (empty) {
+                        Image(painterResource(Res.drawable.obhodus_setup_art), contentDescription = null,
+                            modifier = artworkModifier, contentScale = ContentScale.Fit)
+                    } else {
+                        ObhodusArtwork(phase = phase, session = motionSession, revision = motionRevision,
+                            modifier = artworkModifier)
+                    }
                     Spacer(Modifier.height(18.dp))
                     FlowSessionStatus(status, connected, chrome.statusValue,
                         failed = phase == ObhodusPhase.Failed)
                     Spacer(Modifier.height(24.dp))
                     FlowPowerButton(label, busy, connected, !blocked, onClick = onPrimaryAction)
 ''' +home[b:]
+# Android moves server controls to settings. Other hosts retain their existing list.
+home=one(home,"verticalArrangement = Arrangement.SpaceBetween",
+    "verticalArrangement = if (chrome.showAppSettingsButton) Arrangement.Center else Arrangement.SpaceBetween")
+home=one(home,"                Spacer(Modifier.height(14.dp))","                if (!chrome.showAppSettingsButton) Spacer(Modifier.height(14.dp))")
+home=one(home,"                Column(Modifier.fillMaxWidth().widthIn(max = 440.dp), horizontalAlignment = Alignment.CenterHorizontally) {",
+    "                if (!chrome.showAppSettingsButton) Column(Modifier.fillMaxWidth().widthIn(max = 440.dp), horizontalAlignment = Alignment.CenterHorizontally) {")
+home=one(home,".offset(y = with(LocalDensity.current) { (-10).toDp() })","")
+home=one(home,"                Spacer(Modifier.fillMaxWidth().navigationBarsPadding().height(48.dp))",
+    """                Box(Modifier.fillMaxWidth().navigationBarsPadding().height(48.dp)
+                    .clickable(role = Role.Button, onClick = callbacks.onSettingsClick),
+                    contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.size(32.dp, 3.dp).background(scheme.outlineVariant, RoundedCornerShape(2.dp)))
+                        Spacer(Modifier.height(5.dp))
+                        Text(stringResource(Res.string.settings_title), style = MaterialTheme.typography.labelMedium,
+                            color = scheme.onSurfaceVariant)
+                    }
+                }""")
 home=home.replace('text = "VPN Flow"', 'text = "Обходус"')
 s=s[:start]+home+s[end:]
 s=replace_function(s,"FlowSessionStatus","\n/**",'''private fun FlowSessionStatus(
@@ -242,11 +270,8 @@ s=replace_function(s,"FlowPowerButton","\n/**",'''private fun FlowPowerButton(
 }
 ''')
 assert 'callbacks.onActionClick()' in s
-# Remove imports used only by the former inline illustration; artwork owns them.
+# Remove only unused old art resource imports.
 for n in [
-    "androidx.compose.foundation.Image",
-    "androidx.compose.ui.layout.ContentScale",
-    "org.jetbrains.compose.resources.painterResource",
     "multiplatform_app.sharedui.generated.resources.obhodus_connected",
     "multiplatform_app.sharedui.generated.resources.obhodus_disconnected"
 ]:
@@ -324,6 +349,8 @@ labels["values-fa"] = {
     "obhodus_technical_stopping":"در حال قطع اتصال","obhodus_technical_reconnecting":"در حال اتصال مجدد",
     "obhodus_routes_summary":"مسیرهای ترافیک را مدیریت کنید.","obhodus_apps_summary":"برنامه‌هایی را که از Обходус استفاده می‌کنند انتخاب کنید."
 }
+for locale,title in {"values":"One step to freedom","values-ru":"Свобода в одном шаге","values-zh":"自由仅一步之遥","values-fa":"یک قدم تا آزادی"}.items():
+    labels[locale]["obhodus_setup"]=title
 for f in sorted((root/resources).glob("values*/strings.xml")):
     p=f.relative_to(root).as_posix()
     s=read(p).replace("VPN Flow","Обходус")
@@ -366,15 +393,9 @@ for p, pairs in brand_only.items():
 
 # Give the compact settings hub full-area downward dismiss priority.
 # Nested long lists keep scroll priority; horizontal gestures/taps keep their slop checks.
+from settings_host import patch_settings_host
 p=android+"activities/AndroidMainScreen.kt"
-s=read(p)
-s=one(s,"    var settingsMotionJob by remember { mutableStateOf<Job?>(null) }",
-    "    var settingsMotionJob by remember { mutableStateOf<Job?>(null) }\n    val settingsDismissFromContent = remember { mutableStateOf(false) }")
-s=one(s,"val priority = opening || down.position.y <= 112.dp.toPx()",
-    "val priority = opening || settingsDismissFromContent.value || down.position.y <= 112.dp.toPx()")
-s=one(s,"            onDismiss = { settleSettings(false) },",
-    "            onDismiss = { settleSettings(false) },\n            onDismissGesturePriorityChanged = { settingsDismissFromContent.value = it },")
-write(p,s)
+write(p,patch_settings_host(read(p)))
 
 p=android+"activities/AndroidAppSettingsSheets.kt"
 s=read(p).replace("VPN Flow","Обходус")
@@ -388,6 +409,26 @@ s=one(s,"    var autoBypassPackages by remember { mutableStateOf<Set<String>>(em
     }
     var autoBypassPackages by remember { mutableStateOf<Set<String>>(emptySet()) }""")
 s=imports(s,["androidx.compose.ui.draw.rotate","androidx.compose.foundation.border","org.olcbox.app.ui.theme.ObhodusLime","org.olcbox.app.ui.theme.ObhodusInk"])
+# Server slot lives at the top of either actual settings root, never both.
+s=one(s,"    onDismissGesturePriorityChanged: (Boolean) -> Unit = {},",
+    "    onDismissGesturePriorityChanged: (Boolean) -> Unit = {},\n    serverContent: @Composable () -> Unit = {},")
+s=one(s,"                    AppSettingsRoute.Hub -> AppSettingsHubContent(\n",
+    "                    AppSettingsRoute.Hub -> AppSettingsHubContent(\n                        serverContent = serverContent,\n")
+s=one(s,"                    AppSettingsRoute.ConnectionSettings -> ConnectionSettingsContent(\n",
+    "                    AppSettingsRoute.ConnectionSettings -> ConnectionSettingsContent(\n                        serverContent = if (directSettings) serverContent else @Composable {},\n")
+s=one(s,"private fun AppSettingsHubContent(\n","private fun AppSettingsHubContent(\n    serverContent: @Composable () -> Unit,\n")
+s=one(s,"private fun ConnectionSettingsContent(\n","private fun ConnectionSettingsContent(\n    serverContent: @Composable () -> Unit,\n")
+hub_start=s.index("private fun AppSettingsHubContent(")
+hub_end=s.index("\n@Composable",hub_start)
+hub=s[hub_start:hub_end]
+hub=one(hub,"        SettingsNavigationRow(","        serverContent()\n        SettingsNavigationRow(") if hub.count("        SettingsNavigationRow(")==1 else hub.replace("        SettingsNavigationRow(","        serverContent()\n        SettingsNavigationRow(",1)
+s=s[:hub_start]+hub+s[hub_end:]
+conn_start=s.index("private fun ConnectionSettingsContent(")
+conn_end=s.index("\n@Composable",conn_start)
+conn=s[conn_start:conn_end]
+conn=one(conn,"        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {",
+    "        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {\n            serverContent()")
+s=s[:conn_start]+conn+s[conn_end:]
 # Stamp after existing true version footer, not a clickable or official badge.
 pat=r'(Text\(\s*text = "Обходус · v" \+ CurrentAppInfo\.value\.version\.removePrefix\("v"\),.*?\n\s*\))'
 matches=list(re.finditer(pat,s,re.S))
@@ -480,12 +521,12 @@ assert head_match, "Canonical mascot head missing"
 head_d=head_match.group(1)
 portal_d="M42 228 C42 208 97 195 164 195 C231 195 286 208 286 228 C286 248 231 261 164 261 C97 261 42 248 42 228 Z"
 lip_d="M0 0 H320 V217 C267 237 217 245 164 245 C111 245 61 237 0 217 Z"
-# Three equally spaced radial rays (20-degree spacing) with round caps.
-rays_d="M202 77 L215 51 M228 97 L249 77 M246 124 L272 112"
+# Three round rays follow a compact 22-degree fan and sit closer to the raised head.
+rays_d="M205 94 L216 67 M229 111 L249 90 M246 136 L272 123"
 def stroked(d,fill,stroke,width):
     return f'    <path android:pathData="{d}" android:fillColor="{fill}" android:strokeColor="{stroke}" android:strokeWidth="{width}" android:strokeLineCap="round" android:strokeLineJoin="round"/>\n'
 def smooth_icon():
-    return ('    <group android:translateX="-5" android:translateY="-7">\n'
+    return ('    <group android:translateX="-5" android:translateY="-19">\n'
         +path("#111318",portal_d)
         +'    <group>\n'
         +f'    <clip-path android:pathData="{lip_d}"/>\n'
@@ -494,7 +535,9 @@ def smooth_icon():
         +path("#111318","M117 176.5 A7.5 7.5 0 1 1 117 191.5 A7.5 7.5 0 1 1 117 176.5 Z M174 176.5 A7.5 7.5 0 1 1 174 191.5 A7.5 7.5 0 1 1 174 176.5 Z")
         +stroked("M137 197.5 H153","#00000000","#111318",7)
         +'    </group>\n    </group>\n'
-        +stroked(rays_d,"#00000000","#111318",13)+ "    </group>\n")
+        +"    </group>\n"
+        +stroked(rays_d,"#00000000","#111318",13))
+write(resources+"drawable/obhodus_setup_art.xml",vector(path("#E8E6FF",rounded)+smooth_icon()))
 write(res+"drawable/vpnflow_launcher.xml",vector(path("#C6FF4D",rounded)+smooth_icon(),320,108))
 write(res+"drawable/vpnflow_launcher_bg.xml",vector(path("#C6FF4D","M0,0 H108 V108 H0 Z"),108,108))
 def safe(body):

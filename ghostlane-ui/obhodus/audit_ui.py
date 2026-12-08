@@ -23,7 +23,7 @@ allowed={
     res+"values/strings.xml",res+"drawable/obhodus_monochrome.xml",
     *[res+q+"/vpnflow_theme.xml" for q in ["values","values-v31","values-night","values-night-v31"]],
     *[res+q+"/"+name+".xml" for q,name in [("drawable","vpnflow_launcher"),("drawable","vpnflow_launcher_bg"),("drawable","vpnflow_launcher_fg"),("drawable","vpnflow_qs_tile"),("drawable-v26","vpnflow_launcher"),("drawable-v33","vpnflow_launcher")]],
-    *[cr+"drawable/obhodus_"+k+".xml" for k in ["connected","disconnected"]],
+    *[cr+"drawable/obhodus_"+k+".xml" for k in ["connected","disconnected","setup_art"]],
 }
 # These are the only permitted non-artwork edits: visible brand literals.
 # Test expectations stay strict, and legal disclosure remains word-for-word
@@ -85,8 +85,8 @@ head=re.search(r'private val head = path\("([^"]+)"\)',artwork).group(1)
 for p in ["drawable/vpnflow_launcher.xml","drawable/vpnflow_launcher_fg.xml"]:
     icon=read(res+p)
     assert head in icon and "android:strokeWidth" in icon and "clip-path" in icon
-    assert 'android:translateX="-5" android:translateY="-7"' in icon
-    assert "M202 77 L215 51 M228 97 L249 77 M246 124 L272 112" in icon
+    assert 'android:translateX="-5" android:translateY="-19"' in icon
+    assert "M205 94 L216 67 M229 111 L249 90 M246 136 L272 123" in icon
 assert "onClick" not in artwork
 power=home.split("private fun FlowPowerButton(",1)[1].split("\n}",1)[0]
 assert "animateFloatAsState" not in power and "graphicsLayer" not in power
@@ -95,7 +95,12 @@ assert "onClick = onClick, enabled = enabled" in power
 assert "showServers" not in home
 assert "if (empty) callbacks.onAddClick()" in home
 assert "val serverScrollScope = rememberCoroutineScope()" in home
-assert "else if (choose) serverScrollScope.launch { scrollState.animateScrollTo(scrollState.maxValue) }" in home
+assert "if (chrome.showAppSettingsButton) callbacks.onSettingsClick()" in home
+assert "else serverScrollScope.launch { scrollState.animateScrollTo(scrollState.maxValue) }" in home
+assert "verticalArrangement = if (chrome.showAppSettingsButton) Arrangement.Center" in home
+assert "if (!chrome.showAppSettingsButton) Column(" in home
+assert "Image(painterResource(Res.drawable.obhodus_setup_art)" in home
+assert "val status = if (empty) stringResource(Res.string.obhodus_setup)" in home
 assert "lastMotion = motionSession.begin(lastMotion)" in home
 assert "motionSession.cancel()" in home
 assert "callbacks.onActionClick()" in home
@@ -112,17 +117,17 @@ assert "ОДОБРЕНО РОСКОМОБХОДОМ" in settings
 assert "route == AppSettingsRoute.Hub || route == AppSettingsRoute.ConnectionSettings" in settings
 main_path=android+"activities/AndroidMainScreen.kt"
 main=read(main_path)
-assert main==base(main_path).replace(
-    "    var settingsMotionJob by remember { mutableStateOf<Job?>(null) }",
-    "    var settingsMotionJob by remember { mutableStateOf<Job?>(null) }\n    val settingsDismissFromContent = remember { mutableStateOf(false) }",1
-).replace("val priority = opening || down.position.y <= 112.dp.toPx()",
-    "val priority = opening || settingsDismissFromContent.value || down.position.y <= 112.dp.toPx()",1
-).replace("            onDismiss = { settleSettings(false) },",
-    "            onDismiss = { settleSettings(false) },\n            onDismissGesturePriorityChanged = { settingsDismissFromContent.value = it },",1), "Unexpected settings host change"
+from settings_host import patch_settings_host
+assert main == patch_settings_host(base(main_path)), "Unexpected settings host change"
+assert "serverContent = {" in main
+assert "onLocationSelected" in main and "locationViewModel.deleteLocation" in main
+assert "performHapticFeedback" in main and "hapticOnOpen" in main
+assert settings.count("serverContent()") == 2
+assert "serverContent = if (directSettings) serverContent else @Composable {}" in settings
 for q in ["values","values-ru","values-zh","values-fa"]:
     data=ET.fromstring(read(cr+q+"/strings.xml"))
     d={el.attrib.get("name"):el.text for el in data if el.tag=="string"}
-    for k in ["obhodus_on","obhodus_off","obhodus_starting","obhodus_stopping","obhodus_failed","obhodus_reconnecting","obhodus_technical_stopping","obhodus_technical_reconnecting","obhodus_routes_summary","obhodus_apps_summary"]:
+    for k in ["obhodus_on","obhodus_off","obhodus_starting","obhodus_stopping","obhodus_failed","obhodus_reconnecting","obhodus_technical_stopping","obhodus_technical_reconnecting","obhodus_routes_summary","obhodus_apps_summary","obhodus_setup"]:
         assert d.get(k), (q,k)
     # Ensure no locale loses existing strings or lacks any newly added keys.
     english=ET.fromstring(read(cr+"values/strings.xml"))
