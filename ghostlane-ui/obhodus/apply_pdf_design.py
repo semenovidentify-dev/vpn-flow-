@@ -233,7 +233,7 @@ def power(old):
 s=update_fn(s,"FlowPowerButton",power)
 s+='''
 @Composable
-private fun PdfConnectionTimer(value: @Composable () -> String) {
+private fun PdfConnectionTimer(value: () -> String) {
     Text(value(), color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Medium))
 }
