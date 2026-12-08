@@ -63,7 +63,10 @@ def patch_settings_host(s):
     var settingsViewportHeight by remember { mutableStateOf(0) }
     val sharedTitleDensity = LocalDensity.current
     val sharedTitleTopInset = WindowInsets.statusBars.getTop(sharedTitleDensity)
-    val sharedTitleBottomInset = WindowInsets.navigationBars.getBottom(sharedTitleDensity)""")
+    val sharedTitleBottomInset = WindowInsets.navigationBars.getBottom(sharedTitleDensity)
+    // One travel distance for the glass edge and the shared title in both directions.
+    val sharedSettingsTravelPx = (settingsViewportHeight - sharedTitleBottomInset -
+        sharedTitleTopInset - with(sharedTitleDensity) { 72.dp.toPx() }).coerceAtLeast(0f)""")
     # Real hardware backdrop blur: keep only the underlying home on API 31+.
     # LocalFlowHomeVisible remains false while settings are mounted.
     s=one(s,"    if (!isAppSettingsOpen || settingsMoving) {",
@@ -85,10 +88,8 @@ def patch_settings_host(s):
                 return@awaitEachGesture""")
     s=one(s,"stiffness = 1600f,","stiffness = 720f,")
     s=one(s,"            translationY = size.height * settingsFraction.floatValue",
-        """            // Title leads the pull; the full screen follows only after the first short travel.
-            val progress = 1f - settingsFraction.floatValue.coerceIn(0f,1f)
-            val sheetProgress = ((progress - .10f) / .90f).coerceIn(0f,1f)
-            translationY = size.height * (1f - sheetProgress)""")
+        """            // The frosted edge and title move together; their offset never changes.
+            translationY = sharedSettingsTravelPx * settingsFraction.floatValue.coerceIn(0f,1f)""")
     s=one(s,"val priority = opening || down.position.y <= 112.dp.toPx()",
         "val priority = opening || settingsDismissFromContent.value || down.position.y <= 112.dp.toPx()")
     s=one(s,"fun settleSettings(open: Boolean, releaseVelocity: Float = 0f) {",
@@ -148,10 +149,7 @@ def patch_settings_host(s):
         Box(
             Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 26.dp)
                 .height(44.dp).graphicsLayer {
-                    val f = settingsFraction.floatValue.coerceIn(0f,1f)
-                    val distance = settingsViewportHeight - sharedTitleBottomInset -
-                        sharedTitleTopInset - 72.dp.toPx()
-                    translationY = distance.coerceAtLeast(0f) * f
+                    translationY = sharedSettingsTravelPx * settingsFraction.floatValue.coerceIn(0f,1f)
                 }
                 .then(if (closed) Modifier.clickable(interactionSource = titleInteraction,
                     indication = null, role = Role.Button, onClick = {

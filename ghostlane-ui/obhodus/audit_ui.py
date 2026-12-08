@@ -137,7 +137,7 @@ from settings_host import patch_settings_host
 assert main == patch_settings_host(base(main_path)), "Unexpected settings host change"
 assert "serverContent = {" in main
 assert main.count("Text(stringResource(Res.string.settings_title)") == 1
-assert "sharedSettingsTitleVisible" in main and "translationY = distance.coerceAtLeast(0f) * f" in main
+assert "sharedSettingsTitleVisible" in main and "val sharedSettingsTravelPx" in main
 assert "Text(stringResource(Res.string.flow_add_server)" not in main
 assert "Icon(Icons.Default.Add" in main
 assert "text = stringResource(Res.string.settings_title)" not in settings
@@ -158,7 +158,9 @@ assert "performHapticFeedback" in main and "hapticOnOpen" in main
 assert "viewport - 128.dp.toPx()" in main
 assert "stiffness = 720f" in main
 assert "opening && commit && !hapticSent" in main
-assert "sheetProgress = ((progress - .10f) / .90f)" in main
+assert main.count("translationY = sharedSettingsTravelPx * settingsFraction.floatValue.coerceIn(0f,1f)") == 2
+assert "sheetProgress" not in main
+assert "val sharedSettingsTravelPx" in main
 assert "scaleX = .58f + .12f * early + .30f * late" in main
 assert "VIRTUAL_KEY" not in main
 assert settings.count("serverContent()") == 3  # two slots and guarded forwarding lambda
