@@ -619,7 +619,10 @@ ready(){
  expect "$code" static_identity_matches_disk true || return 1
  expect "$code" self_static.cdhash "$EXPECTED_HASH" || return 1
  if [ "$MODULE_PACKAGE" = 1 ]; then
-  local capabilities expected_ui
+  local capabilities expected_ui expected_build
+  expected_build="$(plist "$APP" HomeFlowBuildID)" || { reject "Метка сборки отсутствует"; return 1; }
+  [ -n "$expected_build" ] || { reject "Метка сборки пуста"; return 1; }
+  expect "$identity" build_id "$expected_build" || return 1
   capabilities="$(post module_capabilities)" || { reject "Контракт модулей недоступен"; return 1; }
   expect "$capabilities" modules_api 1 || return 1
   expected_ui="$(shasum -a 256 "$HERE/Voice UI.html" | awk '{print $1}')"
