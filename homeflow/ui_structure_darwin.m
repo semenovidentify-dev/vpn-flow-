@@ -88,7 +88,7 @@ static void HFUIControlDetails(AXUIElementRef node,HFUINode *entry,uintptr_t han
 }
 
 static void HFUIVisit(AXUIElementRef node,pid_t pid,int depth,int parent,uintptr_t handle,
-                      CFMutableSetRef seen,HFUIStructure *out) {
+                      CFMutableSetRef seen,HFUIStructure *out,HFUIRefs *refs) {
     if (HomeFlowWindowCancelled(handle) || out->visited >= HF_UI_MAX_NODES || depth > 8) {out->partial=1;return;}
     if (!node || CFGetTypeID(node)!=AXUIElementGetTypeID()) {out->partial=1;return;}
     if (CFSetContainsValue(seen,node)) return;
@@ -112,6 +112,10 @@ static void HFUIVisit(AXUIElementRef node,pid_t pid,int depth,int parent,uintptr
     if (!valid) {out->partial=1;return;}
     HFUIDiscoverActions(node,entry,handle);
     HFUIControlDetails(node,entry,handle);
+    if(refs&&entry->enabled==2&&entry->actions_known&&(entry->actions&1u)&&entry->label[0]&&
+       HFUILabelRole(entry->role)&&!HomeFlowWindowCancelled(handle)) {
+        refs->items[id]=(uintptr_t)CFRetain(node);
+    }
     // Do not descend into editable controls. Never read AXValue, selected
     // text, description, URLs, or document content.
     if (index==1) {out->partial=1;return;}
@@ -136,12 +140,25 @@ static void HFUIVisit(AXUIElementRef node,pid_t pid,int depth,int parent,uintptr
     if(got>limit)got=limit;
     for(CFIndex i=0;i<got;i++) {
         if(HomeFlowWindowCancelled(handle)||out->visited>=HF_UI_MAX_NODES){out->partial=1;break;}
-        HFUIVisit((AXUIElementRef)CFArrayGetValueAtIndex(children,i),pid,depth+1,id,handle,seen,out);
+        HFUIVisit((AXUIElementRef)CFArrayGetValueAtIndex(children,i),pid,depth+1,id,handle,seen,out,refs);
     }
     CFRelease(children);
 }
 
-int homeflow_ui_structure_bound(int pid,uintptr_t handle,uintptr_t expected,HFUIStructure *out) {
+void homeflow_ui_refs_release(HFUIRefs *refs) {
+    if(!refs)return;
+    for(int i=0;i<HF_UI_MAX_NODES;i++){
+        if(refs->items[i])CFRelease((CFTypeRef)refs->items[i]);
+        refs->items[i]=0;
+    }
+}
+
+int homeflow_ui_refs_same(const HFUIRefs *a,const HFUIRefs *b,int index) {
+    if(!a||!b||index<0||index>=HF_UI_MAX_NODES||!a->items[index]||!b->items[index])return 0;
+    return CFEqual((CFTypeRef)a->items[index],(CFTypeRef)b->items[index])?1:0;
+}
+
+int homeflow_ui_structure_bound(int pid,uintptr_t handle,uintptr_t expected,HFUIStructure *out,HFUIRefs *refs) {
     @autoreleasepool {
         if(!out)return 6;
         memset(out,0,sizeof(*out));
@@ -165,7 +182,7 @@ int homeflow_ui_structure_bound(int pid,uintptr_t handle,uintptr_t expected,HFUI
         if(expected&&!CFEqual((CFTypeRef)expected,window)) {result=3;goto done;}
         seen=CFSetCreateMutable(kCFAllocatorDefault,0,&kCFTypeSetCallBacks);
         if(!seen)goto done;
-        HFUIVisit((AXUIElementRef)window,pid,0,-1,handle,seen,out);
+        HFUIVisit((AXUIElementRef)window,pid,0,-1,handle,seen,out,refs);
         if(HomeFlowWindowCancelled(handle)){result=8;goto done;}
         if(out->visited<1||app.terminated||app.hidden||!AXIsProcessTrusted()||
            ![app isEqual:[NSRunningApplication runningApplicationWithProcessIdentifier:pid]])goto done;
@@ -173,6 +190,7 @@ int homeflow_ui_structure_bound(int pid,uintptr_t handle,uintptr_t expected,HFUI
         if(err==kAXErrorSuccess&&current&&CFGetTypeID(current)==AXUIElementGetTypeID()&&CFEqual(current,window))
             result=HomeFlowWindowCancelled(handle)?8:0;
     done:
+        if(result!=0)homeflow_ui_refs_release(refs);
         if(seen)CFRelease(seen);
         if(current)CFRelease(current);
         if(window)CFRelease(window);
