@@ -44,10 +44,9 @@ def patch_settings_host(s):
         "androidx.compose.ui.semantics.Role",
         "multiplatform_app.sharedui.generated.resources.flow_server",
         "multiplatform_app.sharedui.generated.resources.flow_add_server",
-        "multiplatform_app.sharedui.generated.resources.remove_location_question",
-        "multiplatform_app.sharedui.generated.resources.remove_location_body",
+        "multiplatform_app.sharedui.generated.resources.obhodus_remove_server",
+        "multiplatform_app.sharedui.generated.resources.obhodus_keep_server",
         "multiplatform_app.sharedui.generated.resources.action_remove",
-        "multiplatform_app.sharedui.generated.resources.action_cancel",
         "multiplatform_app.sharedui.generated.resources.imported_from_clipboard",
         "multiplatform_app.sharedui.generated.resources.reconnecting_through",
         "multiplatform_app.sharedui.generated.resources.reconnecting_new_location",
@@ -272,7 +271,7 @@ private fun ObhodusSettingsServers(
                     }
                     IconButton(onClick = { deletingId = item.storageId }, enabled = enabled,
                         modifier = Modifier.size(48.dp)) {
-                        Icon(FlowSymbols.Delete, contentDescription = stringResource(Res.string.remove_location_question),
+                        Icon(FlowSymbols.Delete, contentDescription = stringResource(Res.string.obhodus_remove_server),
                             tint = scheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                     }
                 }
@@ -284,8 +283,10 @@ private fun ObhodusSettingsServers(
         locations.firstOrNull { it.storageId == id }?.let { item ->
             AlertDialog(
                 onDismissRequest = { deletingId = null },
-                title = { Text(stringResource(Res.string.remove_location_question)) },
-                text = { Text(stringResource(Res.string.remove_location_body, item.fullName)) },
+                title = { Text(stringResource(Res.string.obhodus_remove_server)) },
+                text = { Text(locationDisplayParts(item).second.ifBlank { item.fullName },
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                    color = scheme.onSurfaceVariant) },
                 confirmButton = {
                     TextButton(onClick = {
                         deletingId = null
@@ -293,7 +294,7 @@ private fun ObhodusSettingsServers(
                     }) { Text(stringResource(Res.string.action_remove), color = scheme.error) }
                 },
                 dismissButton = {
-                    TextButton(onClick = { deletingId = null }) { Text(stringResource(Res.string.action_cancel)) }
+                    TextButton(onClick = { deletingId = null }) { Text(stringResource(Res.string.obhodus_keep_server), color = scheme.onSurfaceVariant) }
                 }
             )
         }

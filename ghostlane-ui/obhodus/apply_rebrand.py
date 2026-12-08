@@ -342,6 +342,8 @@ labels["values-fa"] = {
 }
 for locale,title in {"values":"One step to freedom","values-ru":"Свобода в одном шаге","values-zh":"自由仅一步之遥","values-fa":"یک قدم تا آزادی"}.items():
     labels[locale]["obhodus_setup"]=title
+for locale,(title,keep) in {"values":("Remove server?","Keep"),"values-ru":("Удалить сервер?","Оставить"),"values-zh":("删除服务器？","保留"),"values-fa":("سرور حذف شود؟","نگه داشتن")}.items():
+    labels[locale].update(obhodus_remove_server=title,obhodus_keep_server=keep)
 for f in sorted((root/resources).glob("values*/strings.xml")):
     p=f.relative_to(root).as_posix()
     s=read(p).replace("VPN Flow","Обходус")

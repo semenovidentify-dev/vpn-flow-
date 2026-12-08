@@ -133,6 +133,10 @@ assert "Text(stringResource(Res.string.flow_add_server)" not in main
 assert "Icon(Icons.Default.Add" in main
 assert "text = stringResource(Res.string.settings_title)" not in settings
 assert "onLocationSelected" in main and "locationViewModel.deleteLocation" in main
+assert "title = { Text(stringResource(Res.string.obhodus_remove_server)) }" in main
+assert "text = { Text(locationDisplayParts(item).second.ifBlank { item.fullName }" in main
+assert "Text(stringResource(Res.string.obhodus_keep_server), color = scheme.onSurfaceVariant)" in main
+assert "Res.string.remove_location_body" not in main
 assert "android.os.Build.VERSION.SDK_INT >= 31" in main
 assert "if (!isAppSettingsOpen || settingsMoving || glassBackdrop)" in main
 assert "LocalFlowHomeVisible provides !isAppSettingsOpen" in main
@@ -153,7 +157,7 @@ assert "serverContent = { if (directSettings) serverContent() }" in settings
 for q in ["values","values-ru","values-zh","values-fa"]:
     data=ET.fromstring(read(cr+q+"/strings.xml"))
     d={el.attrib.get("name"):el.text for el in data if el.tag=="string"}
-    for k in ["obhodus_on","obhodus_off","obhodus_starting","obhodus_stopping","obhodus_failed","obhodus_reconnecting","obhodus_technical_stopping","obhodus_technical_reconnecting","obhodus_routes_summary","obhodus_apps_summary","obhodus_setup"]:
+    for k in ["obhodus_on","obhodus_off","obhodus_starting","obhodus_stopping","obhodus_failed","obhodus_reconnecting","obhodus_technical_stopping","obhodus_technical_reconnecting","obhodus_routes_summary","obhodus_apps_summary","obhodus_setup","obhodus_remove_server","obhodus_keep_server"]:
         assert d.get(k), (q,k)
     # Ensure no locale loses existing strings or lacks any newly added keys.
     english=ET.fromstring(read(cr+"values/strings.xml"))
