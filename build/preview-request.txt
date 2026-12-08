@@ -1,6 +1,6 @@
-reviewed_base=17854955b1d1fd8dce5eac2341a957d22b54e34c
-batch=Obhodus 35.6.8 - concise server removal confirmation
-version_name=35.6.8
+reviewed_base=cacb8072d88b97365bdeff667a476d92a1959efb
+batch=Obhodus 35.6.9 - replace morph with pixel finger swipe
+version_name=35.6.9
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
