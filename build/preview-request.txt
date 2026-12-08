@@ -1,6 +1,6 @@
-reviewed_base=d07fc01a3984f377fccba60e930a41803287aa89
-batch=Obhodus 35.6.14 - consolidated UI and notification branding
-version_name=35.6.14
+reviewed_base=323ccbfd615106200501f870b61e526e22148680
+batch=Obhodus 35.6.15 - consolidated UI, notification copy and readable stamp grip
+version_name=35.6.15
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
