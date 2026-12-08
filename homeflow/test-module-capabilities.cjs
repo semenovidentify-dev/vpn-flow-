@@ -49,6 +49,13 @@ const run=s=>vm.runInContext(s,c), reply=(workstation,protocol='24.1')=>({ok:tru
   assert.equal(run("hfModuleActionAvailable('screen',{action:'press'})"),false);
   assert.equal(run("hfModuleActionAvailable('window_app',{app:'',action:'fill'})"),false);
  }
+ const scenePressAllowed="hfModuleActionAvailable('screen',{action:'scene_prepare'})";
+ for(const [scene,press,expected] of [[false,true,false],[true,'true',false],[true,undefined,false],[true,true,true]]){
+  handler=async()=>({ok:true,json:async()=>({ok:true,modules_api:1,screen_scene:scene,screen_scene_press:press,host_protocol:'24.1',workstation:[]})});
+  await run('hfProbeModules(epoch)');
+  assert.equal(run(scenePressAllowed),expected);
+  assert.equal(run("hfModuleDeclarations([{name:'screen',description:'Screen',parameters:{properties:{action:{enum:['inspect','scene_prepare']}}}}])[0].parameters.properties.action.enum.includes('scene_prepare')"),expected);
+ }
  const screenStart=html.indexOf('let screenImageID='),screenEnd=html.indexOf("$('screenSend').onclick",screenStart);
  assert(screenStart>=0&&screenEnd>screenStart);
  const elements=new Map();
