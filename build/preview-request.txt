@@ -1,6 +1,6 @@
-reviewed_base=323ccbfd615106200501f870b61e526e22148680
-batch=Obhodus 35.6.15 - consolidated UI, notification copy and readable stamp grip
-version_name=35.6.15
+reviewed_base=ba1655dfa085256f2ac2538eccaa1acda20a53e6
+batch=Obhodus 35.6.16 - consolidated UI and refined settings vertical rhythm
+version_name=35.6.16
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
