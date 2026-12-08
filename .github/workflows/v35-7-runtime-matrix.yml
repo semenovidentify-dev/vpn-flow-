@@ -1,0 +1,40 @@
+name: V35.7 shared Tokio runtime matrix
+on:
+  push:
+    branches: ['lab/v35.7-runtime-matrix']
+    paths:
+      - '.github/workflows/v35-7-runtime-matrix.yml'
+      - 'ghostlane-ui/pixel357/**'
+permissions:
+  contents: read
+jobs:
+  runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch pinned shared runtime
+        run: |
+          set -euo pipefail
+          pin=b51b37cbe3cb19332cae0e3a7e1c57b81fa19546
+          git init core
+          git -C core fetch --depth 1 https://github.com/ghostlane-project/xray-rust.git "$pin"
+          git -C core checkout --detach FETCH_HEAD
+          test "$(git -C core rev-parse HEAD)" = "$pin"
+          mkdir -p core/crates/ghostlane-runtime/tests
+          cp ghostlane-ui/pixel357/runtime_matrix.rs core/crates/ghostlane-runtime/tests/pixel357_runtime_matrix.rs
+          rustup toolchain install 1.96.0 --profile minimal
+      - name: Existing shared runtime regressions
+        working-directory: core
+        run: cargo +1.96.0 test --locked -p ghostlane-runtime --lib
+      - name: Serial repeated matrix, one process per sample
+        working-directory: core
+        run: |
+          set -euo pipefail
+          for order in "2 3 4 6" "6 4 3 2" "3 6 2 4"; do
+            for workers in $order; do
+              VPNFLOW_WORKERS=$workers cargo +1.96.0 test --locked --release -p ghostlane-runtime --test pixel357_runtime_matrix -- --nocapture
+            done
+          done
