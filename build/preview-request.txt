@@ -1,6 +1,6 @@
-reviewed_base=3146453567a3cf3936a4287102817d9e343a1c0b
-batch=Obhodus 35.6.28 - RKN pan failure scene and terminal offline cold-start
-version_name=35.6.28
+reviewed_base=2d331503d635abb919bd3dac54b0ba12ffdb5b18
+batch=Obhodus 35.6.29 - minimal header, lavender avatar, aligned settings and larger touch targets
+version_name=35.6.29
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
