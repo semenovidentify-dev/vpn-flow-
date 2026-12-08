@@ -65,7 +65,8 @@ internal object ObhodusPdfIcons {
         ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f, autoMirror = mirror).apply {
             addPath(pathData = addPathNodes(data), fill = SolidColor(Color.Black), pathFillType = PathFillType.EvenOdd)
         }.build()
-    val Settings by lazy { glyph("PDFSettings", "M2 6 H12 A4 4 0 0 1 20 6 H22 V8 H20 A4 4 0 0 1 12 8 H2 Z M14 7 A2 2 0 1 0 18 7 A2 2 0 1 0 14 7 Z M2 16 H4 A4 4 0 0 1 12 16 H22 V18 H12 A4 4 0 0 1 4 18 H2 Z M6 17 A2 2 0 1 0 10 17 A2 2 0 1 0 6 17 Z") }
+    val Settings by lazy { glyph("PDFSettings", "M2 5.9 H13 V7.7 H2 Z M19 5.9 H22 V7.7 H19 Z M16 2.8 A4 4 0 1 1 16 10.8 A4 4 0 1 1 16 2.8 Z M16 4.7 A2.1 2.1 0 1 1 16 8.9 A2.1 2.1 0 1 1 16 4.7 Z M2 16.3 H5 V18.1 H2 Z M11 16.3 H22 V18.1 H11 Z M8 13.2 A4 4 0 1 1 8 21.2 A4 4 0 1 1 8 13.2 Z M8 15.1 A2.1 2.1 0 1 1 8 19.3 A2.1 2.1 0 1 1 8 15.1 Z") }
+    val Globe by lazy { glyph("PDFGlobe", "M12 2 A10 10 0 1 1 12 22 A10 10 0 1 1 12 2 Z M12 4 A8 8 0 1 1 12 20 A8 8 0 1 1 12 4 Z M11 4 H13 V20 H11 Z M4 11 H20 V13 H4 Z M8 4 Q3 12 8 20 L9.8 19 Q5.6 12 9.8 5 Z M16 4 Q21 12 16 20 L14.2 19 Q18.4 12 14.2 5 Z") }
     val Back by lazy { glyph("PDFBack", "M16.1 2 Q18.7 2 17.7 4 L9 12 L17.7 20 Q18.7 22 16.1 22 L5.8 12 Z", true) }
     val Chevron by lazy { glyph("PDFChevron", "M8 5 Q6 4 6 6 L13 12 L6 18 Q6 20 8 19 L16 12 Z", true) }
     val Server by lazy { glyph("PDFServer", "M10.5 17.8 Q12 16.7 13.5 17.8 A2.3 2.3 0 1 1 10.5 17.8 Z M6 13.3 Q12 5 18 13.3 V16 Q17 17 16 15 Q16 11.5 12 11.5 Q8 11.5 8 15 Q7 17 6 16 Z M2 9.3 Q2 2 12 2 Q22 2 22 9.3 V12 Q20 14 20 10 Q19 4 12 4 Q5 4 4 10 Q4 14 2 12 Z") }
@@ -277,7 +278,7 @@ write(p,s)
 # routes and system notifications. A real update service is used when available;
 # otherwise open the project's releases, never claim a version is up to date.
 p=android+"activities/AndroidAppSettingsSheets.kt";s=read(p)
-s=imports(s,names+["org.olcbox.app.ui.icons.ObhodusPdfIcons","androidx.compose.ui.platform.LocalUriHandler","org.olcbox.app.ui.components.localizedTitle","androidx.compose.material3.HorizontalDivider","androidx.compose.runtime.collectAsState"])
+s=imports(s,names+["org.olcbox.app.ui.icons.ObhodusPdfIcons","androidx.compose.ui.platform.LocalUriHandler","org.olcbox.app.ui.components.localizedTitle","androidx.compose.material3.HorizontalDivider","androidx.compose.runtime.collectAsState","androidx.compose.foundation.layout.heightIn"])
 s=one(s,"initialRoute == AppSettingsInitialRoute.Hub && !showUpdates","initialRoute == AppSettingsInitialRoute.Hub")
 s=one(s,"                        directSettings = directSettings,","                        directSettings = directSettings,\n                        pdfShowUpdates = showUpdates,\n                        onPdfUpdatesClick = { route = AppSettingsRoute.Updates },")
 s=one(s,"    directSettings: Boolean,\n    serverContent:","    directSettings: Boolean,\n    pdfShowUpdates: Boolean,\n    onPdfUpdatesClick: () -> Unit,\n    serverContent:") if "    directSettings: Boolean,\n    serverContent:" in s else one(s,"private fun ConnectionSettingsContent(\n    serverContent: @Composable () -> Unit,\n    directSettings: Boolean,","private fun ConnectionSettingsContent(\n    serverContent: @Composable () -> Unit,\n    directSettings: Boolean,\n    pdfShowUpdates: Boolean,\n    onPdfUpdatesClick: () -> Unit,")
@@ -287,7 +288,7 @@ s=one(s,"color = MaterialTheme.colorScheme.background.copy(alpha = if (glassBack
 # For direct root only, use the reference layout, with actual VPN/selection state.
 a,b,conn=function(s,"ConnectionSettingsContent")
 pos=conn.index("    Column(")
-new='''    if (directSettings && !AdminState.configuratorVisible) {
+new='''    if (directSettings) {
         val scheme = MaterialTheme.colorScheme
         val context = LocalContext.current
         val uri = LocalUriHandler.current
@@ -329,7 +330,7 @@ new='''    if (directSettings && !AdminState.configuratorVisible) {
                 Res.string.lockdown_unselected_note else Res.string.lockdown_bypass_note),
                 style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
             Spacer(Modifier.weight(1f))
-            Spacer(Modifier.height(32.dp))
+            Spacer(Modifier.height(24.dp))
             ObhodusStamp()
             Text("Обходус · v" + CurrentAppInfo.value.version.removePrefix("v"),
                 modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -344,7 +345,7 @@ new=one(new,"        Column(Modifier.fillMaxSize().verticalScroll(rememberScroll
 """        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         val viewport = maxHeight
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = viewport)
-            .padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {""")
+            .padding(start = 20.dp, end = 20.dp, bottom = 16.dp)) {""")
 new=one(new,"        }\n        return","        }\n        }\n        return")
 conn=conn[:pos]+new+conn[pos:];s=s[:a]+conn+s[b:]
 s+='''
@@ -352,14 +353,19 @@ s+='''
 @Composable
 private fun PdfSettingsRow(title: String, value: String, icon: ImageVector, enabled: Boolean, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    androidx.compose.material3.ListItem(
-        headlineContent = { Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)) },
-        supportingContent = { Text(value, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant) },
-        leadingContent = { Icon(icon, null, tint = scheme.onSurface) },
-        trailingContent = { Icon(ObhodusPdfIcons.Chevron, null, tint = scheme.onSurfaceVariant) },
-        modifier = Modifier.fillMaxWidth().clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
-        colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = scheme.surfaceContainerLow)
-    )
+    val alpha = if (enabled) 1f else 0.38f
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)
+        .padding(horizontal = 16.dp, vertical = 12.dp).heightIn(min = 40.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = scheme.onSurface.copy(alpha = alpha), modifier = Modifier.size(24.dp))
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = scheme.onSurface.copy(alpha = alpha))
+            Text(value, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant.copy(alpha = alpha))
+        }
+        Spacer(Modifier.width(8.dp))
+        Icon(ObhodusPdfIcons.Chevron, null, tint = scheme.onSurfaceVariant.copy(alpha = alpha), modifier = Modifier.size(20.dp))
+    }
 }
 '''
 # Back from updates must return to the direct settings root.
@@ -408,6 +414,127 @@ s=s.replace("Icon(PkIcons.ArrowBack, contentDescription = stringResource(Res.str
 s=s.replace("            PkEvenRow(gap = 8.dp) {","            Text(stringResource(Res.string.obhodus_pdf_rule_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)\n            PkEvenRow(gap = 8.dp) {",1)
 s=s.replace("headlineContent = { Text(title, color =","headlineContent = { Text(title, fontWeight = FontWeight.SemiBold, color =")
 s=one(s,"            title = { Text(stringResource(Res.string.routing_region)) },","            title = { Text(stringResource(Res.string.routing_region), fontWeight = FontWeight.Bold) },\n            containerColor = MaterialTheme.colorScheme.background,\n            dismissButton = { Text(stringResource(Res.string.obhodus_pdf_reconnect), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) },")
+write(p,s)
+# Second-pass visual fidelity corrections for PDF pages 2–10.
+p=ui+"components/RoutingSettingsScreen.kt";s=read(p)
+s=imports(s,["androidx.compose.foundation.layout.heightIn","androidx.compose.foundation.layout.fillMaxSize","androidx.compose.foundation.layout.BoxWithConstraints","androidx.compose.foundation.layout.Box","androidx.compose.foundation.layout.Row","androidx.compose.foundation.layout.width","androidx.compose.ui.window.Dialog","androidx.compose.ui.window.DialogProperties","androidx.compose.material3.Button","androidx.compose.material3.ButtonDefaults"])
+# Header is shared by all settings screens. Keep the 48dp touch target.
+a=s.index("internal fun FlowSettingsDetailHeader(")
+b=re.search(r"(?m)^}\s*$",s[a:]).end()+a
+header=s[a:b]
+header=header.replace("fontWeight = FontWeight.Medium","fontWeight = FontWeight.Bold").replace("Color(0xFF747474)","MaterialTheme.colorScheme.onSurface").replace("MaterialTheme.colorScheme.onSurfaceVariant","MaterialTheme.colorScheme.onSurface")
+header=header.replace("Icon(PkIcons.ArrowBack,","Icon(ObhodusPdfIcons.Back,").replace("Icon(FlowSymbols.Back,","Icon(ObhodusPdfIcons.Back,").replace("Modifier.size(22.dp)","Modifier.size(24.dp)")
+s=s[:a]+header+s[b:]
+# Page 8: one wide modal with compact, centered icon/text/radio rows.
+a=s.index("        AlertDialog(")
+b=s.index("\n    }\n\n    Column(",a)
+dialog=s[a:b]
+assert "onChanged(settings.copy(mode = mode))" in dialog
+s=s[:a]+'''        Dialog(onDismissRequest = { selectingRegion = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Surface(modifier = Modifier.fillMaxWidth(.90f), shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.background) {
+                Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
+                    Text(stringResource(Res.string.routing_region),
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                        modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 12.dp))
+                    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
+                        Column {
+                            availableModes.forEachIndexed { index, mode ->
+                                RoutingChoiceRow(
+                                    selected = settings.mode == mode,
+                                    icon = when (mode) {
+                                        RoutingMode.Global -> ObhodusPdfIcons.Globe
+                                        RoutingMode.BlockedOnly -> ObhodusPdfIcons.Filter
+                                        else -> ObhodusPdfIcons.Route
+                                    },
+                                    title = mode.localizedTitle(),
+                                    subtitle = mode.localizedSummary(),
+                                    enabled = enabled,
+                                    onClick = {
+                                        onChanged(settings.copy(mode = mode))
+                                        selectingRegion = false
+                                    }
+                                )
+                                if (index != availableModes.lastIndex)
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            }
+                        }
+                    }
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp, start = 8.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text(stringResource(Res.string.obhodus_pdf_reconnect),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f))
+                        TextButton(onClick = { selectingRegion = false }) {
+                            Text(stringResource(Res.string.action_close), fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                }
+            }
+        }'''+s[b:]
+s=update_fn(s,"RoutingChoiceRow",lambda t:'''private fun RoutingChoiceRow(selected: Boolean, icon: ImageVector, title: String, subtitle: String, enabled: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val alpha = if (enabled) 1f else .38f
+    Row(Modifier.fillMaxWidth().background(if (selected) scheme.secondaryContainer else scheme.surfaceContainerLow)
+        .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+        .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = scheme.onSurface.copy(alpha = alpha), modifier = Modifier.size(24.dp))
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium,
+                color = scheme.onSurface.copy(alpha = alpha))
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant.copy(alpha = alpha))
+        }
+        Spacer(Modifier.width(8.dp))
+        androidx.compose.material3.RadioButton(selected = selected, onClick = null, enabled = enabled,
+            colors = androidx.compose.material3.RadioButtonDefaults.colors(selectedColor = scheme.onSurface))
+    }
+}
+''')
+# Page 7: compact margins and filled disabled pills; callbacks / parser unchanged.
+s=s.replace(".padding(horizontal = 24.dp)",".padding(horizontal = 20.dp)")
+s=s.replace("shape = RoundedCornerShape(18.dp)","shape = RoundedCornerShape(20.dp)")
+s=update_fn(s,"RoutingValueRow",lambda t:t.replace("Modifier.size(22.dp)","Modifier.size(24.dp)").replace("Modifier.size(18.dp)","Modifier.size(20.dp)").replace("PkIcons.ChevronRight","ObhodusPdfIcons.Chevron").replace("FlowSymbols.Chevron","ObhodusPdfIcons.Chevron").replace("Arrangement.spacedBy(4.dp)","Arrangement.spacedBy(2.dp)"))
+a,b,card=function(s,"CustomRulesCard")
+card=card.replace("verticalArrangement = Arrangement.spacedBy(10.dp)","verticalArrangement = Arrangement.spacedBy(8.dp)")
+card=card.replace("OutlinedButton(\n                    onClick = { add(toTunnel =", "Button(\n                    shape = RoundedCornerShape(28.dp),\n                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh, disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .65f)),\n                    onClick = { add(toTunnel =")
+# V32 may already have converted these to TextButton. Match either, without changing handler.
+card=card.replace("TextButton(\n                    onClick = { add(toTunnel =", "Button(\n                    shape = RoundedCornerShape(28.dp),\n                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary, disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh, disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .65f)),\n                    onClick = { add(toTunnel =")
+assert card.count("colors = ButtonDefaults.buttonColors(")==2, "PDF exception pill anchors"
+assert "RoutingRule.parse(input)" in card and "settings.withTunnelRule(rule)" in card and "settings.withDirectRule(rule)" in card
+s=s[:a]+card+s[b:]
+write(p,s)
+# Page 9–10: same icon size and alignment as the grouped settings rows.
+p=android+"activities/AndroidAppSettingsSheets.kt";s=read(p)
+s=update_fn(s,"SplitTunnelRoutingOption",lambda t:'''private fun SplitTunnelRoutingOption(
+    selected: Boolean, enabled: Boolean, icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    val alpha = if (enabled) 1f else .38f
+    Row(Modifier.fillMaxWidth().background(if (selected) scheme.secondaryContainer else scheme.surfaceContainerLow)
+        .selectable(selected = selected, enabled = enabled, role = androidx.compose.ui.semantics.Role.RadioButton, onClick = onClick)
+        .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = scheme.onSurface.copy(alpha = alpha), modifier = Modifier.size(24.dp))
+        Spacer(Modifier.width(16.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = scheme.onSurface.copy(alpha = alpha))
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant.copy(alpha = alpha))
+        }
+        Spacer(Modifier.width(8.dp))
+        RadioButton(selected = selected, onClick = null, enabled = enabled,
+            colors = androidx.compose.material3.RadioButtonDefaults.colors(selectedColor = scheme.onSurface))
+    }
+}
+''')
+s=s.replace(".padding(horizontal = 24.dp)",".padding(horizontal = 20.dp)")
+assert "if (directSettings) {" in s and "if (directSettings && !AdminState.configuratorVisible)" not in s
+assert "PdfSettingsRow(stringResource(Res.string.updates_title)" in s
 write(p,s)
 # Guard scope, exact XML, no duplicate imports, no changes to identity or engine.
 allowed={ui+"theme/ObhodusColors.kt",ui+"features/home/ObhodusArtwork.kt",ui+"features/home/HomeScreenContent.kt",ui+"icons/ObhodusPdfIcons.kt",android+"activities/AndroidMainScreen.kt",android+"activities/AndroidAppSettingsSheets.kt",ui+"components/RoutingSettingsScreen.kt",*[cr+q+"/strings.xml" for q in ["values","values-ru","values-zh","values-fa"]]}
