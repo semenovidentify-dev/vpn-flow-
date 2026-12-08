@@ -5,12 +5,15 @@
 #define HF_UI_MAX_NODES 96
 #define HF_UI_ROLE_BYTES 64
 #define HF_UI_ACTION_COUNT 7
+#define HF_UI_LABEL_BYTES 385
 typedef struct {
     int parent;
     int category;
     char role[HF_UI_ROLE_BYTES];
     uint32_t actions;
     int actions_known;
+    int enabled; /* 0 unknown, 1 disabled, 2 enabled */
+    char label[HF_UI_LABEL_BYTES];
 } HFUINode;
 typedef struct {
     int roles[HF_UI_ROLE_COUNT];
@@ -18,7 +21,7 @@ typedef struct {
     int partial;
     HFUINode nodes[HF_UI_MAX_NODES];
 } HFUIStructure;
-/* Internal, read-only snapshot. No text, titles, values, URLs or coordinates. */
+/* Read-only snapshot. Only bounded control labels; no field values, document or window titles, URLs or coordinates. */
 int homeflow_ui_structure_bound(int pid, uintptr_t handle, uintptr_t expected, HFUIStructure *out);
 /* Retained, process-local AX reference; only synchronous scene callers use it. */
 uintptr_t homeflow_ui_window_hold(int pid);
