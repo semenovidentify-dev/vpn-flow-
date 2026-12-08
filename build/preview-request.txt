@@ -1,5 +1,5 @@
-reviewed_base=22b61485b321dae2743260d69222ca817c42cb8f
-batch=Obhodus 35.6.5 - retry after typed Compose server slot correction
+reviewed_base=c2b0675f4b6475d40a4d819cabf8ce537d425ad0
+batch=Obhodus 35.6.5 - settings fix and five approved mascot animations
 version_name=35.6.5
 native_candidate=vp8-mtslink-stability
 profile_lab=false
