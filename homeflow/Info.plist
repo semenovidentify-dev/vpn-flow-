@@ -17,8 +17,8 @@
 	<key>CFBundleShortVersionString</key>
 	<string>24.1</string>
 	<key>CFBundleVersion</key>
-	<string>24.1.4</string>
-	<key>HomeFlowBuildID</key><string>24.1-audit.4</string>
+	<string>24.1.5</string>
+	<key>HomeFlowBuildID</key><string>24.1-audit.5</string>
 	<key>HomeFlowHostProtocol</key>
 	<string>24.1</string>
 	<key>LSMinimumSystemVersion</key>
