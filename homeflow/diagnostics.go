@@ -13,7 +13,7 @@ import (
  "time"
 )
 const homeFlowVersion="24"
-var homeFlowBuildID="24.1-audit.4"
+var homeFlowBuildID="24.1-audit.6"
 type diagnosticSession struct{
  mu sync.Mutex
  id string
