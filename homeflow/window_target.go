@@ -64,6 +64,8 @@ func windowActionSpec(action string) (int, string, bool) {
 		return 2, "fullscreen_changed", true
 	case "unfullscreen":
 		return 3, "fullscreen_changed", true
+	case "center":
+		return 4, "window_centered", true
 	default:
 		return 0, "", false
 	}
