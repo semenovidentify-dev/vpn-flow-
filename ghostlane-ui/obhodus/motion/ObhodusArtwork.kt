@@ -363,6 +363,12 @@ private class ObhodusGeometry {
                 ObhodusScenario.PixelSwipe, ObhodusScenario.Error451 -> Unit // entry already blended above
             }
         }
+        // Stamp uses one continuous pair of the original paws. They move
+        // from the beam to the paper, then leave with the paper.
+        val stampPaws = scenario == ObhodusScenario.Stamp &&
+            (kind == ObhodusMotionKind.Waiting || kind == ObhodusMotionKind.Success)
+        val stampGrip = if (kind == ObhodusMotionKind.Success && t >= 140f) 1f else paperAlpha
+        val stampPawAlpha = if (kind == ObhodusMotionKind.Success) 1f-obhodusEase(t,580,820) else 1f
         drawPath(scene, lerp(Lavender,Lime,mix))
         clipPath(scene) {
             if (errorAlpha > 0f) {
@@ -407,7 +413,7 @@ private class ObhodusGeometry {
                     drawPath(beam,Ink,alpha=barrierAlpha,style=beamStroke)
                 }
                 val hand = barrierAlpha * (1f-pawRelease) * (1f-obhodusEase(kotlin.math.abs(barrierAngle),4,22))
-                if (hand > 0f && catY < 40f) {
+                if (!stampPaws && hand > 0f && catY < 40f) {
                     for (i in 0..1) translate(left=if (i==0) 62f else 213f, top=176f) {
                         drawPath(paw,White,alpha=hand)
                         drawPath(paw,Ink,alpha=hand,style=beamStroke)
@@ -442,10 +448,15 @@ private class ObhodusGeometry {
                     drawRoundRect(Ink,Offset(108f,206f),Size(104f,26f),CornerRadius(4f),alpha=a,style=paperStroke)
                     translate(124f,214f) { drawPath(approvalTitle,Ink,alpha=a,style=glyphStroke) }
                 }
+            }
+            if (stampPaws && stampPawAlpha > 0f) {
+                val y = 176f + (10f + paperY.coerceIn(0f,100f))*stampGrip
                 for (i in 0..1) {
-                    val at = Offset(if(i==0) 86f else 208f,194f)
-                    drawOval(White,at,Size(26f,20f),alpha=paperAlpha)
-                    drawOval(Ink,at,Size(26f,20f),alpha=paperAlpha,style=paperStroke)
+                    val x = if (i==0) 62f+20f*stampGrip else 213f-20f*stampGrip
+                    translate(left=x,top=y) {
+                        drawPath(paw,White,alpha=stampPawAlpha)
+                        drawPath(paw,Ink,alpha=stampPawAlpha,style=beamStroke)
+                    }
                 }
             }
             if (stamp > 0f) translate(top=stampOffset) {

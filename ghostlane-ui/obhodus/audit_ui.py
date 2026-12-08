@@ -120,6 +120,11 @@ assert "private val pixelHandOuter = path(" in artwork
 assert "fingerX = 302f - 84f*enter + barrierX" in artwork
 assert "translate(left=barrierX, top=barrierY)" in artwork
 assert "postAlpha = barrierAlpha" in artwork
+assert "if (!stampPaws && hand > 0f && catY < 40f)" in artwork
+assert "if (stampPaws && stampPawAlpha > 0f)" in artwork
+assert "62f+20f*stampGrip else 213f-20f*stampGrip" in artwork
+assert "Size(26f,20f),alpha=paperAlpha" not in artwork
+assert "drawPath(paw,White,alpha=stampPawAlpha)" in artwork
 assert "noImmediateRepeatsAndAllFiveScenarios" in read("sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/ObhodusMotionTest.kt")
 assert "old != ObhodusPhase.Connected && continuouslyVisible" in motion
 assert "HomeNotice(chrome, callbacks, below = true)" in home
