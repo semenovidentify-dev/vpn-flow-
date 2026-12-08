@@ -152,14 +152,14 @@ body=prefix+action+'''
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            Box(Modifier.pkTopBarsPadding().fillMaxWidth().padding(horizontal = 20.dp).heightIn(min = 60.dp),
-                contentAlignment = Alignment.Center) {
-                Text("Обходус", Modifier.clickable(onClick = callbacks.onBrandTap),
+            Row(Modifier.pkTopBarsPadding().fillMaxWidth().padding(horizontal = 20.dp).heightIn(min = 60.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("Обходус", Modifier.weight(1f).clickable(onClick = callbacks.onBrandTap),
                     color = MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold))
-                IconButton(onClick = callbacks.onSettingsClick, modifier = Modifier.align(Alignment.CenterEnd).size(48.dp)) {
+                IconButton(onClick = callbacks.onSettingsClick, modifier = Modifier.size(48.dp)) {
                     Icon(ObhodusPdfIcons.Settings, stringResource(Res.string.settings_title),
-                        tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(24.dp))
+                        tint = MaterialTheme.colorScheme.onSurface)
                 }
             }
         },
@@ -590,7 +590,8 @@ for p in changed:
         assert len(im)==len(set(im)),p
     if p.endswith(".xml"): ET.fromstring(s)
 home=read(ui+"features/home/HomeScreenContent.kt")
-assert "Icon(ObhodusPdfIcons.Settings" in home and "Modifier.align(Alignment.CenterEnd).size(48.dp)" in home
+assert "Icon(ObhodusPdfIcons.Settings" in home and 'Text("Обходус", Modifier.weight(1f).clickable(onClick = callbacks.onBrandTap)' in home
+assert "IconButton(onClick = callbacks.onSettingsClick, modifier = Modifier.size(48.dp))" in home
 assert "private fun PdfConnectionTimer(value: () -> String)" in home
 assert "val errorText = if (failed)" in home
 assert "ObhodusArtwork(phase = phase, session = motionSession" in home and "callbacks.onActionClick()" in home
