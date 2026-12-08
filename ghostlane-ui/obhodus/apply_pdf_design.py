@@ -346,9 +346,6 @@ s=one(s,anchor,'''    val selected = locations.firstOrNull { it.storageId == sel
                 Text(locationDisplayParts(selected).second.ifBlank { selected.fullName },
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = scheme.onSurface,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val count = if (locations.size == 1) stringResource(Res.string.obhodus_pdf_server_one)
-                    else stringResource(Res.string.obhodus_pdf_server_list) + " · " + locations.size
-                Text(count, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
             }
             Spacer(Modifier.size(8.dp))
             androidx.compose.material3.OutlinedButton(
@@ -843,6 +840,7 @@ assert read(cr+"drawable/obhodus_pdf_cat_avatar.xml").replace('android:width="40
 assert "tint = obhodusSettingsIconColor()" in read(android+"activities/AndroidAppSettingsSheets.kt")
 assert "replaceActiveFromImport" in read(dataPath)
 assert "painterResource(Res.drawable.obhodus_pdf_cat_avatar)" in main
+assert "val count = if (locations.size == 1)" not in main
 assert "ObhodusPdfIcons.Close" in read(android+"activities/AndroidAppSettingsSheets.kt")
 settings=read(android+"activities/AndroidAppSettingsSheets.kt")
 assert "onSplitTunnelingClick" in settings and "onRoutingClick" in settings and "onModeSelected(mode)" in settings
