@@ -67,6 +67,9 @@ jobs:
       - name: Capability contract
         if: success() || failure()
         run: node test-module-capabilities.cjs
+      - name: Permission UI and restart identity
+        if: success() || failure()
+        run: node test-permission-ui.cjs
       - name: Record verified native binary
         if: success()
         run: |
@@ -172,3 +175,6 @@ jobs:
       - name: Capability contract
         if: success() || failure()
         run: node test-module-capabilities.cjs
+      - name: Permission UI and restart identity
+        if: success() || failure()
+        run: node test-permission-ui.cjs
