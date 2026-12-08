@@ -18,6 +18,8 @@ type sceneWindowBinding struct {
  matches func(context.Context)bool
  read func(context.Context)(uiStructure,error)
  sameTarget func(context.Context,int)bool
+ describe func(context.Context)(sceneActionIdentity,error)
+ press func(context.Context,sceneTarget,sceneActionIdentity)(string,error)
  release func()
 }
 type sceneDependencies struct {
