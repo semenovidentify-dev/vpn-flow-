@@ -83,6 +83,8 @@ const run=s=>vm.runInContext(s,c), reply=(workstation,protocol='24.1')=>({ok:tru
  assert.equal(sr("hfScreenVerb('increment')"),'Увеличить на один шаг');
  assert.equal(sr("hfScreenVerb('decrement')"),'Уменьшить на один шаг');
  assert.equal(sr("hfScreenVerb('arbitrary')"),null);
+ assert.match(sr("hfScreenPressStatus({ok:true,status:'adjustment_accepted',adjustment_direction_observed:true})"),/Наблюдалось изменение в нужном направлении.*не подтверждено/);
+ assert.match(sr("hfScreenPressStatus({ok:true,status:'adjustment_accepted',adjustment_direction_observed:'true'})"),/Изменение на один шаг принято/);
  assert.equal(sr("hfScreenPressStatus({ok:false,error:'AX denied'})"),'AX denied');
  sr("screenActionID='fixture'");let press=element('screenPress').onclick();
  sr("clearScreenPreview()");element('screenStatus').textContent='new observation';
