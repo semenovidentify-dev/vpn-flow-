@@ -2,7 +2,7 @@ name: Home Flow Intel to ARM64 verification
 on:
   push:
     branches: [homeflow-library25-codex-audit]
-    paths: ['.github/workflows/homeflow-intel-cross-verify.yml', 'homeflow/window_target*', 'homeflow/test-module-capabilities.cjs', 'homeflow/ui_structure*', 'homeflow/screen_scene*']
+    paths: ['.github/workflows/homeflow-intel-cross-verify.yml', 'homeflow/window_target*', 'homeflow/test-module-capabilities.cjs', 'homeflow/ui_structure*', 'homeflow/screen_scene*', 'homeflow-core-module-07/adjustment-readback-test.c']
   workflow_dispatch:
 permissions:
   contents: read
@@ -47,6 +47,11 @@ jobs:
           set -euo pipefail
           cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all -I . ../homeflow-core-module-07/geometry-policy-test.c -lm -o "$RUNNER_TEMP/geometry-policy-test"
           "$RUNNER_TEMP/geometry-policy-test"
+      - name: Test numeric adjustment readback policy
+        run: |
+          set -euo pipefail
+          cc -std=c11 -O2 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all -I . ../homeflow-core-module-07/adjustment-readback-test.c -lm -o "$RUNNER_TEMP/adjustment-readback-test"
+          "$RUNNER_TEMP/adjustment-readback-test"
       - name: Cross-build ARM64 host and compile-only tests
         env:
           GOOS: darwin
