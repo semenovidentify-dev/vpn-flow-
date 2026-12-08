@@ -20,6 +20,7 @@ type sceneWindowBinding struct {
  sameTarget func(context.Context,int)bool
  describe func(context.Context)(sceneActionIdentity,error)
  press func(context.Context,sceneTarget,sceneActionIdentity)(string,error)
+ adjust func(context.Context,sceneTarget,sceneActionIdentity,string)(string,error)
  release func()
 }
 type sceneDependencies struct {
