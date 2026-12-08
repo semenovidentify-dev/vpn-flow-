@@ -400,6 +400,18 @@ s=one(s,"    var autoBypassPackages by remember { mutableStateOf<Set<String>>(em
     }
     var autoBypassPackages by remember { mutableStateOf<Set<String>>(emptySet()) }""")
 s=imports(s,["androidx.compose.ui.draw.rotate","androidx.compose.foundation.border","org.olcbox.app.ui.theme.ObhodusLime","org.olcbox.app.ui.theme.ObhodusInk"])
+# The settings Surface is a translucent tint over the retained, blurred Home.
+# Unsupported Android versions / other entry points stay opaque.
+s=one(s,"    onDismissGesturePriorityChanged: (Boolean) -> Unit = {},",
+    "    onDismissGesturePriorityChanged: (Boolean) -> Unit = {},\n    glassBackdrop: Boolean = false,")
+s=one(s,"modifier = Modifier.fillMaxSize(),\n        color = MaterialTheme.colorScheme.background",
+    "modifier = Modifier.fillMaxSize(),\n        color = MaterialTheme.colorScheme.background.copy(alpha = if (glassBackdrop) 0.78f else 1f)")
+row_start=s.index("private fun SettingsNavigationRow(")
+row_end=s.index("\n@Composable",row_start)
+row=s[row_start:row_end]
+row=one(row,"containerColor = scheme.surfaceContainerLow",
+    "containerColor = scheme.surfaceContainerLow.copy(alpha = 0.90f)")
+s=s[:row_start]+row+s[row_end:]
 # Shared title is rendered once by AndroidMainScreen, not by either settings root.
 s=one(s,"    onDismissGesturePriorityChanged: (Boolean) -> Unit = {},",
     "    onDismissGesturePriorityChanged: (Boolean) -> Unit = {},\n    onSharedTitleVisibilityChanged: (Boolean) -> Unit = {},")

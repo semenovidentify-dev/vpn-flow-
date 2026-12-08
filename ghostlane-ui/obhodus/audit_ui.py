@@ -133,6 +133,14 @@ assert "Text(stringResource(Res.string.flow_add_server)" not in main
 assert "Icon(Icons.Default.Add" in main
 assert "text = stringResource(Res.string.settings_title)" not in settings
 assert "onLocationSelected" in main and "locationViewModel.deleteLocation" in main
+assert "android.os.Build.VERSION.SDK_INT >= 31" in main
+assert "if (!isAppSettingsOpen || settingsMoving || glassBackdrop)" in main
+assert "LocalFlowHomeVisible provides !isAppSettingsOpen" in main
+assert "(step * 5).dp.toPx()" in main and "renderEffect = blurSteps[step]" in main
+assert "glassBackdrop = glassBackdrop" in main
+assert "color = MaterialTheme.colorScheme.background.copy(alpha = if (glassBackdrop) 0.78f else 1f)" in settings
+assert "containerColor = scheme.surfaceContainerLow.copy(alpha = 0.90f)" in settings
+assert ".background(scheme.secondaryContainer.copy(alpha = 0.90f))" in main
 assert "performHapticFeedback" in main and "hapticOnOpen" in main
 assert settings.count("serverContent()") == 3  # two slots and guarded forwarding lambda
 assert "serverContent = { if (directSettings) serverContent() }" in settings

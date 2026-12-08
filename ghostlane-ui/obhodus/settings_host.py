@@ -65,6 +65,13 @@ def patch_settings_host(s):
     val sharedTitleDensity = LocalDensity.current
     val sharedTitleTopInset = WindowInsets.statusBars.getTop(sharedTitleDensity)
     val sharedTitleBottomInset = WindowInsets.navigationBars.getBottom(sharedTitleDensity)""")
+    # Real hardware backdrop blur: keep only the underlying home on API 31+.
+    # LocalFlowHomeVisible remains false while settings are mounted.
+    s=one(s,"    if (!isAppSettingsOpen || settingsMoving) {",
+        """    val glassBackdrop = android.os.Build.VERSION.SDK_INT >= 31 && currentScreen is AppScreen.Home
+    if (!isAppSettingsOpen || settingsMoving || glassBackdrop) {""")
+    s=one(s,"val radius = with(blurDensity) { step.dp.toPx() }",
+        "val radius = with(blurDensity) { (step * 5).dp.toPx() }")
     s=one(s,"    Box(Modifier.fillMaxSize().pointerInput(Unit) {",
         "    Box(Modifier.fillMaxSize().onSizeChanged { settingsViewportHeight = it.height }.pointerInput(Unit) {")
     s=one(s,"        if (opening) appSettingsInitialRoute = AppSettingsInitialRoute.Hub",
@@ -100,6 +107,7 @@ def patch_settings_host(s):
         """            onDismiss = { settleSettings(false) },
             onDismissGesturePriorityChanged = { settingsDismissFromContent.value = it },
             onSharedTitleVisibilityChanged = { sharedSettingsTitleVisible = it },
+            glassBackdrop = glassBackdrop,
             serverContent = {
                 ObhodusSettingsServers(viewModel, locationViewModel,
                     enabled = !homeState.isVpnLoading,
@@ -197,7 +205,7 @@ private fun ObhodusSettingsServers(
     }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
-            .background(scheme.secondaryContainer).padding(horizontal = 16.dp, vertical = 14.dp),
+            .background(scheme.secondaryContainer.copy(alpha = 0.90f)).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -230,7 +238,7 @@ private fun ObhodusSettingsServers(
                 val chosen = item.storageId == selectedId
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-                        .background(scheme.surfaceContainerLow).padding(start = 14.dp, end = 4.dp),
+                        .background(scheme.surfaceContainerLow.copy(alpha = 0.92f)).padding(start = 14.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)
