@@ -1,6 +1,6 @@
-reviewed_base=111aa6527ab8beec4edaf7d6f90462481ad04375
-batch=Obhodus 35.6.13 - original QS vector enlarged only
-version_name=35.6.13
+reviewed_base=d07fc01a3984f377fccba60e930a41803287aa89
+batch=Obhodus 35.6.14 - consolidated UI and notification branding
+version_name=35.6.14
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
