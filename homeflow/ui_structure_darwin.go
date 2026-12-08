@@ -15,16 +15,21 @@ import (
 )
 
 func nativeUIStructure(ctx context.Context,pid int32)(uiStructure,error) {
+    return nativeUIStructureBound(ctx,pid,0)
+}
+
+func nativeUIStructureBound(ctx context.Context,pid int32,expected C.uintptr_t)(uiStructure,error) {
     var out uiStructure
     if !appKitReady.Load() { return out,errors.New("AppKit не готов") }
     h:=cgo.NewHandle(ctx)
     defer h.Delete()
     var raw C.HFUIStructure
-    status:=C.homeflow_ui_structure(C.int(pid),C.uintptr_t(h),&raw)
+    status:=C.homeflow_ui_structure_bound(C.int(pid),C.uintptr_t(h),expected,&raw)
     switch status {
     case 0:
     case 1:return out,errors.New("Универсальный доступ не подтверждён")
     case 2:return out,errors.New("Доступное активное окно не найдено")
+    case 3:return out,errSceneWindowChanged
     case 8:return out,errors.New("Чтение структуры отменено")
     default:return out,errors.New("Структура окна не подтверждена")
     }
@@ -42,14 +47,18 @@ func nativeUIStructure(ctx context.Context,pid int32)(uiStructure,error) {
     return out,nil
 }
 
-func nativeSceneWindowGuard(ctx context.Context,pid int32)(func(context.Context)bool,func(),error) {
-    if ctx.Err()!=nil||!appKitReady.Load(){return nil,nil,errors.New("Активное окно недоступно")}
+func nativeSceneWindowGuard(ctx context.Context,pid int32)(sceneWindowBinding,error) {
+    if ctx.Err()!=nil||!appKitReady.Load(){return sceneWindowBinding{},errors.New("Активное окно недоступно")}
     held:=C.homeflow_ui_window_hold(C.int(pid))
-    if held==0{return nil,nil,errors.New("Не удалось привязать активное окно")}
+    if held==0{return sceneWindowBinding{},errors.New("Не удалось привязать активное окно")}
     release:=func(){C.homeflow_ui_window_release(held)}
-    if ctx.Err()!=nil{release();return nil,nil,ctx.Err()}
+    if ctx.Err()!=nil{release();return sceneWindowBinding{},ctx.Err()}
     matches:=func(c context.Context)bool{
         return c.Err()==nil&&appKitReady.Load()&&C.homeflow_ui_window_matches(C.int(pid),held)==1&&c.Err()==nil
     }
-    return matches,release,nil
+    read:=func(c context.Context)(uiStructure,error){
+        if c.Err()!=nil{return uiStructure{},c.Err()}
+        return nativeUIStructureBound(c,pid,held)
+    }
+    return sceneWindowBinding{matches:matches,read:read,release:release},nil
 }
