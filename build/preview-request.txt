@@ -1,6 +1,6 @@
-reviewed_base=7db0cdd400444efe43955c71439d8f13d8e5205c
-batch=Obhodus 35.6.21 - revised PDF and exact supplied SVG icons, top settings retained
-version_name=35.6.21
+reviewed_base=0c91bb02fc7b1b31a42f164fa5b24011e13adb38
+batch=Obhodus 35.6.22 - revised PDF and SVG pack with unchanged 35.6.20 header
+version_name=35.6.22
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
