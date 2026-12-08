@@ -116,9 +116,17 @@ jobs:
           path: ${{ runner.temp }}/HomeFlow-preflight-candidate.zip
           retention-days: 7
           if-no-files-found: error
-      - name: Confirm no deployment performed
+      - name: Hosted macOS upgrade, rollback and restart fixture
+        if: success()
+        timeout-minutes: 7
+        run: |
+          set -euo pipefail
+          label="CI-${GITHUB_RUN_NUMBER}-${GITHUB_SHA:0:12}"
+          /bin/bash -n test-package-macos.sh
+          /bin/bash test-package-macos.sh "$RUNNER_TEMP/Home-Flow-$label"
+      - name: Confirm no owner deployment performed
         if: always()
-        run: echo "Preflight only. No notarization, actual owner permissions or runtime validation, or installation on owner Mac."
+        run: echo "Hosted fixture only. No notarization, owner TCC grant validation, or installation on owner Mac."
   portable-audit:
     name: Linux portable regression
     runs-on: ubuntu-latest
@@ -152,6 +160,7 @@ jobs:
         run: |
           bash -n repair-install.command
           bash -n package-candidate.sh
+          bash -n test-package-macos.sh
           bash -n '../homeflow-core-module-05/Permission Snapshot.command'
       - name: Embedded legacy voice regression
         if: success() || failure()
