@@ -142,7 +142,18 @@ assert "translate(left=barrierX, top=barrierY)" in artwork
 assert "postAlpha = barrierAlpha" in artwork
 assert "if (!stampPaws && hand > 0f && catY < 40f)" in artwork
 assert "if (stampPaws && stampPawAlpha > 0f)" in artwork
-assert "62f+20f*stampGrip else 213f-20f*stampGrip" in artwork
+assert "62f+11f*stampGrip else 213f-11f*stampGrip" in artwork
+assert "176f + (32f + paperY)*stampGrip" in artwork
+assert "maxOf(paperAlpha, obhodusEase(t,0,140))" in artwork
+# Conservative path bounds including the outline, sampled across the entire grip.
+for frame in range(101):
+    grip = frame / 100
+    left_right = 62 + 11*grip + 45 + 3.5
+    right_left = 213 - 11*grip - 3.5
+    assert left_right < 124 - .7 and right_left > 124 + 73 + .7
+# At rest paws are below the heading and overlap the two paper edges.
+assert 208 - 7 - 3.5 > 187 + 8 + .7
+assert 73 < 99 < 73 + 45 and 202 < 221 < 202 + 45
 assert "Size(26f,20f),alpha=paperAlpha" not in artwork
 assert "drawPath(paw,White,alpha=stampPawAlpha)" in artwork
 assert "noImmediateRepeatsAndAllFiveScenarios" in read("sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/ObhodusMotionTest.kt")

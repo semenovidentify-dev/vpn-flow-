@@ -367,7 +367,10 @@ private class ObhodusGeometry {
         // from the beam to the paper, then leave with the paper.
         val stampPaws = scenario == ObhodusScenario.Stamp &&
             (kind == ObhodusMotionKind.Waiting || kind == ObhodusMotionKind.Success)
-        val stampGrip = if (kind == ObhodusMotionKind.Success && t >= 140f) 1f else paperAlpha
+        // Keep the grip continuous even for a fast connection. During exit
+        // the paws follow the paper until both disappear.
+        val stampGrip = if (kind == ObhodusMotionKind.Success)
+            maxOf(paperAlpha, obhodusEase(t,0,140)) else paperAlpha
         val stampPawAlpha = if (kind == ObhodusMotionKind.Success) 1f-obhodusEase(t,580,820) else 1f
         drawPath(scene, lerp(Lavender,Lime,mix))
         clipPath(scene) {
@@ -450,9 +453,12 @@ private class ObhodusGeometry {
                 }
             }
             if (stampPaws && stampPawAlpha > 0f) {
-                val y = 176f + (10f + paperY.coerceIn(0f,100f))*stampGrip
+                // Grip the side edges below the heading, not the lettering.
+                // With the 7-unit stroke, paws end at x121.5 and start at
+                // x198.5; the title ink is x123.3..197.7.
+                val y = 176f + (32f + paperY)*stampGrip
                 for (i in 0..1) {
-                    val x = if (i==0) 62f+20f*stampGrip else 213f-20f*stampGrip
+                    val x = if (i==0) 62f+11f*stampGrip else 213f-11f*stampGrip
                     translate(left=x,top=y) {
                         drawPath(paw,White,alpha=stampPawAlpha)
                         drawPath(paw,Ink,alpha=stampPawAlpha,style=beamStroke)
