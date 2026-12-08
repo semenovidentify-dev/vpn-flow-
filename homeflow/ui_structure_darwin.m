@@ -19,7 +19,44 @@ static int HFUIRoleIndex(CFStringRef role) {
     return 8;
 }
 
-static void HFUIVisit(AXUIElementRef node,pid_t pid,int depth,uintptr_t handle,
+// AX action names describe capabilities only, not permission to execute.
+// Never publish arbitrary action names or retrieve text/value attributes.
+static const CFStringRef HFUIActions[HF_UI_ACTION_COUNT] = {
+    CFSTR("AXPress"), CFSTR("AXIncrement"), CFSTR("AXDecrement"),
+    CFSTR("AXShowMenu"), CFSTR("AXConfirm"), CFSTR("AXCancel"), CFSTR("AXRaise")
+};
+
+static BOOL HFUIRoleToken(CFStringRef role, char out[HF_UI_ROLE_BYTES]) {
+    if (!CFStringGetCString(role,out,HF_UI_ROLE_BYTES,kCFStringEncodingASCII)) return NO;
+    size_t n=strlen(out);
+    if(n<3||out[0]!='A'||out[1]!='X')return NO;
+    for(size_t i=2;i<n;i++) {
+        char c=out[i];
+        if(!((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')))return NO;
+    }
+    return YES;
+}
+
+static void HFUIDiscoverActions(AXUIElementRef node, HFUINode *entry, uintptr_t handle) {
+    if(HomeFlowWindowCancelled(handle))return;
+    CFArrayRef names=NULL;
+    AXError err=AXUIElementCopyActionNames(node,&names);
+    if(err==kAXErrorSuccess && names && CFGetTypeID(names)==CFArrayGetTypeID() &&
+       CFArrayGetCount(names)<=64) {
+        BOOL valid=YES;
+        for(CFIndex i=0;i<CFArrayGetCount(names);i++) {
+            CFTypeRef action=CFArrayGetValueAtIndex(names,i);
+            if(!action||CFGetTypeID(action)!=CFStringGetTypeID()){valid=NO;break;}
+            for(unsigned bit=0;bit<HF_UI_ACTION_COUNT;bit++)
+                if(CFEqual(action,HFUIActions[bit]))entry->actions|=(uint32_t)1<<bit;
+        }
+        if(valid)entry->actions_known=1;
+        else entry->actions=0;
+    }
+    if(names)CFRelease(names);
+}
+
+static void HFUIVisit(AXUIElementRef node,pid_t pid,int depth,int parent,uintptr_t handle,
                       CFMutableSetRef seen,HFUIStructure *out) {
     if (HomeFlowWindowCancelled(handle) || out->visited >= HF_UI_MAX_NODES || depth > 8) {out->partial=1;return;}
     if (!node || CFGetTypeID(node)!=AXUIElementGetTypeID()) {out->partial=1;return;}
@@ -32,14 +69,20 @@ static void HFUIVisit(AXUIElementRef node,pid_t pid,int depth,uintptr_t handle,
     AXError err=AXUIElementCopyAttributeValue(node,kAXRoleAttribute,&role);
     int index=8;
     BOOL valid=err==kAXErrorSuccess && role && CFGetTypeID(role)==CFStringGetTypeID();
-    if (valid) index=HFUIRoleIndex((CFStringRef)role);
-    if (role) CFRelease(role);
-    out->visited++;
+    int id=out->visited++;
+    HFUINode *entry=&out->nodes[id];
+    entry->parent=parent;
+    if(valid)valid=HFUIRoleToken((CFStringRef)role,entry->role);
+    if(valid)index=HFUIRoleIndex((CFStringRef)role);
+    else strcpy(entry->role,"AXUnknown");
+    entry->category=index;
+    if(role)CFRelease(role);
     out->roles[index]++;
     if (!valid) {out->partial=1;return;}
+    HFUIDiscoverActions(node,entry,handle);
     // Do not descend into editable controls. Never read AXValue, AXTitle,
     // selected text, description, URLs, or any other user content.
-    if (index==1) return;
+    if (index==1) {out->partial=1;return;}
     if (HomeFlowWindowCancelled(handle)) {out->partial=1;return;}
     CFIndex count=0;
     err=AXUIElementGetAttributeValueCount(node,kAXChildrenAttribute,&count);
@@ -61,7 +104,7 @@ static void HFUIVisit(AXUIElementRef node,pid_t pid,int depth,uintptr_t handle,
     if(got>limit)got=limit;
     for(CFIndex i=0;i<got;i++) {
         if(HomeFlowWindowCancelled(handle)||out->visited>=HF_UI_MAX_NODES){out->partial=1;break;}
-        HFUIVisit((AXUIElementRef)CFArrayGetValueAtIndex(children,i),pid,depth+1,handle,seen,out);
+        HFUIVisit((AXUIElementRef)CFArrayGetValueAtIndex(children,i),pid,depth+1,id,handle,seen,out);
     }
     CFRelease(children);
 }
@@ -88,7 +131,7 @@ int homeflow_ui_structure(int pid,uintptr_t handle,HFUIStructure *out) {
            AXUIElementGetPid((AXUIElementRef)window,&actual)!=kAXErrorSuccess||actual!=pid){result=2;goto done;}
         seen=CFSetCreateMutable(kCFAllocatorDefault,0,&kCFTypeSetCallBacks);
         if(!seen)goto done;
-        HFUIVisit((AXUIElementRef)window,pid,0,handle,seen,out);
+        HFUIVisit((AXUIElementRef)window,pid,0,-1,handle,seen,out);
         if(HomeFlowWindowCancelled(handle)){result=8;goto done;}
         if(out->visited<1||app.terminated||app.hidden||!AXIsProcessTrusted()||
            ![app isEqual:[NSRunningApplication runningApplicationWithProcessIdentifier:pid]])goto done;
