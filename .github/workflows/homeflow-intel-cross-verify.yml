@@ -37,6 +37,11 @@ jobs:
           go version
           sw_vers
           xcrun --sdk macosx --show-sdk-version
+      - name: Test portable restore selection policy
+        run: |
+          set -euo pipefail
+          cc -std=c11 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -I . ../homeflow-core-module-07/restore-selection-test.c -o "$RUNNER_TEMP/restore-selection-test"
+          "$RUNNER_TEMP/restore-selection-test"
       - name: Cross-build ARM64 host and compile-only tests
         env:
           GOOS: darwin
