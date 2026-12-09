@@ -1,5 +1,5 @@
-reviewed_base=2bbf9f7c189ce4a4cbae82a295cbf9a75825a596
-batch=35.6.305 - combined native hot-path Pixel core candidate
+reviewed_base=d2c8a9052dd296582f9ac757d2c75f53f48699de
+batch=35.6.305 - retry combined core after corrected native test order
 version_name=35.6.305
 native_candidate=vp8-mtslink-stability
 profile_lab=false
