@@ -26,16 +26,37 @@ if "import androidx.compose.foundation.layout.heightIn\n" not in s:
     s = s[:at+1] + "import androidx.compose.foundation.layout.heightIn\n" + s[at+1:]
 pending[main_path] = s
 # Root card R20; its replace button has an 8dp nominal inset -> R12.
-# Rules card R20 with 8dp inset -> R12 for contained controls.
+# Rules card R20 with 12dp inset -> R8 for contained controls.
 s = pending[routing_path]
 start = s.index("private fun CustomRulesCard(")
 end = s.index("\n}", start) + 2
 part = s[start:end]
-part = one(part, "Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp))", "Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp))")
+part = one(part, "Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp))", "Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp))")
 if part.count("shape = RoundedCornerShape(28.dp),") != 2:
     raise SystemExit("Unexpected routing buttons")
-part = part.replace("shape = RoundedCornerShape(28.dp),", "shape = RoundedCornerShape(12.dp),\n                    modifier = Modifier.heightIn(min = 48.dp),")
-part = one(part, "                singleLine = true,", "                singleLine = true,\n                shape = RoundedCornerShape(12.dp),")
+part = part.replace("shape = RoundedCornerShape(28.dp),", "shape = RoundedCornerShape(8.dp),\n                    modifier = Modifier.heightIn(min = 48.dp),")
+part = one(part, "                singleLine = true,", "                singleLine = true,\n                shape = RoundedCornerShape(8.dp),")
+part, n = re.subn(r"(?m)^        shape = RoundedCornerShape\((?:18|20|24)\.dp\),$", "        shape = RoundedCornerShape(20.dp),", part)
+assert n == 1, "Rules card radius"
+assert "RoutingRule.parse(input)" in part and "settings.withTunnelRule(rule)" in part and "settings.withDirectRule(rule)" in part
+s = s[:start] + part + s[end:]
+# The top mode card is a standalone selector. Keep its chevron (opens a
+# modal), but align its leading icon and text with the other settings rows.
+start = s.index("private fun RoutingValueRow(")
+end = s.index("\n}", start) + 2
+row = s[start:end]
+row, n = re.subn(r"\.padding\(horizontal = (?:14|16)\.dp, vertical = 12\.dp\)", ".padding(horizontal = 16.dp, vertical = 12.dp).heightIn(min = 40.dp)", row)
+assert n == 1, "Routing mode row padding"
+row, n = re.subn(r"Spacer\(Modifier\.width\((?:12|16)\.dp\)\)", "Spacer(Modifier.width(16.dp))", row, count=1)
+assert n == 1 and "Modifier.size(24.dp)" in row and "onClick = onClick" in row
+s = s[:start] + row + s[end:]
+# The mode selector's card radius is separate from the dialog and rule card.
+start = s.index("fun RoutingSettingsScreen(")
+end = s.index("\n}", start) + 2
+part = s[start:end]
+part, n = re.subn(r"(?m)^            shape = RoundedCornerShape\((?:18|20|24)\.dp\),$", "            shape = RoundedCornerShape(20.dp),", part)
+assert n == 1, "Mode card radius"
+assert "onChanged(settings.copy(mode = mode))" in part and "CustomRulesCard(settings = settings" in part
 s = s[:start] + part + s[end:]
 pending[routing_path] = s
 assert 8 + 40/2 == 16 + 24/2
@@ -43,7 +64,7 @@ assert 8 + 40 + 8 == 16 + 24 + 16 == 56
 assert 20 - 8 == 12 and 32 - 16 == 16
 sheet = (root / sheet_path).read_text()
 assert ".padding(horizontal = 16.dp, vertical = 12.dp).heightIn(min = 40.dp)" in sheet
-assert "Icon(icon, null, tint = scheme.onSurface.copy(alpha = alpha), modifier = Modifier.size(24.dp))" in sheet
+assert "Icon(icon, null, tint = obhodusSettingsIconColor().copy(alpha = alpha), modifier = Modifier.size(24.dp))" in sheet
 assert "uri.openUri(\"https://google.com\")" in sheet
 # Only the four direct root settings rows share this composable.
 # No placeholder spacer: weighted text uses the recovered 32dp.
@@ -51,7 +72,7 @@ assert "uri.openUri(\"https://google.com\")" in sheet
 start = sheet.index("private fun PdfSettingsRow(")
 end = sheet.index("\n}", start) + 2
 row = sheet[start:end]
-row = one(row, "        Spacer(Modifier.width(8.dp))\n        Icon(ObhodusPdfIcons.Chevron, null, tint = scheme.onSurfaceVariant.copy(alpha = alpha), modifier = Modifier.size(24.dp))\n", "")
+row = one(row, "        Spacer(Modifier.width(8.dp))\n        Icon(ObhodusPdfIcons.Chevron, null, tint = obhodusSettingsIconColor().copy(alpha = alpha), modifier = Modifier.size(24.dp))\n", "")
 assert "ObhodusPdfIcons.Chevron" not in row
 assert "clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)" in row
 assert ".padding(horizontal = 16.dp, vertical = 12.dp).heightIn(min = 40.dp)" in row
@@ -61,9 +82,33 @@ sheet = sheet[:start] + row + sheet[end:]
 # Owner wants the stamp only; keep the version in the Updates row.
 sheet = one(sheet, "            Text(\"Обходус · v\" + CurrentAppInfo.value.version.removePrefix(\"v\"),\n                modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center,\n                style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)\n", "")
 assert "ObhodusStamp()" in sheet
+# Remove the active VPN's "applies on close" line, not the underlying
+# save/apply behavior or the separate proxy-mode information.
+start = sheet.index("private fun SplitTunnelingSettingsContent(")
+end = sheet.index("\n}", start) + 2
+part = sheet[start:end]
+part = one(part, "        if (isConnectionActive) Text(splitTunnelStatusSubtitle(selectedMode, isConnectionActive),\n            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)\n", """        if (isConnectionActive && selectedMode == AndroidConnectionMode.Proxy) Text(splitTunnelStatusSubtitle(selectedMode, isConnectionActive),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+""")
+assert "onModeSelected(mode)" in part and "onAppListClick" in part
+sheet = sheet[:start] + part + sheet[end:]
+# Same leading text grid as the radio rows (16+24+16).
+start = sheet.index("private fun SplitTunnelNoListCard(")
+end = sheet.index("\n}", start) + 2
+part = sheet[start:end]
+part = one(part, ".padding(horizontal = 4.dp)", ".padding(horizontal = 16.dp)")
+part = one(part, "Spacer(Modifier.width(10.dp))", "Spacer(Modifier.width(16.dp))")
+sheet = sheet[:start] + part + sheet[end:]
+# Normalize the split-tunnel list action's independent outer radius if present.
+start = sheet.index("private fun SplitTunnelAppListAction(")
+end = sheet.index("\n}", start) + 2
+part = sheet[start:end]
+part = re.sub(r"RoundedCornerShape\((?:18|24)\.dp\)", "RoundedCornerShape(20.dp)", part)
+sheet = sheet[:start] + part + sheet[end:]
+assert 20 - 12 == 8
 pending[sheet_path] = sheet
 for name, s in pending.items():
     imports = re.findall(r"(?m)^import (.*)$", s)
     assert len(imports) == len(set(imports)), name
     (root / name).write_text(s)
-print("OBHODUS_SETTINGS_GEOMETRY PASS: 56dp label grid; nested radii 20/12, 32/16; direct rows without chevrons")
+print("OBHODUS_SETTINGS_GEOMETRY PASS: 56dp label grid; nested radii 20/12, 32/16, 20/8; direct rows without chevrons; detail spacing")
