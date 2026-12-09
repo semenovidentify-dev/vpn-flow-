@@ -45,8 +45,22 @@ sheet = (root / sheet_path).read_text()
 assert ".padding(horizontal = 16.dp, vertical = 12.dp).heightIn(min = 40.dp)" in sheet
 assert "Icon(icon, null, tint = scheme.onSurface.copy(alpha = alpha), modifier = Modifier.size(24.dp))" in sheet
 assert "uri.openUri(\"https://google.com\")" in sheet
+# Only the four direct root settings rows share this composable.
+# No placeholder spacer: weighted text uses the recovered 32dp.
+# Keep the entire row clickable, its role, font, divider and leading grid.
+start = sheet.index("private fun PdfSettingsRow(")
+end = sheet.index("\n}", start) + 2
+row = sheet[start:end]
+row = one(row, "        Spacer(Modifier.width(8.dp))\n        Icon(ObhodusPdfIcons.Chevron, null, tint = scheme.onSurfaceVariant.copy(alpha = alpha), modifier = Modifier.size(24.dp))\n", "")
+assert "ObhodusPdfIcons.Chevron" not in row
+assert "clickable(enabled = enabled, role = androidx.compose.ui.semantics.Role.Button, onClick = onClick)" in row
+assert ".padding(horizontal = 16.dp, vertical = 12.dp).heightIn(min = 40.dp)" in row
+assert "Spacer(Modifier.width(16.dp))" in row
+assert "Column(Modifier.weight(1f))" in row
+sheet = sheet[:start] + row + sheet[end:]
+pending[sheet_path] = sheet
 for name, s in pending.items():
     imports = re.findall(r"(?m)^import (.*)$", s)
     assert len(imports) == len(set(imports)), name
     (root / name).write_text(s)
-print("OBHODUS_SETTINGS_GEOMETRY PASS: 56dp label grid; nested radii 20/12, 32/16")
+print("OBHODUS_SETTINGS_GEOMETRY PASS: 56dp label grid; nested radii 20/12, 32/16; direct rows without chevrons")
