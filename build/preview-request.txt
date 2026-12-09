@@ -1,5 +1,5 @@
-reviewed_base=fbc307bd1bde858270a9f5637d7563421228ecae
-batch=35.6.306 - selected six core hot-path overlays, complete regression gate
+reviewed_base=426dbb2e20b6661b9a966b80a4923ba34df20f0c
+batch=35.6.306 - retry after documentation whitespace gate correction; same six native overlays
 version_name=35.6.306
 native_batch=306
 native_candidate=vp8-mtslink-stability
