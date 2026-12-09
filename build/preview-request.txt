@@ -1,5 +1,5 @@
-reviewed_base=426dbb2e20b6661b9a966b80a4923ba34df20f0c
-batch=35.6.306 - retry after documentation whitespace gate correction; same six native overlays
+reviewed_base=f8e7dc042b8169d1f9727347634ec7304967988f
+batch=35.6.306 - retry corrected generated builder shell anchor; all six overlays retained
 version_name=35.6.306
 native_batch=306
 native_candidate=vp8-mtslink-stability

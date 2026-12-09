@@ -345,8 +345,8 @@ if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH_306") == "1":
             f'test "$(sha256sum "${{{name}_file}}" | cut -d \' \' -f 1)" = "{digest}"',
             f'python3 "${{{name}_file}}" "$src"',
         ])
-    replace('python3 "$ack_index_file" "$src"\n',
-            'python3 "$ack_index_file" "$src"\n' + '\n'.join(install_306) + '\ngit -C "$src" diff --check\n')
+    replace('python3 "${ack_index_file}" "$src"\n',
+            'python3 "${ack_index_file}" "$src"\n' + '\n'.join(install_306) + '\ngit -C "$src" diff --check\n')
     # All VP8/KCP/RTC/runtime/copy suites run before this marker.
     # Require the complete MTS Link lib suite too, not only the mixed/reader fixtures.
     replace('say "VPNFLOW_PIXEL_CORE_BATCH_TESTS PASS"\n', '''say "VPNFLOW_PIXEL_CORE_BATCH_TESTS PASS"
@@ -362,4 +362,18 @@ grep -E '^test ([[:alnum:]_]+::)*pixel3522_direct_batch_recycle_preserves_pendin
 say "VPNFLOW_PIXEL_CORE_BATCH_306_SHA256 NEXT_DIGESTS"
 say "VPNFLOW_PIXEL_CORE_BATCH_306_TESTS PASS"
 '''.replace("NEXT_DIGESTS", " ".join(digests_306)))
+    # Validate actual generated shell, not the Python source spelling.
+    overlay_commands = [
+        f'python3 "${{{name}_file}}" "$src"\n'
+        for name, _ in batch_files + next_files
+    ]
+    if any(s.count(command) != 1 for command in overlay_commands):
+        raise SystemExit("306 overlay command missing or duplicated")
+    positions = [s.index(command) for command in overlay_commands]
+    if positions != sorted(positions) or positions[-1] >= s.index('$cargo_ test --locked -p olc-vp8channel'):
+        raise SystemExit("306 overlay order invalid")
+    gate = s.index('say "VPNFLOW_PIXEL_CORE_BATCH_306_TESTS PASS"')
+    for suite in ("olc-vp8channel", "olc-kcp", "olc-rtc --lib", "ghostlane-runtime --lib", "olc-client --lib copy::tests", "olc-mtslink --lib)"):
+        if s.index("$cargo_ test --locked -p " + suite) >= gate:
+            raise SystemExit("306 success gate before suite: " + suite)
 p.write_text(s)
