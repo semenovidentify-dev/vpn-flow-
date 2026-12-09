@@ -287,4 +287,37 @@ grep -F "test readers::tests::an_oversize_payload_reaches_no_reader ... ok" "$ca
 say "VPNFLOW_PIXEL3510_SHA256 ACCOUNTING_SHA"
 say "VPNFLOW_PIXEL3510_TESTS PASS"
 '''.replace("ACCOUNTING_SHA", accounting_sha))
+# V35.11–V35.14: owner-approved aggregate native hot-path candidate.
+if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH") == "1":
+    if os.environ.get("VPNFLOW_PIXEL3510") != "1":
+        raise SystemExit("Pixel core batch requires the complete 304 stack")
+    batch_files = [
+        ("path_note", "pixel3511/prepare_driver_path_note.py"),
+        ("copy_progress", "pixel3512/prepare_copy_progress.py"),
+        ("pool_peaks", "pixel3513/prepare_pool_peaks.py"),
+        ("ack_index", "pixel3514/prepare_kcp_ack_index.py"),
+    ]
+    install = []
+    digests = []
+    for name, relative in batch_files:
+        digest = hashlib.sha256((Path(__file__).parent / relative).read_bytes()).hexdigest()
+        digests.append(digest)
+        install.extend([
+            f'{name}_file="$candidate_dir/../{relative}"',
+            f'test "$(sha256sum "${{{name}_file}}" | cut -d \' \' -f 1)" = "{digest}"',
+            f'python3 "${{{name}_file}}" "$src"',
+        ])
+    replace('python3 "$accounting_file" "$src"\n',
+            'python3 "$accounting_file" "$src"\n' + '\n'.join(install) + '\ngit -C "$src" diff --check\n')
+    replace('say "VPNFLOW_PIXEL3510_TESTS PASS"\n', '''say "VPNFLOW_PIXEL3510_TESTS PASS"
+(cd "$src" && $cargo_ test --locked -p olc-client --lib copy::tests) 2>&1 | tee -a "$cargo_log"
+grep -F "test copy::tests::pixel3512_progress_sum_matches_wrapping_atomic_total ... ok" "$cargo_log"
+grep -F "test copy::tests::pixel3512_half_open_progress_preserves_grace_and_counts ... ok" "$cargo_log"
+grep -F "test copy::tests::pixel3513_pool_peaks_remain_exact_under_concurrent_updates ... ok" "$cargo_log"
+grep -F "test peer::tests::pixel3511_driver_path_note_preserves_diagnostics ... ok" "$cargo_log"
+grep -F "test kcp::pixel3514_ack_index_tests::pixel3514_indexed_ack_matches_linear_across_wrap_and_una ... ok" "$cargo_log"
+grep -F "test kcp::pixel3514_ack_index_tests::pixel3514_noncontiguous_queue_keeps_reference_fallback ... ok" "$cargo_log"
+say "VPNFLOW_PIXEL_CORE_BATCH_SHA256 BATCH_DIGESTS"
+say "VPNFLOW_PIXEL_CORE_BATCH_TESTS PASS"
+'''.replace("BATCH_DIGESTS", " ".join(digests)))
 p.write_text(s)

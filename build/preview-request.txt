@@ -1,6 +1,6 @@
-reviewed_base=f6541cd8652bd0158ed78d37fe35b949d49c833f
-batch=35.6.304 - exact incremental MTS Link reader capacity accounting
-version_name=35.6.304
+reviewed_base=2bbf9f7c189ce4a4cbae82a295cbf9a75825a596
+batch=35.6.305 - combined native hot-path Pixel core candidate
+version_name=35.6.305
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
