@@ -21,3 +21,6 @@ Source reconstruction: 11 exact replacement anchors in affected pinned KCP and P
 
 ## 307 retry: generated shell syntax
 CI 48286996395 failed before native compilation at bash -n. All five new 307 positive test predicates lost the closing quote and end anchor during generation. Replace with grep -Ex and complete single-quoted regular expressions, retaining full-line exact matching and the same required test names. 306 predicates unchanged. No native source, worker count, test matrix, security or protocol changes. Repeat only 307; full CI remains mandatory.
+
+## 307 retry: fixture installation order
+CI 48287507828 passed generated Bash checks, then failed while applying 3524: pixel358_runtime.rs had not been copied. The 359/3510/305/306/307 nested insertion chain runs before the original 358 fixture copy. Keep 3524 digest check and declaration in that chain, apply 3524 after the original fixture copy. Explicitly create test directory before the new switch matrix copy as well. Validate generated command order and directory prerequisite before native build. No change to native patches or test assertions, all 24 mixed workload runs still required. 308 source-only candidate 3527 remains disabled and preserved. Retry only 307.

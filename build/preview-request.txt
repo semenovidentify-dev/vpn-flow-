@@ -1,5 +1,5 @@
-reviewed_base=316a6424b7f3ebbf46fb8c8657a53148e19cc088
-batch=35.6.307 - retry repair five generated shell test predicates; keep all native changes
+reviewed_base=bb668645ae257c54474bcb89436b31710e328f9e
+batch=35.6.307 - retry runtime fixture ordering; preserve all 307 optimizations
 version_name=35.6.307
 native_batch=307
 native_candidate=vp8-mtslink-stability

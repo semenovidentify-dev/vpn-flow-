@@ -398,11 +398,16 @@ if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH_307") == "1":
             f'test "$(sha256sum "${{{name}_file}}" | cut -d \' \' -f 1)" = "{digest}"',
         ])
         if name == "switch_matrix":
+            install_307.append('mkdir -p "$src/crates/ghostlane-runtime/tests"')
             install_307.append('cp "$switch_matrix_file" "$src/crates/ghostlane-runtime/tests/pixel307_switch.rs"')
-        else:
+        elif name != "three_workers":
             install_307.append(f'python3 "${{{name}_file}}" "$src"')
     anchor = 'python3 "${kcp_batch_recycle_file}" "$src"\n'
     replace(anchor, anchor + '\n'.join(install_307) + '\ngit -C "$src" diff --check\n')
+    # The 358 fixture is copied only after the nested overlay chain.
+    # Install its dependent patch after that copy, not in the chain.
+    fixture_copy = 'cp "$matrix_file" "$src/crates/ghostlane-runtime/tests/pixel358_runtime.rs"\n'
+    replace(fixture_copy, fixture_copy + 'python3 "${three_workers_file}" "$src"\ngit -C "$src" diff --check\n')
     replace('say "VPNFLOW_PIXEL_CORE_BATCH_306_TESTS PASS"\n', '''say "VPNFLOW_PIXEL_CORE_BATCH_306_TESTS PASS"
 grep -Ex 'test ([[:alnum:]_]+::)*pixel3523_drain_retains_only_bounded_buffers_across_both_queues [.][.][.] ok' "$cargo_log"
 grep -Ex 'test ([[:alnum:]_]+::)*pixel3526_body_read_matches_306_across_partial_and_empty_queue [.][.][.] ok' "$cargo_log"
@@ -422,13 +427,17 @@ done
 say "VPNFLOW_PIXEL_CORE_BATCH_307_SHA256 DIGESTS307"
 say "VPNFLOW_PIXEL_CORE_BATCH_307_TESTS PASS"
 '''.replace("DIGESTS307", " ".join(digests_307)))
-    commands = [f'python3 "${{{name}_file}}" "$src"\n' for name, _ in files_307[:-1]]
+    commands = [f'python3 "${{{name}_file}}" "$src"\n' for name, _ in files_307[:-1] if name != "three_workers"]
     commands.append('cp "$switch_matrix_file" "$src/crates/ghostlane-runtime/tests/pixel307_switch.rs"\n')
+    commands.append(fixture_copy)
+    commands.append('python3 "${three_workers_file}" "$src"\n')
     if any(s.count(command) != 1 for command in commands):
         raise SystemExit("307 overlay command missing or duplicated")
     positions_307 = [s.index(command) for command in commands]
     if positions_307 != sorted(positions_307) or positions_307[-1] >= s.index('$cargo_ test --locked -p olc-vp8channel'):
         raise SystemExit("307 overlay order invalid")
+    if s.index('mkdir -p "$src/crates/ghostlane-runtime/tests"\n') >= s.index(commands[3]):
+        raise SystemExit("307 runtime fixture directory order invalid")
     gate_307 = s.index('say "VPNFLOW_PIXEL_CORE_BATCH_307_TESTS PASS"')
     for suite in ("olc-client --lib socks::tests", "olc-client --lib dns::tests"):
         if s.index("$cargo_ test --locked -p " + suite) >= gate_307:
