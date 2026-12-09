@@ -19,3 +19,19 @@ Do not remove on_frame mutex or Arc clone before proving dynamic handler replace
 Expanded 3528's native differential test (pixel3528_single_frame_state_matches_reference_on_malformed_and_partial): compare output bytes, valid/have_last/last_seq/PDiff state and buffered bytes after each packet, not only delivered frames. Covers complete B+E, marker-only, abandoned partial frame, malformed picture ID, multi-packet assembly, malformed reference-index descriptor, 256 flag combinations x 9 descriptor lengths, sequence jumps and wrap. Capacity may intentionally differ, logical state must not. 359+3528 and 359+3527+3528 exact anchors checked again. Native tests not executed. Require both named 3528 tests and existing reader suites before inclusion.
 
 Review MTS Link send path: existing vp8-mtslink-stability.patch snapshots packetizer state, commits sequence/timestamp only after whole-sample admission, retries refusal. Existing SendLine::write uses an ExactSizeIterator and checks backlog inside one RTC lock. Do not remove clone/commit or add an unlocked preflight check as a speculative speedup: it can reintroduce gaps or race with queue state. Existing 3520 moves owned RTP fragments directly, without copying payload on the map into RtpOut. No extra allocation there. No new send-path changes. Prioritize 3528 conditional on native verification; 3527 stays optional until representative reorder benchmarks. 307 job 148248834354 passed native build and moved to Android compile; live job log returned 404 (BlobNotFound), so no worker latency numbers claimed. Review actual 2/3/4/6 paced and saturated matrix after logs become available; compare p95/p99, busy time per useful byte and parks, not simply max throughput. Physical Pixel A/B required. 308 request/workflow unchanged.
+
+## Completed 307 CI results — real host measurements
+Run 48288327378, job 148248834354, commit fa16c640e7f2094d4aa703753fa7749175117a95: success, native 3523 and 3526 test markers and 307 aggregate PASS observed in logs. Artifact 16278215009 raw APK bytes SHA-256 6193a2879efd4c25bf6238b7a2996ee7fbaabd014d4472f9f34d557db2c1b5be. Download matched GitHub digest, ZIP CRC and 8 ARM64 ELF headers checked; CI v2/v3 signature checks passed. All 24 matrix rows parsed; medians of 3 runs per mode/count (busy per byte median of each run's ratio, not ratio of medians).
+
+|Mode|Workers|Connect p95 us|First response p95 us|p99 us|Bulk bytes|Elapsed us|Busy ms|Parks|Busy ns/bulk byte|
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+|paced|2|233|346|380|1048576|331118|10.124|185|9.65520|
+|paced|3|166|268|279|1048576|331103|12.054|235|11.49550|
+|paced|4|164|283|309|1048576|329966|13.453|304|12.82943|
+|paced|6|213|320|416|1048576|330309|14.221|273|13.56177|
+|saturated|2|170|386|442|1044447232|310113|571.894|39831|0.54756|
+|saturated|3|154|308|341|1134657536|310069|763.217|52428|0.67264|
+|saturated|4|155|294|395|1210482688|310022|909.653|62258|0.74845|
+|saturated|6|375|629|688|726401024|314010|425.662|15328|0.57922|
+
+Paced identical bulk bytes: 3 workers improves median first response p95 from 346 to 268 us and p99 from 380 to 279 us, but increases worker busy time from 10.124 to 12.054 ms and parks from 185 to 235. Saturated 3 workers improves p95 386 -> 308 us and p99 442 -> 341 us; more bytes transferred, higher CPU busy per byte. These are localhost host-runner results, not VPN protocol throughput or Tensor power; worker busy duration is not measured energy. Three is a reasonable responsiveness experiment, not yet energy winner. Keep 307 unchanged during physical tests; if warmer without necessary latency benefit, prepare a separate 2-worker A/B on identical 307 code, not an unrelated 308 batch. 308 prioritize 3528 after native proof and representative data, defer 3527; no new build request.
