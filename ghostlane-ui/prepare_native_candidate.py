@@ -309,7 +309,9 @@ if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH") == "1":
         ])
     replace('python3 "$accounting_file" "$src"\n',
             'python3 "$accounting_file" "$src"\n' + '\n'.join(install) + '\ngit -C "$src" diff --check\n')
-    replace('say "VPNFLOW_PIXEL3510_TESTS PASS"\n', '''say "VPNFLOW_PIXEL3510_TESTS PASS"
+    # This marker is emitted after the existing olc-kcp and olc-rtc suites.
+    # Do not gate their test names at the earlier MTS reader marker.
+    replace('say "VPNFLOW_PIXEL358_RUNTIME_TESTS PASS"\n', '''say "VPNFLOW_PIXEL358_RUNTIME_TESTS PASS"
 (cd "$src" && $cargo_ test --locked -p olc-client --lib copy::tests) 2>&1 | tee -a "$cargo_log"
 grep -F "test copy::tests::pixel3512_progress_sum_matches_wrapping_atomic_total ... ok" "$cargo_log"
 grep -F "test copy::tests::pixel3512_half_open_progress_preserves_grace_and_counts ... ok" "$cargo_log"
