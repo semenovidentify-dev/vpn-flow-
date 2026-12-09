@@ -1,5 +1,5 @@
-reviewed_base=e449a0fc46a86d9fdbdf191a9eae75468e36aad6
-batch=35.6.312 - owner approved optimization, startup timing and UI polish
+reviewed_base=c18af776806f2ea787fd32fb4ad7916cb4d238c2
+batch=35.6.312 - correct explicit empty rule fixture before compilation
 version_name=35.6.312
 native_batch=312
 native_candidate=vp8-mtslink-stability
