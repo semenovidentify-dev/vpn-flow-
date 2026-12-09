@@ -170,7 +170,10 @@ jobs:
               responsive="$(sha256sum ghostlane-ui/pixel3523/prepare_plane_drain.py ghostlane-ui/pixel3524/prepare_android_three_workers.py ghostlane-ui/pixel3525/prepare_switch_phase_trace.py ghostlane-ui/pixel3526/prepare_kcp_body_read.py ghostlane-ui/pixel3524/runtime_switch_matrix.rs | sha256sum | cut -d ' ' -f 1)"
               energy="$(sha256sum ghostlane-ui/pixel3528/prepare_vp9_single_frame.py ghostlane-ui/pixel3529/prepare_dns_owned_frame.py ghostlane-ui/pixel3530/prepare_android_two_workers.py ghostlane-ui/pixel3531/prepare_smux_warm_pool.py ghostlane-ui/pixel3532/prepare_dns_borrowed_response.py | sha256sum | cut -d ' ' -f 1)"
               active="$(sha256sum ghostlane-ui/pixel3533/prepare_trace_clock_gate.py ghostlane-ui/pixel3534/prepare_receive_ack_stamp.py ghostlane-ui/pixel3537/prepare_plane_external_record.py ghostlane-ui/pixel3538/prepare_plane_read_waker.py | sha256sum | cut -d ' ' -f 1)"
-              echo "cache_suffix=-vp8-$digest-$extra-$pixel-$next-$responsive-$energy-$active-arm64" >> "$GITHUB_OUTPUT"
+              # Hash the complete ordered identity; cache action keys are limited to 512 characters.
+              identity="$(printf '%s\n' "$digest" "$extra" "$pixel" "$next" "$responsive" "$energy" "$active" | sha256sum | cut -d ' ' -f 1)"
+              [[ "$identity" =~ ^[0-9a-f]{64}$ ]]
+              echo "cache_suffix=-vp8-v2-$identity-arm64" >> "$GITHUB_OUTPUT"
               python3 ghostlane-ui/prepare_native_candidate.py upstream
               bash -n upstream/scripts/build-ghostlane-core-android.sh
               ;;

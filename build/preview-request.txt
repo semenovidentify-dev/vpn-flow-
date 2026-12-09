@@ -1,5 +1,5 @@
-reviewed_base=751b8e36b2561307a02be652266779f06d4ce168
-batch=35.6.309 - retry documentation whitespace gate, all native changes unchanged
+reviewed_base=67463097865661becf2631d1c0cdf8ca3b7b282c
+batch=35.6.309 - retry bounded cache identity; all native overlays and test gates retained
 version_name=35.6.309
 native_batch=309
 native_candidate=vp8-mtslink-stability
