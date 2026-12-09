@@ -249,4 +249,22 @@ test "$(grep -c '^RUNTIME_MATRIX workers=6 ' "$cargo_log")" -eq 3
 say "VPNFLOW_PIXEL358_SHA256 RUNTIME_SHA MATRIX_SHA"
 say "VPNFLOW_PIXEL358_RUNTIME_TESTS PASS"
 '''.replace("STALL_SHA", stall_sha).replace("RUNTIME_SHA", runtime_sha).replace("MATRIX_SHA", matrix_sha))
+# V35.9: bypass copying for in-order VP9 packets, retain loss handling.
+if os.environ.get("VPNFLOW_PIXEL359") == "1":
+    if os.environ.get("VPNFLOW_PIXEL358") != "1":
+        raise SystemExit("V35.9 requires the isolated V35.8 stack")
+    reader = Path(__file__).parent / "pixel359/prepare_vp9_receive.py"
+    reader_sha = hashlib.sha256(reader.read_bytes()).hexdigest()
+    replace('python3 "$runtime_file" "$src"\n', '''python3 "$runtime_file" "$src"
+reader_file="$candidate_dir/../pixel359/prepare_vp9_receive.py"
+test "$(sha256sum "$reader_file" | cut -d ' ' -f 1)" = "READER_SHA"
+python3 "$reader_file" "$src"
+git -C "$src" diff --check
+'''.replace("READER_SHA", reader_sha))
+    replace('say "VPNFLOW_VP8_TESTS PASS"\n', '''say "VPNFLOW_VP8_TESTS PASS"
+grep -F "pixel359_ordered_vp9_uses_no_reorder_payload_buffers ... ok" "$cargo_log"
+grep -F "pixel359_vp9_matches_queued_reference_across_loss_and_wrap ... ok" "$cargo_log"
+say "VPNFLOW_PIXEL359_SHA256 READER_SHA"
+say "VPNFLOW_PIXEL359_TESTS PASS"
+'''.replace("READER_SHA", reader_sha))
 p.write_text(s)

@@ -1,6 +1,6 @@
-reviewed_base=f0064e1a87757c0f8f6822e25ec465a6edd29790
-batch=35.6.302 - retry unchanged runtime A/B after CI whitespace fix
-version_name=35.6.302
+reviewed_base=c491de12980ead6c11321a27b8c9f9e0ecebe9fd
+batch=35.6.303 - ordered VP9 receive copy elimination A/B
+version_name=35.6.303
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
