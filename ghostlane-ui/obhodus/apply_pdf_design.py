@@ -384,7 +384,7 @@ s=one(s,anchor,'''    val selected = locations.firstOrNull { it.storageId == sel
 write(p,s)
 # Group settings controls in a single bordered white card. Keep existing advanced
 # routes and system notifications. A real update service is used when available;
-# otherwise open the project's releases, never claim a version is up to date.
+# otherwise open the temporary owner-requested URL, never claim a version is up to date.
 p=android+"activities/AndroidAppSettingsSheets.kt";s=read(p)
 s=imports(s,names+["org.olcbox.app.ui.icons.ObhodusPdfIcons","androidx.compose.ui.platform.LocalUriHandler","org.olcbox.app.ui.components.localizedTitle","androidx.compose.material3.HorizontalDivider","androidx.compose.runtime.collectAsState","androidx.compose.foundation.layout.heightIn"])
 s=one(s,"initialRoute == AppSettingsInitialRoute.Hub && !showUpdates","initialRoute == AppSettingsInitialRoute.Hub")
@@ -437,7 +437,7 @@ new='''    if (directSettings) {
                     stringResource(Res.string.obhodus_pdf_version) + " " + CurrentAppInfo.value.version.removePrefix("v"),
                     ObhodusPdfIcons.Download, true) {
                     if (pdfShowUpdates) onPdfUpdatesClick()
-                    else try { uri.openUri("https://github.com/semenovidentify-dev/vpn-flow-/releases/latest") }
+                    else try { uri.openUri("https://google.com") }
                     catch (_: Exception) { android.widget.Toast.makeText(context, "Не удалось открыть обновления", android.widget.Toast.LENGTH_SHORT).show() }
                 }
             }
