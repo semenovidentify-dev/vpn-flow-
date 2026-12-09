@@ -1,5 +1,5 @@
-reviewed_base=b10fdaa77b83fe1a993b9a3764549ca55afa48e2
-batch=35.6.311 - retry duplicate Compose text field shape fix; native core verified
+reviewed_base=c2c2b94a9023ee87376d9d6beebd353bcd934abc
+batch=35.6.311 - retry Android backup XML root path syntax; native core unchanged
 version_name=35.6.311
 native_batch=311
 native_candidate=vp8-mtslink-stability

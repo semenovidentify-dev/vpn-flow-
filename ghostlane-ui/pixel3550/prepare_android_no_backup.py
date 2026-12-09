@@ -15,7 +15,7 @@ ET.fromstring(s)
 domains = ["root", "file", "database", "sharedpref", "external",
            "device_root", "device_file", "device_database", "device_sharedpref"]
 def rules(indent):
-    return "".join(indent + '<exclude domain="' + d + '" path="./" />\n' for d in domains)
+    return "".join(indent + '<exclude domain="' + d + '" path="." />\n' for d in domains)
 legacy = '<?xml version="1.0" encoding="utf-8"?>\n<full-backup-content>\n' + rules("    ") + '</full-backup-content>\n'
 modern = '<?xml version="1.0" encoding="utf-8"?>\n<data-extraction-rules>\n    <cloud-backup>\n' + rules("        ") + '    </cloud-backup>\n    <device-transfer>\n' + rules("        ") + '    </device-transfer>\n</data-extraction-rules>\n'
 files = {"obhodus_no_backup.xml": legacy, "obhodus_no_transfer.xml": modern}
@@ -23,7 +23,11 @@ for name, data in files.items():
     f = p.parent / "res/xml" / name
     if f.exists():
         raise SystemExit("Backup rule already exists: " + name)
-    ET.fromstring(data)
+    parsed = ET.fromstring(data)
+    sections = [parsed] if parsed.tag == "full-backup-content" else list(parsed)
+    for section in sections:
+        assert {e.attrib["domain"] for e in section} == set(domains)
+        assert all(e.tag == "exclude" and e.attrib["path"] == "." for e in section)
 for name, data in files.items():
     (p.parent / "res/xml" / name).write_text(data)
 p.write_text(s)
