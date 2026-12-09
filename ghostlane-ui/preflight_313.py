@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Source-only 313 preflight. Use an already generated 312 app tree or patched
+312 native tree. No Gradle/Cargo, no network, no CI trigger. Apply to a disposable
+worktree; failed assertions deliberately prevent subsequent compilation.
+"""
+from pathlib import Path
+import ast, hashlib, re, subprocess, sys
+import xml.etree.ElementTree as ET
+base=Path(__file__).resolve().parent
+mode, root_arg=sys.argv[1:]
+root=Path(root_arg).resolve()
+ui="sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/"
+android="sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/"
+cr="sharedUI/src/commonMain/composeResources/"
+app_steps=["pixel3567/prepare_pill_buttons.py","pixel3568/prepare_tonal_rayless_ui.py","pixel3570/prepare_borderless_settings.py","pixel3571/prepare_lime_choice_indicator.py","pixel3572/prepare_routing_copy.py"]
+native_steps=["pixel3562/prepare_direct_rule_allocations.py","pixel3563/prepare_dns_name_scratch.py","pixel3564/prepare_peer_arrival_notify.py","pixel3565/prepare_hello_resend_deadline.py","pixel3566/prepare_hello_parallel_resend.py","pixel3569/prepare_hello_deadline_reuse.py","pixel3573/prepare_dns_log_once.py"]
+app_allowed=set([
+    android+"AndroidMainScreen.kt",android+"AndroidAppSettingsSheets.kt",
+    ui+"components/RoutingSettingsScreen.kt",ui+"theme/ObhodusColors.kt",
+    ui+"features/home/HomeScreenContent.kt",ui+"features/home/ObhodusArtwork.kt",
+    ui+"features/home/components/AddConfigurationSheet.kt",
+    ui+"components/kit/Pk.kt",ui+"components/kit/PkSheet.kt",
+    ui+"components/kit/PkChrome.kt",ui+"components/VpnDisclosureScreen.kt",
+    ui+"features/home/components/LocationSelection.kt",
+    *[cr+q+"/strings.xml" for q in ["values","values-ru","values-zh","values-fa"]],
+    *[cr+"drawable/"+n+".xml" for n in ["obhodus_setup_art","obhodus_pdf_cat_avatar","obhodus_disconnected"]],
+    *[cr+"drawable/obhodus_menu_"+n+d+".xml" for n in ["routes","apps","notifications","updates"] for d in ["","_dark"]],
+    *["androidApp/src/main/res/drawable/"+n+".xml" for n in ["vpnflow_launcher","vpnflow_launcher_fg","obhodus_monochrome","vpnflow_qs_tile"]],
+])
+native_allowed=set(["olc/olc-client/src/"+n+".rs" for n in ["direct","dns","vp8link","hello"]]+["olc/olc-vp8channel/src/transport.rs"])
+assert mode in ("app","native")
+steps=app_steps if mode=="app" else native_steps
+allowed=app_allowed if mode=="app" else native_allowed
+def snap():
+    return {p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).digest()
+        for p in root.rglob("*") if p.is_file() and ".git" not in p.relative_to(root).parts}
+before=snap()
+for step in steps:
+    p=base/step
+    ast.parse(p.read_text(),filename=str(p))
+    subprocess.run([sys.executable,str(p),str(root)],check=True)
+after=snap()
+changed={p for p in before.keys()|after.keys() if before.get(p)!=after.get(p)}
+assert changed and changed<=allowed, sorted(changed-allowed)
+assert all(p in after for p in changed), "unexpected deleted files"
+if mode=="app":
+    # Default catalog and selected locales. Validate only the keys actually
+    # referenced by touched UI, not historical unused translated resources.
+    resources=root/cr
+    default={}
+    for p in (resources/"values").glob("*.xml"):
+        v=ET.parse(p).getroot()
+        for node in v:
+            if node.tag in ("string","plurals","string-array"):
+                key=(node.tag,node.get("name"))
+                assert key not in default,(p,key)
+                default[key]=node
+    for q in ["values-ru","values-zh","values-fa"]:
+        loc={}
+        for p in (resources/q).glob("*.xml"):
+            for node in ET.parse(p).getroot():
+                if node.tag in ("string","plurals","string-array"):
+                    key=(node.tag,node.get("name"))
+                    assert key not in loc,(p,key)
+                    loc[key]=node
+        for name in ("split_no_list_needed","split_every_app_uses","obhodus_pdf_connection","obhodus_pdf_close","obhodus_pdf_replace_server"):
+            key=("string",name)
+            assert key in loc and (loc[key].text or "").strip(),(q,name)
+    for name in sorted(changed):
+        p=root/name
+        if p.suffix==".xml":
+            ET.parse(p)
+        if p.suffix!=".kt": continue
+        s=p.read_text()
+        imports=re.findall(r"(?m)^import (.*)$",s)
+        assert len(imports)==len(set(imports)),name
+        for kind,key in re.findall(r"\bRes\.(string|plurals|drawable)\.([A-Za-z0-9_]+)",s):
+            if kind=="drawable":
+                assert any(f.stem==key for d in resources.glob("drawable*") for f in d.iterdir() if f.is_file()),(name,kind,key)
+            else:
+                assert (kind,key) in default,(name,kind,key)
+    sheet=(root/(android+"AndroidAppSettingsSheets.kt")).read_text()
+    assert "stringResource(Res.string.obhodus_pdf_parameters)" not in sheet
+    assert "stringResource(Res.string.split_no_list_needed) + " not in sheet
+    assert "ObhodusChoiceIndicator(selected = selected, enabled = enabled)" in sheet
+    assert "Modifier.padding(start = 56.dp)" in sheet
+    assert (root/(ui+"features/home/ObhodusArtwork.kt")).read_text().count("rayVisibility")==0
+    assert all((root/(cr+"drawable/obhodus_menu_"+n+d+".xml")).is_file() for n in ("routes","apps","notifications","updates") for d in ("","_dark"))
+else:
+    expected=["pixel3562_rule_parser_preserves_virtual_lines_and_errors","pixel3563_question_stack_parser_matches_original","pixel3564_first_peer_frame_wakes_all_waiters_without_poll_delay","pixel3565_stalled_resend_obeys_race_deadline_and_cancellation","pixel3566_ready_welcome_wins_while_replacement_syn_is_stalled","pixel3573_direct_dns_announcement_is_once_under_contention"]
+    combined="\n".join((root/p).read_text() for p in changed)
+    for name in expected:
+        assert combined.count("fn "+name+"(")==1,name
+print("OBHODUS_313_SOURCE_PREFLIGHT PASS",mode,len(changed))
+for p in sorted(changed): print(p)
