@@ -49,3 +49,6 @@ olc-kcp/src/link.rs computes Castagnoli CRC32C in software slicing-by-8 on each 
 
 ## Source audit follow-up
 Fixed 3517 large-message fixture to negotiate remote receive window through real warm-up ACK exchange (initial remote window 32, body needs 45 segments). Simplified 3520 marker count assertion. See docs/V35_6_306_SOURCE_GATE.md; no compile or build request change.
+
+## Next batch source-only candidate — lazy KCP output classification
+11. pixel3521/prepare_kcp_output_route.py: conn.rs:282–310 currently scans for PUSH on every queued KCP packet even if hold is disabled and no priority ACK queue is available (control plane or full ACK queue). Classify only when hold or ACK room can change destination; preserve old answers(first segment), pushes(malformed length behavior), queue capacity/backpressure, probe, ordering, CRC and timing. Three exact anchors verified with 1 relevant earlier patch hunks applied. Native differential test compares all 216 triples of commands, every byte truncation and hostile length, across holding/ACK room states; prior queue/hold/ACK tests remain required. Independent model 81220 cases, 0 mismatches, 81220 eager calls to pushes vs 40610 lazy calls across synthetic combinations; not measured CPU or handset power. Extra branch cost and traffic distribution matter; benchmark before enable. No 306 build request change.
