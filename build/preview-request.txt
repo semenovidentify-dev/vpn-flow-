@@ -1,5 +1,5 @@
-reviewed_base=c18af776806f2ea787fd32fb4ad7916cb4d238c2
-batch=35.6.312 - correct explicit empty rule fixture before compilation
+reviewed_base=6a1dc966f6ad74265835f0089e8489a455001c7e
+batch=35.6.312 - retry scoped split summary helper and corrected test fixture
 version_name=35.6.312
 native_batch=312
 native_candidate=vp8-mtslink-stability

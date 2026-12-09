@@ -6,7 +6,6 @@ import xml.etree.ElementTree as ET
 root = Path(sys.argv[1])
 pending = {}
 for name, old, new in [
-    ("sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt", "    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {\n        Icon(ObhodusPdfIcons.Check, null, modifier = Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurface)\n        Spacer(Modifier.width(16.dp))\n        Text(stringResource(Res.string.split_no_list_needed) + \" · \" + stringResource(Res.string.split_same_route),\n            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)\n    }", "    Text(stringResource(Res.string.split_no_list_needed) + \" · \" + stringResource(Res.string.split_same_route),\n        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),\n        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)"),
     ("sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt", "listOf(RoutingMode.Global, RoutingMode.BypassRussia, RoutingMode.BlockedOnly)", "listOf(RoutingMode.Global, RoutingMode.BypassRussia)"),
     ("androidApp/src/main/res/drawable/vpnflow_qs_tile.xml", "android:scaleX=\"1.15\" android:scaleY=\"1.15\" android:translateX=\"-24\" android:translateY=\"-14\"", "android:scaleX=\"1.23\" android:scaleY=\"1.23\" android:translateX=\"-36.8\" android:translateY=\"-27\""),
     ("sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/RustEngineSession.kt", "        val config = location.normalized()\n        resetRtcHealthState()", "        val startupAt = SystemClock.elapsedRealtime()\n        val config = location.normalized()\n        resetRtcHealthState()"),
@@ -27,6 +26,19 @@ old, new = "listOf(RoutingMode.Global, RoutingMode.BypassRussia, RoutingMode.Blo
 assert s.count(old) == 2, "Unexpected offered/selected routing list count"
 pending[p] = s.replace(old, new)
 
+# Replace only the named helper, regardless of earlier icon tint pass.
+p = root / "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt"
+text = pending[p]
+start = text.index("private fun SplitTunnelNoListCard() {")
+end = text.index("\n}", start) + 2
+old = text[start:end]
+assert old.count("ObhodusPdfIcons.Check") == 1 and old.count("Res.string.split_no_list_needed") == 1 and old.count("Res.string.split_same_route") == 1
+new = """private fun SplitTunnelNoListCard() {
+    Text(stringResource(Res.string.split_no_list_needed) + " · " + stringResource(Res.string.split_same_route),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}"""
+pending[p] = text[:start] + new + text[end:]
 ET.fromstring(pending[root / "androidApp/src/main/res/drawable/vpnflow_qs_tile.xml"])
 for p, s in pending.items():
     p.write_text(s)
