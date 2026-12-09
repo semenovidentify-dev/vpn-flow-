@@ -1,5 +1,5 @@
-reviewed_base=b74ab4a2c099c218a1399731251fb50dd9bda582
-batch=35.6.311 - retry corrected exact mode-card geometry anchor
+reviewed_base=da6e88d4568713084ec61b2ee0d78d9b53458ba4
+batch=35.6.311 - retry telemetry gate on existing pixel354 admission helper
 version_name=35.6.311
 native_batch=311
 native_candidate=vp8-mtslink-stability
