@@ -28,6 +28,9 @@ pending[main_path] = s
 # Root card R20; its replace button has an 8dp nominal inset -> R12.
 # Rules card R20 with 12dp inset -> R8 for contained controls.
 s = pending[routing_path]
+if "import androidx.compose.foundation.layout.heightIn\n" not in s:
+    at = s.index("\n", s.index("package "))
+    s = s[:at+1] + "import androidx.compose.foundation.layout.heightIn\n" + s[at+1:]
 start = s.index("private fun CustomRulesCard(")
 end = s.index("\n}", start) + 2
 part = s[start:end]

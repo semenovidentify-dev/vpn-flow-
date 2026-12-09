@@ -35,6 +35,7 @@ jobs:
       VPNFLOW_PIXEL_CORE_BATCH_308: "1"
       VPNFLOW_PIXEL_CORE_BATCH_309: "1"
       VPNFLOW_PIXEL_CORE_BATCH_310: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_311: "1"
       VPNFLOW_CONNECTION_PATCH: ${{ github.workspace }}/ghostlane-ui/connection/gateway.patch
       UPSTREAM_COMMIT: '9bde5e4c023a96cabc04d43f3a111f9c5d7b433c'
       ANDROID_NDK_VERSION: '28.2.13676358'
@@ -76,7 +77,7 @@ jobs:
           done
           grep -Fx 'release_temporary=true' build/preview-request.txt
           grep -Fx 'native_candidate=vp8-mtslink-stability' build/preview-request.txt
-          grep -Fx 'native_batch=310' build/preview-request.txt
+          grep -Fx 'native_batch=311' build/preview-request.txt
       - name: Compare stock, V32 and V33 VP8 behavior before Android build
         if: github.ref == 'refs/heads/audit/v33-network-stability'
         run: bash ghostlane-ui/native-candidates/compare-network.sh
@@ -127,6 +128,31 @@ jobs:
           python3 ghostlane-ui/obhodus/apply_pdf_design.py upstream
           git -C upstream add -N -- sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/icons/ObhodusPdfIcons.kt
           git -C upstream add -N -- sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/ObhodusArtwork.kt sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/ObhodusMotion.kt sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/ObhodusMotionTest.kt
+          git -C upstream diff --check
+      - name: Apply and verify selected 311 app overlays
+        run: |
+          set -euo pipefail
+          python3 -m py_compile ghostlane-ui/prepare_native_candidate.py ghostlane-ui/pixel3542/prepare_rtc_diagnostic_clock_gate.py ghostlane-ui/pixel3545/prepare_turn_direct_clock.py ghostlane-ui/pixel3546/prepare_log_stamp_direct.py ghostlane-ui/pixel3547/prepare_rtc_queue_telemetry_only.py ghostlane-ui/pixel3551/prepare_socks_credential_wipe.py ghostlane-ui/pixel3553/prepare_upstream_close_security.py ghostlane-ui/pixel3548/prepare_android_beta_privacy.py ghostlane-ui/pixel3549/prepare_settings_geometry.py ghostlane-ui/pixel3550/prepare_android_no_backup.py ghostlane-ui/pixel3552/prepare_android_fresh_routing.py ghostlane-ui/pixel3554/prepare_upstream_app_fallback.py
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, subprocess
+          root = Path("upstream")
+          approved = set(["sharedUI/src/commonMain/kotlin/org/olcbox/app/log/LogScrubber.kt","sharedUI/src/commonTest/kotlin/org/olcbox/app/log/LogScrubberTest.kt","sharedUI/src/androidMain/kotlin/org/olcbox/app/data/datasource/LocationsDataSourceImpl.kt","sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidMainScreen.kt","sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt","sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/RoutingSettingsScreen.kt","androidApp/src/main/AndroidManifest.xml","androidApp/src/main/res/xml/obhodus_no_backup.xml","androidApp/src/main/res/xml/obhodus_no_transfer.xml","sharedUI/src/commonMain/kotlin/org/olcbox/app/data/datasource/LocationsDatasource.kt","sharedUI/src/commonTest/kotlin/org/olcbox/app/data/datasource/RoutingSettingsTest.kt","sharedUI/src/commonTest/kotlin/org/olcbox/app/data/datasource/LocationsRepositoryImplTest.kt","sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/olc/RustCarriers.kt","sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/olc/RustCarriersTest.kt"])
+          def snapshot():
+              out = {}
+              for p in root.rglob("*"):
+                  if p.is_file() and ".git" not in p.relative_to(root).parts:
+                      out[p.relative_to(root).as_posix()] = hashlib.sha256(p.read_bytes()).digest()
+              return out
+          before = snapshot()
+          for script in ["ghostlane-ui/pixel3548/prepare_android_beta_privacy.py","ghostlane-ui/pixel3549/prepare_settings_geometry.py","ghostlane-ui/pixel3550/prepare_android_no_backup.py","ghostlane-ui/pixel3552/prepare_android_fresh_routing.py","ghostlane-ui/pixel3554/prepare_upstream_app_fallback.py"]:
+              subprocess.run(["python3", script, str(root)], check=True)
+          after = snapshot()
+          changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
+          assert changed == approved, (sorted(changed - approved), sorted(approved - changed))
+          print("OBHODUS_311_APP_SCOPE PASS", len(changed))
+          PY
+          git -C upstream add -N -- androidApp/src/main/res/xml/obhodus_no_backup.xml androidApp/src/main/res/xml/obhodus_no_transfer.xml
           git -C upstream diff --check
       - name: Enable R8 for consolidated preview
         run: |
@@ -189,7 +215,8 @@ jobs:
               active="$(sha256sum ghostlane-ui/pixel3533/prepare_trace_clock_gate.py ghostlane-ui/pixel3534/prepare_receive_ack_stamp.py ghostlane-ui/pixel3537/prepare_plane_external_record.py ghostlane-ui/pixel3538/prepare_plane_read_waker.py | sha256sum | cut -d ' ' -f 1)"
               # Hash the complete ordered identity; cache action keys are limited to 512 characters.
               refine="$(sha256sum ghostlane-ui/pixel3539/prepare_zero_counter_rmw.py ghostlane-ui/pixel3540/prepare_plane_single_lock.py ghostlane-ui/pixel3541/prepare_vp9_plane_regression.py | sha256sum | cut -d ' ' -f 1)"
-              identity="$(printf '%s\n' "$digest" "$extra" "$pixel" "$next" "$responsive" "$energy" "$active" "$refine" | sha256sum | cut -d ' ' -f 1)"
+              beta="$(sha256sum ghostlane-ui/pixel3542/prepare_rtc_diagnostic_clock_gate.py ghostlane-ui/pixel3545/prepare_turn_direct_clock.py ghostlane-ui/pixel3546/prepare_log_stamp_direct.py ghostlane-ui/pixel3547/prepare_rtc_queue_telemetry_only.py ghostlane-ui/pixel3551/prepare_socks_credential_wipe.py ghostlane-ui/pixel3553/prepare_upstream_close_security.py | sha256sum | cut -d ' ' -f 1)"
+              identity="$(printf '%s\n' "$digest" "$extra" "$pixel" "$next" "$responsive" "$energy" "$active" "$refine" "$beta" | sha256sum | cut -d ' ' -f 1)"
               [[ "$identity" =~ ^[0-9a-f]{64}$ ]]
               echo "cache_suffix=-vp8-v2-$identity-arm64" >> "$GITHUB_OUTPUT"
               python3 ghostlane-ui/prepare_native_candidate.py upstream
@@ -299,6 +326,8 @@ jobs:
             grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_309_TESTS PASS" out/core/report.txt
             grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_310_SHA256 $(sha256sum ../ghostlane-ui/pixel3539/prepare_zero_counter_rmw.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3540/prepare_plane_single_lock.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3541/prepare_vp9_plane_regression.py | cut -d ' ' -f 1)" out/core/report.txt
             grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_310_TESTS PASS" out/core/report.txt
+            grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_311_SHA256 $(sha256sum ../ghostlane-ui/pixel3542/prepare_rtc_diagnostic_clock_gate.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3545/prepare_turn_direct_clock.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3546/prepare_log_stamp_direct.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3547/prepare_rtc_queue_telemetry_only.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3551/prepare_socks_credential_wipe.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3553/prepare_upstream_close_security.py | cut -d ' ' -f 1)" out/core/report.txt
+            grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_311_TESTS PASS" out/core/report.txt
             grep -Fx "VPNFLOW_CONNECTION_SHA256 $(sha256sum "$VPNFLOW_CONNECTION_PATCH" | cut -d ' ' -f 1)" out/core/report.txt
             if [[ "$(basename "$VPNFLOW_NATIVE_PATCH")" == vp8-mtslink-stability.patch ]]; then
               fixture="$(dirname "$VPNFLOW_NATIVE_PATCH")/mtslink-mixed-regression.patch"
@@ -518,6 +547,23 @@ jobs:
                   passed.add(case.attrib["name"].split("(")[0].split("[")[0])
           assert expected <= passed, (expected, passed)
           print("OBHODUS_MOTION_TESTS PASS", sorted(passed))
+          PY
+      - name: Require 311 Android regression results
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          expected = set(["ipv6UrlCredentialsAndCapabilityPathsAreRedacted","singleLabelUrlUserinfoIsRedacted","localUrlQueryAndFragmentAreNotExported","obhodusFreshDefaultDoesNotOverrideSavedOrMigratedModes","aSpareAddressIsKeptUntilTheProviderSendsZero","aRetiredCarriersRefusalNamesNoOtherService"])
+          passed = set()
+          for f in Path("upstream/sharedUI/build/test-results").rglob("TEST-*.xml"):
+              for case in ET.parse(f).getroot().iter("testcase"):
+                  name = case.attrib["name"].split("(")[0].split("[")[0]
+                  if name in expected:
+                      assert all(case.find(k) is None for k in ("failure", "error", "skipped")), case.attrib
+                      passed.add(name)
+          assert expected <= passed, (expected - passed)
+          print("OBHODUS_311_ANDROID_TESTS PASS", sorted(passed))
           PY
       - name: Audit ARM64 native libraries and Android 16 KB compatibility
         run: |

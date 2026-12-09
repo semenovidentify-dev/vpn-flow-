@@ -1,7 +1,7 @@
-reviewed_base=5eb44a5c3a83db023ec0a48680ecda2e8101e954
-batch=35.6.310 - retry exact approved UI link scope, all native gates retained
-version_name=35.6.310
-native_batch=310
+reviewed_base=11ba25c3577ffac6eca7e9456b4e1f2718b9d737
+batch=35.6.311 - owner approved consolidated closed beta, selected native and Android patches
+version_name=35.6.311
+native_batch=311
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false

@@ -573,4 +573,50 @@ say "VPNFLOW_PIXEL_CORE_BATCH_310_TESTS PASS"
     for suite in ["olc-muxconn --lib", "olc-client --lib plane::pixel3538_tests", "olc-client --lib vp8link::tests"]:
         if s.index("$cargo_ test --locked -p " + suite) >= gate_310:
             raise SystemExit("310 suite after gate: " + suite)
+# 311: apply only selected, non-conflicting beta candidates before native tests.
+if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH_311") == "1":
+    if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH_310") != "1":
+        raise SystemExit("311 requires verified 310 stack")
+    files_311 = [
+        ("beta311_0", "pixel3542/prepare_rtc_diagnostic_clock_gate.py"),
+        ("beta311_1", "pixel3545/prepare_turn_direct_clock.py"),
+        ("beta311_2", "pixel3546/prepare_log_stamp_direct.py"),
+        ("beta311_3", "pixel3547/prepare_rtc_queue_telemetry_only.py"),
+        ("beta311_4", "pixel3551/prepare_socks_credential_wipe.py"),
+        ("beta311_5", "pixel3553/prepare_upstream_close_security.py"),
+    ]
+    install_311 = []
+    digests_311 = []
+    for name, relative in files_311:
+        digest = hashlib.sha256((Path(__file__).parent / relative).read_bytes()).hexdigest()
+        digests_311.append(digest)
+        install_311.extend([
+            f'{name}_file="$candidate_dir/../{relative}"',
+            f'test "$(sha256sum "${{{name}_file}}" | cut -d \' \' -f 1)" = "{digest}"',
+            f'python3 "${{{name}_file}}" "$src"',
+        ])
+    anchor_311 = 'python3 "${plane_regression_file}" "$src"\n'
+    replace(anchor_311, anchor_311 + '\n'.join(install_311) + '\ngit -C "$src" diff --check\n')
+    replace('say "VPNFLOW_PIXEL_CORE_BATCH_310_TESTS PASS"\n', '''say "VPNFLOW_PIXEL_CORE_BATCH_310_TESTS PASS"
+(cd "$src" && $cargo_ test --locked -p olc-rtc --lib) 2>&1 | tee -a "$cargo_log"
+(cd "$src" && $cargo_ test --locked -p olc-net --lib) 2>&1 | tee -a "$cargo_log"
+(cd "$src" && $cargo_ test --locked -p olc-dion --lib) 2>&1 | tee -a "$cargo_log"
+(cd "$src" && $cargo_ test --locked -p olc-client --lib config::) 2>&1 | tee -a "$cargo_log"
+(cd "$src" && $cargo_ test --locked -p olc-client --lib carrier::) 2>&1 | tee -a "$cargo_log"
+grep -Ex 'test ([[:alnum:]_]+::)*pixel3545_empty_turn_path_preserves_direct_and_poll_semantics [.][.][.] ok' "$cargo_log"
+grep -Ex 'test ([[:alnum:]_]+::)*pixel3546_log_stamp_in_place_preserves_line_bytes [.][.][.] ok' "$cargo_log"
+grep -Ex 'test ([[:alnum:]_]+::)*pixel3547_queue_telemetry_keeps_socket_admission_and_drops [.][.][.] ok' "$cargo_log"
+grep -Ex 'test ([[:alnum:]_]+::)*pixel3553_provider_base_is_loopback_only [.][.][.] ok' "$cargo_log"
+grep -Ex 'test ([[:alnum:]_]+::)*a_supervisor_that_dies_ends_the_session [.][.][.] ok' "$cargo_log"
+say "VPNFLOW_PIXEL_CORE_BATCH_311_SHA256 DIGESTS311"
+say "VPNFLOW_PIXEL_CORE_BATCH_311_TESTS PASS"
+'''.replace("DIGESTS311", " ".join(digests_311)))
+    commands_311 = [f'python3 "${{{name}_file}}" "$src"\n' for name, _ in files_311]
+    if any(s.count(command) != 1 for command in commands_311):
+        raise SystemExit("311 overlay command missing or duplicated")
+    positions_311 = [s.index(command) for command in commands_311]
+    if positions_311 != sorted(positions_311) or positions_311[0] <= s.index(anchor_311) or positions_311[-1] >= s.index("$cargo_ test --locked -p olc-vp8channel"):
+        raise SystemExit("311 overlay order invalid")
+    if s.index('say "VPNFLOW_PIXEL_CORE_BATCH_311_TESTS PASS"') <= s.index('say "VPNFLOW_PIXEL_CORE_BATCH_310_TESTS PASS"'):
+        raise SystemExit("311 gate order invalid")
 p.write_text(s)
