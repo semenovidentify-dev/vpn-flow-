@@ -48,7 +48,23 @@ jobs:
           set -euo pipefail
           git merge-base --is-ancestor b9896fa70348bf6aab210b40842f2157edc2081d HEAD
           git diff --check b9896fa70348bf6aab210b40842f2157edc2081d HEAD
-          git diff --exit-code b9896fa70348bf6aab210b40842f2157edc2081d HEAD -- ghostlane-ui/obhodus ghostlane-ui/connection ghostlane-ui/native-candidates ghostlane-ui/pixel35 ghostlane-ui/pixel351 ghostlane-ui/pixel352 ghostlane-ui/pixel353 ghostlane-ui/pixel354 ghostlane-ui/pixel355 ghostlane-ui/pixel356 ghostlane-ui/apply_polish.py
+          git diff --exit-code b9896fa70348bf6aab210b40842f2157edc2081d HEAD -- ghostlane-ui/obhodus ghostlane-ui/connection ghostlane-ui/native-candidates ghostlane-ui/pixel35 ghostlane-ui/pixel351 ghostlane-ui/pixel352 ghostlane-ui/pixel353 ghostlane-ui/pixel354 ghostlane-ui/pixel355 ghostlane-ui/pixel356 ghostlane-ui/apply_polish.py ':(exclude)ghostlane-ui/obhodus/apply_pdf_design.py'
+          # Only the owner's exact fallback URL and its comment may differ.
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          path = "ghostlane-ui/obhodus/apply_pdf_design.py"
+          base = subprocess.check_output(["git", "show", "b9896fa70348bf6aab210b40842f2157edc2081d:" + path])
+          replacements = [
+              (b"# otherwise open the project's releases, never claim a version is up to date.", b"# otherwise open the temporary owner-requested URL, never claim a version is up to date."),
+              (b"https://github.com/semenovidentify-dev/vpn-flow-/releases/latest", b"https://google.com"),
+          ]
+          for old, new in replacements:
+              assert base.count(old) == 1, "Unexpected baseline UI anchor"
+              base = base.replace(old, new, 1)
+          assert Path(path).read_bytes() == base, "Unapproved UI change"
+          PY
+          test "$(git ls-tree HEAD -- ghostlane-ui/obhodus/apply_pdf_design.py | cut -d ' ' -f 1)" = 100644
       - name: Require explicit owner-approved build request
         run: |
           grep -qx 'obhodus_ready=true' build/preview-request.txt || { echo 'Motion and build approval still pending; no compilation.'; exit 1; }

@@ -1,5 +1,5 @@
-reviewed_base=176ba57a0bbd8259197be33a279b766ad53e794b
-batch=35.6.310 - preserve 309 baseline, remove zero atomic updates and redundant plane mutex, VP9 regression and Google placeholder
+reviewed_base=5eb44a5c3a83db023ec0a48680ecda2e8101e954
+batch=35.6.310 - retry exact approved UI link scope, all native gates retained
 version_name=35.6.310
 native_batch=310
 native_candidate=vp8-mtslink-stability
