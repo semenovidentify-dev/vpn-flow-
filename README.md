@@ -1,7 +1,3 @@
-# VPNFlow — Ghostlane UI edition
+# Радио Алексея — веб-прототип 0.3
 
-Independent Android UI preview based on Ghostlane v1.0.514 (upstream commit `9bde5e4c023a96cabc04d43f3a111f9c5d7b433c`).
-
-Scope: light coral UI, no changes to transport, VPN core, routing, or server configuration. The preview uses a separate Android application ID suffix to coexist with the official app. No private VPN profiles or credentials are included.
-
-Upstream: https://github.com/ghostlane-project/ghostlane (MIT; upstream notices retained in builds). APKs are unverified until the build and device checks pass.
+Изолированная ветка: содержит только сайт, без исходников VPN и CI. Не сливать с main. Открывать как обычную HTTPS-страницу; публикация GitHub Pages требует отдельной настройки репозитория и намеренно не изменена. Временный CDN-просмотр возможен по commit URL. Радио: только «Моя Удмуртия», TLS и воспроизведение не подтверждены. MegaVoice — ознакомительные записи; сторонние iframe могут блокироваться. Локальные файлы сохраняются в браузере (IndexedDB). Сервис-воркер отключён для временного CDN-просмотра; без офлайн-кеша оболочки. Никаких внешних переходов для прослушивания.
