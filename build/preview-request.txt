@@ -1,5 +1,5 @@
-reviewed_base=11ba25c3577ffac6eca7e9456b4e1f2718b9d737
-batch=35.6.311 - owner approved consolidated closed beta, selected native and Android patches
+reviewed_base=b74ab4a2c099c218a1399731251fb50dd9bda582
+batch=35.6.311 - retry corrected exact mode-card geometry anchor
 version_name=35.6.311
 native_batch=311
 native_candidate=vp8-mtslink-stability

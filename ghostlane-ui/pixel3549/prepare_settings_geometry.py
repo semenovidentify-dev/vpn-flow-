@@ -48,7 +48,7 @@ s = s[:start] + part + s[end:]
 start = s.index("private fun RoutingValueRow(")
 end = s.index("\n}", start) + 2
 row = s[start:end]
-row, n = re.subn(r"\.padding\(horizontal = (?:14|16)\.dp, vertical = 12\.dp\)", ".padding(horizontal = 16.dp, vertical = 12.dp).heightIn(min = 40.dp)", row)
+row, n = re.subn(r"\.padding\(horizontal = 16\.dp, vertical = 14\.dp\)", ".padding(horizontal = 16.dp, vertical = 12.dp).heightIn(min = 40.dp)", row)
 assert n == 1, "Routing mode row padding"
 row, n = re.subn(r"Spacer\(Modifier\.width\((?:12|16)\.dp\)\)", "Spacer(Modifier.width(16.dp))", row, count=1)
 assert n == 1 and "Modifier.size(24.dp)" in row and "onClick = onClick" in row
