@@ -58,6 +58,9 @@ assert ".padding(horizontal = 16.dp, vertical = 12.dp).heightIn(min = 40.dp)" in
 assert "Spacer(Modifier.width(16.dp))" in row
 assert "Column(Modifier.weight(1f))" in row
 sheet = sheet[:start] + row + sheet[end:]
+# Owner wants the stamp only; keep the version in the Updates row.
+sheet = one(sheet, "            Text(\"Обходус · v\" + CurrentAppInfo.value.version.removePrefix(\"v\"),\n                modifier = Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center,\n                style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)\n", "")
+assert "ObhodusStamp()" in sheet
 pending[sheet_path] = sheet
 for name, s in pending.items():
     imports = re.findall(r"(?m)^import (.*)$", s)
