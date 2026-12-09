@@ -3,7 +3,7 @@
 from pathlib import Path
 import sys
 root = Path(sys.argv[1]) / 'olc/olc-kcp/src'
-for name, old, new in [
+for name, old, new in[
   [
     "session.rs",
     "    /// Whether [`Session::read`] would return bytes.\n",
@@ -17,7 +17,7 @@ for name, old, new in [
   [
     "tests.rs",
     "#[test]\nfn itimediff_wraps_as_go() {",
-    "#[test]\nfn pixel3517_message_reader_handles_delayed_reordered_segments() {\n    let now = Instant::now();\n    let mut a = Session::new(Config::vp8channel_constrained(), now);\n    let mut b = Session::new(Config::vp8channel_constrained(), now);\n    let data = pattern(61_440, 73);\n    message::send(&mut a, &data, now).unwrap();\n    let packets = drain(&mut a);\n    assert!(packets.len() > 3);\n    let mut r = Reader::new();\n    assert_eq!(r.next(&mut b).unwrap(), None);\n    b.input(&packets[0], now);\n    assert_eq!(r.next(&mut b).unwrap(), None);\n    let held = r.held_bytes();\n    for _ in 0..64 {\n        assert_eq!(r.next(&mut b).unwrap(), None);\n        assert_eq!(r.held_bytes(), held);\n    }\n    // A gap and duplicate must not cause premature message delivery.\n    b.input(&packets[2], now);\n    b.input(&packets[2], now);\n    assert_eq!(r.next(&mut b).unwrap(), None);\n    b.input(&packets[1], now);\n    assert_eq!(r.next(&mut b).unwrap(), None);\n    for p in &packets[3..packets.len()-1] {\n        b.input(p, now);\n        assert_eq!(r.next(&mut b).unwrap(), None);\n    }\n    b.input(packets.last().unwrap(), now);\n    assert_eq!(r.next(&mut b).unwrap(), Some(data));\n    assert_eq!(r.next(&mut b).unwrap(), None);\n    assert_eq!(r.held_bytes(), 0);\n}\n\n#[test]\nfn itimediff_wraps_as_go() {"
+    "#[test]\nfn pixel3517_message_reader_handles_delayed_reordered_segments() {\n    let now = Instant::now();\n    let mut a = Session::new(Config::vp8channel_constrained(), now);\n    let mut b = Session::new(Config::vp8channel_constrained(), now);\n    // The remote KCP window starts at 32 until the first regular ACK.\n    // Warm up through the public session API, without weakening windows.\n    let mut r = Reader::new();\n    message::send(&mut a, b\"warm\", now).unwrap();\n    for p in drain(&mut a) {\n        b.input(&p, now);\n    }\n    assert_eq!(r.next(&mut b).unwrap().as_deref(), Some(&b\"warm\"[..]));\n    for p in drain(&mut b) {\n        a.input(&p, now + Duration::from_millis(1));\n    }\n    assert!(a.kcp().rmt_wnd >= 45);\n    let now = now + Duration::from_millis(10);\n    let data = pattern(61_440, 73);\n    message::send(&mut a, &data, now).unwrap();\n    let packets = drain(&mut a);\n    assert!(packets.len() >= 45);\n    assert_eq!(r.next(&mut b).unwrap(), None);\n    b.input(&packets[0], now);\n    assert_eq!(r.next(&mut b).unwrap(), None);\n    let held = r.held_bytes();\n    for _ in 0..64 {\n        assert_eq!(r.next(&mut b).unwrap(), None);\n        assert_eq!(r.held_bytes(), held);\n    }\n    // A gap and duplicate must not cause premature message delivery.\n    b.input(&packets[2], now);\n    b.input(&packets[2], now);\n    assert_eq!(r.next(&mut b).unwrap(), None);\n    b.input(&packets[1], now);\n    assert_eq!(r.next(&mut b).unwrap(), None);\n    for p in &packets[3..packets.len()-1] {\n        b.input(p, now);\n        assert_eq!(r.next(&mut b).unwrap(), None);\n    }\n    b.input(packets.last().unwrap(), now);\n    assert_eq!(r.next(&mut b).unwrap(), Some(data));\n    assert_eq!(r.next(&mut b).unwrap(), None);\n    assert_eq!(r.held_bytes(), 0);\n}\n\n#[test]\nfn itimediff_wraps_as_go() {"
   ]
 ]:
     p = root / name
