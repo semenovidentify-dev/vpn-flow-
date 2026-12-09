@@ -1,5 +1,5 @@
-reviewed_base=795b1315a2aa8e7d71f822eca0760eebfa807282
-batch=35.6.307 - responsive runtime, bounded drain, KCP read refinement, diagnostics and mixed workload gates
+reviewed_base=316a6424b7f3ebbf46fb8c8657a53148e19cc088
+batch=35.6.307 - retry repair five generated shell test predicates; keep all native changes
 version_name=35.6.307
 native_batch=307
 native_candidate=vp8-mtslink-stability

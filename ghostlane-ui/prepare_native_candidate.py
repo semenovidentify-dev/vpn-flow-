@@ -404,13 +404,13 @@ if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH_307") == "1":
     anchor = 'python3 "${kcp_batch_recycle_file}" "$src"\n'
     replace(anchor, anchor + '\n'.join(install_307) + '\ngit -C "$src" diff --check\n')
     replace('say "VPNFLOW_PIXEL_CORE_BATCH_306_TESTS PASS"\n', '''say "VPNFLOW_PIXEL_CORE_BATCH_306_TESTS PASS"
-grep -E '^test ([[:alnum:]_]+::)*pixel3523_drain_retains_only_bounded_buffers_across_both_queues [.][.][.] ok "$cargo_log"
-grep -E '^test ([[:alnum:]_]+::)*pixel3526_body_read_matches_306_across_partial_and_empty_queue [.][.][.] ok "$cargo_log"
-grep -E '^test ([[:alnum:]_]+::)*pixel358_only_android_worker_count_changes [.][.][.] ok "$cargo_log"
+grep -Ex 'test ([[:alnum:]_]+::)*pixel3523_drain_retains_only_bounded_buffers_across_both_queues [.][.][.] ok' "$cargo_log"
+grep -Ex 'test ([[:alnum:]_]+::)*pixel3526_body_read_matches_306_across_partial_and_empty_queue [.][.][.] ok' "$cargo_log"
+grep -Ex 'test ([[:alnum:]_]+::)*pixel358_only_android_worker_count_changes [.][.][.] ok' "$cargo_log"
 (cd "$src" && $cargo_ test --locked -p olc-client --lib socks::tests) 2>&1 | tee -a "$cargo_log"
 (cd "$src" && $cargo_ test --locked -p olc-client --lib dns::tests) 2>&1 | tee -a "$cargo_log"
-grep -E '^test ([[:alnum:]_]+::)*no_login_answers_method_zero_and_reads_a_connect [.][.][.] ok "$cargo_log"
-grep -E '^test ([[:alnum:]_]+::)*a_tcp_exchange_is_length_prefixed [.][.][.] ok "$cargo_log"
+grep -Ex 'test ([[:alnum:]_]+::)*no_login_answers_method_zero_and_reads_a_connect [.][.][.] ok' "$cargo_log"
+grep -Ex 'test ([[:alnum:]_]+::)*a_tcp_exchange_is_length_prefixed [.][.][.] ok' "$cargo_log"
 for mode in paced saturated; do
     for workers in 2 3 4 6 6 4 3 2 3 2 6 4; do
         (cd "$src" && VPNFLOW_WORKERS="$workers" VPNFLOW_SWITCH_MODE="$mode" $cargo_ test --locked --release -p ghostlane-runtime --test pixel307_switch -- --nocapture) 2>&1 | tee -a "$cargo_log"
