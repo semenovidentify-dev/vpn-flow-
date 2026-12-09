@@ -1,5 +1,5 @@
-reviewed_base=22e64914afce0324819cb77661d9df559e2d67f1
-batch=35.6.309 - MTS VP9 plane direct sealed records, bounded reads, ACK-only accounting and gated diagnostics
+reviewed_base=751b8e36b2561307a02be652266779f06d4ce168
+batch=35.6.309 - retry documentation whitespace gate, all native changes unchanged
 version_name=35.6.309
 native_batch=309
 native_candidate=vp8-mtslink-stability
