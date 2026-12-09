@@ -36,6 +36,7 @@ jobs:
       VPNFLOW_PIXEL_CORE_BATCH_309: "1"
       VPNFLOW_PIXEL_CORE_BATCH_310: "1"
       VPNFLOW_PIXEL_CORE_BATCH_311: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_312: "1"
       VPNFLOW_CONNECTION_PATCH: ${{ github.workspace }}/ghostlane-ui/connection/gateway.patch
       UPSTREAM_COMMIT: '9bde5e4c023a96cabc04d43f3a111f9c5d7b433c'
       ANDROID_NDK_VERSION: '28.2.13676358'
@@ -77,7 +78,7 @@ jobs:
           done
           grep -Fx 'release_temporary=true' build/preview-request.txt
           grep -Fx 'native_candidate=vp8-mtslink-stability' build/preview-request.txt
-          grep -Fx 'native_batch=311' build/preview-request.txt
+          grep -Fx 'native_batch=312' build/preview-request.txt
       - name: Compare stock, V32 and V33 VP8 behavior before Android build
         if: github.ref == 'refs/heads/audit/v33-network-stability'
         run: bash ghostlane-ui/native-candidates/compare-network.sh
@@ -154,6 +155,26 @@ jobs:
           PY
           git -C upstream add -N -- androidApp/src/main/res/xml/obhodus_no_backup.xml androidApp/src/main/res/xml/obhodus_no_transfer.xml
           git -C upstream diff --check
+      - name: Apply and verify 312 polish and startup overlay
+        run: |
+          set -euo pipefail
+          python3 -m py_compile ghostlane-ui/pixel3561/prepare_android_polish_startup.py ghostlane-ui/pixel3555/prepare_reorder_allocation_accounting.py ghostlane-ui/pixel3556/prepare_batched_lane_experiment.py ghostlane-ui/pixel3557/prepare_plane_empty_read.py ghostlane-ui/pixel3558/prepare_smux_chunk_append.py ghostlane-ui/pixel3559/prepare_vp9_duplex_stability.py ghostlane-ui/pixel3560/prepare_kcp_empty_body.py
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, subprocess
+          root = Path("upstream")
+          approved = set(["sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt","sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidMainScreen.kt","androidApp/src/main/res/drawable/vpnflow_qs_tile.xml","sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/RustEngineSession.kt","sharedUI/src/commonMain/kotlin/org/olcbox/app/net/OlcrtcDirectRules.kt","sharedUI/src/commonTest/kotlin/org/olcbox/app/net/OlcrtcDirectRulesTest.kt"])
+          def snapshot():
+              return {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).digest()
+                      for p in root.rglob("*") if p.is_file() and ".git" not in p.relative_to(root).parts}
+          before = snapshot()
+          subprocess.run(["python3", "ghostlane-ui/pixel3561/prepare_android_polish_startup.py", str(root)], check=True)
+          after = snapshot()
+          changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
+          assert changed == approved, (sorted(changed - approved), sorted(approved - changed))
+          print("OBHODUS_312_APP_SCOPE PASS")
+          PY
+          git -C upstream diff --check
       - name: Enable R8 for consolidated preview
         run: |
           set -euo pipefail
@@ -216,7 +237,8 @@ jobs:
               # Hash the complete ordered identity; cache action keys are limited to 512 characters.
               refine="$(sha256sum ghostlane-ui/pixel3539/prepare_zero_counter_rmw.py ghostlane-ui/pixel3540/prepare_plane_single_lock.py ghostlane-ui/pixel3541/prepare_vp9_plane_regression.py | sha256sum | cut -d ' ' -f 1)"
               beta="$(sha256sum ghostlane-ui/pixel3542/prepare_rtc_diagnostic_clock_gate.py ghostlane-ui/pixel3545/prepare_turn_direct_clock.py ghostlane-ui/pixel3546/prepare_log_stamp_direct.py ghostlane-ui/pixel3547/prepare_rtc_queue_telemetry_only.py ghostlane-ui/pixel3551/prepare_socks_credential_wipe.py ghostlane-ui/pixel3553/prepare_upstream_close_security.py | sha256sum | cut -d ' ' -f 1)"
-              identity="$(printf '%s\n' "$digest" "$extra" "$pixel" "$next" "$responsive" "$energy" "$active" "$refine" "$beta" | sha256sum | cut -d ' ' -f 1)"
+              beta312="$(sha256sum ghostlane-ui/pixel3555/prepare_reorder_allocation_accounting.py ghostlane-ui/pixel3556/prepare_batched_lane_experiment.py ghostlane-ui/pixel3557/prepare_plane_empty_read.py ghostlane-ui/pixel3558/prepare_smux_chunk_append.py ghostlane-ui/pixel3559/prepare_vp9_duplex_stability.py ghostlane-ui/pixel3560/prepare_kcp_empty_body.py | sha256sum | cut -d ' ' -f 1)"
+              identity="$(printf '%s\n' "$digest" "$extra" "$pixel" "$next" "$responsive" "$energy" "$active" "$refine" "$beta" "$beta312" | sha256sum | cut -d ' ' -f 1)"
               [[ "$identity" =~ ^[0-9a-f]{64}$ ]]
               echo "cache_suffix=-vp8-v2-$identity-arm64" >> "$GITHUB_OUTPUT"
               python3 ghostlane-ui/prepare_native_candidate.py upstream
@@ -328,6 +350,8 @@ jobs:
             grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_310_TESTS PASS" out/core/report.txt
             grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_311_SHA256 $(sha256sum ../ghostlane-ui/pixel3542/prepare_rtc_diagnostic_clock_gate.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3545/prepare_turn_direct_clock.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3546/prepare_log_stamp_direct.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3547/prepare_rtc_queue_telemetry_only.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3551/prepare_socks_credential_wipe.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3553/prepare_upstream_close_security.py | cut -d ' ' -f 1)" out/core/report.txt
             grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_311_TESTS PASS" out/core/report.txt
+            grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_312_SHA256 $(sha256sum ../ghostlane-ui/pixel3555/prepare_reorder_allocation_accounting.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3556/prepare_batched_lane_experiment.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3557/prepare_plane_empty_read.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3558/prepare_smux_chunk_append.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3559/prepare_vp9_duplex_stability.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3560/prepare_kcp_empty_body.py | cut -d ' ' -f 1)" out/core/report.txt
+            grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_312_TESTS PASS" out/core/report.txt
             grep -Fx "VPNFLOW_CONNECTION_SHA256 $(sha256sum "$VPNFLOW_CONNECTION_PATCH" | cut -d ' ' -f 1)" out/core/report.txt
             if [[ "$(basename "$VPNFLOW_NATIVE_PATCH")" == vp8-mtslink-stability.patch ]]; then
               fixture="$(dirname "$VPNFLOW_NATIVE_PATCH")/mtslink-mixed-regression.patch"
@@ -554,7 +578,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
-          expected = set(["ipv6UrlCredentialsAndCapabilityPathsAreRedacted","singleLabelUrlUserinfoIsRedacted","localUrlQueryAndFragmentAreNotExported","obhodusFreshDefaultDoesNotOverrideSavedOrMigratedModes","aSpareAddressIsKeptUntilTheProviderSendsZero","aRetiredCarriersRefusalNamesNoOtherService"])
+          expected = set(["ipv6UrlCredentialsAndCapabilityPathsAreRedacted","singleLabelUrlUserinfoIsRedacted","localUrlQueryAndFragmentAreNotExported","obhodusFreshDefaultDoesNotOverrideSavedOrMigratedModes","aSpareAddressIsKeptUntilTheProviderSendsZero","aRetiredCarriersRefusalNamesNoOtherService","defaultBypassTextMatchesOriginalListOrder"])
           passed = set()
           for f in Path("upstream/sharedUI/build/test-results").rglob("TEST-*.xml"):
               for case in ET.parse(f).getroot().iter("testcase"):

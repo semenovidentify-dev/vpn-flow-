@@ -1,7 +1,7 @@
-reviewed_base=c2c2b94a9023ee87376d9d6beebd353bcd934abc
-batch=35.6.311 - retry Android backup XML root path syntax; native core unchanged
-version_name=35.6.311
-native_batch=311
+reviewed_base=e449a0fc46a86d9fdbdf191a9eae75468e36aad6
+batch=35.6.312 - owner approved optimization, startup timing and UI polish
+version_name=35.6.312
+native_batch=312
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false

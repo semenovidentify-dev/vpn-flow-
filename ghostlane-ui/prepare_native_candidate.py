@@ -619,4 +619,50 @@ say "VPNFLOW_PIXEL_CORE_BATCH_311_TESTS PASS"
         raise SystemExit("311 overlay order invalid")
     if s.index('say "VPNFLOW_PIXEL_CORE_BATCH_311_TESTS PASS"') <= s.index('say "VPNFLOW_PIXEL_CORE_BATCH_310_TESTS PASS"'):
         raise SystemExit("311 gate order invalid")
+# 312: source-only candidates selected for owner-approved integration.
+if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH_312") == "1":
+    if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH_311") != "1":
+        raise SystemExit("312 requires verified 311 stack")
+    files_312 = [
+        ("beta312_0", "pixel3555/prepare_reorder_allocation_accounting.py"),
+        ("beta312_1", "pixel3556/prepare_batched_lane_experiment.py"),
+        ("beta312_2", "pixel3557/prepare_plane_empty_read.py"),
+        ("beta312_3", "pixel3558/prepare_smux_chunk_append.py"),
+        ("beta312_4", "pixel3559/prepare_vp9_duplex_stability.py"),
+        ("beta312_5", "pixel3560/prepare_kcp_empty_body.py"),
+    ]
+    install_312 = []
+    digests_312 = []
+    for name, relative in files_312:
+        digest = hashlib.sha256((Path(__file__).parent / relative).read_bytes()).hexdigest()
+        digests_312.append(digest)
+        install_312.extend([
+            f'{name}_file="$candidate_dir/../{relative}"',
+            f'test "$(sha256sum "${{{name}_file}}" | cut -d \' \' -f 1)" = "{digest}"',
+            f'python3 "${{{name}_file}}" "$src"',
+        ])
+    anchor_312 = 'python3 "${beta311_5_file}" "$src"\n'
+    replace(anchor_312, anchor_312 + '\n'.join(install_312) + '\ngit -C "$src" diff --check\n')
+    replace('say "VPNFLOW_PIXEL_CORE_BATCH_311_TESTS PASS"\n', '''say "VPNFLOW_PIXEL_CORE_BATCH_311_TESTS PASS"
+(cd "$src" && $cargo_ test --locked -p olc-client --lib lane::tests) 2>&1 | tee -a "$cargo_log"
+grep -Ex 'test ([[:alnum:]_]+::)*pixel3555_reorder_capacity_matches_scan_under_loss_and_wrap [.][.][.] ok' "$cargo_log"
+grep -Ex 'test ([[:alnum:]_]+::)*pixel3555_resident_capacity_matches_scan_across_seeded_traffic [.][.][.] ok' "$cargo_log"
+grep -Ex 'test ([[:alnum:]_]+::)*pixel3535_lane_prefix_matches_receiver_and_initializes_only_consumed_bytes [.][.][.] ok' "$cargo_log"
+grep -Ex 'test ([[:alnum:]_]+::)*pixel3536_queued_batch_keeps_deadline_and_required_kicks [.][.][.] ok' "$cargo_log"
+grep -Ex 'test ([[:alnum:]_]+::)*pixel3556_empty_batched_read_is_ready_without_registration [.][.][.] ok' "$cargo_log"
+grep -Ex 'test ([[:alnum:]_]+::)*pixel3558_frame_append_matches_two_pushes_at_every_chunk_offset [.][.][.] ok' "$cargo_log"
+grep -Ex 'test ([[:alnum:]_]+::)*pixel3558_max_frame_after_partial_read_and_at_chunk_boundaries [.][.][.] ok' "$cargo_log"
+grep -Ex 'test ([[:alnum:]_]+::)*pixel3559_vp9_mixed_duplex_idle_resume_and_close [.][.][.] ok' "$cargo_log"
+grep -Ex 'test ([[:alnum:]_]+::)*pixel3560_empty_push_before_body_does_not_allocate_or_change_window [.][.][.] ok' "$cargo_log"
+say "VPNFLOW_PIXEL_CORE_BATCH_312_SHA256 DIGESTS312"
+say "VPNFLOW_PIXEL_CORE_BATCH_312_TESTS PASS"
+'''.replace("DIGESTS312", " ".join(digests_312)))
+    commands_312 = [f'python3 "${{{name}_file}}" "$src"\n' for name, _ in files_312]
+    if any(s.count(command) != 1 for command in commands_312):
+        raise SystemExit("312 overlay command missing or duplicated")
+    positions_312 = [s.index(command) for command in commands_312]
+    if positions_312 != sorted(positions_312) or positions_312[0] <= s.index(anchor_312) or positions_312[-1] >= s.index("$cargo_ test --locked -p olc-vp8channel"):
+        raise SystemExit("312 overlay order invalid")
+    if s.index('say "VPNFLOW_PIXEL_CORE_BATCH_312_TESTS PASS"') <= s.index('say "VPNFLOW_PIXEL_CORE_BATCH_311_TESTS PASS"'):
+        raise SystemExit("312 gate order invalid")
 p.write_text(s)
