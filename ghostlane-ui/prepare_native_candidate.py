@@ -267,4 +267,24 @@ grep -F "pixel359_vp9_matches_queued_reference_across_loss_and_wrap ... ok" "$ca
 say "VPNFLOW_PIXEL359_SHA256 READER_SHA"
 say "VPNFLOW_PIXEL359_TESTS PASS"
 '''.replace("READER_SHA", reader_sha))
+# V35.10: exact incremental MTS Link reader capacity accounting.
+if os.environ.get("VPNFLOW_PIXEL3510") == "1":
+    if os.environ.get("VPNFLOW_PIXEL359") != "1":
+        raise SystemExit("V35.10 requires the V35.9 stack")
+    accounting = Path(__file__).parent / "pixel3510/prepare_reader_accounting.py"
+    accounting_sha = hashlib.sha256(accounting.read_bytes()).hexdigest()
+    replace('python3 "$reader_file" "$src"\n', '''python3 "$reader_file" "$src"
+accounting_file="$candidate_dir/../pixel3510/prepare_reader_accounting.py"
+test "$(sha256sum "$accounting_file" | cut -d ' ' -f 1)" = "ACCOUNTING_SHA"
+python3 "$accounting_file" "$src"
+git -C "$src" diff --check
+'''.replace("ACCOUNTING_SHA", accounting_sha))
+    replace('say "VPNFLOW_PIXEL359_TESTS PASS"\n', '''say "VPNFLOW_PIXEL359_TESTS PASS"
+(cd "$src" && $cargo_ test --locked -p olc-mtslink --lib readers::tests) 2>&1 | tee -a "$cargo_log"
+grep -F "test readers::tests::pixel3510_held_gauge_matches_full_scan_after_every_packet ... ok" "$cargo_log"
+grep -F "test readers::tests::the_tenth_track_replaces_the_one_fed_longest_ago ... ok" "$cargo_log"
+grep -F "test readers::tests::an_oversize_payload_reaches_no_reader ... ok" "$cargo_log"
+say "VPNFLOW_PIXEL3510_SHA256 ACCOUNTING_SHA"
+say "VPNFLOW_PIXEL3510_TESTS PASS"
+'''.replace("ACCOUNTING_SHA", accounting_sha))
 p.write_text(s)

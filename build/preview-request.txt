@@ -1,6 +1,6 @@
-reviewed_base=c491de12980ead6c11321a27b8c9f9e0ecebe9fd
-batch=35.6.303 - ordered VP9 receive copy elimination A/B
-version_name=35.6.303
+reviewed_base=f6541cd8652bd0158ed78d37fe35b949d49c833f
+batch=35.6.304 - exact incremental MTS Link reader capacity accounting
+version_name=35.6.304
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
