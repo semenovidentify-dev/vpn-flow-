@@ -1,7 +1,7 @@
-reviewed_base=0d052bbefd03230f9b9946031a158fe57c71890d
-batch=35.6.308 - energy-first profile, VP9 and DNS copies, bounded SMUX pool, full regression gates
-version_name=35.6.308
-native_batch=308
+reviewed_base=22e64914afce0324819cb77661d9df559e2d67f1
+batch=35.6.309 - MTS VP9 plane direct sealed records, bounded reads, ACK-only accounting and gated diagnostics
+version_name=35.6.309
+native_batch=309
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false

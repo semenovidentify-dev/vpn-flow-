@@ -487,4 +487,50 @@ say "VPNFLOW_PIXEL_CORE_BATCH_308_TESTS PASS"
     gate_308 = s.index('say "VPNFLOW_PIXEL_CORE_BATCH_308_TESTS PASS"')
     if s.index('say "VPNFLOW_PIXEL_CORE_BATCH_307_TESTS PASS"') >= gate_308 or s.index("$cargo_ test --locked -p olc-smux --lib --test semantics --test window --test golden") >= gate_308:
         raise SystemExit("308 gate order invalid")
+# 309: actual MTS VP9 data/control path; keep all proven 308 gates.
+if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH_309") == "1":
+    if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH_308") != "1":
+        raise SystemExit("309 requires complete 308 stack")
+    files_309 = [
+        ("trace_clock", "pixel3533/prepare_trace_clock_gate.py"),
+        ("receive_ack", "pixel3534/prepare_receive_ack_stamp.py"),
+        ("plane_external", "pixel3537/prepare_plane_external_record.py"),
+        ("plane_read", "pixel3538/prepare_plane_read_waker.py"),
+    ]
+    install_309 = []
+    digests_309 = []
+    for name, relative in files_309:
+        digest = hashlib.sha256((Path(__file__).parent / relative).read_bytes()).hexdigest()
+        digests_309.append(digest)
+        install_309.extend([
+            f'{name}_file="$candidate_dir/../{relative}"',
+            f'test "$(sha256sum "${{{name}_file}}" | cut -d \' \' -f 1)" = "{digest}"',
+            f'python3 "${{{name}_file}}" "$src"',
+        ])
+    anchor_309 = 'python3 "${borrow_dns_file}" "$src"\n'
+    replace(anchor_309, anchor_309 + '\n'.join(install_309) + '\ngit -C "$src" diff --check\n')
+    replace('say "VPNFLOW_PIXEL_CORE_BATCH_308_TESTS PASS"\n', '''say "VPNFLOW_PIXEL_CORE_BATCH_308_TESTS PASS"
+(cd "$src" && $cargo_ test --locked -p olc-muxconn --lib) 2>&1 | tee -a "$cargo_log"
+(cd "$src" && $cargo_ test --locked -p olc-client --lib plane::pixel3538_tests) 2>&1 | tee -a "$cargo_log"
+(cd "$src" && $cargo_ test --locked -p olc-client --lib vp8link::tests) 2>&1 | tee -a "$cargo_log"
+grep -Ex 'test ([[:alnum:]_]+::)*pixel3534_receive_ack_stamp_matches_full_parser [.][.][.] ok' "$cargo_log"
+grep -Ex 'test ([[:alnum:]_]+::)*pixel3537_external_record_matches_original_wire_and_counter [.][.][.] ok' "$cargo_log"
+grep -Ex 'test ([[:alnum:]_]+::)*pixel3538_plane_prefix_reads_only_available_bytes [.][.][.] ok' "$cargo_log"
+grep -Ex 'test ([[:alnum:]_]+::)*pixel3538_plane_waker_preserves_identity_and_replacement [.][.][.] ok' "$cargo_log"
+grep -Ex 'test ([[:alnum:]_]+::)*both_planes_queues_count_as_the_lanes_unread_bytes [.][.][.] ok' "$cargo_log"
+say "VPNFLOW_PIXEL_CORE_BATCH_309_SHA256 DIGESTS309"
+say "VPNFLOW_PIXEL_CORE_BATCH_309_TESTS PASS"
+'''.replace("DIGESTS309", " ".join(digests_309)))
+    commands_309 = [f'python3 "${{{name}_file}}" "$src"\n' for name, _ in files_309]
+    if any(s.count(command) != 1 for command in commands_309):
+        raise SystemExit("309 overlay command missing or duplicated")
+    positions_309 = [s.index(command) for command in commands_309]
+    if positions_309 != sorted(positions_309) or positions_309[0] <= s.index(anchor_309) or positions_309[-1] >= s.index("$cargo_ test --locked -p olc-vp8channel"):
+        raise SystemExit("309 overlay order invalid")
+    gate_309 = s.index('say "VPNFLOW_PIXEL_CORE_BATCH_309_TESTS PASS"')
+    if s.index('say "VPNFLOW_PIXEL_CORE_BATCH_308_TESTS PASS"') >= gate_309:
+        raise SystemExit("309 gate order invalid")
+    for suite in ["olc-muxconn --lib","olc-client --lib plane::pixel3538_tests","olc-client --lib vp8link::tests"]:
+        if s.index("$cargo_ test --locked -p " + suite) >= gate_309:
+            raise SystemExit("309 suite after gate: " + suite)
 p.write_text(s)
