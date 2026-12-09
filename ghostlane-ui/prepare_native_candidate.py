@@ -323,4 +323,43 @@ grep -F "test kcp::pixel3514_ack_index_tests::pixel3514_noncontiguous_queue_keep
 say "VPNFLOW_PIXEL_CORE_BATCH_SHA256 BATCH_DIGESTS"
 say "VPNFLOW_PIXEL_CORE_BATCH_TESTS PASS"
 '''.replace("BATCH_DIGESTS", " ".join(digests)))
+# 35.6.306: selected hot-path overlays; 3515 and 3518 remain deferred.
+if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH_306") == "1":
+    if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH") != "1":
+        raise SystemExit("306 requires the verified 305 stack")
+    next_files = [
+        ("kcp_recvbuf", "pixel3516/prepare_kcp_recvbuf.py"),
+        ("kcp_message", "pixel3517/prepare_kcp_message_read.py"),
+        ("udp_scratch", "pixel3519/prepare_udp_batch_scratch.py"),
+        ("vp9_packetize", "pixel3520/prepare_vp9_packetize.py"),
+        ("kcp_output_route", "pixel3521/prepare_kcp_output_route.py"),
+        ("kcp_batch_recycle", "pixel3522/prepare_kcp_batch_recycle.py"),
+    ]
+    install_306 = []
+    digests_306 = []
+    for name, relative in next_files:
+        digest = hashlib.sha256((Path(__file__).parent / relative).read_bytes()).hexdigest()
+        digests_306.append(digest)
+        install_306.extend([
+            f'{name}_file="$candidate_dir/../{relative}"',
+            f'test "$(sha256sum "${{{name}_file}}" | cut -d \' \' -f 1)" = "{digest}"',
+            f'python3 "${{{name}_file}}" "$src"',
+        ])
+    replace('python3 "$ack_index_file" "$src"\n',
+            'python3 "$ack_index_file" "$src"\n' + '\n'.join(install_306) + '\ngit -C "$src" diff --check\n')
+    # All VP8/KCP/RTC/runtime/copy suites run before this marker.
+    # Require the complete MTS Link lib suite too, not only the mixed/reader fixtures.
+    replace('say "VPNFLOW_PIXEL_CORE_BATCH_TESTS PASS"\n', '''say "VPNFLOW_PIXEL_CORE_BATCH_TESTS PASS"
+(cd "$src" && $cargo_ test --locked -p olc-mtslink --lib) 2>&1 | tee -a "$cargo_log"
+grep -E '^test ([[:alnum:]_]+::)*pixel3516_short_reads_reuse_initialized_segment_buffer [.][.][.] ok$' "$cargo_log"
+grep -E '^test ([[:alnum:]_]+::)*pixel3517_message_reader_handles_delayed_reordered_segments [.][.][.] ok$' "$cargo_log"
+grep -E '^test ([[:alnum:]_]+::)*pixel3519_completed_udp_batch_reuses_storage_and_trim_releases_it [.][.][.] ok$' "$cargo_log"
+grep -E '^test ([[:alnum:]_]+::)*pixel3519_refused_batch_stays_owned_until_success [.][.][.] ok$' "$cargo_log"
+grep -E '^test ([[:alnum:]_]+::)*pixel3520_payload_each_matches_original_fragments [.][.][.] ok$' "$cargo_log"
+grep -E '^test ([[:alnum:]_]+::)*pixel3520_direct_vp9_rtp_matches_collecting_packetizer [.][.][.] ok$' "$cargo_log"
+grep -E '^test ([[:alnum:]_]+::)*pixel3521_output_route_matches_eager_classification [.][.][.] ok$' "$cargo_log"
+grep -E '^test ([[:alnum:]_]+::)*pixel3522_direct_batch_recycle_preserves_pending_and_pool [.][.][.] ok$' "$cargo_log"
+say "VPNFLOW_PIXEL_CORE_BATCH_306_SHA256 NEXT_DIGESTS"
+say "VPNFLOW_PIXEL_CORE_BATCH_306_TESTS PASS"
+'''.replace("NEXT_DIGESTS", " ".join(digests_306)))
 p.write_text(s)

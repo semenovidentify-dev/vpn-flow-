@@ -1,6 +1,7 @@
-reviewed_base=d2c8a9052dd296582f9ac757d2c75f53f48699de
-batch=35.6.305 - retry combined core after corrected native test order
-version_name=35.6.305
+reviewed_base=fbc307bd1bde858270a9f5637d7563421228ecae
+batch=35.6.306 - selected six core hot-path overlays, complete regression gate
+version_name=35.6.306
+native_batch=306
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
