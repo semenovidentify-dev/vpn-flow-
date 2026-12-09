@@ -1,7 +1,7 @@
-reviewed_base=67463097865661becf2631d1c0cdf8ca3b7b282c
-batch=35.6.309 - retry bounded cache identity; all native overlays and test gates retained
-version_name=35.6.309
-native_batch=309
+reviewed_base=176ba57a0bbd8259197be33a279b766ad53e794b
+batch=35.6.310 - preserve 309 baseline, remove zero atomic updates and redundant plane mutex, VP9 regression and Google placeholder
+version_name=35.6.310
+native_batch=310
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false

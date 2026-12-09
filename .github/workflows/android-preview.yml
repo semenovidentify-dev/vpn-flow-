@@ -34,6 +34,7 @@ jobs:
       VPNFLOW_PIXEL_CORE_BATCH_307: "1"
       VPNFLOW_PIXEL_CORE_BATCH_308: "1"
       VPNFLOW_PIXEL_CORE_BATCH_309: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_310: "1"
       VPNFLOW_CONNECTION_PATCH: ${{ github.workspace }}/ghostlane-ui/connection/gateway.patch
       UPSTREAM_COMMIT: '9bde5e4c023a96cabc04d43f3a111f9c5d7b433c'
       ANDROID_NDK_VERSION: '28.2.13676358'
@@ -59,7 +60,7 @@ jobs:
           done
           grep -Fx 'release_temporary=true' build/preview-request.txt
           grep -Fx 'native_candidate=vp8-mtslink-stability' build/preview-request.txt
-          grep -Fx 'native_batch=309' build/preview-request.txt
+          grep -Fx 'native_batch=310' build/preview-request.txt
       - name: Compare stock, V32 and V33 VP8 behavior before Android build
         if: github.ref == 'refs/heads/audit/v33-network-stability'
         run: bash ghostlane-ui/native-candidates/compare-network.sh
@@ -171,7 +172,8 @@ jobs:
               energy="$(sha256sum ghostlane-ui/pixel3528/prepare_vp9_single_frame.py ghostlane-ui/pixel3529/prepare_dns_owned_frame.py ghostlane-ui/pixel3530/prepare_android_two_workers.py ghostlane-ui/pixel3531/prepare_smux_warm_pool.py ghostlane-ui/pixel3532/prepare_dns_borrowed_response.py | sha256sum | cut -d ' ' -f 1)"
               active="$(sha256sum ghostlane-ui/pixel3533/prepare_trace_clock_gate.py ghostlane-ui/pixel3534/prepare_receive_ack_stamp.py ghostlane-ui/pixel3537/prepare_plane_external_record.py ghostlane-ui/pixel3538/prepare_plane_read_waker.py | sha256sum | cut -d ' ' -f 1)"
               # Hash the complete ordered identity; cache action keys are limited to 512 characters.
-              identity="$(printf '%s\n' "$digest" "$extra" "$pixel" "$next" "$responsive" "$energy" "$active" | sha256sum | cut -d ' ' -f 1)"
+              refine="$(sha256sum ghostlane-ui/pixel3539/prepare_zero_counter_rmw.py ghostlane-ui/pixel3540/prepare_plane_single_lock.py ghostlane-ui/pixel3541/prepare_vp9_plane_regression.py | sha256sum | cut -d ' ' -f 1)"
+              identity="$(printf '%s\n' "$digest" "$extra" "$pixel" "$next" "$responsive" "$energy" "$active" "$refine" | sha256sum | cut -d ' ' -f 1)"
               [[ "$identity" =~ ^[0-9a-f]{64}$ ]]
               echo "cache_suffix=-vp8-v2-$identity-arm64" >> "$GITHUB_OUTPUT"
               python3 ghostlane-ui/prepare_native_candidate.py upstream
@@ -279,6 +281,8 @@ jobs:
             grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_308_TESTS PASS" out/core/report.txt
             grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_309_SHA256 $(sha256sum ../ghostlane-ui/pixel3533/prepare_trace_clock_gate.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3534/prepare_receive_ack_stamp.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3537/prepare_plane_external_record.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3538/prepare_plane_read_waker.py | cut -d ' ' -f 1)" out/core/report.txt
             grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_309_TESTS PASS" out/core/report.txt
+            grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_310_SHA256 $(sha256sum ../ghostlane-ui/pixel3539/prepare_zero_counter_rmw.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3540/prepare_plane_single_lock.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3541/prepare_vp9_plane_regression.py | cut -d ' ' -f 1)" out/core/report.txt
+            grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_310_TESTS PASS" out/core/report.txt
             grep -Fx "VPNFLOW_CONNECTION_SHA256 $(sha256sum "$VPNFLOW_CONNECTION_PATCH" | cut -d ' ' -f 1)" out/core/report.txt
             if [[ "$(basename "$VPNFLOW_NATIVE_PATCH")" == vp8-mtslink-stability.patch ]]; then
               fixture="$(dirname "$VPNFLOW_NATIVE_PATCH")/mtslink-mixed-regression.patch"
