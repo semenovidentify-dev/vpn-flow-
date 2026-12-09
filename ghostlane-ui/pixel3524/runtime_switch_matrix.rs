@@ -15,12 +15,15 @@ fn percentile(values: &mut [u128], p: usize) -> u128 {
 fn pixel307_switch_under_bulk() {
     let workers: usize = std::env::var("VPNFLOW_WORKERS").unwrap().parse().unwrap();
     assert!([2, 3, 4, 6].contains(&workers));
+    let mode = std::env::var("VPNFLOW_SWITCH_MODE").unwrap();
+    let paced = match mode.as_str() { "paced" => true, "saturated" => false, _ => panic!("unknown mode") };
     runtime::configure(Profile { workers, ..Profile::host() }).unwrap();
     let h = runtime::handle().unwrap();
     assert_eq!(h.metrics().num_workers(), workers);
     let metrics = h.metrics();
     let busy_before: u128 = (0..workers).map(|i| metrics.worker_total_busy_duration(i).as_nanos()).sum();
     let parks_before: u64 = (0..workers).map(|i| metrics.worker_park_count(i)).sum();
+    let began = Instant::now();
     let (mut connect, mut first_byte, bulk_bytes) = h.block_on(async {
         tokio::time::timeout(Duration::from_secs(30), async {
             const BULK: usize = 4;
@@ -62,6 +65,8 @@ fn pixel307_switch_under_bulk() {
                     n += 2 * tx.len() as u64;
                     ready.send(()).await.unwrap();
                     while !stop.load(Ordering::Relaxed) {
+                        if paced { tokio::time::sleep(Duration::from_millis(40)).await; }
+                        if stop.load(Ordering::Relaxed) { break; }
                         s.write_all(&tx).await.unwrap();
                         s.read_exact(&mut rx).await.unwrap();
                         assert_eq!(tx, rx);
@@ -111,9 +116,9 @@ fn pixel307_switch_under_bulk() {
     });
     let busy_after: u128 = (0..workers).map(|i| metrics.worker_total_busy_duration(i).as_nanos()).sum();
     let parks_after: u64 = (0..workers).map(|i| metrics.worker_park_count(i)).sum();
-    println!("PIXEL307_SWITCH workers={} n={} connect_p95_us={} first_p50_us={} first_p95_us={} first_p99_us={} bulk_bytes={} busy_ns={} parks={}",
-        workers, first_byte.len(), percentile(&mut connect, 95),
+    println!("PIXEL307_SWITCH mode={} workers={} n={} connect_p95_us={} first_p50_us={} first_p95_us={} first_p99_us={} bulk_bytes={} elapsed_us={} busy_ns={} parks={}",
+        mode, workers, first_byte.len(), percentile(&mut connect, 95),
         percentile(&mut first_byte, 50), percentile(&mut first_byte, 95),
-        percentile(&mut first_byte, 99), bulk_bytes,
+        percentile(&mut first_byte, 99), bulk_bytes, began.elapsed().as_micros(),
         busy_after.saturating_sub(busy_before), parks_after.saturating_sub(parks_before));
 }

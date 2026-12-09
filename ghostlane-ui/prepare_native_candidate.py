@@ -376,4 +376,61 @@ say "VPNFLOW_PIXEL_CORE_BATCH_306_TESTS PASS"
     for suite in ("olc-vp8channel", "olc-kcp", "olc-rtc --lib", "ghostlane-runtime --lib", "olc-client --lib copy::tests", "olc-mtslink --lib)"):
         if s.index("$cargo_ test --locked -p " + suite) >= gate:
             raise SystemExit("306 success gate before suite: " + suite)
+# 35.6.307: keep the complete tested 306 stack. New worker profile,
+# connection timing diagnostics, bounded drain, and redundant KCP peek removal.
+if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH_307") == "1":
+    if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH_306") != "1":
+        raise SystemExit("307 requires the complete 306 stack")
+    files_307 = [
+        ("plane_drain", "pixel3523/prepare_plane_drain.py"),
+        ("three_workers", "pixel3524/prepare_android_three_workers.py"),
+        ("switch_trace", "pixel3525/prepare_switch_phase_trace.py"),
+        ("body_read", "pixel3526/prepare_kcp_body_read.py"),
+        ("switch_matrix", "pixel3524/runtime_switch_matrix.rs"),
+    ]
+    install_307 = []
+    digests_307 = []
+    for name, relative in files_307:
+        digest = hashlib.sha256((Path(__file__).parent / relative).read_bytes()).hexdigest()
+        digests_307.append(digest)
+        install_307.extend([
+            f'{name}_file="$candidate_dir/../{relative}"',
+            f'test "$(sha256sum "${{{name}_file}}" | cut -d \' \' -f 1)" = "{digest}"',
+        ])
+        if name == "switch_matrix":
+            install_307.append('cp "$switch_matrix_file" "$src/crates/ghostlane-runtime/tests/pixel307_switch.rs"')
+        else:
+            install_307.append(f'python3 "${{{name}_file}}" "$src"')
+    anchor = 'python3 "${kcp_batch_recycle_file}" "$src"\n'
+    replace(anchor, anchor + '\n'.join(install_307) + '\ngit -C "$src" diff --check\n')
+    replace('say "VPNFLOW_PIXEL_CORE_BATCH_306_TESTS PASS"\n', '''say "VPNFLOW_PIXEL_CORE_BATCH_306_TESTS PASS"
+grep -E '^test ([[:alnum:]_]+::)*pixel3523_drain_retains_only_bounded_buffers_across_both_queues [.][.][.] ok "$cargo_log"
+grep -E '^test ([[:alnum:]_]+::)*pixel3526_body_read_matches_306_across_partial_and_empty_queue [.][.][.] ok "$cargo_log"
+grep -E '^test ([[:alnum:]_]+::)*pixel358_only_android_worker_count_changes [.][.][.] ok "$cargo_log"
+(cd "$src" && $cargo_ test --locked -p olc-client --lib socks::tests) 2>&1 | tee -a "$cargo_log"
+(cd "$src" && $cargo_ test --locked -p olc-client --lib dns::tests) 2>&1 | tee -a "$cargo_log"
+grep -E '^test ([[:alnum:]_]+::)*no_login_answers_method_zero_and_reads_a_connect [.][.][.] ok "$cargo_log"
+grep -E '^test ([[:alnum:]_]+::)*a_tcp_exchange_is_length_prefixed [.][.][.] ok "$cargo_log"
+for mode in paced saturated; do
+    for workers in 2 3 4 6 6 4 3 2 3 2 6 4; do
+        (cd "$src" && VPNFLOW_WORKERS="$workers" VPNFLOW_SWITCH_MODE="$mode" $cargo_ test --locked --release -p ghostlane-runtime --test pixel307_switch -- --nocapture) 2>&1 | tee -a "$cargo_log"
+    done
+    for workers in 2 3 4 6; do
+        test "$(grep -c "^PIXEL307_SWITCH mode=$mode workers=$workers n=80 " "$cargo_log")" -eq 3
+    done
+done
+say "VPNFLOW_PIXEL_CORE_BATCH_307_SHA256 DIGESTS307"
+say "VPNFLOW_PIXEL_CORE_BATCH_307_TESTS PASS"
+'''.replace("DIGESTS307", " ".join(digests_307)))
+    commands = [f'python3 "${{{name}_file}}" "$src"\n' for name, _ in files_307[:-1]]
+    commands.append('cp "$switch_matrix_file" "$src/crates/ghostlane-runtime/tests/pixel307_switch.rs"\n')
+    if any(s.count(command) != 1 for command in commands):
+        raise SystemExit("307 overlay command missing or duplicated")
+    positions_307 = [s.index(command) for command in commands]
+    if positions_307 != sorted(positions_307) or positions_307[-1] >= s.index('$cargo_ test --locked -p olc-vp8channel'):
+        raise SystemExit("307 overlay order invalid")
+    gate_307 = s.index('say "VPNFLOW_PIXEL_CORE_BATCH_307_TESTS PASS"')
+    for suite in ("olc-client --lib socks::tests", "olc-client --lib dns::tests"):
+        if s.index("$cargo_ test --locked -p " + suite) >= gate_307:
+            raise SystemExit("307 test gate ordering invalid")
 p.write_text(s)

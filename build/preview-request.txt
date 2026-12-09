@@ -1,7 +1,7 @@
-reviewed_base=f8e7dc042b8169d1f9727347634ec7304967988f
-batch=35.6.306 - retry corrected generated builder shell anchor; all six overlays retained
-version_name=35.6.306
-native_batch=306
+reviewed_base=795b1315a2aa8e7d71f822eca0760eebfa807282
+batch=35.6.307 - responsive runtime, bounded drain, KCP read refinement, diagnostics and mixed workload gates
+version_name=35.6.307
+native_batch=307
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
