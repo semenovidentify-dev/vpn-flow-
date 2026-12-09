@@ -32,6 +32,7 @@ jobs:
       VPNFLOW_PIXEL_CORE_BATCH: "1"
       VPNFLOW_PIXEL_CORE_BATCH_306: "1"
       VPNFLOW_PIXEL_CORE_BATCH_307: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_308: "1"
       VPNFLOW_CONNECTION_PATCH: ${{ github.workspace }}/ghostlane-ui/connection/gateway.patch
       UPSTREAM_COMMIT: '9bde5e4c023a96cabc04d43f3a111f9c5d7b433c'
       ANDROID_NDK_VERSION: '28.2.13676358'
@@ -57,7 +58,7 @@ jobs:
           done
           grep -Fx 'release_temporary=true' build/preview-request.txt
           grep -Fx 'native_candidate=vp8-mtslink-stability' build/preview-request.txt
-          grep -Fx 'native_batch=307' build/preview-request.txt
+          grep -Fx 'native_batch=308' build/preview-request.txt
       - name: Compare stock, V32 and V33 VP8 behavior before Android build
         if: github.ref == 'refs/heads/audit/v33-network-stability'
         run: bash ghostlane-ui/native-candidates/compare-network.sh
@@ -166,7 +167,8 @@ jobs:
               pixel="$(sha256sum ghostlane-ui/native-candidates/kcp-read-wake-lab.patch ghostlane-ui/pixel35/{kcp-idle.patch,idle_timer_test.rs} ghostlane-ui/pixel351/{ack-retry.patch,ack-refusal-test.patch} ghostlane-ui/pixel352/{pacing-refusal.patch,pacing-refusal-test.patch} ghostlane-ui/pixel353/prepare_idle_clock.py ghostlane-ui/pixel354/prepare_udp_admission.py ghostlane-ui/pixel355/prepare_tcp_buffer.py ghostlane-ui/pixel356/prepare_tcp_stall_clock.py ghostlane-ui/pixel358/{prepare_android_runtime.py,runtime_matrix.rs} ghostlane-ui/pixel359/prepare_vp9_receive.py ghostlane-ui/pixel3510/prepare_reader_accounting.py ghostlane-ui/pixel3511/prepare_driver_path_note.py ghostlane-ui/pixel3512/prepare_copy_progress.py ghostlane-ui/pixel3513/prepare_pool_peaks.py ghostlane-ui/pixel3514/prepare_kcp_ack_index.py | sha256sum | cut -d ' ' -f 1)"
               next="$(sha256sum ghostlane-ui/pixel3516/prepare_kcp_recvbuf.py ghostlane-ui/pixel3517/prepare_kcp_message_read.py ghostlane-ui/pixel3519/prepare_udp_batch_scratch.py ghostlane-ui/pixel3520/prepare_vp9_packetize.py ghostlane-ui/pixel3521/prepare_kcp_output_route.py ghostlane-ui/pixel3522/prepare_kcp_batch_recycle.py ghostlane-ui/prepare_native_candidate.py | sha256sum | cut -d ' ' -f 1)"
               responsive="$(sha256sum ghostlane-ui/pixel3523/prepare_plane_drain.py ghostlane-ui/pixel3524/prepare_android_three_workers.py ghostlane-ui/pixel3525/prepare_switch_phase_trace.py ghostlane-ui/pixel3526/prepare_kcp_body_read.py ghostlane-ui/pixel3524/runtime_switch_matrix.rs | sha256sum | cut -d ' ' -f 1)"
-              echo "cache_suffix=-vp8-$digest-$extra-$pixel-$next-$responsive-arm64" >> "$GITHUB_OUTPUT"
+              energy="$(sha256sum ghostlane-ui/pixel3528/prepare_vp9_single_frame.py ghostlane-ui/pixel3529/prepare_dns_owned_frame.py ghostlane-ui/pixel3530/prepare_android_two_workers.py ghostlane-ui/pixel3531/prepare_smux_warm_pool.py ghostlane-ui/pixel3532/prepare_dns_borrowed_response.py | sha256sum | cut -d ' ' -f 1)"
+              echo "cache_suffix=-vp8-$digest-$extra-$pixel-$next-$responsive-$energy-arm64" >> "$GITHUB_OUTPUT"
               python3 ghostlane-ui/prepare_native_candidate.py upstream
               bash -n upstream/scripts/build-ghostlane-core-android.sh
               ;;
@@ -268,6 +270,8 @@ jobs:
             grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_306_TESTS PASS" out/core/report.txt
             grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_307_SHA256 $(sha256sum ../ghostlane-ui/pixel3523/prepare_plane_drain.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3524/prepare_android_three_workers.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3525/prepare_switch_phase_trace.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3526/prepare_kcp_body_read.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3524/runtime_switch_matrix.rs | cut -d ' ' -f 1)" out/core/report.txt
             grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_307_TESTS PASS" out/core/report.txt
+            grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_308_SHA256 $(sha256sum ../ghostlane-ui/pixel3528/prepare_vp9_single_frame.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3529/prepare_dns_owned_frame.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3530/prepare_android_two_workers.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3531/prepare_smux_warm_pool.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3532/prepare_dns_borrowed_response.py | cut -d ' ' -f 1)" out/core/report.txt
+            grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_308_TESTS PASS" out/core/report.txt
             grep -Fx "VPNFLOW_CONNECTION_SHA256 $(sha256sum "$VPNFLOW_CONNECTION_PATCH" | cut -d ' ' -f 1)" out/core/report.txt
             if [[ "$(basename "$VPNFLOW_NATIVE_PATCH")" == vp8-mtslink-stability.patch ]]; then
               fixture="$(dirname "$VPNFLOW_NATIVE_PATCH")/mtslink-mixed-regression.patch"
