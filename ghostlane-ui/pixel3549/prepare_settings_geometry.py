@@ -38,7 +38,9 @@ part = one(part, "Column(modifier = Modifier.padding(16.dp), verticalArrangement
 if part.count("shape = RoundedCornerShape(28.dp),") != 2:
     raise SystemExit("Unexpected routing buttons")
 part = part.replace("shape = RoundedCornerShape(28.dp),", "shape = RoundedCornerShape(8.dp),\n                    modifier = Modifier.heightIn(min = 48.dp),")
-part = one(part, "                singleLine = true,", "                singleLine = true,\n                shape = RoundedCornerShape(8.dp),")
+part = one(part, "                singleLine = true,\n                shape = RoundedCornerShape(16.dp),", "                singleLine = true,\n                shape = RoundedCornerShape(8.dp),")
+field = part[part.index("OutlinedTextField("):part.index("            PkEvenRow(")]
+assert field.count("shape =") == 1 and field.count("modifier =") == 1, "Duplicate field arguments"
 part, n = re.subn(r"(?m)^        shape = RoundedCornerShape\((?:18|20|24)\.dp\),$", "        shape = RoundedCornerShape(20.dp),", part)
 assert n == 1, "Rules card radius"
 assert "RoutingRule.parse(input)" in part and "settings.withTunnelRule(rule)" in part and "settings.withDirectRule(rule)" in part
