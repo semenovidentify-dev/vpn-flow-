@@ -3,7 +3,7 @@
 from pathlib import Path
 import sys
 root = Path(sys.argv[1]) / 'olc/olc-kcp/src'
-for name, old, new in[
+for name, old, new in [
   [
     "session.rs",
     "    /// Whether [`Session::read`] would return bytes.\n",
