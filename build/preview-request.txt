@@ -1,5 +1,5 @@
-reviewed_base=31f3036941239ba2debf4ae8524f7870f2f4d749
-batch=35.6.313 - retry with approved PDF lime palette gate
+reviewed_base=91088f37774aa9eb6bd6d7d1caa958a71a86ea3f
+batch=35.6.313 - retry after same-network overlay anchor fix
 version_name=35.6.313
 native_batch=313
 native_candidate=vp8-mtslink-stability
