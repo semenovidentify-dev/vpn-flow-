@@ -13,7 +13,7 @@ ui="sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/"
 android="sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/"
 cr="sharedUI/src/commonMain/composeResources/"
 app_steps=["pixel3567/prepare_pill_buttons.py","pixel3568/prepare_tonal_rayless_ui.py","pixel3570/prepare_borderless_settings.py","pixel3571/prepare_lime_choice_indicator.py","pixel3572/prepare_routing_copy.py","pixel3574/prepare_background_power.py","pixel3575/prepare_same_network_retry_guard.py","pixel3576/prepare_room_retry_throttle.py"]
-native_steps=["pixel3562/prepare_direct_rule_allocations.py","pixel3563/prepare_dns_name_scratch.py","pixel3564/prepare_peer_arrival_notify.py","pixel3565/prepare_hello_resend_deadline.py","pixel3566/prepare_hello_parallel_resend.py","pixel3569/prepare_hello_deadline_reuse.py","pixel3573/prepare_dns_log_once.py","pixel3577/prepare_plane_read_admission.py","pixel3578/prepare_empty_kcp_flush.py","pixel3579/prepare_smux_nop_wake.py"]
+native_steps=["pixel3562/prepare_direct_rule_allocations.py","pixel3563/prepare_dns_name_scratch.py","pixel3564/prepare_peer_arrival_notify.py","pixel3565/prepare_hello_resend_deadline.py","pixel3566/prepare_hello_parallel_resend.py","pixel3569/prepare_hello_deadline_reuse.py","pixel3573/prepare_dns_log_once.py","pixel3577/prepare_plane_read_admission.py","pixel3578/prepare_empty_kcp_flush.py","pixel3579/prepare_smux_nop_wake.py","pixel3580/prepare_fwd_read_cursor.py"]
 app_allowed=set([
     "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt",
     "sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/rooms/OlcrtcRoomKeeper.kt",
@@ -32,7 +32,7 @@ app_allowed=set([
     *[cr+"drawable/obhodus_menu_"+n+d+".xml" for n in ["routes","apps","notifications","updates"] for d in ["","_dark"]],
     *["androidApp/src/main/res/drawable/"+n+".xml" for n in ["vpnflow_launcher","vpnflow_launcher_fg","obhodus_monochrome","vpnflow_qs_tile"]],
 ])
-native_allowed=set(["olc/olc-client/src/"+n+".rs" for n in ["direct","dns","vp8link","hello"]]+["olc/olc-vp8channel/src/transport.rs","olc/olc-kcp/src/kcp.rs","olc/olc-smux/src/state.rs","olc/olc-smux/src/driver.rs"])
+native_allowed=set(["olc/olc-client/src/"+n+".rs" for n in ["direct","dns","vp8link","hello","udp"]]+["olc/olc-vp8channel/src/transport.rs","olc/olc-kcp/src/kcp.rs","olc/olc-smux/src/state.rs","olc/olc-smux/src/driver.rs"])
 assert mode in ("app","native")
 steps=app_steps if mode=="app" else native_steps
 allowed=app_allowed if mode=="app" else native_allowed
@@ -109,7 +109,7 @@ if mode=="app":
     assert (root/(ui+"features/home/ObhodusArtwork.kt")).read_text().count("rayVisibility")==0
     assert all((root/(cr+"drawable/obhodus_menu_"+n+d+".xml")).is_file() for n in ("routes","apps","notifications","updates") for d in ("","_dark"))
 else:
-    expected=["pixel3562_rule_parser_preserves_virtual_lines_and_errors","pixel3563_question_stack_parser_matches_original","pixel3564_first_peer_frame_wakes_all_waiters_without_poll_delay","pixel3565_stalled_resend_obeys_race_deadline_and_cancellation","pixel3566_ready_welcome_wins_while_replacement_syn_is_stalled","pixel3573_direct_dns_announcement_is_once_under_contention","pixel3577_nonpayload_frames_do_not_wake_plane_readers","pixel3578_empty_full_flush_matches_reference_and_resume","pixel3578_empty_flush_does_not_skip_ack_and_window_work","pixel3579_nop_does_not_self_wake_and_external_work_still_wakes","pixel3579_nop_order_matches_original_enqueue"]
+    expected=["pixel3562_rule_parser_preserves_virtual_lines_and_errors","pixel3563_question_stack_parser_matches_original","pixel3564_first_peer_frame_wakes_all_waiters_without_poll_delay","pixel3565_stalled_resend_obeys_race_deadline_and_cancellation","pixel3566_ready_welcome_wins_while_replacement_syn_is_stalled","pixel3573_direct_dns_announcement_is_once_under_contention","pixel3577_nonpayload_frames_do_not_wake_plane_readers","pixel3578_empty_full_flush_matches_reference_and_resume","pixel3578_empty_flush_does_not_skip_ack_and_window_work","pixel3579_nop_does_not_self_wake_and_external_work_still_wakes","pixel3579_nop_order_matches_original_enqueue","pixel3580_fwd_cursor_preserves_frames_and_partial_suffix","pixel3580_fwd_cursor_keeps_malformed_header_error"]
     transport=(root/"olc/olc-vp8channel/src/transport.rs").read_text()
     assert transport.count("let (verdict, reconnect, peer_arrived, data_readable, control_readable) =")==1
     assert transport.count("let data_readable = matches!(v, Inbound::Data) && c.data.readable();")==1
@@ -122,6 +122,9 @@ else:
     assert smux_state.count("self.push_rr_inner(NOP_SLOT, false);")==1
     assert smux_state.count("self.push_rr_inner(idx, true);")==1
     assert smux_driver.count("st.queue_nop_from_driver();")==1
+    udp=(root/"olc/olc-client/src/udp.rs").read_text()
+    assert udp.count("match decode_fwd_frame(&buf[consumed..]) {")==1
+    assert udp.count("compact_fwd_read_buffer(&mut buf, &mut consumed);")==1
     combined="\n".join((root/p).read_text() for p in changed)
     for name in expected:
         assert combined.count("fn "+name+"(")==1,name
