@@ -1,5 +1,5 @@
-reviewed_base=97fc5601538a66cb19aeac7c529ccef3b75c860b
-batch=35.6.317 - owner-approved single-pass network selection preview; unchanged native 315
+reviewed_base=da3822c2f388d38c57f345f2fe8d75b4e95904d4
+batch=35.6.317 - retry after documentation whitespace cleanup; unchanged app and native scope
 version_name=35.6.317
 app_batch=317
 native_batch=315
