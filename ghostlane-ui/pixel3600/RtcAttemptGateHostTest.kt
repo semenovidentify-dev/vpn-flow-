@@ -7,6 +7,23 @@ import java.util.concurrent.TimeUnit
 fun main() {
     fun RtcAttemptGate.fail(a: RtcAttemptGate.Attempt, t: Long, threshold: Int = 3) =
         noteFailure(a, t, 2500, 6000, threshold)
+    // Timestamp sampled before acquiring the monitor may arrive late.
+    val ordering = RtcAttemptGate()
+    val ordered = checkNotNull(ordering.beginAttempt(ordering.advanceGeneration(), 10000))
+    check(!ordering.fail(ordered, 17000))
+    check(ordering.markConnected(ordered, 16000)) // current token, but late mark must not erase newer failure
+    check(!ordering.fail(ordered, 16500)) // late failure must not increase streak
+    check(!ordering.fail(ordered, 18000))
+    check(ordering.fail(ordered, 18000)) // equal-ms distinct events retain behavior
+    check(ordering.markConnected(ordered, 20000))
+    check(!ordering.fail(ordered, 19999, 1))
+    check(!ordering.fail(ordered, 22499, 1))
+    check(ordering.fail(ordered, 22500, 1))
+    val replacement = checkNotNull(ordering.beginAttempt(ordered.generation, 24000))
+    check(!ordering.markConnected(ordered, 90000)) // no mutation of new attempt's watermark
+    check(ordering.fail(replacement, 26500, 1))
+    println("PASS monotonic sample ordering and same-ms events")
+
     val gate = RtcAttemptGate()
     val g = gate.advanceGeneration()
     val old = checkNotNull(gate.beginAttempt(g, 10000))
