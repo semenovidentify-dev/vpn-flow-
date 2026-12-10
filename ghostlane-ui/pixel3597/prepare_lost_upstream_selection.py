@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""316: do not reselect a lost upstream; retain normal network policy."""
+from pathlib import Path
+import sys
+if sys.flags.optimize:
+    raise SystemExit("316 requires assertions")
+root = Path(sys.argv[1])
+pending = {}
+edits = [
+    ("sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt", "                val upstream = findActiveUpstreamNetwork()\n                // A stop/start or network replacement during selection must\n                // not let the old loss callback affect the new session.\n                if (!isActive || generation != lossGeneration || network != currentNetwork) return@launch\n                if (upstream != null) {\n                    handleNetworkChange(upstream, \"Fallback\")\n                    return@launch\n                }", "                // The lost network may still be in the system snapshot.\n                val upstream = findActiveUpstreamNetwork(excluded = network)\n                // A stop/start or network replacement during selection must\n                // not let the old loss callback affect the new session.\n                if (!isActive || generation != lossGeneration || network != currentNetwork) return@launch\n                if (upstream != null) {\n                    // Reuse the selection: do not ask the OS twice or cancel\n                    // the very loss coroutine that is processing this event.\n                    applySelectedUpstream(upstream, \"Fallback\")\n                    return@launch\n                }"),
+    ("sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt", "            val upstream = findActiveUpstreamNetwork() ?: return\n            networkLossJob?.cancel()\n            if (currentNetwork == upstream) {", "            val upstream = findActiveUpstreamNetwork() ?: return\n            networkLossJob?.cancel()\n            applySelectedUpstream(upstream, reason)\n        }\n\n        private fun applySelectedUpstream(upstream: Network, reason: String) {\n            if (currentNetwork == upstream) {"),
+    ("sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt", "    private fun findActiveUpstreamNetwork(): Network? {", "    private fun findActiveUpstreamNetwork(excluded: Network? = null): Network? {"),
+    ("sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt", "        val selectedIndex = UpstreamNetworkSelector.selectIndex(candidates.map { it.second }) ?: return null", "        val excludedIndex = if (excluded == null) -1 else candidates.indexOfFirst { it.first == excluded }\n        val selectedIndex = UpstreamNetworkSelector.selectIndex(candidates.map { it.second }, excludedIndex) ?: return null"),
+    ("sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/UpstreamNetworkSelector.kt", "    fun selectIndex(candidates: List<UpstreamCandidate>): Int? {\n        return candidates.indices.maxByOrNull { priority(candidates[it]) }\n    }", "    fun selectIndex(candidates: List<UpstreamCandidate>, excludedIndex: Int = -1): Int? {\n        // Preserve the usual ordering and first-wins tie behaviour. No new\n        // collection for the loss fallback, and no work on the normal path.\n        if (excludedIndex !in candidates.indices) {\n            return candidates.indices.maxByOrNull { priority(candidates[it]) }\n        }\n        var best: Int? = null\n        var bestScore = Int.MIN_VALUE\n        for (i in candidates.indices) {\n            if (i == excludedIndex) continue\n            val score = priority(candidates[i])\n            if (score > bestScore) {\n                best = i\n                bestScore = score\n            }\n        }\n        return best\n    }"),
+    ("sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/UpstreamNetworkSelectorTest.kt", "    @Test\n    fun prefersActiveUnvalidatedCellularOverInactiveValidatedWifi()", "    @Test\n    fun pixel3597LostNetworkNeverWinsFallbackSelection() {\n        val wifi = UpstreamCandidate(true, true, UpstreamTransport.Wifi)\n        val cell = UpstreamCandidate(false, false, UpstreamTransport.Cellular)\n        assertEquals(0, UpstreamNetworkSelector.selectIndex(listOf(wifi, cell)))\n        assertEquals(1, UpstreamNetworkSelector.selectIndex(listOf(wifi, cell), 0))\n        assertEquals(0, UpstreamNetworkSelector.selectIndex(listOf(cell, wifi), 1))\n        assertEquals(null, UpstreamNetworkSelector.selectIndex(listOf(wifi), 0))\n        assertEquals(null, UpstreamNetworkSelector.selectIndex(emptyList(), 0))\n        assertEquals(0, UpstreamNetworkSelector.selectIndex(listOf(wifi, cell), -1))\n        assertEquals(0, UpstreamNetworkSelector.selectIndex(listOf(wifi, wifi, wifi), 1))\n    }\n\n    @Test\n    fun pixel3597FallbackRetainsOriginalPriorityAndTieOrder() {\n        val options = listOf(false, true).flatMap { active ->\n            listOf(false, true).flatMap { validated ->\n                UpstreamTransport.entries.map { UpstreamCandidate(active, validated, it) }\n            }\n        }\n        for (a in options) for (b in options) for (c in options) {\n            val candidates = listOf(a, b, c)\n            for (excluded in candidates.indices) {\n                val remaining = candidates.indices.filter { it != excluded }\n                val expected = UpstreamNetworkSelector.selectIndex(remaining.map { candidates[it] })\n                assertEquals(expected?.let { remaining[it] },\n                    UpstreamNetworkSelector.selectIndex(candidates, excluded))\n            }\n        }\n    }\n\n    @Test\n    fun prefersActiveUnvalidatedCellularOverInactiveValidatedWifi()"),
+]
+for name, old, new in edits:
+    p = root / name
+    s = pending[p] if p in pending else p.read_text()
+    assert s.count(old) == 1, (name, old[:100])
+    pending[p] = s.replace(old, new, 1)
+s = pending[root / "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt"]
+assert s.count("findActiveUpstreamNetwork(excluded = network)") == 1
+assert s.count('applySelectedUpstream(upstream, "Fallback")') == 1
+assert 'handleNetworkChange(upstream, "Fallback")' not in s
+assert s.count("generation != lossGeneration || network != currentNetwork") == 2
+assert "private const val NETWORK_LOSS_GRACE_MS = 2_500L" in s
+assert len(pending) == 3
+for p, s in pending.items():
+    p.write_text(s)
+    print("OBHODUS_316_FALLBACK_SCOPE", p.relative_to(root))
+print("OBHODUS_316_FALLBACK_SOURCE PASS")
