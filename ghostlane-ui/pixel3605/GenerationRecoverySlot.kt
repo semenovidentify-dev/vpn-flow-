@@ -11,12 +11,26 @@ internal class GenerationRecoverySlot(private val gate: RtcAttemptGate) {
     fun install(generation: Long, attempt: RtcAttemptGate.Attempt?, job: Job): Boolean {
         val entry = Entry(generation, attempt, job)
         var previous: Entry? = null
-        if (!gate.withOwner(generation, attempt) { previous = current.getAndSet(entry) }) {
+        var admitted = false
+        if (!gate.withOwner(generation, attempt) {
+            // Only a new lazy recovery may replace a pending one. A job
+            // cancelled by its parent before admission must not evict it.
+            if (current.get()?.job !== job && !job.isActive && !job.isCompleted && !job.isCancelled) {
+                previous = current.getAndSet(entry)
+                admitted = true
+            }
+        }) {
             job.cancel()
             return false
         }
+        if (!admitted) return false
         previous?.job?.cancel()
-        job.start()
+        if (!job.start()) {
+            // Cancellation can still win after admission. Do not retain a
+            // dead entry or remove a successor installed in the meantime.
+            current.compareAndSet(entry, null)
+            return false
+        }
         return true
     }
 
