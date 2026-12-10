@@ -12,7 +12,7 @@ root=Path(root_arg).resolve()
 ui="sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/"
 android="sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/"
 cr="sharedUI/src/commonMain/composeResources/"
-app_steps=["pixel3567/prepare_pill_buttons.py","pixel3568/prepare_tonal_rayless_ui.py","pixel3570/prepare_borderless_settings.py","pixel3571/prepare_lime_choice_indicator.py","pixel3572/prepare_routing_copy.py","pixel3574/prepare_background_power.py","pixel3575/prepare_same_network_retry_guard.py"]
+app_steps=["pixel3567/prepare_pill_buttons.py","pixel3568/prepare_tonal_rayless_ui.py","pixel3570/prepare_borderless_settings.py","pixel3571/prepare_lime_choice_indicator.py","pixel3572/prepare_routing_copy.py","pixel3574/prepare_background_power.py","pixel3575/prepare_same_network_retry_guard.py","pixel3576/prepare_room_retry_throttle.py"]
 native_steps=["pixel3562/prepare_direct_rule_allocations.py","pixel3563/prepare_dns_name_scratch.py","pixel3564/prepare_peer_arrival_notify.py","pixel3565/prepare_hello_resend_deadline.py","pixel3566/prepare_hello_parallel_resend.py","pixel3569/prepare_hello_deadline_reuse.py","pixel3573/prepare_dns_log_once.py"]
 app_allowed=set([
     "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt",
@@ -99,6 +99,8 @@ if mode=="app":
     for name in ("pixel3574RepeatedFailuresBackOffForSixHours","pixel3574SuccessRestoresFastRetryAndCancelsOldTimer","pixel3574ArmedPeriodicRefreshRemainsAvailableDuringBackoff"):
         assert rooms_test.count("fun "+name+"(")==1,name
     assert selector_test.count("fun pixel3575SameNetworkCallbacksRespectPendingRecovery(")==1
+    assert rooms_test.count("fun pixel3576RetryDuringFetchDoesNotEraseThrottle(")==1
+    assert "e.force" not in rooms and 'Event.Refresh("retry", force = true)' not in rooms
     sheet=(root/(android+"AndroidAppSettingsSheets.kt")).read_text()
     assert "stringResource(Res.string.obhodus_pdf_parameters)" not in sheet
     assert "stringResource(Res.string.split_no_list_needed) + " not in sheet
