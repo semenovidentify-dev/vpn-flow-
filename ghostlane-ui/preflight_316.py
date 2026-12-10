@@ -105,7 +105,9 @@ assert 'handleNetworkChange(upstream, "Fallback")' not in s
 assert "@Volatile private var generation = 0L" in s
 assert "requestTransportRecovery(reason, fullRestart, expectedGeneration = expectedGeneration)" in s
 rtc_engine = read("sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/RustEngineSession.kt")
-assert "if (requestedGeneration == generation && rustRoomKeeper === keeper)" in rtc_engine
+assert "if (requestedGeneration != generation || rustRoomKeeper !== keeper) return@phaseLog" in rtc_engine
+assert "nativePhase.matchEntire(line.substring(20))" in rtc_engine
+assert rtc_engine.index("if (requestedGeneration != generation || rustRoomKeeper !== keeper) return@phaseLog") < rtc_engine.index("nativePhase.matchEntire(line.substring(20))")
 assert "if (rustRoomKeeper === keeper) handleRtcLine(line, requestedGeneration)" in rtc_engine
 for name in names:
     source = selector_test if name.startswith("pixel3597") else test
