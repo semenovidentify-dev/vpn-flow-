@@ -494,8 +494,10 @@ jobs:
           passed = set()
           for report in Path("sharedUI/build/test-results/jvmTest").glob("TEST-*.xml"):
               for case in ET.parse(report).iter("testcase"):
-                  if not any(case.find(tag) is not None for tag in ("failure","error","skipped")):
-                      passed.add(case.get("name","").split("(")[0])
+                  name = case.get("name","").split("(")[0].split("[")[0]
+                  if name in expected:
+                      assert all(case.find(tag) is None for tag in ("failure","error","skipped")), case.attrib
+                      passed.add(name)
           assert set(expected)<=passed, sorted(set(expected)-passed)
           print("OBHODUS_313_KOTLIN_TESTS PASS")
           PY
