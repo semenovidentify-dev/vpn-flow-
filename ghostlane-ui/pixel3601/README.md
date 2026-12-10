@@ -1,0 +1,11 @@
+# 3601 — first staged integration of RTC attempt ownership into 317
+
+Base 8636bd7662498e97f702c55d57535c557be2447b. CI 316 success 48570046778; latest five runs have no active Android build. Use 3600 helper only, not 3599. No change to existing 316 pipeline.
+
+Reconstructed three relevant generated Kotlin files from the **replacement** literals in apply_polish.py (not original literals), then applied 12 relevant connection/android.patch hunks and 30 exact replacements from 3561,3574,3575,3595–3598 in order. All 23 new anchors matched exactly once against that reconstructed subset. This is not a full upstream tree or Android build. Other presentation overlays not executed; verify on actual composed tree before requesting build.
+
+Changes: shared generation owned by tested RtcAttemptGate; both generation increments serialized with evidence. Carry actual attempt token through EngineHost, captured RTC log and ready path. Bind token to keeper under existing keeper lock (preserve reset clock instant); invalidate token before stopping/canceling old keeper. Short gate lock only on lifecycle and classified health events, no packet-path lock, extra timer, network probe, cadence or threshold change. Optional attempt check at existing recovery admission/generation checks; non-RTC callers retain original behavior.
+
+Existing host test jar independently rerun this iteration: PASS same-generation replacement/grace/window and 500 concurrent replacements / 30,000 stale operations rejected. Local Kotlin file hashes match the 3600 audit. This does not execute new integration. Source-only overlay is not in workflow; no new APK. 
+
+Remaining RC blocker: admission checks and subsequent recoveryJob/status mutations still not atomic; same-generation replacement after checks may race. Also verify stale ready/start cleanup and whether any other source refers to removed health methods. Do not hold gate/keeper lock around recovery, native I/O or coroutine scheduling. Run exact overlay on complete composed 316 tree, check diff restricted to the three sources plus helper, compile and exercise stop/start/failover/reconnect/kill switch with device validation. Do not call this RC or initiate compile until integration review complete. No new signing, native, UI, server, route or build request changes. No Pixel energy measurements.
