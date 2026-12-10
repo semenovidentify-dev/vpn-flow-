@@ -1,0 +1,17 @@
+# 3604 — generation/attempt-scoped recovery job ownership (isolated candidate)
+10 Dec 2026. Base 2b17e7734741167a85ea1ea8f09d505342366c90. Latest 316 CI 48570046778 success; no active runs in last five. No request modification. User permits one 317 build if ready.
+
+Evidence: generated replacement source in apply_polish.py:342, OlcboxVpnService.kt:565–587, 1697–1725, 1962–2005, 2035–2064. Start currently cancels recovery before advancing generation; stop advances first, then cancels, and its asynchronous cleanup calls resetRecoveryState after stopMobileAndWait without a generation guard. requestTransportRecovery checks generation before cancellation, status mutation and launch; 3603's standalone AtomicReference slot cannot distinguish a stale caller from a current caller. Reproduced on real Kotlin Job objects: installing a late old request after a new job cancels the new job. No claim this is the observed device reconnect.
+
+Candidate replaces 3603 slot, not a second slot; uses one gate monitor for generation/attempt validation and bounded slot mutation. Jobs cancelled/started outside monitor. Stale generation/attempt cannot install or claim; stale generation cancellation cannot retire a current entry. Retire obsolete entry by identity after generation/attempt transition. No per-packet change or new timers. This directory's RtcAttemptGate.kt is a candidate replacement for pixel3600 helper, not an additional Kotlin class to package. Existing source overlays untouched.
+
+Executed actual host compilation with local kotlinc and kotlinx-coroutines-core-jvm.jar:
+REPRO 3603 stale install displaces new job
+PASS stale generation and same-generation attempt cannot install/claim; stale cancel rejected
+PASS retirement on generation transition
+PASS 500 concurrent stale/current installs and cancellation trials
+Tested hashes: GenerationRecoverySlot.kt dd023b04b9f946da8fbb944868341188d337866ec112b458b6cc514e9ad012be; GenerationRecoverySlotHostTest.kt afac81ed98d44d022e1bbb68cec844b0fd7f14b8fcf2fc9d372d605737d853e7; RtcAttemptGate.kt 15f33583c1dacaa62bbfb2ed5044819d3eef433e7c4e1ed76b27614c75b8fe2f; legacy pixel3603/RecoveryJobSlot.kt 9ae22958e61233ed30492da2ebd51e75c5fd8df06a45a940888dc57ef84bf521.
+Reproduce from directory: kotlinc RtcAttemptGate.kt GenerationRecoverySlot.kt GenerationRecoverySlotHostTest.kt ../pixel3603/RecoveryJobSlot.kt -cp "$COROUTINES_JAR" -include-runtime -d test.jar; java -cp "test.jar:$COROUTINES_JAR" org.olcbox.app.vpn.service.GenerationRecoverySlotHostTestKt.
+Re-ran previous compiled 3602 and 3603 test jars, all PASS groups. These are JVM helper tests, not Android or real carrier tests.
+
+RC blocker: do not integrate by merely replacing install calls. Remove unscoped pre-cancel at request/retry and pass captured generation/attempt through all ownership calls. Advance generation and retire obsolete slot before cancellation can emit stale callbacks; ensure resetRecoveryState invoked by old cleanup cannot clear newer state. A claimed job can still race with a lifecycle change before startTunnel; setStatus and notification remain separate and may mutate shared state. cancelForGeneration intentionally cancels all current-generation attempts; same-generation cleanup must use attempt-specific scope if needed. No whole-service serialization or Android build yet. Candidate not selected by workflow. Preserve 316 executable baseline/native 315, keepalive, UI, server, route and kill switch. No physical thermal data.
