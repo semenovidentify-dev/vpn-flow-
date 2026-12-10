@@ -83,7 +83,8 @@ jobs:
           grep -Fx 'release_temporary=true' build/preview-request.txt
           grep -Fx 'native_candidate=vp8-mtslink-stability' build/preview-request.txt
           grep -Fx 'native_batch=315' build/preview-request.txt
-          grep -Fx 'version_name=35.6.315' build/preview-request.txt
+          grep -Fx 'app_batch=316' build/preview-request.txt
+          grep -Fx 'version_name=35.6.316' build/preview-request.txt
           grep -Fx 'idle_keepalive_lab=true' build/preview-request.txt
           grep -Fx 'idle_keepalive_ms=250' build/preview-request.txt
       - name: Compare stock, V32 and V33 VP8 behavior before Android build
@@ -194,6 +195,12 @@ jobs:
           set -euo pipefail
           python3 ghostlane-ui/preflight_315.py --manifest-app | tee 315-app-manifest.txt
           python3 ghostlane-ui/preflight_315.py app upstream
+          git -C upstream diff --check
+      - name: Apply and verify 316 settings and recovery overlays
+        run: |
+          set -euo pipefail
+          python3 ghostlane-ui/preflight_316.py --manifest-app | tee 316-app-manifest.txt
+          python3 ghostlane-ui/preflight_316.py app upstream
           git -C upstream diff --check
       - name: Enable R8 for consolidated preview
         run: |
@@ -511,6 +518,7 @@ jobs:
           cp ../313-source-manifest.txt ../dist/
           cp ../314-native-manifest.txt ../dist/
           cp ../315-app-manifest.txt ../315-native-manifest.txt ../dist/
+          cp ../316-app-manifest.txt ../dist/
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
@@ -529,6 +537,7 @@ jobs:
           assert set(expected)<=passed, sorted(set(expected)-passed)
           print("OBHODUS_313_KOTLIN_TESTS PASS")
           PY
+          python3 ../ghostlane-ui/preflight_316.py verify-tests sharedUI/build/test-results/jvmTest
           test -s "$mapping"
           cp "$mapping" ../dist/r8-mapping.txt
           printf "app_commit=%s\nupstream_commit=%s\n" "$GITHUB_SHA" "$UPSTREAM_COMMIT" > ../dist/build-revisions.txt
