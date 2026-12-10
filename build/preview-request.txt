@@ -1,7 +1,7 @@
-reviewed_base=46e538e8ba6765ec6b9365c63d570dbcb1f5bf1e
-batch=35.6.313 - retry after JVM test report name normalization
-version_name=35.6.313
-native_batch=313
+reviewed_base=1536c3663f0f37dadadd4ede85076816c80dafe1
+batch=35.6.314 - owner-approved conservative background CPU candidate, stock idle cadence
+version_name=35.6.314
+native_batch=314
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
@@ -10,3 +10,4 @@ publish_release=false
 release_check=false
 release_temporary=true
 obhodus_ready=true
+idle_keepalive_lab=false
