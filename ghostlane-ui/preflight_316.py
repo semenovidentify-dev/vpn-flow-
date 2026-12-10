@@ -15,7 +15,8 @@ base = Path(__file__).resolve().parent
 steps = ("pixel3594/prepare_clean_settings_motion.py",
          "pixel3595/prepare_recovery_evidence.py",
          "pixel3596/prepare_network_loss_guard.py",
-         "pixel3597/prepare_lost_upstream_selection.py")
+         "pixel3597/prepare_lost_upstream_selection.py",
+         "pixel3598/prepare_rtc_event_generation.py")
 ui = "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/"
 android = "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/"
 service = "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt"
@@ -27,7 +28,9 @@ allowed = {android + "AndroidAppSettingsSheets.kt",
            ui + "components/RoutingSettingsScreen.kt",
            ui + "components/kit/PkSheet.kt",
            ui + "features/home/HomeScreenContent.kt",
-           service, tracker, test, selector, selector_test}
+           service, tracker, test, selector, selector_test,
+           "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/RustEngineSession.kt",
+           "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/EngineSession.kt"}
 names = ("pixel3595SmallSamplesBreakStreakAndDoNotProbe",
          "pixel3595FailedLivenessBreaksStreak",
          "pixel3595MissingReadDiscardsBaselineAndStreak",
@@ -99,6 +102,11 @@ assert s.count('Log.i("VPNFlowRecovery",') == 1
 assert s.count("findActiveUpstreamNetwork(excluded = network)") == 1
 assert s.count('applySelectedUpstream(upstream, "Fallback")') == 1
 assert 'handleNetworkChange(upstream, "Fallback")' not in s
+assert "@Volatile private var generation = 0L" in s
+assert "requestTransportRecovery(reason, fullRestart, expectedGeneration = expectedGeneration)" in s
+rtc_engine = read("sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/RustEngineSession.kt")
+assert "if (requestedGeneration == generation && rustRoomKeeper === keeper)" in rtc_engine
+assert "if (rustRoomKeeper === keeper) handleRtcLine(line, requestedGeneration)" in rtc_engine
 for name in names:
     source = selector_test if name.startswith("pixel3597") else test
     assert read(source).count("fun "+name+"(") == 1, name
