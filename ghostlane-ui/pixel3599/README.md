@@ -1,0 +1,14 @@
+# 3599 — isolated RTC health ownership candidate (not integrated)
+
+Based on 316 successful run 48570046778 and 317 audit 77ec4a9. Re-read pinned ghostlane-project/ghostlane 9bde5e4c023a96cabc04d43f3a111f9c5d7b433c, generated service/engine/host in ghostlane-ui/apply_polish.py:334,342,347 and 3598 callback overlay. In generated OlcboxVpnService.kt (before later overlays) scope uses Dispatchers.Default at line 133; generation increments at 588 and 1670; RTC counters at 155–159, health mutations at 1869–1899. RustEngineSession.kt:288 and 325 call reset/mark via EngineHost; the latter has a generation check at 323 followed by logging and mark. 3598 guards log callbacks but not both engine readiness calls, and check/use is not serialized. This is a source-grounded concurrency risk, not a reproduced device bug.
+
+Candidate RtcHealthGate moves generation increment and RTC evidence check/mutation to the same short monitor. Its generation read is volatile. No socket, timer, coroutine, recovery, logging or per-packet lock. Keep current thresholds and monotonic clock source at the service. In this isolated prototype advanceGeneration deliberately preserves health evidence until explicit current-generation reset; require reset before accepting that generation's RTC failures, consistent with the engine start flow. Test the service call ordering before integration; if not guaranteed, define explicit uninitialized state instead. This helper is not referenced by any current app overlay or workflow.
+
+Host test actually compiled and executed with local kotlinc and java (no Android/native compilation):
+```sh
+kotlinc RtcHealthGate.kt RtcHealthGateHostTest.kt -include-runtime -d rtc-health-test.jar
+java -jar rtc-health-test.jar
+```
+PASS grace/window/stale-mark/stale-failure; PASS 8,000 concurrent generation advances with unique IDs; PASS 250 concurrent stale/current evidence trials, 10,000 rejected stale mark/failure attempts. These are JVM helper tests, not Android or transport tests.
+
+Next: reconstruct composed 316 service including all prior app overlays; inventory every generation write and health reset. Only if anchors are exact, replace the two generation increments and all RTC-health writes, carrying expected generation through both EngineHost methods; do not hold monitor across I/O or requestTransportRecovery. The latter must retain its generation gate, and its own check/use of recoveryJob/status still needs separate analysis. A same-generation keeper replacement remains a distinct race not fixed by this helper; verify callback ownership and consider separate attempt identity. Test stop/start, move-to-another-line, stale ready/failure, legitimate current failures, Wi-Fi/LTE handoff, loss/reorder and kill switch on composed Android build. Do not claim this prevents observed reconnect or reduces energy. No build request, workflow, existing UI, server or native cadence changes. No new APK.
