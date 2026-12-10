@@ -1,5 +1,5 @@
-reviewed_base=4123ce3b01b9a88756de3264001133470d7f8107
-batch=35.6.313 - retry on pinned Ubuntu 24.04 with isolated CI caches
+reviewed_base=46e538e8ba6765ec6b9365c63d570dbcb1f5bf1e
+batch=35.6.313 - retry after JVM test report name normalization
 version_name=35.6.313
 native_batch=313
 native_candidate=vp8-mtslink-stability
