@@ -1,5 +1,5 @@
-reviewed_base=26412af977ea8cff8af49b13b14f6ea679f03394
-batch=35.6.313 - retry after documentation whitespace gate cleanup
+reviewed_base=31f3036941239ba2debf4ae8524f7870f2f4d749
+batch=35.6.313 - retry with approved PDF lime palette gate
 version_name=35.6.313
 native_batch=313
 native_candidate=vp8-mtslink-stability
