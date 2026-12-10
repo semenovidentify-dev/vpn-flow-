@@ -14,7 +14,8 @@ concurrency:
 jobs:
   build:
     if: github.ref == 'refs/heads/lab/obhodus-35.6.30-pixel-optimization'
-    runs-on: ubuntu-latest
+    # Pin the host image; Android target NDK and Rust pins stay unchanged.
+    runs-on: ubuntu-24.04
     timeout-minutes: 150
     outputs:
       publish: ${{ steps.personal-signing.outputs.publish }}
@@ -217,8 +218,13 @@ jobs:
           set -euo pipefail
           sdkmanager "platforms;android-36" "platforms;android-37.0" "build-tools;36.0.0" "ndk;$ANDROID_NDK_VERSION"
           test -s "$ANDROID_HOME/platforms/android-37.0/android.jar"
-          sudo apt-get update -q
-          sudo apt-get install -y --no-install-recommends cmake clang libclang-dev
+          sudo apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update -q
+          # Fail with a useful diagnostic if the runner has no Ubuntu package index.
+          for package in cmake clang libclang-dev; do
+            apt-cache policy "$package"
+            apt-cache show "$package" >/dev/null
+          done
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends cmake clang libclang-dev
           df -h /
       - name: Select reviewed native candidate
         id: native-plan
@@ -269,7 +275,7 @@ jobs:
             upstream/out/core/kotlin
             upstream/out/core/report.txt
             upstream/out/core/ghostlane-core-android.commit
-          key: finished-core-v1-${{ runner.os }}-${{ runner.arch }}-${{ env.UPSTREAM_COMMIT }}-ndk${{ env.ANDROID_NDK_VERSION }}${{ steps.native-plan.outputs.cache_suffix }}
+          key: finished-core-v1-ubuntu24.04-${{ runner.os }}-${{ runner.arch }}-${{ env.UPSTREAM_COMMIT }}-ndk${{ env.ANDROID_NDK_VERSION }}${{ steps.native-plan.outputs.cache_suffix }}
       - name: Check finished native cache identity before restoring Cargo cache
         id: core-cache-check
         env:
@@ -317,9 +323,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             upstream/out/core/src/target
-          key: core-android-${{ runner.os }}-${{ runner.arch }}-${{ env.UPSTREAM_COMMIT }}-ndk28${{ steps.native-plan.outputs.cache_suffix }}
+          key: core-android-ubuntu24.04-${{ runner.os }}-${{ runner.arch }}-${{ env.UPSTREAM_COMMIT }}-ndk28${{ steps.native-plan.outputs.cache_suffix }}
           restore-keys: |
-            core-android-${{ runner.os }}-${{ runner.arch }}-${{ env.UPSTREAM_COMMIT }}-ndk28
+            core-android-ubuntu24.04-${{ runner.os }}-${{ runner.arch }}-${{ env.UPSTREAM_COMMIT }}-ndk28
       - name: Build verified pinned native core
         working-directory: upstream
         run: |
