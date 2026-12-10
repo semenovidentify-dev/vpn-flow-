@@ -1,5 +1,5 @@
-reviewed_base=b82dc6055368062c76913a5bf820b32f9c750787
-batch=35.6.313 - retry after generated modifier whitespace fix
+reviewed_base=4123ce3b01b9a88756de3264001133470d7f8107
+batch=35.6.313 - retry on pinned Ubuntu 24.04 with isolated CI caches
 version_name=35.6.313
 native_batch=313
 native_candidate=vp8-mtslink-stability
