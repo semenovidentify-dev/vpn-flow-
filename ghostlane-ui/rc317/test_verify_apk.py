@@ -7,9 +7,10 @@ from pathlib import Path
 from verify_apk import CORE, check_elf, sha, verify_archive
 
 
-def elf(align=16384, address=0, machine=183, extent=120):
+def elf(align=16384, address=0, machine=183, extent=120, elf_type=3):
     data = bytearray(120)
     data[:6] = b'\x7fELF\x02\x01'
+    struct.pack_into('<H', data, 16, elf_type)
     struct.pack_into('<H', data, 18, machine)
     struct.pack_into('<Q', data, 32, 64)
     struct.pack_into('<HH', data, 54, 56, 1)
@@ -69,6 +70,16 @@ class VerifyTest(unittest.TestCase):
                              (self.core[:64], 'headers')]:
             with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
                 check_elf(data, 'test')
+
+    def test_shared_object_type(self):
+        for elf_type in (0, 1, 2, 4):
+            with self.subTest(elf_type=elf_type), self.assertRaisesRegex(ValueError, 'ET_DYN'):
+                check_elf(elf(elf_type=elf_type), 'test')
+
+    def test_declared_alignment(self):
+        self.assertEqual(check_elf(elf(align=65536, address=65536), 'test'), 1)
+        with self.assertRaisesRegex(ValueError, 'incongruent'):
+            check_elf(elf(align=65536, address=16384), 'test')
 
     def test_bad_crc(self):
         self.archive(compression=zipfile.ZIP_STORED)

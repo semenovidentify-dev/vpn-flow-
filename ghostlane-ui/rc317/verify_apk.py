@@ -24,6 +24,7 @@ def sha(data):
 def check_elf(data, name):
     require(len(data) >= 64 and data[:6] == b'\x7fELF\x02\x01', f'{name}: not ELF64 LE')
     require(struct.unpack_from('<H', data, 18)[0] == 183, f'{name}: not AArch64')
+    require(struct.unpack_from('<H', data, 16)[0] == 3, f'{name}: not ET_DYN')
     off = struct.unpack_from('<Q', data, 32)[0]
     size, count = struct.unpack_from('<HH', data, 54)
     require(size >= 56 and count > 0 and off + size * count <= len(data), f'{name}: invalid program headers')
@@ -34,7 +35,7 @@ def check_elf(data, name):
             continue
         loads += 1
         require(alignment >= PAGE and alignment & (alignment - 1) == 0, f'{name}: invalid PT_LOAD alignment')
-        require((pos - addr) % PAGE == 0, f'{name}: incongruent 16 KiB PT_LOAD offsets')
+        require((pos - addr) % alignment == 0, f'{name}: incongruent declared PT_LOAD alignment')
         require(filesz <= memsz and pos + filesz <= len(data), f'{name}: invalid PT_LOAD extent')
     require(loads > 0, f'{name}: no PT_LOAD')
     return loads
