@@ -1,5 +1,5 @@
-reviewed_base=90a8a9a63437f414be38c20a6bbea0b65e4f7252
-batch=35.6.313 - owner approved consolidated Pixel background, native and design audit
+reviewed_base=26412af977ea8cff8af49b13b14f6ea679f03394
+batch=35.6.313 - retry after documentation whitespace gate cleanup
 version_name=35.6.313
 native_batch=313
 native_candidate=vp8-mtslink-stability
