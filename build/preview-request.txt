@@ -1,7 +1,7 @@
-reviewed_base=6a1dc966f6ad74265835f0089e8489a455001c7e
-batch=35.6.312 - retry scoped split summary helper and corrected test fixture
-version_name=35.6.312
-native_batch=312
+reviewed_base=90a8a9a63437f414be38c20a6bbea0b65e4f7252
+batch=35.6.313 - owner approved consolidated Pixel background, native and design audit
+version_name=35.6.313
+native_batch=313
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
