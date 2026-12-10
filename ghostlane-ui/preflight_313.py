@@ -48,6 +48,11 @@ def manifest(kind):
     digest = hashlib.sha256("".join(name+"\0"+sha+"\n" for name,sha in entries).encode()).hexdigest()
     return digest, entries
 
+native_test_names=["pixel3562_rule_parser_preserves_virtual_lines_and_errors","pixel3563_question_stack_parser_matches_original","pixel3564_first_peer_frame_wakes_all_waiters_without_poll_delay","pixel3565_stalled_resend_obeys_race_deadline_and_cancellation","pixel3566_ready_welcome_wins_while_replacement_syn_is_stalled","pixel3573_direct_dns_announcement_is_once_under_contention","pixel3577_nonpayload_frames_do_not_wake_plane_readers","pixel3578_empty_full_flush_matches_reference_and_resume","pixel3578_empty_flush_does_not_skip_ack_and_window_work","pixel3579_nop_does_not_self_wake_and_external_work_still_wakes","pixel3579_nop_order_matches_original_enqueue","pixel3580_fwd_cursor_preserves_frames_and_partial_suffix","pixel3580_fwd_cursor_keeps_malformed_header_error","pixel3581_host_materialization_matches_original_on_partial_and_invalid_frames","pixel3582_gather_cursor_matches_reference_short_writes_and_failures","pixel3583_udp_wait_preserves_fast_ready_deadline_and_cancel","pixel3584_empty_flow_table_wakes_on_first_flow_and_drop","pixel3585_sweep_clock_idle_resume_phase_and_no_stale_timer","pixel3586_single_vp9_rtp_matches_collecting_path_and_refused_write","pixel3587_held_gauge_tracks_changes_and_overlapping_guards"]
+if sys.argv[1:] == ["--native-test-names"]:
+    print("\n".join(native_test_names))
+    raise SystemExit(0)
+
 if sys.argv[1:] == ["--manifest"]:
     for kind in ("app","native"):
         digest, entries = manifest(kind)
@@ -64,8 +69,13 @@ source_digest, _ = manifest(mode)
 steps=app_steps if mode=="app" else native_steps
 allowed=app_allowed if mode=="app" else native_allowed
 def snap():
-    return {p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).digest()
-        for p in root.rglob("*") if p.is_file() and ".git" not in p.relative_to(root).parts}
+    # The native tree may contain a restored, multi-GB Cargo target cache.
+    # Hash tracked and nonignored untracked source files, not build outputs.
+    names = subprocess.check_output(
+        ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"]
+    ).decode().split("\0")
+    return {name: hashlib.sha256((root/name).read_bytes()).digest()
+            for name in set(names) if name and (root/name).is_file()}
 before=snap()
 for step in steps:
     p=base/step
@@ -150,7 +160,7 @@ if mode=="app":
         assert (root/name).read_bytes()==content.encode(),name
         assert "Res.drawable."+Path(name).stem in sheet,name
 else:
-    expected=["pixel3562_rule_parser_preserves_virtual_lines_and_errors","pixel3563_question_stack_parser_matches_original","pixel3564_first_peer_frame_wakes_all_waiters_without_poll_delay","pixel3565_stalled_resend_obeys_race_deadline_and_cancellation","pixel3566_ready_welcome_wins_while_replacement_syn_is_stalled","pixel3573_direct_dns_announcement_is_once_under_contention","pixel3577_nonpayload_frames_do_not_wake_plane_readers","pixel3578_empty_full_flush_matches_reference_and_resume","pixel3578_empty_flush_does_not_skip_ack_and_window_work","pixel3579_nop_does_not_self_wake_and_external_work_still_wakes","pixel3579_nop_order_matches_original_enqueue","pixel3580_fwd_cursor_preserves_frames_and_partial_suffix","pixel3580_fwd_cursor_keeps_malformed_header_error","pixel3581_host_materialization_matches_original_on_partial_and_invalid_frames","pixel3582_gather_cursor_matches_reference_short_writes_and_failures","pixel3583_udp_wait_preserves_fast_ready_deadline_and_cancel","pixel3584_empty_flow_table_wakes_on_first_flow_and_drop","pixel3585_sweep_clock_idle_resume_phase_and_no_stale_timer","pixel3586_single_vp9_rtp_matches_collecting_path_and_refused_write","pixel3587_held_gauge_tracks_changes_and_overlapping_guards"]
+    expected=native_test_names
     transport=(root/"olc/olc-vp8channel/src/transport.rs").read_text()
     assert transport.count("let (verdict, reconnect, peer_arrived, data_readable, control_readable) =")==1
     assert transport.count("let data_readable = matches!(v, Inbound::Data) && c.data.readable();")==1

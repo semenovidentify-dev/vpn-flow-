@@ -37,6 +37,7 @@ jobs:
       VPNFLOW_PIXEL_CORE_BATCH_310: "1"
       VPNFLOW_PIXEL_CORE_BATCH_311: "1"
       VPNFLOW_PIXEL_CORE_BATCH_312: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_313: "1"
       VPNFLOW_CONNECTION_PATCH: ${{ github.workspace }}/ghostlane-ui/connection/gateway.patch
       UPSTREAM_COMMIT: '9bde5e4c023a96cabc04d43f3a111f9c5d7b433c'
       ANDROID_NDK_VERSION: '28.2.13676358'
@@ -78,7 +79,8 @@ jobs:
           done
           grep -Fx 'release_temporary=true' build/preview-request.txt
           grep -Fx 'native_candidate=vp8-mtslink-stability' build/preview-request.txt
-          grep -Fx 'native_batch=312' build/preview-request.txt
+          grep -Fx 'native_batch=313' build/preview-request.txt
+          grep -Fx 'version_name=35.6.313' build/preview-request.txt
       - name: Compare stock, V32 and V33 VP8 behavior before Android build
         if: github.ref == 'refs/heads/audit/v33-network-stability'
         run: bash ghostlane-ui/native-candidates/compare-network.sh
@@ -175,6 +177,13 @@ jobs:
           print("OBHODUS_312_APP_SCOPE PASS")
           PY
           git -C upstream diff --check
+      - name: Apply and verify complete 313 app and icon overlay
+        run: |
+          set -euo pipefail
+          python3 ghostlane-ui/preflight_313.py --manifest | tee 313-source-manifest.txt
+          python3 ghostlane-ui/preflight_313.py app upstream
+          git -C upstream add -N -- sharedUI/src/commonMain/composeResources/drawable/obhodus_menu_{routes,apps,notifications,updates}{,_dark}.xml
+          git -C upstream diff --check
       - name: Enable R8 for consolidated preview
         run: |
           set -euo pipefail
@@ -238,7 +247,10 @@ jobs:
               refine="$(sha256sum ghostlane-ui/pixel3539/prepare_zero_counter_rmw.py ghostlane-ui/pixel3540/prepare_plane_single_lock.py ghostlane-ui/pixel3541/prepare_vp9_plane_regression.py | sha256sum | cut -d ' ' -f 1)"
               beta="$(sha256sum ghostlane-ui/pixel3542/prepare_rtc_diagnostic_clock_gate.py ghostlane-ui/pixel3545/prepare_turn_direct_clock.py ghostlane-ui/pixel3546/prepare_log_stamp_direct.py ghostlane-ui/pixel3547/prepare_rtc_queue_telemetry_only.py ghostlane-ui/pixel3551/prepare_socks_credential_wipe.py ghostlane-ui/pixel3553/prepare_upstream_close_security.py | sha256sum | cut -d ' ' -f 1)"
               beta312="$(sha256sum ghostlane-ui/pixel3555/prepare_reorder_allocation_accounting.py ghostlane-ui/pixel3556/prepare_batched_lane_experiment.py ghostlane-ui/pixel3557/prepare_plane_empty_read.py ghostlane-ui/pixel3558/prepare_smux_chunk_append.py ghostlane-ui/pixel3559/prepare_vp9_duplex_stability.py ghostlane-ui/pixel3560/prepare_kcp_empty_body.py | sha256sum | cut -d ' ' -f 1)"
-              identity="$(printf '%s\n' "$digest" "$extra" "$pixel" "$next" "$responsive" "$energy" "$active" "$refine" "$beta" "$beta312" | sha256sum | cut -d ' ' -f 1)"
+              beta313="$(python3 ghostlane-ui/preflight_313.py --manifest | awk '$1=="OBHODUS_313_MANIFEST" && $2=="native" {print $3}')"
+              [[ "$beta313" =~ ^[0-9a-f]{64}$ ]]
+              echo "VPNFLOW_313_NATIVE_MANIFEST=$beta313" >> "$GITHUB_ENV"
+              identity="$(printf '%s\n' "$digest" "$extra" "$pixel" "$next" "$responsive" "$energy" "$active" "$refine" "$beta" "$beta312" "$beta313" | sha256sum | cut -d ' ' -f 1)"
               [[ "$identity" =~ ^[0-9a-f]{64}$ ]]
               echo "cache_suffix=-vp8-v2-$identity-arm64" >> "$GITHUB_OUTPUT"
               python3 ghostlane-ui/prepare_native_candidate.py upstream
@@ -286,6 +298,10 @@ jobs:
                 usable=false
               fi
               if [[ -n "${VPNFLOW_NATIVE_PATCH_SHA256:-}" ]] && ! grep -Fxq 'VPNFLOW_VP8_TESTS PASS' "$out/report.txt"; then
+                usable=false
+              fi
+              if ! grep -Fxq "VPNFLOW_PIXEL_CORE_BATCH_313_SHA256 $VPNFLOW_313_NATIVE_MANIFEST" "$out/report.txt" ||
+                 ! grep -Fxq 'VPNFLOW_PIXEL_CORE_BATCH_313_TESTS PASS' "$out/report.txt"; then
                 usable=false
               fi
             fi
@@ -352,6 +368,8 @@ jobs:
             grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_311_TESTS PASS" out/core/report.txt
             grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_312_SHA256 $(sha256sum ../ghostlane-ui/pixel3555/prepare_reorder_allocation_accounting.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3556/prepare_batched_lane_experiment.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3557/prepare_plane_empty_read.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3558/prepare_smux_chunk_append.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3559/prepare_vp9_duplex_stability.py | cut -d ' ' -f 1) $(sha256sum ../ghostlane-ui/pixel3560/prepare_kcp_empty_body.py | cut -d ' ' -f 1)" out/core/report.txt
             grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_312_TESTS PASS" out/core/report.txt
+            grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_313_SHA256 $VPNFLOW_313_NATIVE_MANIFEST" out/core/report.txt
+            grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_313_TESTS PASS" out/core/report.txt
             grep -Fx "VPNFLOW_CONNECTION_SHA256 $(sha256sum "$VPNFLOW_CONNECTION_PATCH" | cut -d ' ' -f 1)" out/core/report.txt
             if [[ "$(basename "$VPNFLOW_NATIVE_PATCH")" == vp8-mtslink-stability.patch ]]; then
               fixture="$(dirname "$VPNFLOW_NATIVE_PATCH")/mtslink-mixed-regression.patch"
@@ -458,6 +476,23 @@ jobs:
             mapping=androidApp/build/outputs/mapping/playDebug/mapping.txt
           fi
           cp LICENSE THIRD_PARTY_NOTICES.md out/core/report.txt ../dist/
+          cp ../313-source-manifest.txt ../dist/
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          expected = ["pixel3574RepeatedFailuresBackOffForSixHours",
+                      "pixel3574SuccessRestoresFastRetryAndCancelsOldTimer",
+                      "pixel3574ArmedPeriodicRefreshRemainsAvailableDuringBackoff",
+                      "pixel3575SameNetworkCallbacksRespectPendingRecovery",
+                      "pixel3576RetryDuringFetchDoesNotEraseThrottle"]
+          passed = set()
+          for report in Path("sharedUI/build/test-results/jvmTest").glob("TEST-*.xml"):
+              for case in ET.parse(report).iter("testcase"):
+                  if not any(case.find(tag) is not None for tag in ("failure","error","skipped")):
+                      passed.add(case.get("name","").split("(")[0])
+          assert set(expected)<=passed, sorted(set(expected)-passed)
+          print("OBHODUS_313_KOTLIN_TESTS PASS")
+          PY
           test -s "$mapping"
           cp "$mapping" ../dist/r8-mapping.txt
           printf "app_commit=%s\nupstream_commit=%s\n" "$GITHUB_SHA" "$UPSTREAM_COMMIT" > ../dist/build-revisions.txt
@@ -541,6 +576,12 @@ jobs:
           PY
           unzip -tq VPNFlow-theme-arm64.apk
           unzip -Z1 VPNFlow-theme-arm64.apk > entries.txt
+          # Compose resources are APK assets, not Android aapt drawables.
+          for icon in routes apps notifications updates; do
+            for suffix in "" _dark; do
+              grep -Fx "assets/composeResources/multiplatform_app.sharedui.generated.resources/drawable/obhodus_menu_${icon}${suffix}.xml" entries.txt
+            done
+          done
           grep -Fx 'lib/arm64-v8a/libghostlane_core.so' entries.txt
           if grep -Eq '^native_candidate=(vp8-network-stability|vp8-mtslink-stability)$' ../build/preview-request.txt; then
             test -s r8-mapping.txt
