@@ -1,5 +1,5 @@
 # Pixel 9 / Pixel 10 — controlled background drain comparison (313)
-The report from 35.6.29 is a serious signal, not attribution. Compare OFF, 35.6.29 and the future 35.6.313 separately on each physical phone; do not install or compile 313 without explicit permission. Do not mix phones, Android builds or carriers in one pair. Test LTE and Wi-Fi independently. For each condition repeat at least three times with same location/signal, server, screen off, starting charge/temperature, comparable notification workload and no charging. Use natural 2–6h idle, not forced Doze; record actual elapsed time and spontaneous disconnect/reconnect. 
+The report from 35.6.29 is a serious signal, not attribution. Compare OFF, 35.6.29 and the future 35.6.313 separately on each physical phone; do not install or compile 313 without explicit permission. Do not mix phones, Android builds or carriers in one pair. Test LTE and Wi-Fi independently. For each condition repeat at least three times with same location/signal, server, screen off, starting charge/temperature, comparable notification workload and no charging. Use natural 2–6h idle, not forced Doze; record actual elapsed time and spontaneous disconnect/reconnect.
 ## Read-only endpoint snapshots
 On Mac/PC, one device selected with adb -s SERIAL. At both ends record:
 ```sh
