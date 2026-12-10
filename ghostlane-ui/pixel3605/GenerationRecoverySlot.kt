@@ -69,12 +69,10 @@ internal class GenerationRecoverySlot(private val gate: RtcAttemptGate) {
         if (!gate.withOwner(entry.generation, entry.attempt) {} && current.compareAndSet(entry, null)) entry.job.cancel()
     }
 
-    fun hasPending(): Boolean {
-        val entry = current.get() ?: return false
-        var pending = false
-        gate.withOwner(entry.generation, entry.attempt) {
-            pending = current.get() === entry && !entry.job.isCompleted && !entry.job.isCancelled
-        }
-        return pending
+    fun hasPending(): Boolean = gate.readOwner { generation, attempt ->
+        val entry = current.get()
+        entry != null && entry.generation == generation &&
+            (entry.attempt == null || entry.attempt === attempt) &&
+            !entry.job.isCompleted && !entry.job.isCancelled
     }
 }

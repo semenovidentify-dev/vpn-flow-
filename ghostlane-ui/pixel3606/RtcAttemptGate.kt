@@ -65,6 +65,11 @@ internal class RtcAttemptGate {
 
     fun isCurrent(attempt: Attempt): Boolean = synchronized(lock) { current === attempt }
 
+    /** Read ownership and related in-memory state in one monitor acquisition. */
+    fun <T> readOwner(read: (Long, Attempt?) -> T): T = synchronized(lock) {
+        read(epoch, current)
+    }
+
     /** Only bounded in-memory ownership changes; never cancel/start jobs here. */
     fun withOwner(expected: Long, attempt: Attempt?, action: () -> Unit): Boolean = synchronized(lock) {
         if (epoch != expected || (attempt != null && current !== attempt)) return@synchronized false
