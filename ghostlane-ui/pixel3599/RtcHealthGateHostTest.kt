@@ -8,6 +8,22 @@ import java.util.concurrent.atomic.AtomicInteger
 fun main() {
     fun RtcHealthGate.fail(g: Long, t: Long, threshold: Int = 3) =
         noteFailure(g, t, 2500, 6000, threshold)
+    val unready = RtcHealthGate()
+    check(!unready.fail(unready.generation, 10000, 1)) // no generation initialized
+    val first = unready.advanceGeneration()
+    check(unready.markConnected(first, 10000))
+    check(!unready.fail(first, 12500))
+    check(!unready.fail(first, 13000))
+    val next = unready.advanceGeneration()
+    check(!unready.fail(next, 13500)) // must not inherit previous streak
+    check(!unready.fail(next, 50000, 1)) // still uninitialized, even after grace
+    check(!unready.markConnected(first, 50000))
+    check(!unready.fail(next, 52500, 1)) // stale mark cannot initialize new generation
+    check(unready.markConnected(next, 60000))
+    check(!unready.fail(next, 62499, 1))
+    check(unready.fail(next, 62500, 1))
+    println("PASS new generation rejects failures until initialized by current mark")
+
     val gate = RtcHealthGate()
     val a = gate.advanceGeneration()
     check(gate.markConnected(a, 10000))
