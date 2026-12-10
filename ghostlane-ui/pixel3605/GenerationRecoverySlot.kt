@@ -65,8 +65,13 @@ internal class GenerationRecoverySlot(private val gate: RtcAttemptGate) {
 
     /** Call after a generation/attempt transition; never retire a newly published owner. */
     fun retireObsolete() {
-        val entry = current.get() ?: return
-        if (!gate.withOwner(entry.generation, entry.attempt) {} && current.compareAndSet(entry, null)) entry.job.cancel()
+        val removed = gate.readOwner { generation, attempt ->
+            val entry = current.get()
+            if (entry != null && (entry.generation != generation ||
+                    (entry.attempt != null && entry.attempt !== attempt)) &&
+                current.compareAndSet(entry, null)) entry else null
+        }
+        removed?.job?.cancel()
     }
 
     fun hasPending(): Boolean = gate.readOwner { generation, attempt ->
