@@ -39,6 +39,7 @@ jobs:
       VPNFLOW_PIXEL_CORE_BATCH_311: "1"
       VPNFLOW_PIXEL_CORE_BATCH_312: "1"
       VPNFLOW_PIXEL_CORE_BATCH_313: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_314: "1"
       VPNFLOW_CONNECTION_PATCH: ${{ github.workspace }}/ghostlane-ui/connection/gateway.patch
       UPSTREAM_COMMIT: '9bde5e4c023a96cabc04d43f3a111f9c5d7b433c'
       ANDROID_NDK_VERSION: '28.2.13676358'
@@ -80,8 +81,9 @@ jobs:
           done
           grep -Fx 'release_temporary=true' build/preview-request.txt
           grep -Fx 'native_candidate=vp8-mtslink-stability' build/preview-request.txt
-          grep -Fx 'native_batch=313' build/preview-request.txt
-          grep -Fx 'version_name=35.6.313' build/preview-request.txt
+          grep -Fx 'native_batch=314' build/preview-request.txt
+          grep -Fx 'version_name=35.6.314' build/preview-request.txt
+          grep -Fx 'idle_keepalive_lab=false' build/preview-request.txt
       - name: Compare stock, V32 and V33 VP8 behavior before Android build
         if: github.ref == 'refs/heads/audit/v33-network-stability'
         run: bash ghostlane-ui/native-candidates/compare-network.sh
@@ -256,7 +258,10 @@ jobs:
               beta313="$(python3 ghostlane-ui/preflight_313.py --manifest | awk '$1=="OBHODUS_313_MANIFEST" && $2=="native" {print $3}')"
               [[ "$beta313" =~ ^[0-9a-f]{64}$ ]]
               echo "VPNFLOW_313_NATIVE_MANIFEST=$beta313" >> "$GITHUB_ENV"
-              identity="$(printf '%s\n' "$digest" "$extra" "$pixel" "$next" "$responsive" "$energy" "$active" "$refine" "$beta" "$beta312" "$beta313" | sha256sum | cut -d ' ' -f 1)"
+              beta314="$(python3 ghostlane-ui/preflight_314.py --manifest | tee 314-native-manifest.txt | awk '$1=="OBHODUS_314_MANIFEST" && $2=="native" {print $3}')"
+              [[ "$beta314" =~ ^[0-9a-f]{64}$ ]]
+              echo "VPNFLOW_314_NATIVE_MANIFEST=$beta314" >> "$GITHUB_ENV"
+              identity="$(printf '%s\n' "$digest" "$extra" "$pixel" "$next" "$responsive" "$energy" "$active" "$refine" "$beta" "$beta312" "$beta313" "$beta314" | sha256sum | cut -d ' ' -f 1)"
               [[ "$identity" =~ ^[0-9a-f]{64}$ ]]
               echo "cache_suffix=-vp8-v2-$identity-arm64" >> "$GITHUB_OUTPUT"
               python3 ghostlane-ui/prepare_native_candidate.py upstream
@@ -307,7 +312,9 @@ jobs:
                 usable=false
               fi
               if ! grep -Fxq "VPNFLOW_PIXEL_CORE_BATCH_313_SHA256 $VPNFLOW_313_NATIVE_MANIFEST" "$out/report.txt" ||
-                 ! grep -Fxq 'VPNFLOW_PIXEL_CORE_BATCH_313_TESTS PASS' "$out/report.txt"; then
+                 ! grep -Fxq 'VPNFLOW_PIXEL_CORE_BATCH_313_TESTS PASS' "$out/report.txt" ||
+                 ! grep -Fxq "VPNFLOW_PIXEL_CORE_BATCH_314_SHA256 $VPNFLOW_314_NATIVE_MANIFEST" "$out/report.txt" ||
+                 ! grep -Fxq 'VPNFLOW_PIXEL_CORE_BATCH_314_TESTS PASS' "$out/report.txt"; then
                 usable=false
               fi
             fi
@@ -376,6 +383,8 @@ jobs:
             grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_312_TESTS PASS" out/core/report.txt
             grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_313_SHA256 $VPNFLOW_313_NATIVE_MANIFEST" out/core/report.txt
             grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_313_TESTS PASS" out/core/report.txt
+            grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_314_SHA256 $VPNFLOW_314_NATIVE_MANIFEST" out/core/report.txt
+            grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_314_TESTS PASS" out/core/report.txt
             grep -Fx "VPNFLOW_CONNECTION_SHA256 $(sha256sum "$VPNFLOW_CONNECTION_PATCH" | cut -d ' ' -f 1)" out/core/report.txt
             if [[ "$(basename "$VPNFLOW_NATIVE_PATCH")" == vp8-mtslink-stability.patch ]]; then
               fixture="$(dirname "$VPNFLOW_NATIVE_PATCH")/mtslink-mixed-regression.patch"
@@ -483,6 +492,7 @@ jobs:
           fi
           cp LICENSE THIRD_PARTY_NOTICES.md out/core/report.txt ../dist/
           cp ../313-source-manifest.txt ../dist/
+          cp ../314-native-manifest.txt ../dist/
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET

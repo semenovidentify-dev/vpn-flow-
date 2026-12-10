@@ -705,4 +705,43 @@ git -C "$src" diff --check
         raise SystemExit("313 native overlay order invalid")
     if s.index('say "VPNFLOW_PIXEL_CORE_BATCH_313_TESTS PASS"') <= s.index('say "VPNFLOW_PIXEL_CORE_BATCH_312_TESTS PASS"'):
         raise SystemExit("313 gate order invalid")
+# 314: owner-approved conservative native candidate; keep 3588 out of the APK.
+if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH_314") == "1":
+    if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH_313") != "1":
+        raise SystemExit("314 requires verified 313 stack")
+    import subprocess
+    preflight314 = Path(__file__).parent / "preflight_314.py"
+    manifest_out314 = subprocess.check_output(
+        [sys.executable, str(preflight314), "--manifest"], text=True
+    )
+    native_manifest314 = next(line.split()[-1] for line in manifest_out314.splitlines()
+                              if line.startswith("OBHODUS_314_MANIFEST native "))
+    tests_314 = subprocess.check_output(
+        [sys.executable, str(preflight314), "--native-test-names"], text=True
+    ).splitlines()
+    if len(tests_314) != 3 or len(set(tests_314)) != 3:
+        raise SystemExit("Unexpected 314 test inventory")
+    anchor_314 = 'python3 "$preflight313" native "$src"\n'
+    install_314 = '''preflight314="$candidate_dir/../preflight_314.py"
+test "$(python3 "$preflight314" --manifest | awk '$1=="OBHODUS_314_MANIFEST" && $2=="native" {print $3}')" = "DIGEST314"
+python3 "$preflight314" native "$src"
+git -C "$src" diff --check
+'''.replace("DIGEST314", native_manifest314)
+    replace(anchor_314, anchor_314 + install_314)
+    gate_314 = '''say "VPNFLOW_PIXEL_CORE_BATCH_313_TESTS PASS"
+(cd "$src" && $cargo_ test --locked -p olc-vp8channel --lib pixel3589) 2>&1 | tee -a "$cargo_log"
+(cd "$src" && $cargo_ test --locked -p olc-mtslink --lib pixel3590) 2>&1 | tee -a "$cargo_log"
+'''
+    for name in tests_314:
+        gate_314 += f"grep -Ex 'test ([[:alnum:]_]+::)*{name} [.][.][.] ok' \"$cargo_log\"\n"
+    gate_314 += f'say "VPNFLOW_PIXEL_CORE_BATCH_314_SHA256 {native_manifest314}"\n'
+    gate_314 += 'say "VPNFLOW_PIXEL_CORE_BATCH_314_TESTS PASS"\n'
+    replace('say "VPNFLOW_PIXEL_CORE_BATCH_313_TESTS PASS"\n', gate_314)
+    command_314 = 'python3 "$preflight314" native "$src"'
+    if s.count(command_314) != 1 or not (
+        s.index(anchor_314) < s.index(command_314) < s.index("$cargo_ test --locked -p olc-vp8channel")
+    ):
+        raise SystemExit("314 native overlay order invalid")
+    if s.index('say "VPNFLOW_PIXEL_CORE_BATCH_314_TESTS PASS"') <= s.index('say "VPNFLOW_PIXEL_CORE_BATCH_313_TESTS PASS"'):
+        raise SystemExit("314 gate order invalid")
 p.write_text(s)
