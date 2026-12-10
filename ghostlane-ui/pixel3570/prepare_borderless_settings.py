@@ -31,7 +31,10 @@ def neutral_surfaces(s):
     # outlines, buttons, focus rings, state-dependent or coloured borders.
     return s.replace("border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)", "border = null")
 def neutral_modifier(s, color, radius):
-    return s.replace(".border(1.dp, " + color + ", RoundedCornerShape(" + radius + ".dp))", "")
+    modifier = ".border(1.dp, " + color + ", RoundedCornerShape(" + radius + ".dp))"
+    # A standalone modifier line must not leave indentation-only whitespace.
+    s = re.sub(r"(?m)^[ \t]+" + re.escape(modifier) + r"[ \t]*\n", "", s)
+    return s.replace(modifier, "")
 name = android + "AndroidMainScreen.kt"
 s = read(name)
 s = change_fn(s, "ObhodusSettingsServers", lambda t: exact(t, ".background(scheme.surfaceContainerLow).border(1.dp, scheme.outlineVariant, RoundedCornerShape(20.dp))", ".background(scheme.surfaceContainerLow)", 2))
