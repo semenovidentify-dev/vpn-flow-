@@ -1,5 +1,5 @@
-reviewed_base=91088f37774aa9eb6bd6d7d1caa958a71a86ea3f
-batch=35.6.313 - retry after same-network overlay anchor fix
+reviewed_base=b82dc6055368062c76913a5bf820b32f9c750787
+batch=35.6.313 - retry after generated modifier whitespace fix
 version_name=35.6.313
 native_batch=313
 native_candidate=vp8-mtslink-stability
