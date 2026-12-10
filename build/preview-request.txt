@@ -1,5 +1,5 @@
-reviewed_base=a30ddc51221b43d6e74ad41729e5af257bfb890a
-batch=35.6.315 - owner-approved adaptive 250ms MTS Link idle preview
+reviewed_base=5350585c6ce6a5ff5895ea3a6055343d9ad543a7
+batch=35.6.315 - retry after adaptive restart overlay anchor repair
 version_name=35.6.315
 native_batch=315
 native_candidate=vp8-mtslink-stability
