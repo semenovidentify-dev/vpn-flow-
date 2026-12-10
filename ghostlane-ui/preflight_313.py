@@ -7,13 +7,13 @@ from pathlib import Path
 import ast, hashlib, re, subprocess, sys
 import xml.etree.ElementTree as ET
 base=Path(__file__).resolve().parent
-mode, root_arg=sys.argv[1:]
-root=Path(root_arg).resolve()
+if sys.flags.optimize:
+    raise SystemExit("313 preflight requires Python assertions enabled")
 ui="sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/"
 android="sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/"
 cr="sharedUI/src/commonMain/composeResources/"
 app_steps=["pixel3567/prepare_pill_buttons.py","pixel3568/prepare_tonal_rayless_ui.py","pixel3570/prepare_borderless_settings.py","pixel3571/prepare_lime_choice_indicator.py","pixel3572/prepare_routing_copy.py","pixel3574/prepare_background_power.py","pixel3575/prepare_same_network_retry_guard.py","pixel3576/prepare_room_retry_throttle.py"]
-native_steps=["pixel3562/prepare_direct_rule_allocations.py","pixel3563/prepare_dns_name_scratch.py","pixel3564/prepare_peer_arrival_notify.py","pixel3565/prepare_hello_resend_deadline.py","pixel3566/prepare_hello_parallel_resend.py","pixel3569/prepare_hello_deadline_reuse.py","pixel3573/prepare_dns_log_once.py","pixel3577/prepare_plane_read_admission.py","pixel3578/prepare_empty_kcp_flush.py","pixel3579/prepare_smux_nop_wake.py","pixel3580/prepare_fwd_read_cursor.py"]
+native_steps=["pixel3562/prepare_direct_rule_allocations.py","pixel3563/prepare_dns_name_scratch.py","pixel3564/prepare_peer_arrival_notify.py","pixel3565/prepare_hello_resend_deadline.py","pixel3566/prepare_hello_parallel_resend.py","pixel3569/prepare_hello_deadline_reuse.py","pixel3573/prepare_dns_log_once.py","pixel3577/prepare_plane_read_admission.py","pixel3578/prepare_empty_kcp_flush.py","pixel3579/prepare_smux_nop_wake.py","pixel3580/prepare_fwd_read_cursor.py","pixel3581/prepare_udp_deferred_host.py"]
 app_allowed=set([
     "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt",
     "sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/rooms/OlcrtcRoomKeeper.kt",
@@ -33,7 +33,34 @@ app_allowed=set([
     *["androidApp/src/main/res/drawable/"+n+".xml" for n in ["vpnflow_launcher","vpnflow_launcher_fg","obhodus_monochrome","vpnflow_qs_tile"]],
 ])
 native_allowed=set(["olc/olc-client/src/"+n+".rs" for n in ["direct","dns","vp8link","hello","udp"]]+["olc/olc-vp8channel/src/transport.rs","olc/olc-kcp/src/kcp.rs","olc/olc-smux/src/state.rs","olc/olc-smux/src/driver.rs"])
-assert mode in ("app","native")
+# Single ordered source manifest for future app/native build integration.
+# Native identity must be combined with the verified 312 base identity.
+def manifest(kind):
+    steps = app_steps if kind == "app" else native_steps
+    files = [Path(__file__).name, *steps]
+    if kind == "app":
+        files += ["pixel3568/icons/obhodus_menu_"+n+d+".svg"
+                  for n in ("routes","apps","notifications","updates") for d in ("","_dark")]
+    entries = []
+    for name in files:
+        data = (base/name).read_bytes()
+        entries.append((name, hashlib.sha256(data).hexdigest()))
+    digest = hashlib.sha256("".join(name+"\0"+sha+"\n" for name,sha in entries).encode()).hexdigest()
+    return digest, entries
+
+if sys.argv[1:] == ["--manifest"]:
+    for kind in ("app","native"):
+        digest, entries = manifest(kind)
+        print("OBHODUS_313_MANIFEST", kind, digest)
+        for name, sha in entries:
+            print(sha, name)
+    raise SystemExit(0)
+
+mode, root_arg=sys.argv[1:]
+if mode not in ("app","native"):
+    raise SystemExit("Expected app or native")
+root=Path(root_arg).resolve()
+source_digest, _ = manifest(mode)
 steps=app_steps if mode=="app" else native_steps
 allowed=app_allowed if mode=="app" else native_allowed
 def snap():
@@ -107,9 +134,23 @@ if mode=="app":
     assert "ObhodusChoiceIndicator(selected = selected, enabled = enabled)" in sheet
     assert "Modifier.padding(start = 56.dp)" in sheet
     assert (root/(ui+"features/home/ObhodusArtwork.kt")).read_text().count("rayVisibility")==0
-    assert all((root/(cr+"drawable/obhodus_menu_"+n+d+".xml")).is_file() for n in ("routes","apps","notifications","updates") for d in ("","_dark"))
+    # Verify the exact approved vector bytes, not just filenames. The 3568
+    # script contains the immutable generated vector tuples.
+    icon_source=ast.parse((base/"pixel3568/prepare_tonal_rayless_ui.py").read_text())
+    icons={}
+    for node in ast.walk(icon_source):
+        if isinstance(node, ast.Tuple) and len(node.elts)==2 and all(isinstance(e, ast.Constant) and isinstance(e.value,str) for e in node.elts):
+            name, content=(e.value for e in node.elts)
+            if name.startswith(cr+"drawable/obhodus_menu_") and name.endswith(".xml"):
+                assert name not in icons,name
+                icons[name]=content
+    expected_icons={cr+"drawable/obhodus_menu_"+n+d+".xml" for n in ("routes","apps","notifications","updates") for d in ("","_dark")}
+    assert set(icons)==expected_icons, sorted(expected_icons-set(icons))
+    for name, content in icons.items():
+        assert (root/name).read_bytes()==content.encode(),name
+        assert "Res.drawable."+Path(name).stem in sheet,name
 else:
-    expected=["pixel3562_rule_parser_preserves_virtual_lines_and_errors","pixel3563_question_stack_parser_matches_original","pixel3564_first_peer_frame_wakes_all_waiters_without_poll_delay","pixel3565_stalled_resend_obeys_race_deadline_and_cancellation","pixel3566_ready_welcome_wins_while_replacement_syn_is_stalled","pixel3573_direct_dns_announcement_is_once_under_contention","pixel3577_nonpayload_frames_do_not_wake_plane_readers","pixel3578_empty_full_flush_matches_reference_and_resume","pixel3578_empty_flush_does_not_skip_ack_and_window_work","pixel3579_nop_does_not_self_wake_and_external_work_still_wakes","pixel3579_nop_order_matches_original_enqueue","pixel3580_fwd_cursor_preserves_frames_and_partial_suffix","pixel3580_fwd_cursor_keeps_malformed_header_error"]
+    expected=["pixel3562_rule_parser_preserves_virtual_lines_and_errors","pixel3563_question_stack_parser_matches_original","pixel3564_first_peer_frame_wakes_all_waiters_without_poll_delay","pixel3565_stalled_resend_obeys_race_deadline_and_cancellation","pixel3566_ready_welcome_wins_while_replacement_syn_is_stalled","pixel3573_direct_dns_announcement_is_once_under_contention","pixel3577_nonpayload_frames_do_not_wake_plane_readers","pixel3578_empty_full_flush_matches_reference_and_resume","pixel3578_empty_flush_does_not_skip_ack_and_window_work","pixel3579_nop_does_not_self_wake_and_external_work_still_wakes","pixel3579_nop_order_matches_original_enqueue","pixel3580_fwd_cursor_preserves_frames_and_partial_suffix","pixel3580_fwd_cursor_keeps_malformed_header_error","pixel3581_host_materialization_matches_original_on_partial_and_invalid_frames"]
     transport=(root/"olc/olc-vp8channel/src/transport.rs").read_text()
     assert transport.count("let (verdict, reconnect, peer_arrived, data_readable, control_readable) =")==1
     assert transport.count("let data_readable = matches!(v, Inbound::Data) && c.data.readable();")==1
@@ -125,8 +166,10 @@ else:
     udp=(root/"olc/olc-client/src/udp.rs").read_text()
     assert udp.count("match decode_fwd_frame(&buf[consumed..]) {")==1
     assert udp.count("compact_fwd_read_buffer(&mut buf, &mut consumed);")==1
+    assert udp.count("host: host.into_bytes(),")==2
+    assert udp.count("enum ParsedHost<")==1
     combined="\n".join((root/p).read_text() for p in changed)
     for name in expected:
         assert combined.count("fn "+name+"(")==1,name
-print("OBHODUS_313_SOURCE_PREFLIGHT PASS",mode,len(changed))
+print("OBHODUS_313_SOURCE_PREFLIGHT PASS",mode,len(changed),source_digest)
 for p in sorted(changed): print(p)
