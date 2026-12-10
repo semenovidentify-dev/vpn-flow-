@@ -13,7 +13,7 @@ ui="sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/"
 android="sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/"
 cr="sharedUI/src/commonMain/composeResources/"
 app_steps=["pixel3567/prepare_pill_buttons.py","pixel3568/prepare_tonal_rayless_ui.py","pixel3570/prepare_borderless_settings.py","pixel3571/prepare_lime_choice_indicator.py","pixel3572/prepare_routing_copy.py","pixel3574/prepare_background_power.py","pixel3575/prepare_same_network_retry_guard.py","pixel3576/prepare_room_retry_throttle.py"]
-native_steps=["pixel3562/prepare_direct_rule_allocations.py","pixel3563/prepare_dns_name_scratch.py","pixel3564/prepare_peer_arrival_notify.py","pixel3565/prepare_hello_resend_deadline.py","pixel3566/prepare_hello_parallel_resend.py","pixel3569/prepare_hello_deadline_reuse.py","pixel3573/prepare_dns_log_once.py","pixel3577/prepare_plane_read_admission.py","pixel3578/prepare_empty_kcp_flush.py","pixel3579/prepare_smux_nop_wake.py","pixel3580/prepare_fwd_read_cursor.py","pixel3581/prepare_udp_deferred_host.py","pixel3582/prepare_udp_gather_cursor.py","pixel3583/prepare_udp_wait_futures.py","pixel3584/prepare_udp_sweep_idle.py"]
+native_steps=["pixel3562/prepare_direct_rule_allocations.py","pixel3563/prepare_dns_name_scratch.py","pixel3564/prepare_peer_arrival_notify.py","pixel3565/prepare_hello_resend_deadline.py","pixel3566/prepare_hello_parallel_resend.py","pixel3569/prepare_hello_deadline_reuse.py","pixel3573/prepare_dns_log_once.py","pixel3577/prepare_plane_read_admission.py","pixel3578/prepare_empty_kcp_flush.py","pixel3579/prepare_smux_nop_wake.py","pixel3580/prepare_fwd_read_cursor.py","pixel3581/prepare_udp_deferred_host.py","pixel3582/prepare_udp_gather_cursor.py","pixel3583/prepare_udp_wait_futures.py","pixel3584/prepare_udp_sweep_idle.py","pixel3585/prepare_udp_sweep_disarm.py"]
 app_allowed=set([
     "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt",
     "sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/rooms/OlcrtcRoomKeeper.kt",
@@ -150,7 +150,7 @@ if mode=="app":
         assert (root/name).read_bytes()==content.encode(),name
         assert "Res.drawable."+Path(name).stem in sheet,name
 else:
-    expected=["pixel3562_rule_parser_preserves_virtual_lines_and_errors","pixel3563_question_stack_parser_matches_original","pixel3564_first_peer_frame_wakes_all_waiters_without_poll_delay","pixel3565_stalled_resend_obeys_race_deadline_and_cancellation","pixel3566_ready_welcome_wins_while_replacement_syn_is_stalled","pixel3573_direct_dns_announcement_is_once_under_contention","pixel3577_nonpayload_frames_do_not_wake_plane_readers","pixel3578_empty_full_flush_matches_reference_and_resume","pixel3578_empty_flush_does_not_skip_ack_and_window_work","pixel3579_nop_does_not_self_wake_and_external_work_still_wakes","pixel3579_nop_order_matches_original_enqueue","pixel3580_fwd_cursor_preserves_frames_and_partial_suffix","pixel3580_fwd_cursor_keeps_malformed_header_error","pixel3581_host_materialization_matches_original_on_partial_and_invalid_frames","pixel3582_gather_cursor_matches_reference_short_writes_and_failures","pixel3583_udp_wait_preserves_fast_ready_deadline_and_cancel","pixel3584_empty_flow_table_wakes_on_first_flow_and_drop"]
+    expected=["pixel3562_rule_parser_preserves_virtual_lines_and_errors","pixel3563_question_stack_parser_matches_original","pixel3564_first_peer_frame_wakes_all_waiters_without_poll_delay","pixel3565_stalled_resend_obeys_race_deadline_and_cancellation","pixel3566_ready_welcome_wins_while_replacement_syn_is_stalled","pixel3573_direct_dns_announcement_is_once_under_contention","pixel3577_nonpayload_frames_do_not_wake_plane_readers","pixel3578_empty_full_flush_matches_reference_and_resume","pixel3578_empty_flush_does_not_skip_ack_and_window_work","pixel3579_nop_does_not_self_wake_and_external_work_still_wakes","pixel3579_nop_order_matches_original_enqueue","pixel3580_fwd_cursor_preserves_frames_and_partial_suffix","pixel3580_fwd_cursor_keeps_malformed_header_error","pixel3581_host_materialization_matches_original_on_partial_and_invalid_frames","pixel3582_gather_cursor_matches_reference_short_writes_and_failures","pixel3583_udp_wait_preserves_fast_ready_deadline_and_cancel","pixel3584_empty_flow_table_wakes_on_first_flow_and_drop","pixel3585_sweep_clock_idle_resume_phase_and_no_stale_timer"]
     transport=(root/"olc/olc-vp8channel/src/transport.rs").read_text()
     assert transport.count("let (verdict, reconnect, peer_arrived, data_readable, control_readable) =")==1
     assert transport.count("let data_readable = matches!(v, Inbound::Data) && c.data.readable();")==1
@@ -174,7 +174,9 @@ else:
     assert udp.count("let mut cancelled = std::pin::pin!(assoc.cancelled());")==1
     assert udp.count("self.notify_first_flow(&t);")==1
     assert udp.count("self.flows.notify_first_flow(&t);")==1
-    assert udp.count("tick.reset_at(now + Duration::from_nanos(remaining as u64));")==1
+    assert udp.count("clock.observe(active, Instant::now());")==1
+    assert udp.count("if was_active && t.by_id.is_empty() && t.direct.is_empty() {")==1
+    assert udp.count("self.tick = None;")==1
     combined="\n".join((root/p).read_text() for p in changed)
     for name in expected:
         assert combined.count("fn "+name+"(")==1,name
