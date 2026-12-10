@@ -30,7 +30,9 @@ for name, fn, radio in [
     pending[p] = s[:start]+part+s[end:]
 p = root/"sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/ObhodusColors.kt"
 s = p.read_text()
-assert "internal val ObhodusLime = Color(0xFFC6FF4D)" in s
+# The PDF overlay has already replaced the original rebrand palette.
+assert "internal val ObhodusLime = Color(0xFFD7FF3E)" in s
+assert "internal val ObhodusInk = Color(0xFF17181C)" in s
 assert "fun obhodusSettingsIconColor()" in s
 assert "fun ObhodusChoiceIndicator(" not in s
 at = s.index("\n", s.index("package "))
