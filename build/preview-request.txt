@@ -1,6 +1,7 @@
-reviewed_base=5350585c6ce6a5ff5895ea3a6055343d9ad543a7
-batch=35.6.315 - retry after adaptive restart overlay anchor repair
-version_name=35.6.315
+reviewed_base=c1353fa71a43ba3f1ab5414dc563c01d9457ae86
+batch=35.6.316 - owner-approved Android recovery and settings preview; unchanged native 315
+version_name=35.6.316
+app_batch=316
 native_batch=315
 native_candidate=vp8-mtslink-stability
 profile_lab=false
