@@ -1,5 +1,5 @@
-reviewed_base=eef57db33853ec624950ff0fd6762b45f7398023
-batch=35.6.323 - compact routine journal and battery snapshot first; native 318 unchanged
+reviewed_base=0d6df7112fac32fe92d9bdedcb9654819d44ae71
+batch=35.6.323 - retry exact Compose module via official Central alternate; native 318 unchanged
 version_name=35.6.323
 app_batch=323
 native_batch=318
