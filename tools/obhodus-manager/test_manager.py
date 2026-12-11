@@ -148,7 +148,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('0.6 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('0.7 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -172,5 +172,77 @@ class ManagerTests(unittest.TestCase):
         for fragment in ('/?view=telemetry','document.hidden','10000','data-live="traffic"','data-user=','visibilitychange'):
             self.assertIn(fragment,page)
         self.assertNotIn('location.reload()',page)
+
+
+    def sample(self,up,down,stamp,epoch='a'*32):
+        kid=m.key_id(self.owner['key'])
+        stats={'link':'up','keys':{kid:{'up':up,'down':down}},'total':{'up':up,'down':down}}
+        return m.history_sample(stats,epoch,stamp)
+    def test_history_initial_baseline_and_delta(self):
+        stamp=1796990400
+        self.sample(100,200,stamp)
+        self.sample(110,225,stamp+60)
+        result=m.history_summary(stamp+60)
+        self.assertEqual(result['periods'][1]['up'],10)
+        self.assertEqual(result['periods'][7]['down'],25)
+        self.assertEqual(result['periods'][30]['gaps'],1)
+        self.assertEqual(result['days'][-1]['bytes'],35)
+        self.assertIsNone(result['days'][0]['bytes'])
+    def test_history_restart_does_not_double_count(self):
+        stamp=1796990400
+        self.sample(100,200,stamp)
+        self.sample(110,230,stamp+60)
+        self.sample(3,5,stamp+120,'b'*32)
+        self.sample(6,9,stamp+180,'b'*32)
+        result=m.history_summary(stamp+180)
+        self.assertEqual(result['periods'][1]['up'],16)
+        self.assertEqual(result['periods'][1]['down'],39)
+        self.assertEqual(result['periods'][1]['gaps'],2)
+    def test_history_same_epoch_reset_rebases(self):
+        stamp=1796990400
+        self.sample(100,200,stamp)
+        self.sample(10,20,stamp+60)
+        self.sample(11,25,stamp+120)
+        result=m.history_summary(stamp+120)
+        self.assertEqual(result['periods'][1]['up'],1)
+        self.assertEqual(result['periods'][1]['down'],5)
+        self.assertEqual(result['periods'][1]['gaps'],2)
+    def test_history_duplicate_or_old_sample_ignored(self):
+        stamp=1796990400
+        self.sample(100,200,stamp)
+        self.assertFalse(self.sample(110,220,stamp))
+        self.assertFalse(self.sample(110,220,stamp-1))
+        self.sample(120,240,stamp+60)
+        self.assertEqual(m.history_summary(stamp+60)['periods'][1]['up'],20)
+    def test_history_retention_and_day_boundary(self):
+        stamp=1796990400
+        self.sample(0,0,stamp)
+        self.sample(10,20,stamp+60)
+        later=stamp+91*86400
+        self.sample(20,40,later)
+        db=m.history_db()
+        try:
+            self.assertEqual(db.execute('SELECT COUNT(*) FROM daily').fetchone()[0],1)
+        finally: db.close()
+        self.assertEqual(m.history_summary(later)['periods'][7]['observed'],1)
+        self.assertEqual(m.history_summary(later)['periods'][1]['gaps'],1)
+    def test_history_unavailable_does_not_create_database(self):
+        with patch.object(m,'read_stats',return_value=None):
+            self.assertFalse(m.collect_history())
+        self.assertFalse((m.STATE/'traffic.sqlite3').exists())
+        self.assertEqual(m.history_summary()['periods'],{})
+    def test_history_rejects_process_change_during_read(self):
+        with patch.object(m,'identity',side_effect=[IDENT,{'pid':'124','invocation':'b'*32}]), patch.object(m,'read_stats',return_value={'link':'up','keys':{},'total':{'up':0,'down':0}}):
+            self.assertFalse(m.collect_history())
+        self.assertFalse((m.STATE/'traffic.sqlite3').exists())
+    def test_history_read_only_and_no_raw_keys(self):
+        stamp=1796990400
+        self.sample(0,0,stamp)
+        self.sample(5,6,stamp+60)
+        before=(m.STATE/'traffic.sqlite3').read_bytes()
+        m.history_summary(stamp+60)
+        self.assertEqual((m.STATE/'traffic.sqlite3').read_bytes(),before)
+        self.assertNotIn(self.owner['key'].encode(),before)
+        self.assertIn('История трафика',m.history_panel())
 
 if __name__=='__main__': unittest.main()
