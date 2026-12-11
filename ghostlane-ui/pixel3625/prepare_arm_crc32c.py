@@ -47,12 +47,11 @@ unsafe fn hardware(data: &[u8]) -> u32 {
     let mut chunks = data.chunks_exact(8);
     for chunk in &mut chunks {
         let word = u64::from_le_bytes(chunk.try_into().expect("8-byte chunk"));
-        // SAFETY: this function is executed only with CRC support.
-        crc = unsafe { __crc32cd(crc, word) };
+        // The enclosing target_feature supplies the intrinsic requirement.
+        crc = __crc32cd(crc, word);
     }
     for &byte in chunks.remainder() {
-        // SAFETY: same feature guard; byte is a value, not a pointer.
-        crc = unsafe { __crc32cb(crc, byte) };
+        crc = __crc32cb(crc, byte);
     }
     !crc
 }
