@@ -42,6 +42,7 @@ jobs:
       VPNFLOW_PIXEL_CORE_BATCH_314: "1"
       VPNFLOW_PIXEL_CORE_BATCH_315: "1"
       VPNFLOW_PIXEL_CORE_BATCH_318: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_324: "1"
       VPNFLOW_CONNECTION_PATCH: ${{ github.workspace }}/ghostlane-ui/connection/gateway.patch
       UPSTREAM_COMMIT: '9bde5e4c023a96cabc04d43f3a111f9c5d7b433c'
       ANDROID_NDK_VERSION: '28.2.13676358'
@@ -83,9 +84,9 @@ jobs:
           done
           grep -Fx 'release_temporary=true' build/preview-request.txt
           grep -Fx 'native_candidate=vp8-mtslink-stability' build/preview-request.txt
-          grep -Fx 'native_batch=318' build/preview-request.txt
+          grep -Fx 'native_batch=324' build/preview-request.txt
           grep -Fx 'app_batch=323' build/preview-request.txt
-          grep -Fx 'version_name=35.6.323' build/preview-request.txt
+          grep -Fx 'version_name=35.6.324' build/preview-request.txt
           grep -Fx 'idle_keepalive_lab=true' build/preview-request.txt
           grep -Fx 'idle_keepalive_ms=250' build/preview-request.txt
       - name: Compare stock, V32 and V33 VP8 behavior before Android build
@@ -102,6 +103,8 @@ jobs:
           python3 ghostlane-ui/pixel3615/prepare_journal_export.py --self-test
           python3 ghostlane-ui/pixel3616/prepare_rtc_recovery_scope.py --self-test
           python3 ghostlane-ui/pixel3617/prepare_compact_journal.py --self-test
+          python3 ghostlane-ui/pixel3618/prepare_ice_tcp_compaction_lab.py --self-test
+          python3 ghostlane-ui/pixel3618/model_ice_tcp_compaction.py
       - name: Fetch and verify upstream
         run: |
           set -euo pipefail
@@ -389,7 +392,10 @@ jobs:
               beta318="$(python3 ghostlane-ui/preflight_318_native.py --candidate 3612 --manifest | tee 318-native-manifest.txt | awk '$1=="OBHODUS_318_NATIVE_MANIFEST" && $2=="3612" {print $3}')"
               [[ "$beta318" =~ ^[0-9a-f]{64}$ ]]
               echo "VPNFLOW_318_NATIVE_MANIFEST=$beta318" >> "$GITHUB_ENV"
-              identity="$(printf '%s\n' "$digest" "$extra" "$pixel" "$next" "$responsive" "$energy" "$active" "$refine" "$beta" "$beta312" "$beta313" "$beta314" "$beta315" "$beta318" | sha256sum | cut -d ' ' -f 1)"
+              beta324="$(python3 ghostlane-ui/preflight_324_native.py --manifest | tee 324-native-manifest.txt | awk '$1=="OBHODUS_324_NATIVE_MANIFEST" {print $2}')"
+              [[ "$beta324" =~ ^[0-9a-f]{64}$ ]]
+              echo "VPNFLOW_324_NATIVE_MANIFEST=$beta324" >> "$GITHUB_ENV"
+              identity="$(printf '%s\n' "$digest" "$extra" "$pixel" "$next" "$responsive" "$energy" "$active" "$refine" "$beta" "$beta312" "$beta313" "$beta314" "$beta315" "$beta318" "$beta324" | sha256sum | cut -d ' ' -f 1)"
               [[ "$identity" =~ ^[0-9a-f]{64}$ ]]
               echo "cache_suffix=-vp8-v2-$identity-arm64" >> "$GITHUB_OUTPUT"
               python3 ghostlane-ui/prepare_native_candidate.py upstream
@@ -447,7 +453,9 @@ jobs:
                  ! grep -Fxq 'VPNFLOW_PIXEL_CORE_BATCH_315_PROFILE android-mtslink-vp9-quiet-250ms' "$out/report.txt" ||
                  ! grep -Fxq 'VPNFLOW_PIXEL_CORE_BATCH_315_TESTS PASS' "$out/report.txt" ||
                  ! grep -Fxq "VPNFLOW_PIXEL_CORE_BATCH_318_SHA256 $VPNFLOW_318_NATIVE_MANIFEST" "$out/report.txt" ||
-                 ! grep -Fxq 'VPNFLOW_PIXEL_CORE_BATCH_318_TESTS PASS' "$out/report.txt"; then
+                 ! grep -Fxq 'VPNFLOW_PIXEL_CORE_BATCH_318_TESTS PASS' "$out/report.txt" ||
+                 ! grep -Fxq "VPNFLOW_PIXEL_CORE_BATCH_324_SHA256 $VPNFLOW_324_NATIVE_MANIFEST" "$out/report.txt" ||
+                 ! grep -Fxq 'VPNFLOW_PIXEL_CORE_BATCH_324_TESTS PASS' "$out/report.txt"; then
                 usable=false
               fi
             fi
@@ -523,6 +531,8 @@ jobs:
             grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_315_TESTS PASS" out/core/report.txt
             grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_318_SHA256 $VPNFLOW_318_NATIVE_MANIFEST" out/core/report.txt
             grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_318_TESTS PASS" out/core/report.txt
+            grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_324_SHA256 $VPNFLOW_324_NATIVE_MANIFEST" out/core/report.txt
+            grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_324_TESTS PASS" out/core/report.txt
             grep -Fx "VPNFLOW_CONNECTION_SHA256 $(sha256sum "$VPNFLOW_CONNECTION_PATCH" | cut -d ' ' -f 1)" out/core/report.txt
             if [[ "$(basename "$VPNFLOW_NATIVE_PATCH")" == vp8-mtslink-stability.patch ]]; then
               fixture="$(dirname "$VPNFLOW_NATIVE_PATCH")/mtslink-mixed-regression.patch"
@@ -663,7 +673,7 @@ jobs:
           cp ../313-source-manifest.txt ../dist/
           cp ../314-native-manifest.txt ../dist/
           cp ../315-app-manifest.txt ../315-native-manifest.txt ../dist/
-          cp ../316-app-manifest.txt ../317-app-manifest.txt ../318-native-manifest.txt ../319-app-manifest.txt ../320-app-manifest.txt ../321-app-manifest.txt ../322-app-manifest.txt ../323-app-manifest.txt ../dist/
+          cp ../316-app-manifest.txt ../317-app-manifest.txt ../318-native-manifest.txt ../319-app-manifest.txt ../320-app-manifest.txt ../321-app-manifest.txt ../322-app-manifest.txt ../323-app-manifest.txt ../324-native-manifest.txt ../dist/
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
