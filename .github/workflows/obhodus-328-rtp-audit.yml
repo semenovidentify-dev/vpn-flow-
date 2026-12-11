@@ -1,0 +1,166 @@
+name: Obhodus 328 effective-tree RTP reuse audit
+on:
+  push:
+    branches: ['lab/obhodus-35.6.30-pixel-optimization']
+    paths:
+      - '.github/workflows/obhodus-328-rtp-audit.yml'
+      - 'ghostlane-ui/pixel3626/prepare_rtp_duplicate_reuse.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: obhodus-328-rtp-audit
+  cancel-in-progress: false
+jobs:
+  replay:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      CORE_PIN: b51b37cbe3cb19332cae0e3a7e1c57b81fa19546
+      APP_PIN: 9bde5e4c023a96cabc04d43f3a111f9c5d7b433c
+      DELIVERY_PIN: 5bce4d6ac8ad7f5779c742228b403e21c0479761
+      VPNFLOW_PIXEL35: "1"
+      VPNFLOW_PIXEL351: "1"
+      VPNFLOW_PIXEL352: "1"
+      VPNFLOW_PIXEL353: "1"
+      VPNFLOW_PIXEL354: "1"
+      VPNFLOW_PIXEL355: "1"
+      VPNFLOW_PIXEL356: "1"
+      VPNFLOW_PIXEL358: "1"
+      VPNFLOW_PIXEL359: "1"
+      VPNFLOW_PIXEL3510: "1"
+      VPNFLOW_PIXEL_CORE_BATCH: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_306: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_307: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_308: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_309: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_310: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_311: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_312: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_313: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_314: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_315: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_318: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_324: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5bce4d6ac8ad7f5779c742228b403e21c0479761
+          persist-credentials: false
+      - name: Fetch exact app and core, reconstruct shipped builder
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$DELIVERY_PIN"
+          git init -q upstream
+          git -C upstream fetch --depth 1 https://github.com/ghostlane-project/ghostlane.git "$APP_PIN"
+          git -C upstream checkout --detach FETCH_HEAD
+          test "$(git -C upstream rev-parse HEAD)" = "$APP_PIN"
+          git init -q core
+          git -C core fetch --depth 1 https://github.com/ghostlane-project/xray-rust.git "$CORE_PIN"
+          git -C core checkout --detach FETCH_HEAD
+          test "$(git -C core rev-parse HEAD)" = "$CORE_PIN"
+          export VPNFLOW_NATIVE_PATCH="$PWD/ghostlane-ui/native-candidates/vp8-mtslink-stability.patch"
+          export VPNFLOW_CONNECTION_PATCH="$PWD/ghostlane-ui/connection/gateway.patch"
+          test "$(sha256sum "$VPNFLOW_NATIVE_PATCH" | cut -d ' ' -f1)" = 98e8b0a19c7d0efd259c72f28f2751f807b53f6b7e59e3839f1a99d896fd498a
+          python3 ghostlane-ui/prepare_arm64_only.py upstream
+          python3 ghostlane-ui/prepare_native_candidate.py upstream
+          bash -n upstream/scripts/build-ghostlane-core-android.sh
+          mkdir audit
+          cp upstream/scripts/build-ghostlane-core-android.sh audit/generated-builder.sh
+          python3 - <<'PY'
+          from pathlib import Path
+          s = Path("audit/generated-builder.sh").read_text()
+          start = 'test "$(git -C "$src" rev-parse HEAD)" = "$GHOSTLANE_CORE_COMMIT"\n'
+          end = 'rustup toolchain install "$GHOSTLANE_CORE_TOOLCHAIN"'
+          assert s.count(start) == 1 and s.count(end) == 1
+          body = s[s.index(start):s.index(end)]
+          assert 'python3 "$preflight324" "$src"' in body
+          assert '$cargo_ test' not in body
+          Path("audit/replay.sh").write_text("set -euo pipefail\n" + body)
+          PY
+          bash -n audit/replay.sh
+          export src="$PWD/core" GHOSTLANE_CORE_COMMIT="$CORE_PIN"
+          bash audit/replay.sh
+          git -C core diff --check
+          git -C core diff --stat | tee audit/diff-stat.txt
+          git -C core diff --binary > audit/effective.patch
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, subprocess
+          root = Path("core")
+          paths = subprocess.check_output(["git","-C",str(root),"ls-files","-z","--cached","--others","--exclude-standard"]).decode().split("\0")
+          names = sorted(set(p for p in paths if p and (root/p).is_file()))
+          with Path("audit/tree-sha256.txt").open("w") as out:
+              for name in names:
+                  out.write(hashlib.sha256((root/name).read_bytes()).hexdigest()+"  "+name+"\n")
+          peer = (root/"olc/olc-rtc/src/peer.rs").read_text()
+          vp9 = (root/"olc/olc-vp8channel/src/vp9.rs").read_text()
+          assert "let collect_turns = sh.rx_stats.is_some();" in peer
+          assert "let mut pkt = Vec::with_capacity(hdr_len + n);" in vp9
+          assert "pkt.reserve(n);" not in vp9
+          assert "pixel3618_deframer_matches_eager_compaction_across_chunking" in (root/"olc/olc-rtc/src/icetcp.rs").read_text()
+          print("OBHODUS_EFFECTIVE_325_SOURCE PASS", len(names))
+          PY
+          # Include complete relevant public source modules, not build outputs or credentials.
+          tar -czf audit/effective-olc-source.tar.gz -C core olc
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+          persist-credentials: false
+      - name: Apply exact-base KCP candidates independently
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import sys, subprocess
+          from pathlib import Path
+          sys.path.insert(0, "ghostlane-ui")
+          from preflight_318_native import snapshot
+          root = Path("core").resolve()
+          for script, expected in [
+              ("pixel3622/prepare_delivery_scan_gate.py", "olc/olc-vp8channel/src/frames.rs"),
+              ("pixel3623/prepare_kcp_health_sample.py", "olc/olc-vp8channel/src/lane.rs"),
+              ("pixel3624/prepare_send_wake_gate.py", "olc/olc-vp8channel/src/transport.rs"),
+          ]:
+              before = snapshot(root)
+              subprocess.run([sys.executable, "candidate/ghostlane-ui/"+script, str(root)], check=True)
+              after = snapshot(root)
+              changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
+              assert changed == {expected}, changed
+          before = snapshot(root)
+          subprocess.run([sys.executable, "candidate/ghostlane-ui/pixel3625/prepare_arm_crc32c.py", str(root)], check=True)
+          after = snapshot(root)
+          changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
+          assert changed == {"Cargo.toml", "Cargo.lock", "olc/olc-kcp/Cargo.toml", "olc/olc-kcp/src/link.rs", "olc/olc-crc32c-arm/Cargo.toml", "olc/olc-crc32c-arm/src/lib.rs"}, changed
+          assert (root / "olc/olc-kcp/src/lib.rs").read_text().count("#![forbid(unsafe_code)]") == 1
+          print("OBHODUS_327_CRC_EXACT_SCOPE PASS")
+          before = snapshot(root)
+          subprocess.run([sys.executable, "candidate/ghostlane-ui/pixel3626/prepare_rtp_duplicate_reuse.py", str(root)], check=True)
+          after = snapshot(root)
+          assert {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)} == {"olc/olc-vp8channel/src/rtp_reader.rs"}
+          print("OBHODUS_328_RTP_EXACT_SCOPE PASS")
+          PY
+          git -C core diff --check
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.96.0 --profile minimal
+      - name: Test full VP8-channel library on reconstructed tree
+        working-directory: core
+        run: |
+          set -euo pipefail
+          CARGO_TERM_COLOR=never cargo +1.96.0 test --locked -p olc-vp8channel --lib -- --test-threads=1 2>&1 | tee ../audit/kcp-test.log
+          for name in pixel3622_delivery_scan_matches_legacy_with_late_writes_and_wrap pixel3622_no_eligible_bucket_skips_scan_but_late_push_rearms pixel3623_health_samples_are_bounded_and_reset_safe pixel3624_blocked_senders_wake_only_when_window_opens_or_lifecycle_changes pixel3577_nonpayload_frames_do_not_wake_plane_readers pixel3626_replacement_reuses_held_buffer_and_keeps_latest_packet pixel3626_reorder_matches_original_across_duplicate_gap_and_wrap; do
+            grep -Ex "test ([[:alnum:]_]+::)*${name} [.][.][.] ok" ../audit/kcp-test.log
+          done
+          cargo +1.96.0 test --locked -p olc-crc32c-arm -p olc-kcp --lib -- --test-threads=1 2>&1 | tee ../audit/crc-test.log
+          grep -Ex "test tests::pixel3625_hardware_matches_castagnoli_reference [.][.][.] ok" ../audit/crc-test.log
+          grep -Ex "test link::tests::pixel3625_dispatch_matches_portable_for_packet_sizes [.][.][.] ok" ../audit/crc-test.log
+          echo "OBHODUS_328_RTP_CORRECTNESS PASS"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: effective-328-rtp-audit-${{ matrix.runner }}
+          path: audit/
+          if-no-files-found: warn
