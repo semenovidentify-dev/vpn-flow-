@@ -11,7 +11,8 @@ EXPORT = BASE + 'commonMain/' + PKG + 'log/LogsExport.kt'
 SCRUB = BASE + 'commonMain/' + PKG + 'log/LogScrubber.kt'
 TEST = BASE + 'commonTest/' + PKG + 'log/CompactJournalTest.kt'
 HEAD_TEST = BASE + 'jvmTest/' + PKG + 'log/LogsExportTest.kt'
-SCOPE = {STATE, HELPER, EXPORT, SCRUB, TEST, HEAD_TEST}
+RUST_HEAD_TEST = BASE + 'commonTest/' + PKG + 'log/LogScrubberRustLinesTest.kt'
+SCOPE = {STATE, HELPER, EXPORT, SCRUB, TEST, HEAD_TEST, RUST_HEAD_TEST}
 
 def one(s, old, new):
     assert s.count(old) == 1, old[:100]
@@ -168,6 +169,11 @@ def apply(root):
     paths[EXPORT] = one(paths[EXPORT], '            for (line in lines) {', '            for (line in remaining) {')
     paths[HEAD_TEST] = one((root / HEAD_TEST).read_text(), 'assertEquals("Ghostlane application logs", out[0])',
                             'assertEquals("Obhodus application logs", out[0])')
+    # Keep both core-pin and invalid-pin assertions intact; only the product
+    # name changed. All three expected title strings must be updated.
+    old_head = (root / RUST_HEAD_TEST).read_text()
+    assert old_head.count('"Ghostlane application logs"') == 3
+    paths[RUST_HEAD_TEST] = old_head.replace('"Ghostlane application logs"', '"Obhodus application logs"')
     assert not (root / HELPER).exists() and not (root / TEST).exists()
     paths[HELPER] = KOTLIN
     paths[TEST] = TESTS
@@ -191,7 +197,16 @@ def verify_tests(root):
                 assert all(case.find(k) is None for k in ('failure','error','skipped')), case.attrib
                 passed.add(name)
     assert passed == expected, expected - passed
-    print('OBHODUS_323_JVM_TESTS PASS', sorted(passed))
+    legacy = {'theLogsHeadNamesTheCorePin', 'aBuildWithoutARustCoreNamesNone'}
+    legacy_passed = set()
+    for path in root.glob('TEST-*LogScrubberRustLinesTest.xml'):
+        for case in ET.parse(path).iter('testcase'):
+            name = case.get('name', '').split('(')[0].split('[')[0]
+            if name in legacy:
+                assert all(case.find(k) is None for k in ('failure','error','skipped')), case.attrib
+                legacy_passed.add(name)
+    assert legacy_passed == legacy, legacy - legacy_passed
+    print('OBHODUS_323_JVM_TESTS PASS', sorted(passed | legacy_passed))
 
 if __name__ == '__main__':
     if sys.flags.optimize:
