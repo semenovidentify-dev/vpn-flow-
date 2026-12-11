@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Obhodus Manager 0.5: responsive dashboard and local server telemetry."""
+"""Obhodus Manager 0.6: lightweight foreground-only live telemetry."""
 import base64, getpass, hashlib, hmac, html, json, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -325,23 +325,44 @@ def server_resources():
         result['uptime']=int(float(Path('/proc/uptime').read_text().split()[0]))
     except (OSError,ValueError,IndexError): pass
     return result
-def metric(label,value,cls=''):
-    return '<div class="tile"><small>'+html.escape(label)+'</small><strong class="'+cls+'">'+html.escape(str(value))+'</strong></div>'
+def metric(label,value,cls='',live=''):
+    return '<div class="tile"><small>'+html.escape(label)+'</small><strong data-live="'+html.escape(live,quote=True)+'" class="'+cls+'">'+html.escape(str(value))+'</strong></div>'
+def resource_values(res):
+    values={}
+    for prefix in ('ram','disk'):
+        total=res.get(prefix+'_total')
+        values[prefix]=byte_label(res[prefix+'_used'])+' / '+byte_label(total) if total else '—'
+    values['load']=str(round(res['load'],2))+' / '+str(res['cores'])+' CPU' if 'load' in res and 'cores' in res else '—'
+    values['uptime']=str(res['uptime']//86400)+' д '+str(res['uptime']//3600%24)+' ч' if 'uptime' in res else '—'
+    return values
+def live_values(stats,res,running):
+    link=stats.get('link') if stats else None
+    state='Остановлен' if not running else {'up':'Комната доступна','down':'Связь потеряна','connecting':'Подключение'}.get(link,'Статистика недоступна')
+    values=resource_values(res)
+    values.update(traffic=byte_label(traffic_total(stats['total']) if stats else None),
+                  up=byte_label(stats['total']['up'] if stats else None),
+                  down=byte_label(stats['total']['down'] if stats else None),
+                  state=state)
+    return {'values':values,'healthy':running and link=='up','available':stats is not None,
+            'users':{k:byte_label(traffic_total(v)) for k,v in stats['keys'].items()} if stats else {}}
+def telemetry():
+    running=active(SERVICE)
+    return live_values(read_stats() if running else None,server_resources(),running)
 def resource_panel(res):
     s='<section id="system"><h2>Система</h2><div class="metrics">'
     for prefix,label in (('ram','RAM'),('disk','Диск')):
         total=res.get(prefix+'_total')
-        if total: s+=metric(label,byte_label(res[prefix+'_used'])+' / '+byte_label(total))
-        else: s+=metric(label,'—')
-    s+=metric('Load average · 1 мин',str(round(res['load'],2))+' / '+str(res['cores'])+' CPU' if 'load' in res and 'cores' in res else '—')
-    s+=metric('Аптайм VPS',str(res['uptime']//86400)+' д '+str(res['uptime']//3600%24)+' ч' if 'uptime' in res else '—')
+        if total: s+=metric(label,byte_label(res[prefix+'_used'])+' / '+byte_label(total),live=prefix)
+        else: s+=metric(label,'—',live=prefix)
+    s+=metric('Load average · 1 мин',str(round(res['load'],2))+' / '+str(res['cores'])+' CPU' if 'load' in res and 'cores' in res else '—',live='load')
+    s+=metric('Аптайм VPS',str(res['uptime']//86400)+' д '+str(res['uptime']//3600%24)+' ч' if 'uptime' in res else '—',live='uptime')
     return s+'</div><p class="muted">Load average — нагрузка, не процент загрузки CPU.</p></section>'
 def dashboard(doc,stats,d):
     total=len(doc['users']) if doc else '—'
     link=stats.get('link') if stats else None
     state='Остановлен' if not d['vpn_active'] else {'up':'Комната доступна','down':'Связь потеряна','connecting':'Подключение'}.get(link,'Сервис запущен')
     traffic=traffic_total(stats['total']) if stats else None
-    return '<div id="home" class="metrics">'+metric('Пользователи',total)+metric('Онлайн','—')+metric('Трафик с запуска ядра',byte_label(traffic))+metric('Состояние сервера',state,'good' if link=='up' and d['vpn_active'] else 'warn')+'</div>'
+    return '<div id="home" class="metrics">'+metric('Пользователи',total)+metric('Онлайн','—')+metric('Трафик с запуска ядра',byte_label(traffic),live='traffic')+metric('Состояние сервера',state,'good' if link=='up' and d['vpn_active'] else 'warn',live='state')+'</div>'
 def page(csrf,message='',nonce=''):
     e=html.escape
     def button(uid,action,label):
@@ -350,8 +371,8 @@ def page(csrf,message='',nonce=''):
     stats=read_stats() if d['vpn_active'] else None
     usable=ready()
     doc=load() if usable else None
-    s='<header><span class="brand">◇</span><div><h1>Обходус Manager</h1><p class="muted">0.5 · MTS Link / olcRTC</p></div></header>'
-    s+=dashboard(doc,stats,d)
+    s='<header><span class="brand">◇</span><div><h1>Обходус Manager</h1><p class="muted">0.6 · MTS Link / olcRTC</p></div></header>'
+    s+=dashboard(doc,stats,d)+'<p id="live-status" class="muted">Обновление данных каждые 10 секунд, пока панель открыта.</p>'
     s+='<section><b>VPN: '+('сервис запущен' if d['vpn_active'] else 'сервис не активен')+'</b><p>Старый менеджер: '+('запущен' if d['old_manager_active'] else 'не активен')+'</p></section>'
     if message: s+='<section>'+e(message)+'</section>'
     if not usable:
@@ -370,7 +391,7 @@ def page(csrf,message='',nonce=''):
         for u in doc['users']:
             amount=traffic_total(stats['keys'].get(key_id(u['key']))) if stats else None
             label='Владелец · защищён' if u['owner'] else 'Разрешён доступ' if u['active'] else 'Заблокирован'
-            s+='<section class="user"><details><summary><span class="avatar">'+('◇' if u['owner'] else '○')+'</span><span class="username"><b>'+e(u['name'])+'</b><small class="'+('muted' if u['active'] else 'blocked')+'">'+label+'</small></span><span>'+byte_label(amount)+'</span><span aria-hidden="true">›</span></summary><p class="muted">Отпечаток: '+key_id(u['key'])+'</p>'
+            s+='<section class="user"><details><summary><span class="avatar">'+('◇' if u['owner'] else '○')+'</span><span class="username"><b>'+e(u['name'])+'</b><small class="'+('muted' if u['active'] else 'blocked')+'">'+label+'</small></span><span data-user="'+key_id(u['key'])+'">'+byte_label(amount)+'</span><span aria-hidden="true">›</span></summary><p class="muted">Отпечаток: '+key_id(u['key'])+'</p>'
             if not u['owner'] and ok:
                 s+='<div class="actions">'+button(u['id'],'block' if u['active'] else 'enable','Заблокировать' if u['active'] else 'Разблокировать')
                 if u['active']: s+=button(u['id'],'rotate','Новый ключ')
@@ -379,17 +400,15 @@ def page(csrf,message='',nonce=''):
             s+='</details></section>'
         s+='<p class="muted">Статус доступа в файле ключей, не статус онлайн. Подтверждение ядра не доказывает, какой профиль использует клиент.</p>'
     s+='<section id="traffic"><h2>Статистика</h2>'
-    if stats:
-        s+='<div class="metrics">'+metric('Отправлено',byte_label(stats['total']['up']))+metric('Получено',byte_label(stats['total']['down']))+'</div><p class="muted">С запуска ядра; учитываются завершённые потоки. Не равно суточному трафику. Онлайн по ключам API не сообщает.</p>'
-    else: s+='<p class="muted">Локальная статистика olcRTC недоступна. Требуется stats.listen: 127.0.0.1:9464.</p>'
+    s+='<div class="metrics">'+metric('Отправлено',byte_label(stats['total']['up'] if stats else None),live='up')+metric('Получено',byte_label(stats['total']['down'] if stats else None),live='down')+'</div><p class="muted">С запуска ядра; учитываются завершённые потоки. Не равно суточному трафику. Онлайн по ключам API не сообщает.</p>'
     s+='</section>'+resource_panel(server_resources())+updates_panel(button)
     s+='<nav aria-label="Разделы"><a href="#home">▦<small>Главная</small></a><a href="#access">♙<small>Доступ</small></a><a href="#traffic">▥<small>Статистика</small></a><a href="#system">⚙<small>Система</small></a></nav>'
-    return '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Обходус Manager</title><style>body{background:#121015;color:#f5efff;font:16px system-ui;margin:auto;max-width:760px;padding:20px}section{border:1px solid #393244;background:#201b28;border-radius:16px;padding:16px;margin:12px 0}h1{font-size:28px}h2{font-size:18px}.muted{color:#bcb1c8}input,button{background:#2e2639;color:inherit;padding:12px;border:1px solid #675477;border-radius:9px;font:inherit;max-width:100%;box-sizing:border-box}button{background:#d0b4ff;color:#241637;cursor:pointer}form{display:flex;flex-wrap:wrap;gap:8px}.actions{display:flex;flex-wrap:wrap;gap:8px}.link{width:100%;font-size:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px}.metrics section{margin:0}.metrics h2{font-size:30px;margin:6px 0}a{color:#d0b4ff}.good{color:#b4ed9a}.warn{color:#ffd08c}small{color:#bcb1c8}.copy{margin:8px 0}.copy-status{display:block}button[value=delete]{background:#462b3d;color:#ffd2df}summary{cursor:pointer;padding:10px 0}main{padding-bottom:92px}body{max-width:920px;background:#1a1a1a;padding:20px;scroll-behavior:smooth}header{display:flex;align-items:center;gap:12px;margin:12px 0 24px}header h1{margin:0;font-size:clamp(22px,5vw,30px)}header p{margin:4px 0}.brand,.avatar{display:grid;place-items:center;flex:none;border-radius:13px;background:#322846;color:#cfb7ff;width:44px;height:44px;font-size:26px}.brand{background:#8250dc;color:white}.tile{background:#25212d;border-radius:14px;padding:15px;min-width:0}.tile strong{display:block;font-size:clamp(18px,4vw,27px);margin-top:12px;overflow-wrap:anywhere}.user{padding:10px 12px}.user>details>summary{display:flex;list-style:none;align-items:center;gap:12px}.username{flex:1;min-width:0;overflow-wrap:anywhere}.username small{display:block;margin-top:5px}.blocked{color:#ed9999}nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,960px);box-sizing:border-box;display:flex;justify-content:space-around;background:#202020;border-top:1px solid #393244;padding:10px 4px max(12px,env(safe-area-inset-bottom));z-index:2}nav a{text-decoration:none;text-align:center;font-size:24px;min-width:64px}nav small{display:block;font-size:12px}section{scroll-margin-top:16px}button:disabled{opacity:.55}button[name=action]{min-height:44px}@media(min-width:700px){.metrics{grid-template-columns:repeat(4,1fr)}section .metrics{grid-template-columns:repeat(2,1fr)}}</style><main>'+s+'</main><script nonce="'+e(nonce,quote=True)+'">document.querySelectorAll(".copy").forEach(b=>b.addEventListener("click",async()=>{const p=b.parentElement;const i=p.querySelector("input");const t=p.querySelector(".copy-status");try{await navigator.clipboard.writeText(i.value);t.textContent="Ссылка скопирована"}catch(e){i.select();t.textContent="Выделено — скопируйте вручную"}}));document.querySelectorAll("button[value=delete],button[value=rotate]").forEach(b=>b.addEventListener("click",e=>{if(!confirm("Подтвердить изменение доступа?"))e.preventDefault()}));document.querySelectorAll("form").forEach(f=>f.addEventListener("submit",e=>{if(e.defaultPrevented)return;const b=e.submitter;if(!b)return;const h=document.createElement("input");h.type="hidden";h.name=b.name;h.value=b.value;f.appendChild(h);b.disabled=true;b.textContent="Выполняется…"}));</script></html>'
+    return '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Обходус Manager</title><style>body{background:#121015;color:#f5efff;font:16px system-ui;margin:auto;max-width:760px;padding:20px}section{border:1px solid #393244;background:#201b28;border-radius:16px;padding:16px;margin:12px 0}h1{font-size:28px}h2{font-size:18px}.muted{color:#bcb1c8}input,button{background:#2e2639;color:inherit;padding:12px;border:1px solid #675477;border-radius:9px;font:inherit;max-width:100%;box-sizing:border-box}button{background:#d0b4ff;color:#241637;cursor:pointer}form{display:flex;flex-wrap:wrap;gap:8px}.actions{display:flex;flex-wrap:wrap;gap:8px}.link{width:100%;font-size:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px}.metrics section{margin:0}.metrics h2{font-size:30px;margin:6px 0}a{color:#d0b4ff}.good{color:#b4ed9a}.warn{color:#ffd08c}small{color:#bcb1c8}.copy{margin:8px 0}.copy-status{display:block}button[value=delete]{background:#462b3d;color:#ffd2df}summary{cursor:pointer;padding:10px 0}main{padding-bottom:92px}body{max-width:920px;background:#1a1a1a;padding:20px;scroll-behavior:smooth}header{display:flex;align-items:center;gap:12px;margin:12px 0 24px}header h1{margin:0;font-size:clamp(22px,5vw,30px)}header p{margin:4px 0}.brand,.avatar{display:grid;place-items:center;flex:none;border-radius:13px;background:#322846;color:#cfb7ff;width:44px;height:44px;font-size:26px}.brand{background:#8250dc;color:white}.tile{background:#25212d;border-radius:14px;padding:15px;min-width:0}.tile strong{display:block;font-size:clamp(18px,4vw,27px);margin-top:12px;overflow-wrap:anywhere}.user{padding:10px 12px}.user>details>summary{display:flex;list-style:none;align-items:center;gap:12px}.username{flex:1;min-width:0;overflow-wrap:anywhere}.username small{display:block;margin-top:5px}.blocked{color:#ed9999}nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,960px);box-sizing:border-box;display:flex;justify-content:space-around;background:#202020;border-top:1px solid #393244;padding:10px 4px max(12px,env(safe-area-inset-bottom));z-index:2}nav a{text-decoration:none;text-align:center;font-size:24px;min-width:64px}nav small{display:block;font-size:12px}section{scroll-margin-top:16px}button:disabled{opacity:.55}button[name=action]{min-height:44px}@media(min-width:700px){.metrics{grid-template-columns:repeat(4,1fr)}section .metrics{grid-template-columns:repeat(2,1fr)}}</style><main>'+s+'</main><script nonce="'+e(nonce,quote=True)+'">document.querySelectorAll(".copy").forEach(b=>b.addEventListener("click",async()=>{const p=b.parentElement;const i=p.querySelector("input");const t=p.querySelector(".copy-status");try{await navigator.clipboard.writeText(i.value);t.textContent="Ссылка скопирована"}catch(e){i.select();t.textContent="Выделено — скопируйте вручную"}}));document.querySelectorAll("button[value=delete],button[value=rotate]").forEach(b=>b.addEventListener("click",e=>{if(!confirm("Подтвердить изменение доступа?"))e.preventDefault()}));document.querySelectorAll("form").forEach(f=>f.addEventListener("submit",e=>{if(e.defaultPrevented)return;const b=e.submitter;if(!b)return;const h=document.createElement("input");h.type="hidden";h.name=b.name;h.value=b.value;f.appendChild(h);b.disabled=true;b.textContent="Выполняется…"}));let liveTimer=null,liveBusy=false;async function refreshLive(){if(document.hidden||liveBusy)return;liveBusy=true;const status=document.getElementById("live-status");const ac=new AbortController();const timeout=setTimeout(()=>ac.abort(),5000);try{const r=await fetch("/?view=telemetry",{cache:"no-store",credentials:"same-origin",signal:ac.signal});if(!r.ok)throw Error("HTTP");const d=await r.json();document.querySelectorAll("[data-live]").forEach(n=>{const k=n.dataset.live;if(k&&Object.hasOwn(d.values,k)){n.textContent=d.values[k];if(k==="state")n.className=d.healthy?"good":"warn"}});document.querySelectorAll("[data-user]").forEach(n=>{n.textContent=Object.hasOwn(d.users,n.dataset.user)?d.users[n.dataset.user]:"—"});status.textContent=(d.available?"Данные обновлены: ":"API статистики недоступен · ")+new Date().toLocaleTimeString()}catch(e){status.textContent="Не удалось обновить · показаны предыдущие данные"}finally{clearTimeout(timeout);liveBusy=false;if(!document.hidden){clearTimeout(liveTimer);liveTimer=setTimeout(refreshLive,10000)}}}function visibility(){clearTimeout(liveTimer);if(!document.hidden)refreshLive()}document.addEventListener("visibilitychange",visibility);if(!document.hidden)liveTimer=setTimeout(refreshLive,10000);</script></html>'
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*a): pass
-    def send(self,status,body='',headers=(),nonce=''):
+    def send(self,status,body='',headers=(),nonce='',content_type='text/html; charset=utf-8'):
         raw=body.encode(); self.send_response(status)
-        for k,v in [('Content-Type','text/html; charset=utf-8'),('Cache-Control','no-store'),('Referrer-Policy','no-referrer'),('X-Content-Type-Options','nosniff'),('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-"+nonce+"'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"),('Content-Length',str(len(raw))),*headers]: self.send_header(k,v)
+        for k,v in [('Content-Type',content_type),('Cache-Control','no-store'),('Referrer-Policy','no-referrer'),('X-Content-Type-Options','nosniff'),('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-"+nonce+"'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"),('Content-Length',str(len(raw))),*headers]: self.send_header(k,v)
         self.end_headers(); self.wfile.write(raw)
     def auth(self):
         if self.headers.get('Host') not in ('127.0.0.1:8790','localhost:8790'): self.send(403,'Forbidden');return False
@@ -401,7 +420,11 @@ class Handler(BaseHTTPRequestHandler):
         nonce=secrets.token_urlsafe(24)
         with LOCK: self.send(status,page(self.server.csrf,message,nonce),nonce=nonce)
     def do_GET(self):
-        if self.auth(): self.render(200)
+        if not self.auth(): return
+        if self.path=='/?view=telemetry':
+            try: self.send(200,json.dumps(telemetry(),ensure_ascii=False),content_type='application/json; charset=utf-8')
+            except (OSError,ValueError,TypeError,subprocess.SubprocessError): self.send(503,'{}',content_type='application/json; charset=utf-8')
+        else: self.render(200)
     def do_POST(self):
         if not self.auth():return
         try:
