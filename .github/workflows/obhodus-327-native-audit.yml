@@ -1,0 +1,66 @@
+name: Obhodus 327 isolated VP9 allocation audit
+on:
+  push:
+    branches: ['lab/obhodus-35.6.30-pixel-optimization']
+    paths:
+      - '.github/workflows/obhodus-327-native-audit.yml'
+      - 'ghostlane-ui/pixel3621/prepare_vp9_fragment_capacity.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: obhodus-327-host-audit
+  cancel-in-progress: false
+jobs:
+  vp9:
+    if: github.ref == 'refs/heads/lab/obhodus-35.6.30-pixel-optimization'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CORE_PIN: b51b37cbe3cb19332cae0e3a7e1c57b81fa19546
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Replay pinned packetizer overlays and verify candidate scope
+        run: |
+          set -euo pipefail
+          git init core
+          git -C core fetch --depth 1 https://github.com/ghostlane-project/xray-rust.git "$CORE_PIN"
+          git -C core checkout --detach FETCH_HEAD
+          test "$(git -C core rev-parse HEAD)" = "$CORE_PIN"
+          python3 ghostlane-ui/pixel3520/prepare_vp9_packetize.py core
+          python3 ghostlane-ui/pixel3586/prepare_single_vp9_rtp.py core
+          python3 - <<'PY'
+          import sys, subprocess
+          from pathlib import Path
+          sys.path.insert(0, "ghostlane-ui")
+          from preflight_318_native import snapshot
+          root = Path("core").resolve()
+          before = snapshot(root)
+          subprocess.run([sys.executable, "ghostlane-ui/pixel3621/prepare_vp9_fragment_capacity.py", str(root)], check=True)
+          after = snapshot(root)
+          changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
+          assert changed == {"olc/olc-vp8channel/src/vp9.rs"}, changed
+          print("OBHODUS_327_EXACT_SCOPE PASS")
+          PY
+          git -C core diff --check
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.96.0 --profile minimal
+      - name: Test VP9 transport library and exact wire regressions
+        working-directory: core
+        run: |
+          set -euo pipefail
+          cargo +1.96.0 test --locked -p olc-vp8channel --lib -- --test-threads=1 2>&1 | tee ../native-audit.log
+          for name in pixel3621_vp9_fragment_capacity_matches_wire_and_state pixel3520_payload_each_matches_original_fragments pixel3520_direct_vp9_rtp_matches_collecting_packetizer pixel3586_single_vp9_rtp_matches_collecting_path_and_refused_write; do
+            grep -Ex "test ([[:alnum:]_]+::)*${name} [.][.][.] ok" ../native-audit.log
+          done
+          echo "OBHODUS_327_ISOLATED_HOST_VP9 PASS"
+      - name: Preserve audit log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: isolated-327-native-audit
+          path: native-audit.log
+          if-no-files-found: warn
