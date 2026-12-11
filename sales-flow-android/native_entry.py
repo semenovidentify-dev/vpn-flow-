@@ -11,6 +11,7 @@ TG = tgclient.TelegramService
 def start_phone(self, phone):
     if self.state != "need_login" or self._login_wanted.is_set():
         raise ValueError("Вход уже выполняется")
+    phone = re.sub(r"[\s()-]", "", phone)
     if not re.fullmatch(r"\+[1-9][0-9]{6,14}", phone):
         raise ValueError("Номер в международном формате")
     self._native_phone = phone
@@ -22,6 +23,7 @@ def submit_code(self, code):
     future = getattr(self, "_native_code", None)
     if self.state != "phone_wait" or future is None or future.done():
         raise ValueError("Код сейчас не ожидается")
+    code = re.sub(r"\s", "", code)
     if not re.fullmatch(r"[0-9]{4,8}", code):
         raise ValueError("Введите код из Telegram")
     self.state = "phone_check"
@@ -44,8 +46,18 @@ async def phone_flow(self, phone):
                 await self._ask_password()
                 return True
         self.error = "Начните вход заново"
-    except (errors.RPCError, asyncio.TimeoutError):
-        self.error = "Вход не выполнен. Повторите позже."
+    except errors.ApiIdInvalidError:
+        self.error = "Telegram не принял API ID или API Hash. Проверьте ключи."
+    except errors.PhoneNumberInvalidError:
+        self.error = "Telegram не принял номер. Проверьте международный формат."
+    except errors.PhoneCodeExpiredError:
+        self.error = "Код истёк. Запросите новый."
+    except errors.FloodWaitError as e:
+        self.error = f"Telegram просит подождать {e.seconds} с. Не запрашивайте код повторно."
+    except asyncio.TimeoutError:
+        self.error = "Время ожидания истекло. Начните вход заново."
+    except errors.RPCError:
+        self.error = "Telegram отклонил вход. Проверьте данные и повторите позже."
     finally:
         self._native_code = None
     return False
@@ -85,6 +97,7 @@ original_start = TG.start_login
 def guarded_start(self):
     if self.state != "need_login" or self._login_wanted.is_set():
         raise ValueError("Вход уже выполняется")
+    self.state = "qr_request"
     original_start(self)
 
 TG.start_login = guarded_start

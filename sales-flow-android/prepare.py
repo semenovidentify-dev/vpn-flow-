@@ -20,18 +20,24 @@ patch("tgclient.py",[
     ('device_model="Mac mini", system_version="macOS"','device_model="Android", system_version="Android"'),
     ('scale=6, border=2,','scale=6, border=4,'),
 ])
-patch("__init__.py",[('0.6.0-rc2','0.6.0-rc2-android-native-preview.2')])
+patch("__init__.py",[('0.6.0-rc2','0.6.0-rc2-android-native-preview.3')])
 patch("static/app.js",[
-    ('["need_login", "qr_wait", "need_password", "no_api"]','["need_login", "qr_wait", "need_password", "no_api", "phone_request", "phone_wait", "phone_check"]'),
+    ('["need_login", "qr_wait", "need_password", "no_api"]','["need_login", "qr_wait", "need_password", "no_api", "phone_request", "phone_wait", "phone_check", "qr_request"]'),
     ('Они хранятся только на этом Mac.','Они хранятся только на этом телефоне.'),
     ('h("input", { type: "text", id: "api-id",', 'h("a", {href:"https://my.telegram.org",rel:"noreferrer"}, "Открыть my.telegram.org"), h("input", { type: "text", id: "api-id",'),
-    ('try { S = await api("/api/state"); } catch (e) { return; }','try { S = await api("/api/state"); } catch (e) { if(!S) root.replaceChildren(h("p",{class:"err"},"Нет связи с Sales Flow. Повторяем подключение…")); return; }'),
+    ('try { S = await api("/api/state"); } catch (e) { return; }','let next; try { next = await api("/api/state"); } catch (e) { if(!S) root.replaceChildren(h("p",{class:"err"},"Нет связи с Sales Flow. Повторяем подключение…")); return; } if(seq!==refreshSeq || (pendingAction && !force))return; S=next;'),
     ('Токен хранится только на этом Mac.','Токен хранится только на этом телефоне.'),
+    ('let S = null, view = "home", lastKey = "", cache = {};','let S = null, view = "home", lastKey = "", cache = {}; let pendingAction = false, refreshSeq = 0;'),
+    ('async function act(fn) { try { await fn(); await refresh(true); } catch (e) { toast(e.message, true); } }','async function act(fn) { if(pendingAction)return; pendingAction=true; try { await fn(); await refresh(true); } catch(e) { toast(e.message,true); } finally { pendingAction=false; } }'),
+    ('async function refresh(force) {','async function refresh(force) { if(pendingAction && !force)return; const seq=++refreshSeq;'),
+    ('const busy = root.contains(document.activeElement)', 'if(seq!==refreshSeq || (pendingAction && !force))return; const busy = root.contains(document.activeElement)'),
+    ('setInterval(() => document.hidden || refresh(), 2500);','setInterval(() => document.hidden || refresh(), 2500); document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh();});'),
+    ('id: "api-id", placeholder:', 'id: "api-id", inputmode:"numeric", placeholder:'),
     ('h("button", { class: "btn primary", onclick: () => act(() => api("/api/telegram/login", "POST")) }, "Войти в Telegram"));','''h("input", {type:"tel",id:"tg-phone",placeholder:"+79991234567",autocomplete:"tel"}),
     h("button",{class:"btn primary",onclick:()=>act(()=>api("/api/android/phone","POST",{phone:el("tg-phone").value}))},"Получить код"),
     h("button",{class:"btn",onclick:()=>act(()=>api("/api/telegram/login","POST"))},"Вход по QR (другой экран)"));
   if(t.state==="phone_wait")return h("div",{class:"stack"},t.error&&h("p",{class:"err small"},t.error),h("input",{id:"tg-code",type:"text",inputmode:"numeric",autocomplete:"one-time-code",placeholder:"Код Telegram"}),h("button",{class:"btn primary",onclick:()=>act(()=>api("/api/android/code","POST",{code:el("tg-code").value}))},"Подтвердить"));
-  if(["phone_request","phone_check"].includes(t.state))return h("p",{},"Ожидаем Telegram…");'''),
+  if(["phone_request","phone_check","qr_request"].includes(t.state))return h("p",{},"Ожидаем Telegram…");'''),
     ('На телефоне: Telegram → Настройки → Устройства → Подключить устройство, и наведите камеру.', 'QR требует второго экрана. Для входа только на этом телефоне используйте номер телефона.'),
     ('Запускать при входе в macOS','Автозапуск Android недоступен'),
     ('autostart: c("auto-start")','autostart: false'),

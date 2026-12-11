@@ -37,6 +37,7 @@ jobs:
           node --check sales-flow-android/app/src/main/python/sf/static/app.js
           python -m compileall -q sales-flow-android/app/src/main/python
           python sales-flow-android/test_native_http.py
+          PYTHONPATH=sales-flow-android/app/src/main/python python sales-flow-android/test_native_login.py
       - name: Build ARM64 APK
         working-directory: sales-flow-android
         run: gradle --no-daemon :app:assembleDebug
