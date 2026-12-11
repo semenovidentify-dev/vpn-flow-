@@ -408,7 +408,7 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self,*a): pass
     def send(self,status,body='',headers=(),nonce='',content_type='text/html; charset=utf-8'):
         raw=body.encode(); self.send_response(status)
-        for k,v in [('Content-Type',content_type),('Cache-Control','no-store'),('Referrer-Policy','no-referrer'),('X-Content-Type-Options','nosniff'),('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-"+nonce+"'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"),('Content-Length',str(len(raw))),*headers]: self.send_header(k,v)
+        for k,v in [('Content-Type',content_type),('Cache-Control','no-store'),('Referrer-Policy','no-referrer'),('X-Content-Type-Options','nosniff'),('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; connect-src 'self'; script-src 'nonce-"+nonce+"'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"),('Content-Length',str(len(raw))),*headers]: self.send_header(k,v)
         self.end_headers(); self.wfile.write(raw)
     def auth(self):
         if self.headers.get('Host') not in ('127.0.0.1:8790','localhost:8790'): self.send(403,'Forbidden');return False
