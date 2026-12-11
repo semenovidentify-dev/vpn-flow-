@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """Root-only trial activation. Never called by the web handler."""
 import argparse
-import contextlib
-import fcntl
 import json
 import os
 import pathlib
+import platform
 import re
 import shutil
 import stat
@@ -53,6 +52,7 @@ def manifest(folder):
     d=json.loads((folder/'manifest.json').read_text())
     for k in ('candidate_sha256','previous_sha256','config_sha256'):
         if not re.fullmatch('[a-f0-9]{64}',d.get(k,'')): raise ValueError('Invalid manifest')
+    if d.get('machine')!=platform.machine(): raise ValueError('Staged architecture differs from this host')
     if d.get('status')!='staged_only': raise ValueError('Not a staged candidate')
     for name,key in (('candidate','candidate_sha256'),('previous','previous_sha256')):
         p=folder/name
@@ -89,7 +89,8 @@ def arm(deadline):
         m.atomic(UNITS/name,body)
         (UNITS/name).chmod(0o644)
     run('systemctl','daemon-reload')
-    run('systemctl','enable','--now',TIMER)
+    run('systemctl','enable',TIMER)
+    run('systemctl','restart',TIMER)
     if not m.active(TIMER): raise ValueError('Rollback timer not active')
 
 def disarm():
@@ -141,6 +142,9 @@ def activate(name):
         # Arm before writing a marker or replacing the binary. An orphaned
         # timer does nothing when no marker exists.
         arm(deadline)
+        if int(time.time())>=deadline-60 or m.identity()!=d['identity'] or sha256_file(m.CONFIG)!=d['config_sha256']:
+            disarm()
+            raise ValueError('Preflight changed or insufficient trial time')
         m.atomic(marker(),json.dumps(trial))
         try:
             m.record_pending()
