@@ -14,10 +14,11 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
     var startButton: NSButton!
     var copyButton: NSButton!
     var timer: Timer?
-    var deadline = Date()
+    var deadline: TimeInterval = 0
     var marker = ""
     var checking = false
-    var started = Date()
+    var started: TimeInterval = 0
+    var armedURL: URL?
     var testFinished = false
     init(selfTest: Bool, report: URL?) { self.selfTest = selfTest; self.report = report }
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -84,14 +85,10 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
         NSApp.activate(ignoringOtherApps:true)
         openTelegram()
     }
-    func official(_ url: URL?) -> Bool {
-        guard let u=url, u.scheme == "https", u.host == "web.telegram.org",
-            u.port == nil, u.user == nil, u.password == nil, u.path == "/k/" || u.path == "/k",
-            u.query == nil else { return false }
-        return true
-    }
+    func official(_ url: URL?) -> Bool { ProbeCore.official(url) }
     @objc func openTelegram() {
-        timer?.invalidate()
+        timer?.invalidate();timer=nil;armedURL=nil
+        marker="";markerLabel.stringValue="";copyButton.isEnabled=false
         startButton.isEnabled=true
         status.stringValue="Открываем официальный Telegram Web…"
         web.load(URLRequest(url:URL(string:"https://web.telegram.org/k/")!))
@@ -104,12 +101,13 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
         alert.addButton(withTitle:"Начать")
         alert.addButton(withTitle:"Отмена")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
-        marker="SFTEST-"+String(UUID().uuidString.replacingOccurrences(of:"-",with:"").lowercased().prefix(24))
+        marker=ProbeCore.newMarker()
+        armedURL=web.url
         markerLabel.stringValue=marker
         copyButton.isEnabled=true
         startButton.isEnabled=false
-        started=Date()
-        deadline=started.addingTimeInterval(180)
+        started=ProcessInfo.processInfo.systemUptime
+        deadline=started+180
         status.stringValue="Ожидаем тестовую строку (до 3 минут)."
         timer?.invalidate()
         timer=Timer.scheduledTimer(withTimeInterval:0.5,repeats:true){[weak self] _ in self?.poll()}
@@ -121,49 +119,28 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
         NSPasteboard.general.setString(marker,forType:.string)
     }
     func queryMarker(_ completion:@escaping(Bool)->Void) {
-        guard marker.range(of:"^SFTEST-[0-9a-f]{24}$",options:.regularExpression) != nil else { completion(false);return }
-        // The script returns only a boolean; never returns actual message content.
-        let js = """
-        (() => {
-          const root = document.querySelector('#column-center');
-          if (!root) return false;
-          const marker = '\(marker)';
-          const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-          let node;
-          while ((node = walker.nextNode())) {
-            if (node.nodeValue.trim() !== marker) continue;
-            const el = node.parentElement;
-            if (!el) continue;
-            const r = document.createRange(); r.selectNodeContents(node);
-            if (r.getBoundingClientRect().width > 0 &&
-                r.getBoundingClientRect().height > 0 &&
-                getComputedStyle(el).visibility === 'visible') return true;
-          }
-          return false;
-        })()
-        """
+        guard let js=ProbeCore.script(marker) else { completion(false);return }
         web.evaluateJavaScript(js){ value,error in completion(error == nil && (value as? Bool == true)) }
     }
     func poll() {
         guard !checking else { return }
-        guard official(web.url) else { finish(false,"Страница изменилась. Откройте Telegram Web и повторите тест.");return }
-        if Date() > deadline { finish(false,"Строка не обнаружена. Возможна несовместимость Telegram Web и WebKit.");return }
+        guard official(web.url), web.url==armedURL else { finish(false,"Страница изменилась. Откройте Telegram Web и повторите тест.");return }
+        if ProcessInfo.processInfo.systemUptime > deadline { finish(false,"Строка не обнаружена. Возможна несовместимость Telegram Web и WebKit.");return }
         checking=true
         let current=marker
         queryMarker{[weak self] found in
             guard let self=self else{return}
             self.checking=false
-            if found && self.marker==current && self.startButton.isEnabled==false && self.official(self.web.url) {
+            if found && self.marker==current && self.startButton.isEnabled==false && self.official(self.web.url) && self.web.url==self.armedURL && ProcessInfo.processInfo.systemUptime<=self.deadline {
                 self.finish(true,"Тестовая строка обнаружена.")
             }
         }
     }
     func finish(_ found:Bool,_ message:String) {
-        timer?.invalidate();timer=nil;startButton.isEnabled=true;copyButton.isEnabled=false
-        let elapsed=max(0,Date().timeIntervalSince(started))
+        timer?.invalidate();timer=nil;armedURL=nil;startButton.isEnabled=true;copyButton.isEnabled=false
+        let elapsed=ProcessInfo.processInfo.systemUptime-started
         status.stringValue=message
-        let data:[String:Any]=["test":"web_k_visible_marker","observed":found,"elapsed_from_arm_seconds":elapsed,
-            "automatic_monitoring":false,"live_transport_verified":false]
+        let data=ProbeCore.report(observed:found,elapsed:elapsed)
         if let json=try? JSONSerialization.data(withJSONObject:data,options:[.prettyPrinted,.sortedKeys]) {
             let alert=NSAlert()
             alert.messageText=message

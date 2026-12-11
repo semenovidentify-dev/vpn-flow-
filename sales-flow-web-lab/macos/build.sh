@@ -6,7 +6,7 @@ case "$ARCH" in arm64|x86_64) ;; *) echo "Unsupported architecture"; exit 1 ;; e
 mkdir -p "dist/$ARCH"
 APP="dist/$ARCH/Sales Flow Web Test.app"
 mkdir -p "$APP/Contents/MacOS"
-swiftc -O -target "$ARCH-apple-macos13.0" -framework AppKit -framework WebKit main.swift -o "$APP/Contents/MacOS/SalesFlowWebTest"
+swiftc -O -target "$ARCH-apple-macos13.0" -framework AppKit -framework WebKit ProbeCore.swift main.swift -o "$APP/Contents/MacOS/SalesFlowWebTest"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

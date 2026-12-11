@@ -18,6 +18,17 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m unittest discover -s sales-flow-web-lab -v
+      - name: Compile and execute actual shared Swift core on Linux
+        run: |
+          swiftc --version
+          swiftc -frontend -parse sales-flow-web-lab/macos/main.swift
+          swiftc sales-flow-web-lab/macos/ProbeCore.swift sales-flow-web-lab/macos/tests/main.swift -o /tmp/salesflow-probe-core
+          /tmp/salesflow-probe-core /tmp/salesflow-marker.js
+      - name: Test generated detector on synthetic browser fixtures
+        run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+          python sales-flow-web-lab/macos/tests/browser_fixture.py /tmp/salesflow-marker.js
   macos-build-test:
     runs-on: macos-15
     timeout-minutes: 20
