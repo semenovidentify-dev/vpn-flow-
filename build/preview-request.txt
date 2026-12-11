@@ -1,7 +1,7 @@
-reviewed_base=16fbf69f66d52579a1e35c2a05a86b0c3726b451
-batch=35.6.320 - fix all four journal locales after CI 168; native 318 unchanged
-version_name=35.6.320
-app_batch=320
+reviewed_base=5fcacc3b074a592d7c50c9cbaa9adc552feb6eeb
+batch=35.6.321 - owner-approved diagnostic copy, selection and privacy regression; native 318 unchanged
+version_name=35.6.321
+app_batch=321
 native_batch=318
 native_candidate=vp8-mtslink-stability
 profile_lab=false
