@@ -1,0 +1,20 @@
+name: Obhodus systemd rollback check
+on:
+  push:
+    branches: [feature/obhodus-manager-web]
+    paths:
+      - 'tools/obhodus-manager/check_systemd_rollback.py'
+      - 'tools/obhodus-manager/activate_core.py'
+      - 'tools/obhodus-manager/manager.py'
+      - '.github/workflows/obhodus-systemd-rollback-check.yml'
+permissions:
+  contents: read
+jobs:
+  isolated-recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Real timer and separate recovery process
+        working-directory: tools/obhodus-manager
+        run: sudo env GITHUB_ACTIONS=true python3 check_systemd_rollback.py
