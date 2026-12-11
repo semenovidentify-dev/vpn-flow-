@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/obhodus-328-rtp-audit.yml'
       - 'ghostlane-ui/pixel3626/prepare_rtp_duplicate_reuse.py'
+      - 'ghostlane-ui/pixel3627/prepare_rtp_ordered_bypass.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -141,6 +142,10 @@ jobs:
           subprocess.run([sys.executable, "candidate/ghostlane-ui/pixel3626/prepare_rtp_duplicate_reuse.py", str(root)], check=True)
           after = snapshot(root)
           assert {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)} == {"olc/olc-vp8channel/src/rtp_reader.rs"}
+          before = snapshot(root)
+          subprocess.run([sys.executable, "candidate/ghostlane-ui/pixel3627/prepare_rtp_ordered_bypass.py", str(root)], check=True)
+          after = snapshot(root)
+          assert {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)} == {"olc/olc-vp8channel/src/rtp_reader.rs"}
           print("OBHODUS_328_RTP_EXACT_SCOPE PASS")
           PY
           git -C core diff --check
@@ -151,7 +156,7 @@ jobs:
         run: |
           set -euo pipefail
           CARGO_TERM_COLOR=never cargo +1.96.0 test --locked -p olc-vp8channel --lib -- --test-threads=1 2>&1 | tee ../audit/kcp-test.log
-          for name in pixel3622_delivery_scan_matches_legacy_with_late_writes_and_wrap pixel3622_no_eligible_bucket_skips_scan_but_late_push_rearms pixel3623_health_samples_are_bounded_and_reset_safe pixel3624_blocked_senders_wake_only_when_window_opens_or_lifecycle_changes pixel3577_nonpayload_frames_do_not_wake_plane_readers pixel3626_replacement_reuses_held_buffer_and_keeps_latest_packet pixel3626_reorder_matches_original_across_duplicate_gap_and_wrap; do
+          for name in pixel3622_delivery_scan_matches_legacy_with_late_writes_and_wrap pixel3622_no_eligible_bucket_skips_scan_but_late_push_rearms pixel3623_health_samples_are_bounded_and_reset_safe pixel3624_blocked_senders_wake_only_when_window_opens_or_lifecycle_changes pixel3577_nonpayload_frames_do_not_wake_plane_readers pixel3626_replacement_reuses_held_buffer_and_keeps_latest_packet pixel3626_reorder_matches_original_across_duplicate_gap_and_wrap pixel3627_ordered_bypass_matches_original_and_never_grows_queue; do
             grep -Ex "test ([[:alnum:]_]+::)*${name} [.][.][.] ok" ../audit/kcp-test.log
           done
           cargo +1.96.0 test --locked -p olc-crc32c-arm -p olc-kcp --lib -- --test-threads=1 2>&1 | tee ../audit/crc-test.log
