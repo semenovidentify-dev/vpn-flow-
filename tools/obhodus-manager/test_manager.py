@@ -148,7 +148,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('0.9 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.0 RC1 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -325,5 +325,27 @@ class ManagerTests(unittest.TestCase):
             page=m.page('csrf')
         self.assertIn('Пробное обновление ядра',page)
         self.assertNotIn('value="block"',page)
+
+    def test_manifest_stays_same_origin(self):
+        manifest=m.app_manifest()
+        self.assertEqual(manifest['start_url'],'/')
+        self.assertEqual(manifest['scope'],'/')
+        self.assertEqual(manifest['display'],'standalone')
+        self.assertEqual({i['sizes'] for i in manifest['icons']},{'192x192','512x512'})
+        self.assertNotIn(self.owner['key'],json.dumps(manifest))
+    def test_icon_png_dimensions(self):
+        import struct
+        for n in (192,512):
+            icon=m.app_icon(n)
+            self.assertEqual(icon[:8],b'\x89PNG\r\n\x1a\n')
+            self.assertEqual(struct.unpack('>II',icon[16:24]),(n,n))
+    def test_installable_page_no_offline_cache(self):
+        with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
+            page=m.page('csrf')
+        for fragment in ('/?view=manifest','crossorigin="use-credentials"','beforeinstallprompt','viewport-fit=cover','aria-current'):
+            self.assertIn(fragment,page)
+        self.assertNotIn('serviceWorker.register',page)
+        self.assertNotIn('localStorage',page)
+        self.assertNotIn('caches.open',page)
 
 if __name__=='__main__': unittest.main()
