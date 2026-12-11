@@ -1,0 +1,52 @@
+name: Sales Flow Android native preview
+on:
+  push:
+    branches: [sales-flow-android-native]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - name: Upstream tests
+        working-directory: sales-flow-rc2
+        run: |
+          python -m pip install -r requirements.txt
+          python -m unittest discover -v
+      - name: Prepare embedded Python sources
+        run: |
+          python sales-flow-android/prepare.py
+          AIOHTTP_NO_EXTENSIONS=1 YARL_NO_EXTENSIONS=1 MULTIDICT_NO_EXTENSIONS=1 PROPCACHE_NO_EXTENSIONS=1 FROZENLIST_NO_EXTENSIONS=1 python -m pip install --target sales-flow-android/app/src/main/python --no-binary aiohttp,yarl,multidict,propcache,frozenlist 'aiohttp==3.10.11' 'telethon>=1.36,<2' 'segno>=1.6,<2'
+          find sales-flow-android/app/src/main/python -name '*.so' -delete
+          PYTHONPATH=sales-flow-android/app/src/main/python python -c 'import aiohttp,telethon,segno,native_entry; from sf import app; assert app.Ctx.__dataclass_fields__["port"].default==47822'
+          node --check sales-flow-android/app/src/main/python/sf/static/app.js
+          python -m compileall -q sales-flow-android/app/src/main/python
+      - name: Build ARM64 APK
+        working-directory: sales-flow-android
+        run: gradle --no-daemon :app:assembleDebug
+      - name: Verify APK signature and ABI
+        run: |
+          APK=sales-flow-android/app/build/outputs/apk/debug/app-debug.apk
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --verbose "$APK"
+          unzip -Z1 "$APK" | grep '^lib/arm64-v8a/'
+          cp "$APK" SalesFlow-Android-arm64-preview.apk
+          sha256sum SalesFlow-Android-arm64-preview.apk > SalesFlow-Android-arm64-preview.apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SalesFlow-Android-arm64-preview
+          path: |
+            SalesFlow-Android-arm64-preview.apk
+            SalesFlow-Android-arm64-preview.apk.sha256

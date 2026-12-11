@@ -1,0 +1,38 @@
+from pathlib import Path
+import shutil
+root=Path(__file__).parent
+dst=root/"app/src/main/python"
+dst.mkdir(parents=True,exist_ok=True)
+shutil.copytree(root.parent/"sales-flow-rc2/sf",dst/"sf",dirs_exist_ok=True)
+shutil.copy2(root/"native_entry.py",dst/"native_entry.py")
+def patch(name,pairs):
+    p=dst/"sf"/name
+    s=p.read_text()
+    for old,new in pairs:
+        assert s.count(old)==1,(name,old)
+        s=s.replace(old,new,1)
+    p.write_text(s)
+patch("app.py",[
+    ('port: int = WEB_PORT','port: int = 47822'),
+    ('loop.add_signal_handler(sig, ctx.request_quit)','pass  # Android worker thread'),
+])
+patch("tgclient.py",[
+    ('device_model="Mac mini", system_version="macOS"','device_model="Android", system_version="Android"'),
+    ('scale=6, border=2,','scale=6, border=4,'),
+])
+patch("__init__.py",[('0.6.0-rc2','0.6.0-rc2-android-native-preview')])
+patch("static/app.js",[
+    ('["need_login", "qr_wait", "need_password", "no_api"]','["need_login", "qr_wait", "need_password", "no_api", "phone_request", "phone_wait", "phone_check"]'),
+    ('Они хранятся только на этом Mac.','Они хранятся только на этом телефоне.'),
+    ('Токен хранится только на этом Mac.','Токен хранится только на этом телефоне.'),
+    ('h("button", { class: "btn primary", onclick: () => act(() => api("/api/telegram/login", "POST")) }, "Войти в Telegram"));','''h("input", {type:"tel",id:"tg-phone",placeholder:"+79991234567",autocomplete:"tel"}),
+    h("button",{class:"btn primary",onclick:()=>act(()=>api("/api/android/phone","POST",{phone:el("tg-phone").value}))},"Получить код"),
+    h("button",{class:"btn",onclick:()=>act(()=>api("/api/telegram/login","POST"))},"Вход по QR (другой экран)"));
+  if(t.state==="phone_wait")return h("div",{class:"stack"},t.error&&h("p",{class:"err small"},t.error),h("input",{id:"tg-code",type:"text",inputmode:"numeric",autocomplete:"one-time-code",placeholder:"Код Telegram"}),h("button",{class:"btn primary",onclick:()=>act(()=>api("/api/android/code","POST",{code:el("tg-code").value}))},"Подтвердить"));
+  if(["phone_request","phone_check"].includes(t.state))return h("p",{},"Ожидаем Telegram…");'''),
+    ('Запускать при входе в macOS','Автозапуск Android недоступен'),
+    ('autostart: c("auto-start")','autostart: false'),
+    ('h("div", { class: "card" }, chk("auto-start", "Автозапуск Android недоступен", s.autostart)),','h("p", {class:"muted small"}, "Фоновая работа зависит от Android."),'),
+])
+with (dst/"sf/static/app.css").open("a") as f:
+    f.write("\n@media(max-width:520px){.top{flex-direction:column;align-items:stretch}.nav button{flex:1;padding:12px 4px;min-width:0}.btn{min-height:44px}.row{flex-wrap:wrap}.qr{max-width:100%;height:auto}.seg button{min-height:44px}input,textarea,select{font-size:16px!important}}\n")
