@@ -5,4 +5,4 @@ Mac: run existing RC2-based Mac service, then from this folder `python3 gateway.
 Browser probe: install playwright and chromium then run python3 web_probe.py. Measures local DOM observation, NOT end-to-end Telegram latency.
 Next: validate TLS/ACL with Mac and phone, permitted Telegram transport, private-channel selection, offline catch-up and 72h soak. No claim of API-free parity.
 
-Android: install the separate lab app only after CI passes. Choose Mac — remote mode, enter private HTTPS origin and separate gateway token. Token is in memory only, not saved; status and stop only. Local mode remains available, independently stored. Do not start two monitoring instances with the same bot. No public release yet.
+Android: separate lightweight remote-only app in sales-flow-remote-android. No Python or background service. Enter private HTTPS origin and separate gateway token. Token stays in memory; status and stop only. For local mode use original V4. No public release yet. Screen capture disabled in remote client. The private overlay routing and TLS require on-device validation.

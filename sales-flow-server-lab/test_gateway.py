@@ -37,3 +37,14 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.req("GET","/v1/status",headers={"Origin":"https://example.com"})[0],403)
         self.assertEqual(self.req("POST","/v1/stop",body=b"{}",headers={"Content-Type":"text/plain"})[0],400)
         self.assertEqual(self.calls,[])
+
+    def test_bad_token(self):
+        self.assertEqual(self.req("GET","/v1/status",headers={"Authorization":"Bearer wrong"})[0],401)
+        self.assertEqual(self.calls,[])
+    def test_get_body(self):
+        self.assertEqual(self.req("GET","/v1/status",body=b"{}")[0],400)
+        self.assertEqual(self.calls,[])
+    def test_unavailable(self):
+        def broken(*args): raise RuntimeError("private secret")
+        self.s.RequestHandlerClass=handler_factory("a"*43,broken)
+        self.assertEqual(self.req("GET","/v1/status"),(503,{"error":"local core unavailable"}))

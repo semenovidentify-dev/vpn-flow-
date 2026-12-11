@@ -1,0 +1,13 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'media.semenov.salesflow.remote'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'media.semenov.salesflow.serverlab'
+        minSdk 26
+        targetSdk 34
+        versionCode 2
+        versionName '0.2-server-lab.2'
+    }
+    buildTypes { debug { debuggable false } }
+}

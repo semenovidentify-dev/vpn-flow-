@@ -46,10 +46,12 @@ def handler_factory(token, call):
             headers=self.headers.get_all("Authorization") or []
             if len(headers)!=1 or not hmac.compare_digest(headers[0].encode(),("Bearer "+token).encode()):
                 return self.reply(401,{"error":"unauthorized"})
-            if self.headers.get("Origin") or self.headers.get("Transfer-Encoding"):
+            if self.headers.get("Origin") or self.headers.get("Transfer-Encoding") or self.headers.get("Expect"):
                 return self.reply(403,{"error":"not allowed"})
             try:
                 if method=="GET" and self.path=="/v1/status":
+                    if self.headers.get("Content-Length") not in (None,"0"):
+                        return self.reply(400,{"error":"unexpected body"})
                     return self.reply(200,safe_state(call("/api/state")))
                 if method=="POST" and self.path=="/v1/stop":
                     if (self.headers.get_all("Content-Length")!=["2"] or

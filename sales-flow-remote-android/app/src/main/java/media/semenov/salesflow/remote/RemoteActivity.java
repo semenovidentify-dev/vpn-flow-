@@ -1,4 +1,4 @@
-package media.semenov.salesflow;
+package media.semenov.salesflow.remote;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.os.Bundle;
@@ -18,6 +18,7 @@ public class RemoteActivity extends Activity {
     private Button refresh, stop;
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);l.setPadding(32,64,32,32);
         TextView title=new TextView(this);title.setText("Sales Flow · Mac Lab");title.setTextSize(24);l.addView(title);
         origin=new EditText(this);origin.setHint("https://имя-сервера");origin.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);origin.setSaveEnabled(false);l.addView(origin);
@@ -40,7 +41,7 @@ public class RemoteActivity extends Activity {
             HttpsURLConnection c=null;
             try{
                 URL url=new URL(base.replaceFirst("/$","")+(halt?"/v1/stop":"/v1/status"));
-                c=(HttpsURLConnection)url.openConnection();c.setInstanceFollowRedirects(false);c.setConnectTimeout(5000);c.setReadTimeout(6000);
+                c=(HttpsURLConnection)url.openConnection(java.net.Proxy.NO_PROXY);c.setInstanceFollowRedirects(false);c.setConnectTimeout(5000);c.setReadTimeout(6000);
                 c.setRequestProperty("Authorization","Bearer "+key);c.setRequestProperty("Accept","application/json");
                 if(halt){c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");c.setFixedLengthStreamingMode(2);try(java.io.OutputStream out=c.getOutputStream()){out.write(new byte[]{123,125});}}
                 if(c.getResponseCode()!=200)throw new Exception();

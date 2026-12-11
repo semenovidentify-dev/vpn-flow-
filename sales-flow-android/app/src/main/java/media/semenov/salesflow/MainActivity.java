@@ -22,12 +22,6 @@ public class MainActivity extends Activity {
     private static final String BASE="http://127.0.0.1:47822";
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
-        LinearLayout l=new LinearLayout(this);l.setOrientation(LinearLayout.VERTICAL);l.setPadding(32,64,32,32);
-        Button local=new Button(this);local.setText("Локальный режим");local.setOnClickListener(v->startLocal());l.addView(local);
-        Button remote=new Button(this);remote.setText("Mac — удалённый режим (Lab)");remote.setOnClickListener(v->startActivity(new Intent(this,RemoteActivity.class)));l.addView(remote);
-        setContentView(l);
-    }
-    private void startLocal(){
         showStatus("Запуск Sales Flow…");
         startForegroundService(new Intent(this,CoreService.class));
         new Thread(() -> {
