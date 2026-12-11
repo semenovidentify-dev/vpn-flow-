@@ -1,0 +1,89 @@
+"""Private loopback gateway for the existing Mac core. Requires external HTTPS/private ACL."""
+import argparse, hmac, json, os, re, secrets, urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+def upstream(home, port, path, body=None):
+    token = json.loads((home / "secrets.json").read_text())["web_token"]
+    if not re.fullmatch(r"[A-Za-z0-9_-]{32,100}", token):
+        raise ValueError("invalid local token")
+    base = f"http://127.0.0.1:{port}"
+    req = urllib.request.Request(base + path, data=body, headers={"Cookie":"sf_token="+token,
+        "Content-Type":"application/json","Origin":base})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    with opener.open(req, timeout=4) as resp:
+        raw = resp.read(65537)
+        if len(raw)>65536: raise ValueError("oversized")
+        return json.loads(raw)
+
+def safe_state(raw):
+    counts = raw.get("counts",{}).get("today",{})
+    return {"running":raw.get("running") is True,
+            "telegram":str(raw.get("telegram",{}).get("state","unknown"))[:32],
+            "mode":str(raw.get("mode","unknown"))[:16],
+            "found_today":int(counts.get("found",0)), "sent_today":int(counts.get("sent",0))}
+
+def handler_factory(token, call):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self,*args): pass
+        def setup(self):
+            super().setup()
+            self.connection.settimeout(6)
+        def reply(self,status,data):
+            raw=json.dumps(data).encode()
+            self.send_response(status)
+            self.send_header("Content-Type","application/json")
+            self.send_header("Cache-Control","no-store")
+            self.send_header("X-Content-Type-Options","nosniff")
+            self.send_header("Content-Length",str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+        def dispatch(self,method):
+            headers=self.headers.get_all("Authorization") or []
+            if len(headers)!=1 or not hmac.compare_digest(headers[0].encode(),("Bearer "+token).encode()):
+                return self.reply(401,{"error":"unauthorized"})
+            if self.headers.get("Origin") or self.headers.get("Transfer-Encoding"):
+                return self.reply(403,{"error":"not allowed"})
+            try:
+                if method=="GET" and self.path=="/v1/status":
+                    return self.reply(200,safe_state(call("/api/state")))
+                if method=="POST" and self.path=="/v1/stop":
+                    if (self.headers.get_all("Content-Length")!=["2"] or
+                        self.headers.get("Content-Type")!="application/json" or self.rfile.read(2)!=b"{}"):
+                        return self.reply(400,{"error":"invalid body"})
+                    if call("/api/engine",b'{"running":false}').get("running") is not False:
+                        raise ValueError("not confirmed")
+                    return self.reply(200,{"running":False})
+                return self.reply(404,{"error":"not found"})
+            except Exception:
+                return self.reply(503,{"error":"local core unavailable"})
+        def do_GET(self): self.dispatch("GET")
+        def do_POST(self): self.dispatch("POST")
+    return Handler
+
+def main():
+    p=argparse.ArgumentParser()
+    p.add_argument("--home",type=Path,default=Path.home()/"Library/Application Support/SalesFlow")
+    p.add_argument("--token-file",type=Path,default=Path.home()/".salesflow-remote/token")
+    p.add_argument("--core-port",type=int,default=47821)
+    p.add_argument("--port",type=int,default=47823)
+    p.add_argument("--init-token",action="store_true")
+    a=p.parse_args()
+    if a.init_token:
+        a.token_file.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+        fd=os.open(a.token_file,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+        with os.fdopen(fd,"w") as file: file.write(secrets.token_urlsafe(32)+"\n")
+        print("Private pairing token created:",a.token_file)
+        return
+    if a.token_file.is_symlink() or a.token_file.stat().st_mode & 0o077:
+        raise ValueError("private token file required")
+    token=a.token_file.read_text().strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43,100}",token): raise ValueError("bad token")
+    with ThreadingHTTPServer(("127.0.0.1",a.port),handler_factory(token,lambda path,body=None:upstream(a.home,a.core_port,path,body))) as server:
+        print("Sales Flow remote gateway: loopback only",flush=True)
+        server.serve_forever()
+if __name__=="__main__": main()

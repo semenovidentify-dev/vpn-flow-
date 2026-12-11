@@ -1,0 +1,17 @@
+name: Sales Flow Server Lab
+on:
+  push:
+    branches: [sales-flow-server-lab]
+permissions:
+  contents: read
+jobs:
+  mac-gateway:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m unittest discover -s sales-flow-server-lab -v
+      - run: python -m pip install playwright && python -m playwright install chromium
+      - run: python sales-flow-server-lab/web_probe.py

@@ -1,0 +1,39 @@
+import http.client,json,threading,unittest
+from http.server import ThreadingHTTPServer
+from gateway import handler_factory
+class Tests(unittest.TestCase):
+    def setUp(self):
+        self.calls=[]
+        def upstream(path,body=None):
+            self.calls.append((path,body))
+            if path=="/api/state":
+                return {"running":True,"telegram":{"state":"online","user":"private"},"mode":"approve","counts":{"today":{"found":3,"sent":1}},"sources":["private"]}
+            return {"running":False}
+        self.s=ThreadingHTTPServer(("127.0.0.1",0),handler_factory("a"*43,upstream))
+        self.t=threading.Thread(target=self.s.serve_forever,daemon=True); self.t.start()
+    def tearDown(self):
+        self.s.shutdown();self.s.server_close();self.t.join()
+    def req(self,method,path,auth=True,body=None,headers=None):
+        h={"Authorization":"Bearer "+"a"*43} if auth else {}
+        h.update(headers or {})
+        c=http.client.HTTPConnection("127.0.0.1",self.s.server_port,timeout=3)
+        try:
+            c.request(method,path,body,h);r=c.getresponse()
+            return r.status,json.loads(r.read())
+        finally:c.close()
+    def test_auth(self):
+        self.assertEqual(self.req("GET","/v1/status",False)[0],401)
+        self.assertEqual(self.calls,[])
+    def test_status(self):
+        self.assertEqual(self.req("GET","/v1/status"),(200,{"running":True,"telegram":"online","mode":"approve","found_today":3,"sent_today":1}))
+    def test_not_proxy(self):
+        for p in ("/api/settings","/v1/status?token=abc","/v1/start","/v1/stop"):
+            self.assertEqual(self.req("GET",p)[0],404)
+        self.assertEqual(self.calls,[])
+    def test_stop(self):
+        self.assertEqual(self.req("POST","/v1/stop",body=b"{}",headers={"Content-Type":"application/json"}),(200,{"running":False}))
+        self.assertEqual(self.calls,[("/api/engine",b'{"running":false}')])
+    def test_origin_body(self):
+        self.assertEqual(self.req("GET","/v1/status",headers={"Origin":"https://example.com"})[0],403)
+        self.assertEqual(self.req("POST","/v1/stop",body=b"{}",headers={"Content-Type":"text/plain"})[0],400)
+        self.assertEqual(self.calls,[])
