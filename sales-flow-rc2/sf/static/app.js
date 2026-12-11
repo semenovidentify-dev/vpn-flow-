@@ -168,7 +168,7 @@ function addSource() {
         add.disabled = false;
       }}, "Добавить выбранный");
       panel.replaceChildren(h("p", {class:"muted small"}, "До 500 последних диалогов. Личные чаты и защищённые каналы не включены."),
-        result.dialogs.length ? [select,add] : h("p", {class:"muted"}, "Нет доступных новых каналов"));
+        ...(result.dialogs.length ? [select,add] : [h("p", {class:"muted"}, "Нет доступных новых каналов")]));
       if (result.dialogs.length) select.focus();
     } catch (e) { panel.replaceChildren(h("p",{class:"err small"},e.message)); }
     finally {load.disabled=false;}
