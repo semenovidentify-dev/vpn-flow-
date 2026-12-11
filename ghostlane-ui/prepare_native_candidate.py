@@ -885,4 +885,41 @@ say "VPNFLOW_PIXEL_CORE_BATCH_326_TESTS PASS"
     ):
         raise SystemExit("326 native overlay/test order invalid")
 
+
+# 327: validated active-load sender wake gate and hardware CRC32C.
+if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH_327") == "1":
+    if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH_326") != "1":
+        raise SystemExit("327 requires verified 326 stack")
+    import subprocess
+    preflight327 = Path(__file__).parent / "preflight_327_native.py"
+    manifest327 = subprocess.check_output(
+        [sys.executable, str(preflight327), "--manifest"], text=True
+    ).strip().split()[-1]
+    if len(manifest327) != 64 or any(c not in "0123456789abcdef" for c in manifest327):
+        raise SystemExit("invalid 327 manifest")
+    anchor327 = 'python3 "$preflight326" "$src"\n'
+    install327 = '''preflight327="$candidate_dir/../preflight_327_native.py"
+test "$(python3 "$preflight327" --manifest | awk '$1=="OBHODUS_327_NATIVE_MANIFEST" {print $2}')" = "DIGEST327"
+python3 "$preflight327" "$src"
+git -C "$src" diff --check
+'''.replace("DIGEST327", manifest327)
+    replace(anchor327, anchor327 + install327)
+    gate327 = '''say "VPNFLOW_PIXEL_CORE_BATCH_326_TESTS PASS"
+grep -Ex 'test transport::wake_lab_tests::pixel3624_blocked_senders_wake_only_when_window_opens_or_lifecycle_changes [.][.][.] ok' "$cargo_log"
+grep -Ex 'test link::tests::pixel3625_dispatch_matches_portable_for_packet_sizes [.][.][.] ok' "$cargo_log"
+(cd "$src" && $cargo_ test --locked -p olc-crc32c-arm --lib) 2>&1 | tee -a "$cargo_log"
+grep -Ex 'test tests::pixel3625_hardware_matches_castagnoli_reference [.][.][.] ok' "$cargo_log"
+say "VPNFLOW_PIXEL_CORE_BATCH_327_SHA256 DIGEST327"
+say "VPNFLOW_PIXEL_CORE_BATCH_327_TESTS PASS"
+'''.replace("DIGEST327", manifest327)
+    replace('say "VPNFLOW_PIXEL_CORE_BATCH_326_TESTS PASS"\n', gate327)
+    command327 = 'python3 "$preflight327" "$src"'
+    if s.count(command327) != 1 or not (
+        s.index(anchor327) < s.index(command327) < s.index("$cargo_ test --locked -p olc-vp8channel")
+        < s.index('say "VPNFLOW_PIXEL_CORE_BATCH_327_TESTS PASS"')
+    ):
+        raise SystemExit("327 native overlay/test order invalid")
+    if s.index("$cargo_ test --locked -p olc-kcp") >= s.index('say "VPNFLOW_PIXEL_CORE_BATCH_327_TESTS PASS"'):
+        raise SystemExit("327 requires KCP suite before gate")
+
 p.write_text(s)
