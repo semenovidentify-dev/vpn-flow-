@@ -70,7 +70,15 @@ TEST = '''
         assert_eq!(de.next_frame().unwrap(), None);
         assert_eq!(de.space().len(), READ_BUF - 6);
         assert_eq!((de.start, de.end), (5, 6));
-        // Complete the header: a full MAX_FRAME now needs compaction.
+        // A read may return WouldBlock after space() without filling it.
+        // Repeated readiness notifications must preserve the partial header.
+        for _ in 0..16 {
+            assert_eq!(de.space().len(), READ_BUF - 6);
+            assert_eq!((de.start, de.end), (5, 6));
+            assert!(!de.has_frame());
+            assert_eq!(de.next_frame().unwrap(), None);
+        }
+        // Complete the one-byte payload's header without compaction.
         de.space()[0] = 0x01;
         de.filled(1);
         assert_eq!(de.next_frame().unwrap(), None);
@@ -85,6 +93,26 @@ TEST = '''
         assert_eq!(big.next_frame().unwrap(), None);
         assert_eq!(big.space().len(), MAX_FRAME);
         assert_eq!((big.start, big.end), (0, 2));
+        for _ in 0..16 {
+            assert_eq!(big.space().len(), MAX_FRAME);
+            assert_eq!((big.start, big.end), (0, 2));
+            assert!(!big.has_frame());
+        }
+        big.space().fill(42);
+        big.filled(MAX_FRAME);
+        assert!(big.has_frame());
+        assert_eq!(big.next_frame().unwrap(), Some(&vec![42u8; MAX_FRAME][..]));
+        assert_eq!(big.space().len(), READ_BUF);
+
+        // A consumed frame followed by a malformed length must still stop
+        // the connection at the same boundary, not consume the next bytes.
+        let mut bad = Deframer::new();
+        bad.space()[..5].copy_from_slice(&[0, 1, 7, 0x20, 0x01]);
+        bad.filled(5);
+        assert_eq!(bad.next_frame().unwrap(), Some(&[7][..]));
+        assert!(bad.has_frame());
+        assert_eq!(bad.next_frame(), Err(Oversize(MAX_FRAME + 1)));
+        assert_eq!(bad.next_frame(), Err(Oversize(MAX_FRAME + 1)));
     }
 
 '''
