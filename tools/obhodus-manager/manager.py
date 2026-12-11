@@ -681,7 +681,7 @@ def page(csrf,message='',nonce=''):
         rec=apply_record()
         total=len(doc['users']); enabled=sum(u['active'] for u in doc['users'])
         s+='<h2>Пользователи <small>'+str(enabled)+' / '+str(total)+'</small></h2>'
-        s+='<section class="sync"><details'+('' if ok else ' open')+'><summary class="'+('good' if ok else 'warn')+'">'+('Ключи синхронизированы' if ok else 'Синхронизация не подтверждена')+'</summary>'
+        s+='<section class="sync"><details'+('' if ok else ' open')+'><summary class="'+('good' if ok else 'warn')+'">'+('Ключи синхронизированы' if ok else 'Синхронизация не подтверждена · изменения приостановлены')+'</summary>'
         if ok:
             res=rec['result']; s+='<p>Ключей: '+str(res['count'])+' · закрыто сессий при последнем обновлении: '+str(res['closed'])+'</p>'
         s+=button('','sync','Синхронизировать ключи')+'</details></section>'
