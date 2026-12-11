@@ -1,6 +1,9 @@
 """Run only on a fresh macOS CI account: actual LaunchServices and launchd smoke test.
 No Telegram credentials, no live messages. Fail closed if data already exists."""
 import json
+import stat
+import socket
+import http.client
 import os
 import pathlib
 import shutil
@@ -64,6 +67,21 @@ def open_app():
     subprocess.run(['/usr/bin/open', '-n', str(APP)], check=True)
     token, s = wait_for(state, 'LaunchServices did not start the Sales Flow service')
     check_state(s)
+    ipc = HOME / "remote.sock"
+    assert stat.S_ISSOCK(ipc.lstat().st_mode) and ipc.stat().st_mode & 0o777 == 0o600
+    class LocalIPC(http.client.HTTPConnection):
+        def connect(self):
+            self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.sock.settimeout(3)
+            self.sock.connect(str(ipc))
+    conn = LocalIPC("127.0.0.1", PORT, timeout=3)
+    try:
+        conn.request("GET", "/api/state", headers={"Cookie": f"sf_token={token}"})
+        result = conn.getresponse()
+        assert result.status == 200
+        check_state(json.loads(result.read()))
+    finally:
+        conn.close()
     assert launchctl('print', LABEL).returncode == 0
     assert request('/', token=token)[0] == 200
     assert request('/static/app.js', token=token)[0] == 200
@@ -82,6 +100,7 @@ try:
     token = open_app()
     assert request('/api/quit', token=token, body={})[0] == 200
     wait_for(stopped, 'Service did not stop')
+    wait_for(lambda: not (HOME / 'remote.sock').exists(), 'IPC socket was not removed')
     time.sleep(12)  # KeepAlive crash-restart throttle is 10s; prove clean exit stays stopped.
     assert stopped(), 'launchd restarted a cleanly stopped service'
     print('Clean stop / no automatic resurrection: OK', flush=True)

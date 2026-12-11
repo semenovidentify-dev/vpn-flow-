@@ -24,7 +24,7 @@ def free_port():
 
 class CoreIntegration(unittest.TestCase):
     def setUp(self):
-        self.tmp=tempfile.TemporaryDirectory()
+        self.tmp=tempfile.TemporaryDirectory(dir='/tmp' if sys.platform=='darwin' else None)
         self.addCleanup(self.tmp.cleanup)
         self.home=Path(self.tmp.name)
         self.port=free_port()
