@@ -10,6 +10,8 @@ Open the lab app. Confirm that its browser UI opens on localhost:47824 and that 
 ## Gateway
 Extract the companion gateway ZIP to a private directory. Python 3 is required for this separate component. Initialize its pairing token once with python3 gateway.py --init-token. Do not paste the token into chat or logs. Start with python3 gateway.py for local-only testing. The gateway defaults to local port 47823 and the private socket of the lab core. Never forward port 47824 or the plaintext gateway to the internet.
 
+Run `python3 preflight.py` after opening the lab core and initializing the pairing token. Its JSON report contains only check codes and aggregate status, not tokens, usernames, source names or paths. It is read-only and does not check the external route. Exit code 1 means a local prerequisite is missing or unsafe.
+
 See REMOTE_DEPLOYMENT.md for prerequisites before external access. No VPS, certificates or public endpoint are automatically installed. For a trusted private HTTPS route, either configure a private authenticated proxy or use the Mac TLS mode with your own trusted certificate. Do not bypass Android certificate checks. For optional autostart see README.md.
 
 ## Android

@@ -2,7 +2,7 @@
 import argparse, hashlib, zipfile
 from pathlib import Path
 
-FILES=("gateway.py","prepare_launch_agent.py","README.md","REMOTE_DEPLOYMENT.md","INSTALL_LAB.md")
+FILES=("gateway.py","preflight.py","prepare_launch_agent.py","README.md","REMOTE_DEPLOYMENT.md","INSTALL_LAB.md")
 NAME="SalesFlow-ServerLab-Gateway.zip"
 
 def package(source,output):
