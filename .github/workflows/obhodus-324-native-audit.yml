@@ -1,0 +1,61 @@
+name: Obhodus 324 isolated native audit
+on:
+  push:
+    branches: ['lab/obhodus-35.6.30-pixel-optimization']
+    paths:
+      - '.github/workflows/obhodus-324-native-audit.yml'
+      - 'ghostlane-ui/pixel3618/prepare_ice_tcp_compaction_lab.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: obhodus-324-host-audit
+  cancel-in-progress: false
+jobs:
+  ice-tcp:
+    if: github.ref == 'refs/heads/lab/obhodus-35.6.30-pixel-optimization'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CORE_PIN: b51b37cbe3cb19332cae0e3a7e1c57b81fa19546
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify source fixtures and diagnostic model
+        run: |
+          set -euo pipefail
+          python3 ghostlane-ui/pixel3618/prepare_ice_tcp_compaction_lab.py --self-test
+          python3 ghostlane-ui/pixel3618/model_ice_tcp_compaction.py
+          python3 tools/perfetto/compare_battery_snapshots.py --self-test
+      - name: Fetch exact upstream core and replay relevant overlays
+        run: |
+          set -euo pipefail
+          git init core
+          git -C core fetch --depth 1 https://github.com/ghostlane-project/xray-rust.git "$CORE_PIN"
+          git -C core checkout --detach FETCH_HEAD
+          test "$(git -C core rev-parse HEAD)" = "$CORE_PIN"
+          python3 ghostlane-ui/pixel355/prepare_tcp_buffer.py core
+          python3 ghostlane-ui/pixel356/prepare_tcp_stall_clock.py core
+          python3 ghostlane-ui/pixel3618/prepare_ice_tcp_compaction_lab.py core
+          git -C core diff --check
+          diff -u <(printf '%s\n' olc/olc-rtc/src/icetcp.rs olc/olc-rtc/src/peer.rs) <(git -C core diff --name-only | sort)
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.96.0 --profile minimal
+      - name: Execute isolated RTC regression on host
+        working-directory: core
+        run: |
+          set -euo pipefail
+          cargo +1.96.0 test --locked -p olc-rtc --lib icetcp::tests -- --nocapture 2>&1 | tee ../native-audit.log
+          for name in pixel355_short_writes_preserve_bytes_without_repeated_compaction pixel355_partial_buffer_is_released_on_error_or_eof pixel356_stall_deadline_tracks_live_pending_connections pixel3618_deframer_matches_eager_compaction_across_chunking pixel3618_partial_frame_uses_tail_and_compacts_when_needed; do
+            grep -Ex "test ([[:alnum:]_]+::)*${name} [.][.][.] ok" ../native-audit.log
+          done
+          echo "OBHODUS_324_ISOLATED_HOST_RTC PASS"
+      - name: Preserve audit log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: isolated-324-native-audit
+          path: native-audit.log
+          if-no-files-found: warn
