@@ -148,7 +148,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('1.0 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.0.1 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -169,7 +169,7 @@ class ManagerTests(unittest.TestCase):
     def test_live_page_does_not_reload_or_poll_hidden(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('/?view=telemetry','document.hidden','10000','data-live="traffic"','data-user=','visibilitychange'):
+        for fragment in ('/?view=snapshot','document.hidden','60000','data-live="traffic"','data-user=','visibilitychange'):
             self.assertIn(fragment,page)
         self.assertNotIn('location.reload()',page)
 
@@ -367,7 +367,7 @@ class ManagerTests(unittest.TestCase):
                 response=conn.getresponse()
                 return response.status,dict(response.getheaders()),response.read()
             finally: conn.close()
-        for path,ctype in (('/?view=manifest','application/manifest+json'),('/?view=icon192','image/png'),('/?view=telemetry','application/json; charset=utf-8'),('/?view=history','application/json; charset=utf-8')):
+        for path,ctype in (('/?view=manifest','application/manifest+json'),('/?view=icon192','image/png'),('/?view=telemetry','application/json; charset=utf-8'),('/?view=history','application/json; charset=utf-8'),('/?view=snapshot','application/json; charset=utf-8')):
             self.assertEqual(request(path,False)[0],401)
             with patch.object(m,'telemetry',return_value={'values':{},'sessions':None}):
                 code,headers,body=request(path,True)
@@ -418,7 +418,7 @@ class ManagerTests(unittest.TestCase):
     def test_history_page_refresh_and_budget_form(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('/?view=history','60000','data-history-bar="6"','data-live="net_total"','value="set_budget"','Нет данных'):
+        for fragment in ('/?view=snapshot','60000','data-history-bar="6"','data-live="net_total"','value="set_budget"','Нет данных'):
             self.assertIn(fragment,page)
 
     def test_activity_first_baseline_not_online(self):
@@ -460,5 +460,42 @@ class ManagerTests(unittest.TestCase):
             self.assertEqual(page.count('data-screen="'+screen+'"'),1)
         self.assertIn('n.hidden=n.dataset.screen!==name',page)
         self.assertNotIn('data-session=',page)
+
+    def test_browser_snapshot_reuses_minute_sample_without_core_calls(self):
+        kid=m.key_id(self.owner['key'])
+        stats={'link':'up','keys':{kid:{'up':1,'down':2}},'total':{'up':1,'down':2}}
+        with patch.object(m,'SNAPSHOT',None), patch.object(m.time,'monotonic',return_value=100), patch.object(m,'cmd') as cmd, patch.object(m,'read_stats') as read, patch.object(m,'server_resources') as res:
+            m.publish_snapshot(stats,{'cores':2},stamp=90)
+            for _ in range(5):
+                d=m.telemetry()
+                self.assertEqual(d['values']['traffic'],'3 Б')
+                self.assertEqual(d['sample_age'],10)
+            cmd.assert_not_called()
+            read.assert_not_called()
+            res.assert_not_called()
+    def test_expired_or_failed_snapshot_is_not_healthy(self):
+        stats={'link':'up','keys':{},'total':{'up':0,'down':0}}
+        with patch.object(m,'SNAPSHOT',None), patch.object(m.time,'monotonic',return_value=200):
+            m.publish_snapshot(stats,{},stamp=100)
+            self.assertFalse(m.telemetry()['healthy'])
+            self.assertIsNone(m.telemetry()['sample_age'])
+            m.publish_snapshot(None,{},stamp=199)
+            self.assertFalse(m.telemetry()['available'])
+            self.assertFalse(m.telemetry()['healthy'])
+    def test_collector_invalidates_snapshot_on_identity_change(self):
+        stats={'link':'up','keys':{},'total':{'up':0,'down':0}}
+        with patch.object(m,'SNAPSHOT',None), patch.object(m,'identity',side_effect=[IDENT,{'pid':'124','invocation':'b'*32}]), patch.object(m,'read_stats',return_value=stats), patch.object(m,'server_resources',return_value={}):
+            self.assertFalse(m.collect_history(publish=True))
+            self.assertFalse(m.telemetry()['available'])
+    def test_page_reuses_diagnostic_and_compact_budget(self):
+        with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}) as diag, patch.object(m,'read_stats',return_value=None):
+            page=m.page('csrf')
+        diag.assert_called_once()
+        self.assertIn('class="metrics triple"',page)
+        self.assertIn('<details class="budget">',page)
+        self.assertIn('REFRESH_MS=60000',page)
+        self.assertIn('document.hidden',page)
+        self.assertNotIn('fetch("/?view=telemetry"',page)
+        self.assertNotIn('fetch("/?view=history"',page)
 
 if __name__=='__main__': unittest.main()
