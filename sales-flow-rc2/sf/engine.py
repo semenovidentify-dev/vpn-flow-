@@ -103,6 +103,8 @@ class Engine:
         return await self._proceed(lead_id)
 
     async def approve(self, lead_id: int) -> str:
+        if not self.running or self.get_settings().mode == "search":
+            return "paused"
         paused = self._pause_reason(self.clock())
         if paused:
             return "paused"
@@ -175,10 +177,31 @@ class Engine:
             return "awaiting_approval"
         if not self.store.transition(lead_id, ("new",), "sending"):
             return "already_handled"
-        await self._card(lead_id, buttons=False, note="Отправляю отклик автоматически…")
-        return await self._do_send(lead_id)
+        result = await self._do_send(lead_id, automatic=True)
+        # Notification is not a prerequisite for the actual send. Publish the
+        # final state only, and leave failed cards to the existing retry worker.
+        latest = self.store.get_lead(lead_id)
+        if latest.get("notified_at") is None and not latest.get("notify_tries"):
+            await self._card(lead_id, buttons=latest["status"] == "awaiting_approval",
+                             note={"sent":"Отклик отправлен", "uncertain":"Проверьте доставку вручную",
+                                   "skipped":"Повторный отклик не отправлен"}.get(latest["status"],""))
+        return result
 
-    async def _do_send(self, lead_id: int) -> str:
+    def _send_guard(self, lead, automatic):
+        s = self.get_settings()
+        if not self.running or s.mode == "search":
+            raise NotSent("Мониторинг остановлен или включён только поиск", retryable=True)
+        paused = self._pause_reason(self.clock())
+        if paused:
+            raise NotSent(paused, retryable=True)
+        if not self._rate_ok(s.limits, self.clock()):
+            raise NotSent("Достигнут часовой лимит откликов", retryable=True)
+        if automatic and (s.mode != "auto" or lead.get("expired")
+                          or self.clock() - (lead.get("posted_at") or 0) > s.filters.max_age_minutes * 60):
+            raise NotSent("Режим изменился или заявка устарела; требуется ручная проверка", retryable=True)
+        return s
+
+    async def _do_send(self, lead_id: int, automatic=False) -> str:
         lead = self.store.get_lead(lead_id)
         contact = Contact.from_json(lead["contact_json"])
         s = self.get_settings()
@@ -193,15 +216,25 @@ class Engine:
             return "skipped_recipient"
         try:
             async with self._send_lock:
-                wait = s.limits.min_gap_seconds - (self.clock() - self.store.last_sent_at())
+                current = self._send_guard(lead, automatic)
+                wait = current.limits.min_gap_seconds - (self.clock() - self.store.last_sent_at())
                 if wait > 0:
                     await asyncio.sleep(wait)
+                self._send_guard(lead, automatic)
                 self.store.update_lead(lead_id, sent_at=self.clock())  # persisted before the network call
-                msg_id = await asyncio.wait_for(self.sender.send(contact, text), SEND_TIMEOUT_S)
+                try:
+                    msg_id = await asyncio.wait_for(self.sender.send(contact, text), SEND_TIMEOUT_S)
+                except FloodWait as e:
+                    # Persist the pause BEFORE releasing the send lock.
+                    old_pause = float(self.store.get_kv("auto_paused_until", "0") or 0)
+                    self.store.set_kv("auto_paused_until", str(max(old_pause,self.clock()+max(e.seconds,900))))
+                    raise
                 confirmed = self.clock()
+                # Persist final success before the next queued sender evaluates limits.
+                self.store.update_lead(lead_id, confirmed_at=confirmed, sent_msg_id=msg_id)
+                self.store.transition(lead_id, ("sending",), "sent")
         except FloodWait as e:
             self.store.release_recipient(lead_id)
-            self.store.set_kv("auto_paused_until", str(self.clock() + max(e.seconds, 900)))
             self.store.transition(lead_id, ("sending",), "awaiting_approval", e.reason)
             await self._report(f"⚠️ {e.reason}. Автоотправка приостановлена.", "problems")
             await self._card(lead_id, buttons=True, note=e.reason)
@@ -220,8 +253,6 @@ class Engine:
             await self._report(f"⚠️ {contact.label()}: неизвестно, дошло ли сообщение ({type(e).__name__}). "
                                "Проверьте вручную — повторно не отправляю.", "problems")
             return "uncertain"
-        self.store.update_lead(lead_id, confirmed_at=confirmed, sent_msg_id=msg_id)
-        self.store.transition(lead_id, ("sending",), "sent")
         took = confirmed - (lead.get("posted_at") or confirmed)
         await self._report(f"✅ Отклик отправлен: {contact.label()} (сообщение №{msg_id}, "
                            f"через {int(took)} с после публикации)", "sent")

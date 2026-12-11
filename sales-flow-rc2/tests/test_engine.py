@@ -243,6 +243,81 @@ class EngineTests(Base):
         self.assertNotIn("3000", draft)
         self.assertIn("Здравствуйте", draft)
 
+    async def test_concurrent_hourly_limit_enforced_at_send(self):
+        self.settings.mode = "auto"
+        self.settings.limits.max_per_hour = 1
+        entered, release = asyncio.Event(), asyncio.Event()
+        original = self.s.send
+        async def hold(contact,text):
+            entered.set()
+            await release.wait()
+            return await original(contact,text)
+        self.s.send=hold
+        a=asyncio.create_task(self.e.handle(inc(1,GOOD)))
+        await asyncio.wait_for(entered.wait(),1)
+        b=asyncio.create_task(self.e.handle(inc(2,GOOD2)))
+        await asyncio.sleep(0)
+        release.set()
+        await asyncio.gather(a,b)
+        self.assertEqual(len(self.s.sent),1)
+        self.assertEqual(self.store.get_lead(2)["status"],"awaiting_approval")
+
+    async def test_flood_pause_before_next_queued_request(self):
+        self.settings.mode="auto"
+        entered,release=asyncio.Event(),asyncio.Event()
+        calls=[]
+        async def flood(contact,text):
+            calls.append(contact.label())
+            entered.set()
+            await release.wait()
+            raise FloodWait(3600)
+        self.s.send=flood
+        a=asyncio.create_task(self.e.handle(inc(1,GOOD)))
+        await asyncio.wait_for(entered.wait(),1)
+        b=asyncio.create_task(self.e.handle(inc(2,GOOD2)))
+        await asyncio.sleep(0)
+        release.set()
+        await asyncio.gather(a,b)
+        self.assertEqual(len(calls),1)
+        self.assertEqual(self.store.get_lead(2)["status"],"awaiting_approval")
+
+    async def test_stop_prevents_queued_send(self):
+        self.settings.mode="auto"
+        entered,release=asyncio.Event(),asyncio.Event()
+        original=self.s.send
+        async def hold(contact,text):
+            entered.set()
+            await release.wait()
+            return await original(contact,text)
+        self.s.send=hold
+        a=asyncio.create_task(self.e.handle(inc(1,GOOD)))
+        await asyncio.wait_for(entered.wait(),1)
+        b=asyncio.create_task(self.e.handle(inc(2,GOOD2)))
+        await asyncio.sleep(0)
+        self.e.running=False
+        release.set()
+        await asyncio.gather(a,b)
+        self.assertEqual(len(self.s.sent),1)
+        self.assertEqual(self.store.get_lead(2)["status"],"awaiting_approval")
+        self.assertEqual(await self.e.approve(2),"paused")
+
+    async def test_auto_does_not_wait_for_card(self):
+        self.settings.mode="auto"
+        original=self.n.send_card
+        async def check(lead_id,text,buttons):
+            self.assertEqual(len(self.s.sent),1)
+            return await original(lead_id,text,buttons)
+        self.n.send_card=check
+        self.assertEqual(await self.e.handle(inc(1,GOOD)),"sent")
+        self.assertEqual(len(self.n.cards),1)
+
+    async def test_search_mode_blocks_old_approval(self):
+        self.settings.mode="approve"
+        await self.e.handle(inc(1,GOOD))
+        self.settings.mode="search"
+        self.assertEqual(await self.e.approve(1),"paused")
+        self.assertEqual(self.s.sent,[])
+
     async def test_latency_timestamps_recorded(self):
         self.settings.mode = "auto"
         await self.e.handle(inc(1, GOOD))
