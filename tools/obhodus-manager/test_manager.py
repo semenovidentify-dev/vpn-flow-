@@ -149,7 +149,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('1.0.1 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.0.2 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -498,5 +498,33 @@ class ManagerTests(unittest.TestCase):
         self.assertIn('document.hidden',page)
         self.assertNotIn('fetch("/?view=telemetry"',page)
         self.assertNotIn('fetch("/?view=history"',page)
+
+    def test_billing_settings_optional_and_private(self):
+        self.assertEqual(m.billing_settings(),{'service':'','due':'','amount':''})
+        m.set_billing(m.PLAY2GO_SERVICE_PREFIX+'123456','2027-01-15','560,50')
+        self.assertEqual(m.billing_settings(),{'service':'123456','due':'2027-01-15','amount':'560.50'})
+        self.assertEqual((m.STATE/'vps-billing.json').stat().st_mode & 0o777,0o600)
+        self.assertNotIn('123456',m.RING.read_text())
+    def test_billing_rejects_external_urls_and_invalid_fields(self):
+        for service,due,amount in (('https://evil.example/123','',''),('123?next=x','',''),('123','2026-02-30',''),('123','','-1'),('123','','0'),('123','','<script>')):
+            with self.assertRaises(ValueError): m.set_billing(service,due,amount)
+        self.assertEqual(m.billing_settings()['service'],'')
+    def test_billing_dates_and_expiry(self):
+        from datetime import date
+        d=m.parse_billing('123','2026-12-15','560')
+        self.assertEqual(m.billing_label(d,date(2026,12,15)),('Продление сегодня','warn'))
+        self.assertEqual(m.billing_label(d,date(2026,12,16)),('Дата продления прошла','warn'))
+        self.assertEqual(m.billing_label(d,date(2026,12,12))[1],'warn')
+        self.assertEqual(m.billing_label(d,date(2026,12,11))[1],'muted')
+    def test_billing_link_and_manual_labels(self):
+        m.set_billing('123456','2027-01-15','560')
+        panel=m.billing_panel('csrf')
+        self.assertIn('href="'+m.PLAY2GO_SERVICE_PREFIX+'123456"',panel)
+        self.assertIn('rel="noopener noreferrer"',panel)
+        self.assertIn('560 ₽',panel)
+        self.assertIn('15.01.2027',panel)
+        self.assertIn('вручную',panel)
+        self.assertIn('value="set_billing"',panel)
+        self.assertNotIn('type="password"',panel)
 
 if __name__=='__main__': unittest.main()
