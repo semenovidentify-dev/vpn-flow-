@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds "Sales Flow.app" (Apple Silicon, no Rosetta) and dist/SalesFlow-arm64.zip.
+# Builds "Sales Flow Server Lab.app" (Apple Silicon, no Rosetta) and dist/SalesFlow-ServerLab-arm64.zip.
 # Needs: macOS arm64, Python 3.12 (arm64).
 # Explicit SALESFLOW_EMBED_API=1 is required to embed TG_API_ID / TG_API_HASH;
 # if not, the app asks for them once at first start (recommended for a publicly downloadable build).
@@ -20,6 +20,7 @@ python -m unittest discover -s tests -t .
 
 trap 'rm -f sf/_build_secrets.py' EXIT
 if [ "${SALESFLOW_EMBED_API:-0}" = "1" ]; then
+  echo "Server Lab must not embed API credentials"; exit 1
   [ -n "${TG_API_ID:-}" ] && [ -n "${TG_API_HASH:-}" ] || { echo "Explicit embedding requires both API credentials"; exit 1; }
   echo "== embedding Telegram API credentials (never committed) =="
   python - <<'PY'
@@ -28,6 +29,7 @@ open("sf/_build_secrets.py", "w").write(
     f"TG_API_ID = {int(os.environ['TG_API_ID'])}\nTG_API_HASH = {os.environ['TG_API_HASH']!r}\n")
 PY
 else
+  rm -f sf/_build_secrets.py
   echo "== no API credentials embedded: the app will ask for them once =="
 fi
 
@@ -37,7 +39,7 @@ pyinstaller --noconfirm --clean --onedir --paths "$PWD" --name salesflowd \
   --collect-submodules telethon --collect-submodules aiohttp --collect-all segno \
   --add-data "sf/static:sf/static" --add-data "sf/data:sf/data" packaging/entry.py
 
-APP="dist/Sales Flow.app"
+APP="dist/Sales Flow Server Lab.app"
 VERSION="$(python -c 'import sf; print(sf.__version__)')"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp -R dist/salesflowd "$APP/Contents/Resources/salesflowd"
@@ -57,9 +59,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleName</key><string>Sales Flow</string>
-<key>CFBundleDisplayName</key><string>Sales Flow</string>
-<key>CFBundleIdentifier</key><string>app.salesflow</string>
+<key>CFBundleName</key><string>Sales Flow Server Lab</string>
+<key>CFBundleDisplayName</key><string>Sales Flow Server Lab</string>
+<key>CFBundleIdentifier</key><string>app.salesflow.serverlab</string>
 <key>CFBundleExecutable</key><string>SalesFlow</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
@@ -100,7 +102,7 @@ grep -q -E "AA[A-Za-z0-9_-]{30,}" "$TMP"/logs/*.log 2>/dev/null && { echo "token
 rm -rf "$TMP"
 
 echo "== zip =="
-ditto -c -k --sequesterRsrc --keepParent "$APP" dist/SalesFlow-arm64.zip
-(cd dist && shasum -a 256 SalesFlow-arm64.zip | tee SalesFlow-arm64.zip.sha256)
+ditto -c -k --sequesterRsrc --keepParent "$APP" dist/SalesFlow-ServerLab-arm64.zip
+(cd dist && shasum -a 256 SalesFlow-ServerLab-arm64.zip | tee SalesFlow-ServerLab-arm64.zip.sha256)
 cp /tmp/salesflow-build-requirements.txt dist/requirements-resolved.txt
-echo "OK: dist/SalesFlow-arm64.zip"
+echo "OK: dist/SalesFlow-ServerLab-arm64.zip"

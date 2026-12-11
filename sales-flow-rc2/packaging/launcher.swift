@@ -15,8 +15,8 @@ func fail(_ message: String) -> Never {
     app.activate(ignoringOtherApps: true)
     let alert = NSAlert()
     alert.alertStyle = .critical
-    alert.messageText = "Не удалось открыть Sales Flow"
-    alert.informativeText = message + "\nЛоги: ~/Library/Application Support/SalesFlow/logs/"
+    alert.messageText = "Не удалось открыть Sales Flow Server Lab"
+    alert.informativeText = message + "\nЛоги: ~/Library/Application Support/SalesFlowServerLab/logs/"
     alert.addButton(withTitle: "Закрыть")
     alert.runModal()
     exit(1)

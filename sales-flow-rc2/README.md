@@ -1,6 +1,2 @@
-# Sales Flow RC2 (Python, Apple Silicon)
-
-Independent Python implementation; the older Go version and other projects remain unchanged.
-The GitHub workflow builds a self-contained macOS ARM64 application and tests the extracted bundle. Install the ZIP from the successful workflow release, unzip, drag Sales Flow.app into Applications, open. First launch may need System Settings > Privacy & Security > Open Anyway because the bundle is ad-hoc signed, not notarized. Do not disable Gatekeeper globally. The local UI opens in your browser. Python need not be installed on the target Mac.
-
-Telegram API credentials and bot token are configured locally on the Mac; no secrets are embedded. Live Telegram authorization and delivery require a separate consented test. Default mode is approval; no Telegram messages are sent in CI. Third-party lead providers are not verified.
+# Sales Flow Server Lab (Mac ARM64)
+Experimental isolated build. App bundle Sales Flow Server Lab.app, bundle id app.salesflow.serverlab, service app.salesflow.serverlab.daemon, local port 47824, data ~/Library/Application Support/SalesFlowServerLab. Does not replace or migrate existing Sales Flow automatically. Start with a new profile, never copy Telegram session files. Do not monitor simultaneously with the same Telegram account/bot. Requires own API credentials and consented live testing. No secrets embedded. The self-contained ARM64 app must pass macOS CI before distribution. Ad-hoc signing is not notarization; do not disable Gatekeeper globally. The optional gateway is a separate component documented in ../sales-flow-server-lab/README.md.

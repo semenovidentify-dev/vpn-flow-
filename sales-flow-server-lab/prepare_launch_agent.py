@@ -21,7 +21,7 @@ def exclusive_write(path, data, mode=0o600):
         file.flush()
         os.fsync(file.fileno())
 
-def build_plist(python, script, core_home, token_file, log, core_port=47821, port=47823, tls_cert=None, tls_key=None):
+def build_plist(python, script, core_home, token_file, log, core_port=47824, port=47823, tls_cert=None, tls_key=None):
     paths = [python, script, core_home, token_file, log]
     if any(not p.is_absolute() for p in paths):
         raise ValueError("Absolute paths required")
@@ -48,7 +48,7 @@ def build_plist(python, script, core_home, token_file, log, core_port=47821, por
         "Umask":0o077
     }
 
-def prepare(home, python, source, core_home, core_port=47821, port=47823, tls_cert=None, tls_key=None):
+def prepare(home, python, source, core_home, core_port=47824, port=47823, tls_cert=None, tls_key=None):
     state = home / ".salesflow-remote"
     private_dir(state)
     token_file = state / "token"
@@ -84,8 +84,8 @@ def main():
     if sys.platform != "darwin" or os.getuid() == 0:
         raise SystemExit("Run as the normal macOS user, without sudo")
     p=argparse.ArgumentParser()
-    p.add_argument("--home",type=Path,default=Path.home()/"Library/Application Support/SalesFlow")
-    p.add_argument("--core-port",type=int,default=47821)
+    p.add_argument("--home",type=Path,default=Path.home()/"Library/Application Support/SalesFlowServerLab")
+    p.add_argument("--core-port",type=int,default=47824)
     p.add_argument("--port",type=int,default=47823)
     p.add_argument("--tls-cert",type=Path)
     p.add_argument("--tls-key",type=Path)

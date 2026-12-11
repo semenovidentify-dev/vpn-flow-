@@ -14,7 +14,7 @@ from pathlib import Path
 
 from .config import WEB_PORT, Secrets, home_dir
 
-LABEL = "app.salesflow.daemon"
+LABEL = "app.salesflow.serverlab.daemon"
 
 
 def _uid() -> int:
@@ -107,7 +107,7 @@ def open_ui() -> None:
             break
         time.sleep(0.5)
     else:
-        raise RuntimeError("Служба не ответила за 30 секунд. Лог: ~/Library/Application Support/SalesFlow/logs/")
+        raise RuntimeError("Служба не ответила за 30 секунд. Лог: ~/Library/Application Support/SalesFlowServerLab/logs/")
     token = Secrets(home_dir()).web_token()
     url = f"http://127.0.0.1:{WEB_PORT}/?t={token}"
     if sys.platform == "darwin":

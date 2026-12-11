@@ -28,6 +28,7 @@ class LaunchAgentTests(unittest.TestCase):
         self.assertEqual(cfg["ThrottleInterval"],15)
         self.assertEqual(cfg["Umask"],0o077)
         self.assertIn(str(self.core),cfg["ProgramArguments"])
+        self.assertEqual(cfg["ProgramArguments"][cfg["ProgramArguments"].index("--core-port")+1],"47824")
         self.assertNotIn("a"*43,p.read_text())
         self.assertEqual((self.state/"gateway.py").read_text(),"# gateway")
         for path in (p,self.state/"gateway.py",self.state/"gateway.log"):

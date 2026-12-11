@@ -21,7 +21,7 @@ class LaunchdTests(unittest.TestCase):
                 del os.environ["SALESFLOW_HOME"]
         # unconditional KeepAlive=True would resurrect the service after "Stop"
         self.assertEqual(data["KeepAlive"], {"SuccessfulExit": False})
-        self.assertEqual(data["Label"], "app.salesflow.daemon")
+        self.assertEqual(data["Label"], "app.salesflow.serverlab.daemon")
 
 
 class BotAuthTests(unittest.IsolatedAsyncioTestCase):

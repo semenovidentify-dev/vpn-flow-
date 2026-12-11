@@ -12,9 +12,9 @@ import urllib.error
 import urllib.request
 
 APP = pathlib.Path(sys.argv[1]).resolve()
-HOME = pathlib.Path.home() / 'Library/Application Support/SalesFlow'
-LABEL = f'gui/{os.getuid()}/app.salesflow.daemon'
-PORT = 47821
+HOME = pathlib.Path.home() / 'Library/Application Support/SalesFlowServerLab'
+LABEL = f'gui/{os.getuid()}/app.salesflow.serverlab.daemon'
+PORT = 47824
 BASE = f'http://127.0.0.1:{PORT}'
 
 def launchctl(*args, check=True):
@@ -56,7 +56,7 @@ def stopped():
     return False
 
 def check_state(s):
-    assert s['version'] == '0.6.0-rc2', s
+    assert s['version'] == '0.6.0-server-lab.11', s
     assert s['mode'] == 'approve' and not s['running'], s
     assert not s['setup']['telegram'] and not s['bot']['has_token'], s
 
@@ -77,7 +77,7 @@ def open_app():
     return token
 
 if not os.environ.get('GITHUB_ACTIONS') or HOME.exists() or launchctl('print', LABEL, check=False).returncode == 0 or not stopped():
-    raise RuntimeError('Smoke test requires a fresh CI runner without Sales Flow or a listener on port 47821')
+    raise RuntimeError('Smoke test requires a fresh CI runner without Sales Flow or a listener on port 47824')
 try:
     token = open_app()
     assert request('/api/quit', token=token, body={})[0] == 200

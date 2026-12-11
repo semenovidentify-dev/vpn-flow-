@@ -79,3 +79,38 @@ jobs:
           path: |
             SalesFlow-Remote-Lab.apk
             SalesFlow-Remote-Lab.apk.sha256
+  mac-app-arm64:
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: sales-flow-rc2
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: arm64
+      - name: Build isolated ARM64 Mac application
+        env:
+          SALESFLOW_EMBED_API: '0'
+        run: |
+          test "$(uname -m)" = arm64
+          bash packaging/build_app.sh
+      - name: Verify extracted bundle and launchd
+        run: |
+          mkdir -p dist/unpacked
+          ditto -x -k dist/SalesFlow-ServerLab-arm64.zip dist/unpacked
+          app="$PWD/dist/unpacked/Sales Flow Server Lab.app"
+          plutil -lint "$app/Contents/Info.plist"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          test "$(lipo -archs "$app/Contents/MacOS/SalesFlow")" = arm64
+          .venv-build/bin/python packaging/test_bundle_macos.py "$app"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SalesFlow-ServerLab-Mac
+          path: |
+            sales-flow-rc2/dist/SalesFlow-ServerLab-arm64.zip
+            sales-flow-rc2/dist/SalesFlow-ServerLab-arm64.zip.sha256
+            sales-flow-rc2/dist/requirements-resolved.txt
+          if-no-files-found: error

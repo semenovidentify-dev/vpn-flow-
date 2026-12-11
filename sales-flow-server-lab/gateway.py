@@ -141,9 +141,9 @@ def handler_factory(token, call):
 
 def main():
     p=argparse.ArgumentParser()
-    p.add_argument("--home",type=Path,default=Path.home()/"Library/Application Support/SalesFlow")
+    p.add_argument("--home",type=Path,default=Path.home()/"Library/Application Support/SalesFlowServerLab")
     p.add_argument("--token-file",type=Path,default=Path.home()/".salesflow-remote/token")
-    p.add_argument("--core-port",type=int,default=47821)
+    p.add_argument("--core-port",type=int,default=47824)
     p.add_argument("--port",type=int,default=47823)
     p.add_argument("--tls-cert",type=Path)
     p.add_argument("--tls-key",type=Path)

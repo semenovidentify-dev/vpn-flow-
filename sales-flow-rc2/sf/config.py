@@ -10,8 +10,8 @@ from pathlib import Path
 
 from .models import ALL_SERVICE_KEYS
 
-APP_DIR_NAME = "SalesFlow"
-WEB_PORT = int(os.environ.get("SALESFLOW_PORT", "47821"))
+APP_DIR_NAME = "SalesFlowServerLab"
+WEB_PORT = int(os.environ.get("SALESFLOW_PORT", "47824"))
 
 
 def home_dir() -> Path:
