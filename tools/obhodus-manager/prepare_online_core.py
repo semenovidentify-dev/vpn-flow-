@@ -53,6 +53,7 @@ func (s *Server) onlineByKey() *map[string]int {
 
 import (
     "encoding/json"
+    "fmt"
     "net/http"
     "net/http/httptest"
     "sync"
@@ -124,6 +125,29 @@ func TestOnlineConcurrentSnapshots(t *testing.T) {
         _=s.meter.snapshot()
     }}()
     wg.Wait()
+}
+func BenchmarkManagerStatsSnapshot(b *testing.B) {
+    for _, n := range []int{3, 32, 128} {
+        s := &Server{meter:newMeter(),peerSessions:map[string]*peerSession{}}
+        for i:=0;i<n;i++ {
+            sid:=fmt.Sprintf("session-%d",i)
+            kid:=fmt.Sprintf("%016x",i+1)
+            s.meter.bind(sid,kid)
+            s.meter.add(sid,100,200)
+            s.peerSessions[sid]=&peerSession{sessionID:sid}
+        }
+        for _, online := range []bool{false,true} {
+            name:=fmt.Sprintf("peers_%d/legacy",n)
+            h:=s.meter.statsHandler(func() LinkState{return LinkUp})
+            if online { name=fmt.Sprintf("peers_%d/online",n); h=s.meter.statsHandler(func() LinkState{return LinkUp},s.onlineByKey) }
+            b.Run(name,func(b *testing.B){
+                req:=httptest.NewRequest(http.MethodGet,"/stats",http.NoBody)
+                b.ReportAllocs()
+                b.ResetTimer()
+                for i:=0;i<b.N;i++ { h.ServeHTTP(httptest.NewRecorder(),req) }
+            })
+        }
+    }
 }
 """
     (root/"meter.go").write_text(meter)
