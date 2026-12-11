@@ -267,41 +267,109 @@ class TelegramService:
                 await self.catch_up()
 
     # ------------------------------------------------------------------ sources
-    async def add_source(self, link: str) -> dict:
-        """Resolve a channel/group link, join if needed, return source fields."""
-        from telethon import errors, functions, types, utils
+    @staticmethod
+    def _eligible_source(entity) -> bool:
+        from telethon import types
+        return (isinstance(entity, (types.Chat, types.Channel))
+                and not any(getattr(entity, k, False) for k in
+                            ("left", "deactivated", "migrated_to", "noforwards")))
 
-        if self.state != "online":
+    async def _member_dialogs(self):
+        """Explicit local source picker, bounded to 500 dialogs; no message history read."""
+        from telethon import errors, utils
+        if self.state != "online" or self.client is None:
             raise NotSent("Telegram не подключён")
+        client = self.client
+        try:
+            async for dialog in client.iter_dialogs(limit=500):
+                if client is not self.client or self.state != "online":
+                    raise NotSent("Соединение с Telegram изменилось. Повторите выбор.")
+                if self._eligible_source(dialog.entity):
+                    yield utils.get_peer_id(dialog.entity), dialog.entity
+        except errors.FloodWaitError as e:
+            raise NotSent(f"Telegram просит подождать {e.seconds} с и повторить")
+
+    async def list_member_sources(self) -> list:
+        added = {s.chat_id for s in self.get_sources()}
+        return [{"chat_id": str(cid), "title": entity.title}
+                async for cid, entity in self._member_dialogs() if cid not in added]
+
+    async def _source_info(self, entity, link="") -> dict:
+        from telethon import utils
+        if not self._eligible_source(entity):
+            raise NotSent("Источник недоступен, покинут или защищён от копирования")
+        chat_id = utils.get_peer_id(entity)
+        if any(s.chat_id == chat_id for s in self.get_sources()):
+            raise NotSent("Этот канал уже добавлен")
+        client = self.client
+        if self.state != "online" or client is None:
+            raise NotSent("Telegram не подключён")
+        msgs = await client.get_messages(entity, limit=1)
+        if client is not self.client or self.state != "online":
+            raise NotSent("Соединение с Telegram изменилось. Повторите выбор.")
+        # Baseline is committed by the HTTP handler only after the duplicate check.
+        return {"chat_id": chat_id, "title": getattr(entity, "title", "") or link,
+                "username": getattr(entity, "username", "") or "",
+                "last_msg_id": msgs[0].id if msgs else 0}
+
+    async def add_member_source(self, chat_id: int) -> dict:
+        from telethon import errors
+        async for cid, entity in self._member_dialogs():
+            if cid == chat_id:
+                try:
+                    return await self._source_info(entity)
+                except errors.FloodWaitError as e:
+                    raise NotSent(f"Telegram просит подождать {e.seconds} с и повторить")
+        raise NotSent("Канал не найден в ваших доступных диалогах")
+
+    async def add_source(self, link: str) -> dict:
+        """Resolve a channel/group link, join only when needed."""
+        from telethon import errors, functions, types
+        if self.state != "online" or self.client is None:
+            raise NotSent("Telegram не подключён")
+        client = self.client
         link = link.strip()
-        inv = re.match(r"(?:https?://)?(?:t|telegram)\.me/(?:\+|joinchat/)([\w-]+)", link)
+        inv = re.fullmatch(r"(?:https?://)?(?:t|telegram)\.me/(?:\+|joinchat/)([\w-]+)/?", link)
         try:
             if inv:
-                upd = await self.client(functions.messages.ImportChatInviteRequest(inv.group(1)))
-                entity = upd.chats[0]
+                checked = await client(functions.messages.CheckChatInviteRequest(inv.group(1)))
+                if isinstance(checked, types.ChatInviteAlready):
+                    entity = checked.chat
+                else:
+                    if getattr(checked, "noforwards", False):
+                        raise NotSent("Источник защищён от копирования")
+                    try:
+                        upd = await client(functions.messages.ImportChatInviteRequest(inv.group(1)))
+                        entity = upd.chats[0]
+                    except errors.UserAlreadyParticipantError:
+                        checked = await client(functions.messages.CheckChatInviteRequest(inv.group(1)))
+                        if not isinstance(checked, types.ChatInviteAlready):
+                            raise NotSent("Выберите канал из списка ваших диалогов")
+                        entity = checked.chat
             else:
-                m = re.match(r"(?:https?://)?(?:(?:t|telegram)\.me/)?@?([A-Za-z][A-Za-z0-9_]{4,31})(?:/\d+)?/?$", link)
+                m = re.fullmatch(r"(?:https?://)?(?:(?:t|telegram)\.me/)?@?([A-Za-z][A-Za-z0-9_]{4,31})(?:/\d+)?/?", link)
                 if not m:
                     raise ValueError("Не похоже на ссылку на канал. Пример: https://t.me/название")
-                entity = await self.client.get_entity(m.group(1))
-                if isinstance(entity, types.User):
-                    raise ValueError("Это личный профиль. Нужен канал или группа.")
-                if isinstance(entity, types.Channel):
+                entity = await client.get_entity(m.group(1))
+                if not isinstance(entity, (types.Chat, types.Channel)):
+                    raise NotSent("Нужен канал или группа, а не личный профиль")
+                if isinstance(entity, types.Channel) and getattr(entity, "left", False):
+                    if getattr(entity, "noforwards", False):
+                        raise NotSent("Источник защищён от копирования")
                     try:
-                        await self.client(functions.channels.JoinChannelRequest(entity))
+                        upd = await client(functions.channels.JoinChannelRequest(entity))
+                        entity = next((e for e in upd.chats if e.id == entity.id), entity)
                     except errors.UserAlreadyParticipantError:
-                        pass
-        except errors.UserAlreadyParticipantError:
-            raise ValueError("Вы уже состоите в этой группе — вставьте обычную ссылку t.me/название")
+                        entity = await client.get_entity(m.group(1))
+            if client is not self.client or self.state != "online":
+                raise NotSent("Соединение с Telegram изменилось. Повторите выбор.")
+            return await self._source_info(entity, link)
+        except errors.InviteRequestSentError:
+            raise NotSent("Запрос на вступление отправлен. После одобрения выберите канал из диалогов")
         except (errors.UsernameNotOccupiedError, errors.InviteHashInvalidError, errors.InviteHashExpiredError):
             raise ValueError("Канал не найден или ссылка недействительна")
         except errors.FloodWaitError as e:
-            raise ValueError(f"Telegram просит подождать {e.seconds} с и повторить")
-        chat_id = utils.get_peer_id(entity)
-        msgs = await self.client.get_messages(chat_id, limit=1)
-        self.set_progress(chat_id, msgs[0].id if msgs else 0)  # never backfill old posts
-        return {"chat_id": chat_id, "title": getattr(entity, "title", "") or link,
-                "username": getattr(entity, "username", "") or ""}
+            raise NotSent(f"Telegram просит подождать {e.seconds} с и повторить")
 
     # ------------------------------------------------------------------ sending
     async def send(self, contact: Contact, text: str) -> int:

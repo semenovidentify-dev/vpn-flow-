@@ -153,8 +153,28 @@ async function loadChats() {
     : [h("p", { class: "muted small" }, "Пока ничего не нашёл.")]));
 }
 function addSource() {
-  return h("div", { class: "row" }, h("input", { type: "text", id: "src-link", placeholder: "https://t.me/название", autocomplete: "off" }),
-    h("button", { class: "btn primary", onclick: () => act(async () => { const r = await api("/api/sources", "POST", { link: el("src-link").value }); toast("Подключено: " + r.title); }) }, "Добавить"));
+  const panel = h("div", {class:"stack"});
+  const load = h("button", {class:"btn", onclick: async () => {
+    load.disabled = true;
+    panel.replaceChildren(h("p", {class:"muted small"}, "Загрузка ваших каналов…"));
+    try {
+      const result = await api("/api/source-dialogs");
+      const select = h("select", {"aria-label":"Канал из ваших диалогов"}, h("option", {value:""}, "Выберите канал"),
+        result.dialogs.map(d => h("option", {value:d.chat_id}, d.title)));
+      const add = h("button", {class:"btn primary", onclick: async () => {
+        if (!select.value || add.disabled) return;
+        add.disabled = true;
+        await act(async () => { const r = await api("/api/sources","POST",{chat_id:select.value}); toast("Подключено: " + r.title); });
+        add.disabled = false;
+      }}, "Добавить выбранный");
+      panel.replaceChildren(h("p", {class:"muted small"}, "До 500 последних диалогов. Личные чаты и защищённые каналы не включены."),
+        result.dialogs.length ? [select,add] : h("p", {class:"muted"}, "Нет доступных новых каналов"));
+      if (result.dialogs.length) select.focus();
+    } catch (e) { panel.replaceChildren(h("p",{class:"err small"},e.message)); }
+    finally {load.disabled=false;}
+  }}, "Выбрать из моих каналов");
+  return h("div", {class:"stack"}, h("div", { class: "row" }, h("input", { type: "text", id: "src-link", placeholder: "https://t.me/название", autocomplete: "off" }),
+    h("button", { class: "btn primary", onclick: () => act(async () => { const r = await api("/api/sources", "POST", { link: el("src-link").value }); toast("Подключено: " + r.title); }) }, "Добавить")),load,panel);
 }
 
 /* ---------- sources ---------- */

@@ -239,19 +239,36 @@ def make_app(ctx) -> web.Application:
         return web.json_response({"providers": CATALOG, "sources": [
             {"id": x.id, "title": x.title, "enabled": x.enabled, "status": source_status(x)} for x in S().sources]})
 
-    @r.post("/api/sources")
-    async def add_source(request):
-        link = str((await body(request)).get("link", "")).strip()
-        if not link:
-            raise ValueError("Вставьте ссылку на канал")
+    @r.get("/api/source-dialogs")
+    async def source_dialogs(_):
         from .models import NotSent
         try:
-            info = await ctx.tg.add_source(link)
+            return web.json_response({"dialogs": await ctx.tg.list_member_sources(), "scan_limit": 500},
+                                     headers={"Cache-Control": "no-store"})
+        except NotSent as e:
+            raise ValueError(e.reason)
+
+    @r.post("/api/sources")
+    async def add_source(request):
+        d = await body(request)
+        link = str(d.get("link", "")).strip()
+        selected = d.get("chat_id")
+        from .models import NotSent
+        try:
+            if selected is not None:
+                if link or not isinstance(selected, str) or not re.fullmatch(r"-[1-9][0-9]{0,18}", selected):
+                    raise ValueError("Выберите один канал из списка")
+                info = await ctx.tg.add_member_source(int(selected))
+            elif link:
+                info = await ctx.tg.add_source(link)
+            else:
+                raise ValueError("Вставьте ссылку или выберите канал из списка")
         except NotSent as e:
             raise ValueError(e.reason)
         from .config import Source
         if any(x.chat_id == info["chat_id"] for x in S().sources):
             raise ValueError("Этот канал уже добавлен")
+        ctx.store.set_progress(info["chat_id"], info["last_msg_id"])
         S().sources.append(Source(id=uuid.uuid4().hex[:8], link=link, title=info["title"], chat_id=info["chat_id"]))
         ctx.settings.save()
         return web.json_response({"title": info["title"]})
