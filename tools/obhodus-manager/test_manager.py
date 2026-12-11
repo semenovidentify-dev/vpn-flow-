@@ -148,7 +148,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('0.8.1 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('0.9 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -313,5 +313,17 @@ class ManagerTests(unittest.TestCase):
         self.assertFalse((m.STATE/'traffic.sqlite3').exists())
     def test_network_panel_disclaims_provider_quota(self):
         self.assertIn('Не официальная квота хостинга',m.network_panel())
+
+    def test_pending_core_trial_blocks_key_mutations(self):
+        old=m.RING.read_bytes()
+        (m.STATE/'core-trial.json').write_text('{}')
+        with self.assertRaises(ValueError): m.mutate('block',self.guest['id'],'')
+        self.assertEqual(m.RING.read_bytes(),old)
+    def test_pending_core_trial_visible(self):
+        (m.STATE/'core-trial.json').write_text('{}')
+        with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
+            page=m.page('csrf')
+        self.assertIn('Пробное обновление ядра',page)
+        self.assertNotIn('value="block"',page)
 
 if __name__=='__main__': unittest.main()
