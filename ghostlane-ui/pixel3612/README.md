@@ -11,3 +11,6 @@ State model: 61,440 combinations of lifecycle, qualification, active writer, KCP
 
 ## Selection gate
 Run generated overlay and cargo test --locked -p olc-vp8channel --lib pixel3612 then existing 315 cadence/loss/idle-resume suite. Benchmark active mixed upload/download and quiet reservations, compare CPU/allocations/latency at equal useful bytes. Prefer controlled 317-vs-317 with only adaptive-idle policy disabled (stock 100ms) in a separately authorized diagnostic build, before any wholesale rollback; do not change production cadence on suspicion. Keep 305 as physical thermal reference, 309 as previously cooler reference if available; current 317 baseline. 3611 and 3612 independent experiments, not yet selected. Measure separately Wi-Fi/LTE, equal video resolution, brightness, ambient/start temperature, useful traffic and session duration, VPN-off control; record uAh/MB, CPU runtime, radio counters if available, reconnects and p95 request latency. No physical device access here; do not claim a heat fix. Current build request and workflow unchanged; no CI dispatch.
+
+## CI 165 correction
+Full overlay succeeded, but Rust -D dead-code rejects two now test-only reference helpers. Scope relaxed_idle_allowed and Writer::idle_skip_ticks to #[cfg(test)] only, without weakening warnings or changing release behavior. Full native test execution still required.

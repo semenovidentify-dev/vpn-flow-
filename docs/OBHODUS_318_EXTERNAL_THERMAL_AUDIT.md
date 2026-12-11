@@ -1,0 +1,27 @@
+# External thermal audit — decisions after checking pinned source, 11 December
+
+The owner's supplied review was based on architecture assumptions, without source. Verified pinned xray-rust b51b37cbe3cb19332cae0e3a7e1c57b81fa19546 plus relevant 315 overlays. No UI change.
+
+1. QUIC: reject blanket UDP/443 block. olc-client/src/udp.rs forward() seals UDP datagrams then uses link.send_datagram(); link.rs and vp8link.rs dispatch to separate transport datagram lane, not SMUX/KCP. DNS has separate handling. FWD_UDP uses TCP locally, and actual outer ICE/TURN path may be TCP. Chrome QUIC off is an optional browser-only diagnostic, not native YouTube or proof of CPU cost. Keep UDP enabled.
+2. ACK wakes/timer slack: plausible, not verified per-ACK rearm. Existing 353 event-driven idle clock and later 315/3612 qualification. Profile first; keep KCP ACK timing, RTO, timerslack unchanged. No arbitrary 1–2ms periodic tick.
+3. Poll time: useful high priority. Three workers helping does not prove long polls; lock contention, scheduling and external I/O are alternatives. 3530 restores two. Measure scheduler and worker utilization; Tokio poll histograms require explicit instrumentation and pinned version support. Do not switch to current_thread or add arbitrary yields.
+4. Packet shape: KCP config olc-kcp/src/session.rs already stream=true; normal UDP bypasses KCP. Measure actual segment/record/packet sizes before batching or MTU/MSS changes.
+5. UDP I/O: peer.rs has protected UDP socket, recv_from and try_send_to; icetcp.rs has TCP framing. Determine actual selected path and byte shares (direct UDP, ICE-TCP, TURN) before recvmmsg/sendmmsg. UDP_SEGMENT/GRO are not applicable to TCP; preserve datagram boundaries, cancellation, protected sockets and fallbacks.
+6. Queue: peer.rs and 354/3547 overlays use bounded per-packet admission with copy only after admission, optional high-water tracking. Measure queue pressure and wakeups; batching is an experiment, not reason to replace MPSC with SPSC without proving producer/consumer topology and fairness.
+7. HEV/SOCKS: UDP relay supports SOCKS ASSOCIATE and FWD_UDP over TCP locally. Unix sockets need both ends to support them; no migration before measuring local hops. smoltcp rewrite rejected for 318.
+8. ADPF: API35 setPreferPowerEfficiency is real (Android docs), optional scheduling hint, not affinity. Need valid TIDs, correct lifetime/foreground/background behavior, device support and fallback. Separate diagnostic after measurement, not in this APK.
+9. Radio bursts: plausible, depends on actual outer path, traffic, RRC and SFU behavior. Measure modem rails if exposed; do not change pacing/30Hz now.
+10. Crypto: record.rs uses XChaCha20Poly1305 and 24-byte nonce, not AES. AES migration would change wire protocol, key/nonce/replay assumptions and both ends; reject for 318. Profile actual crypto/allocator before changes.
+
+## Immediate implementation (diagnostics, outside APK)
+tools/perfetto/obhodus-active-10min.textproto: fixed 600s scheduler/frequency/idle/power trace config, no traffic payload capture. Reference https://perfetto.dev/docs/data-sources/battery-counters and https://source.android.com/docs/core/power/wattson/how-to-wattson. Not device-executed here; data source availability and trace loss must be checked.
+
+On a host with ADB, use the same signed APK digest (verify installed base.apk with pm path and sha256sum), same Android OS where practical, fixed 1080p video and actual playback resolution/codec, brightness, ambient/start temperature, Wi-Fi vs LTE separately, comparable signal, no charging, no unrelated apps. One phone: VPN-off / 305 / 317 / 318, randomized order, 3 repeats and cool down. Between Pixel 9 and Pixel 10: identical APK SHA, separate comparison; not isolate SoC from other hardware/OS differences. Use wireless ADB or an equivalent non-charging setup for battery runs (wireless ADB itself can affect LTE/Wi-Fi measurement); record diagnostic vs low-overhead battery runs separately.
+
+Example (choose serial and local unique output name, start video just before trace):
+  adb -s SERIAL shell perfetto --txt -c - -o /data/misc/perfetto-traces/obhodus-318.perfetto-trace < tools/perfetto/obhodus-active-10min.textproto
+  adb -s SERIAL pull /data/misc/perfetto-traces/obhodus-318.perfetto-trace
+Read start/end dumpsys battery (temperature in tenths Celsius; charge counter if present), dumpsys batterystats before/after without reset; per-UID radio metrics are estimates and may be absent, device-wide radio can include other apps. Check trace scheduler events and rail names, drops/overruns; missing rail is unavailable. Use Perfetto UI. Simpleperf requires supported events and app profiling permission; check on real device, run separately with context-switches/page-faults/cycles if available, not root or debug release solely for this. Compare CPU seconds per useful MB and charge uAh/min plus playback stalls/reconnect/p95 and useful bytes. No observed temperature reduction yet. Do not enable tokio_unstable in shipped APK without a distinct diagnostic build.
+
+## CI 165 actual failure
+Run 48753709894 / job 149875634682 passed the complete source preflight including 3612 and tooling tests; Rust failed with -D dead-code for relaxed_idle_allowed and Writer::idle_skip_ticks. Both are now reference/test helpers. Mark only these two #[cfg(test)] in overlay; keep real reference test and existing tests, no warnings suppressed, native behavior unchanged. Retry 318 with refreshed manifest/cache. No new unrelated runtime change.

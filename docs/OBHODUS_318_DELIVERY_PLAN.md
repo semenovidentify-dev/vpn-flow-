@@ -19,3 +19,6 @@ Freeze features; only fix reproduced defects. Full regression/ABI/package/signat
 
 ## Current limitations
 Local Rust toolchain unavailable. Actual native and Android tests are CI work, not claimed executed here. The selected optimization can have negligible real-world impact; selection is for isolation and testability, not a promise of thermal improvement. All experimental candidates remain preserved, not installed.
+
+## External audit and CI retry
+See docs/OBHODUS_318_EXTERNAL_THERMAL_AUDIT.md. Implement fixed 10-minute Perfetto configuration now; retain physical comparison stage and freeze runtime scope. CI 165 proved full 3612 source preflight but failed two unused reference helpers under -D warnings. Restrict both to cfg(test), preserving old and new equivalence tests. Retry same 318. No other external proposal is sufficiently verified to add to this APK.

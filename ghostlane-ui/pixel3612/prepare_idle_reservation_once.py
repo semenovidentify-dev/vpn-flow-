@@ -36,6 +36,16 @@ for name, old, new in [
     s = pending[p] if p in pending else p.read_text()
     assert s.count(old) == 1, (name, old[:100])
     pending[p] = s.replace(old, new, 1)
+# CI 165: these reference helpers are now test-only. Keep -D warnings.
+# Scope only the helpers, not their production replacement or the tests.
+for name, signature in [
+    ("channel.rs", "    pub(crate) fn relaxed_idle_allowed(&self) -> bool {"),
+    ("writer.rs", "    pub(crate) fn idle_skip_ticks(&self, data: &Plane, control: &Plane,"),
+]:
+    path = root / name
+    source = pending[path]
+    assert source.count(signature) == 1, (name, signature)
+    pending[path] = source.replace(signature, "    #[cfg(test)]\n" + signature, 1)
 p = root / "channel.rs"
 assert "mod pixel3612_idle_reservation_tests" not in pending[p]
 pending[p] += "\n#[cfg(test)]\nmod pixel3612_idle_reservation_tests {\n    use super::*;\n\n    fn reference(c: &Channel) -> (u32, bool) {\n        if c.closed || !c.peer_confirmed || c.link_unhealthy {\n            return (0, false);\n        }\n        let relaxed = c.relaxed_idle_allowed();\n        let skipped = c.writer.idle_skip_ticks(&c.data, &c.control,\n            c.datagram.is_empty(), c.keyframe_wanted, relaxed);\n        (skipped, relaxed && skipped != 0)\n    }\n\n    #[tokio::test(start_paused = true)]\n    async fn pixel3612_reservation_matches_reference_across_lifecycle_and_work() {\n        for carrier in [Carrier::Vp8, Carrier::Vp9] {\n            let at = tokio::time::Instant::now().into_std();\n            let cfg = Config {\n                channel_id: \"reservation-equivalence\".into(),\n                room_url: \"local\".into(),\n                options: Options::with_defaults(30, 64),\n                constrained: true, carrier,\n            };\n            let mut c = Channel::with_epoch(&cfg, at, 7);\n            c.connect(at);\n            assert_eq!(c.idle_reservation(), reference(&c));\n            c.confirm_peer(&format_peer_id(9), at).unwrap();\n            for enabled in [false, true] {\n                c.set_idle_lab_enabled(enabled);\n                for i in 0..220 {\n                    tokio::time::advance(Duration::from_millis(33)).await;\n                    let now = tokio::time::Instant::now().into_std();\n                    let token = c.token();\n                    c.handle_incoming_frame(&epoch_header(token, 9, 7), now);\n                    c.tick(now, &mut |_| true);\n                    assert_eq!(c.idle_reservation(), reference(&c), \"tick {i}\");\n                    let saved = c.keyframe_wanted;\n                    c.keyframe_wanted = true;\n                    assert_eq!(c.idle_reservation(), (0, false));\n                    assert_eq!(c.idle_reservation(), reference(&c));\n                    c.keyframe_wanted = saved;\n                    let old = c.idle_quiet_since;\n                    c.idle_quiet_since = Some(now - Duration::from_secs(6));\n                    assert_eq!(c.idle_reservation(), reference(&c));\n                    c.idle_quiet_since = old;\n                }\n            }\n            c.notify_link_health(true);\n            assert_eq!(c.idle_reservation(), reference(&c));\n            c.close(tokio::time::Instant::now().into_std());\n            assert_eq!(c.idle_reservation(), reference(&c));\n        }\n    }\n}\n"
