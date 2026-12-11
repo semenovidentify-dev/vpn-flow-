@@ -3,11 +3,14 @@ import time
 from unittest.mock import patch
 import activate_core as ac
 import manager as m
-from test_stage_core import StageTests, elf
+import unittest
+import test_stage_core as staging
+elf=staging.elf
 
-class ActivationTests(StageTests):
+class ActivationTests(unittest.TestCase):
+    run_stage=staging.StageTests.run_stage
     def setUp(self):
-        super().setUp()
+        staging.StageTests.setUp(self)
         # The staging helper uses the same fixed directory in production.
         self.stage.rename(self.root/'core-staging')
         self.stage=self.root/'core-staging'
