@@ -148,7 +148,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('1.0 RC1 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.0 RC2 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -250,7 +250,7 @@ class ManagerTests(unittest.TestCase):
         stats={'link':'up','keys':{},'total':{'up':0,'down':0}}
         self.assertIsNone(m.online_counts(stats))
         self.assertEqual(m.live_values(stats,{},True)['values']['online'],'—')
-        self.assertEqual(m.online_label(None,'a'*16),'Онлайн: —')
+        self.assertEqual(m.online_label(None,'a'*16),'Статус неизвестен')
     def test_online_counts_distinct_keys(self):
         owner=m.key_id(self.owner['key'])
         guest=m.key_id(self.guest['key'])
@@ -367,7 +367,7 @@ class ManagerTests(unittest.TestCase):
                 response=conn.getresponse()
                 return response.status,dict(response.getheaders()),response.read()
             finally: conn.close()
-        for path,ctype in (('/?view=manifest','application/manifest+json'),('/?view=icon192','image/png'),('/?view=telemetry','application/json; charset=utf-8')):
+        for path,ctype in (('/?view=manifest','application/manifest+json'),('/?view=icon192','image/png'),('/?view=telemetry','application/json; charset=utf-8'),('/?view=history','application/json; charset=utf-8')):
             self.assertEqual(request(path,False)[0],401)
             with patch.object(m,'telemetry',return_value={'values':{},'sessions':None}):
                 code,headers,body=request(path,True)
@@ -376,5 +376,49 @@ class ManagerTests(unittest.TestCase):
             self.assertEqual(headers['Cache-Control'],'no-store')
             self.assertIn("manifest-src 'self'",headers['Content-Security-Policy'])
             self.assertNotIn(self.owner['key'].encode(),body)
+
+    def test_budget_is_unset_and_never_guessed(self):
+        self.assertIsNone(m.budget_gb())
+        v=m.network_values(None,None,0)
+        self.assertEqual(v['budget_remaining'],'—')
+        self.assertEqual(v['budget_percent'],'—')
+    def test_budget_validation_persistence_and_clear(self):
+        m.set_budget('3000')
+        self.assertEqual(m.budget_gb(),3000)
+        for bad in ('0','-1','1.2','100001','<script>'):
+            with self.assertRaises(ValueError): m.set_budget(bad)
+            self.assertEqual(m.budget_gb(),3000)
+        m.set_budget('')
+        self.assertIsNone(m.budget_gb())
+    def test_budget_measured_only_and_overage(self):
+        d={'rx':2000000000,'tx':3000000000,'gaps':1,'iface':'ens3','stamp':100}
+        v=m.network_values(d,10,101)
+        self.assertEqual(v['budget_remaining'],'5,0 ГБ')
+        self.assertEqual(v['budget_percent'],'50,0 %')
+        self.assertIn('Неполная история',v['net_note'])
+        v=m.network_values(d,1,101)
+        self.assertEqual(v['budget_remaining'],'0 Б')
+        self.assertEqual(v['budget_percent'],'500,0 %')
+        self.assertEqual(m.network_values(None,1,101)['budget_remaining'],'—')
+    def test_history_telemetry_and_empty_chart(self):
+        empty=m.history_telemetry()
+        self.assertEqual(empty['widths'],[0]*7)
+        self.assertEqual(empty['values']['hist1'],'—')
+        stamp=1796990400
+        self.sample(0,0,stamp)
+        self.sample(5,6,stamp+60)
+        m.network_sample(('boot:2:ens3','ens3',0,0),stamp)
+        m.network_sample(('boot:2:ens3','ens3',10,20),stamp+60)
+        with patch.object(m.time,'time',return_value=stamp+60):
+            payload=m.history_telemetry()
+        self.assertEqual(payload['values']['hist1'],'11 Б')
+        self.assertEqual(payload['widths'][-1],100)
+        self.assertEqual(payload['values']['net_total'],'30 Б')
+        self.assertNotIn(self.owner['key'],json.dumps(payload))
+    def test_history_page_refresh_and_budget_form(self):
+        with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
+            page=m.page('csrf')
+        for fragment in ('/?view=history','60000','data-history-bar="6"','data-live="net_total"','value="set_budget"','Статус неизвестен'):
+            self.assertIn(fragment,page)
 
 if __name__=='__main__': unittest.main()
