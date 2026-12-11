@@ -1,0 +1,17 @@
+name: Sales Flow Web feasibility
+on:
+  push:
+    branches: [sales-flow-web-lab]
+    paths: ['sales-flow-web-lab/**', '.github/workflows/sales-flow-web-lab.yml']
+permissions:
+  contents: read
+jobs:
+  offline-probe-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m unittest discover -s sales-flow-web-lab -v
+      - run: python -m py_compile sales-flow-web-lab/probe.py
