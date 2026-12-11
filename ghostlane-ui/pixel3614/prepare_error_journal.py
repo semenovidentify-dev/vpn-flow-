@@ -8,7 +8,7 @@ UI = 'sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/'
 SHEET = UI + 'AndroidAppSettingsSheets.kt'
 HOST = UI + 'AndroidMainScreen.kt'
 RES = 'sharedUI/src/commonMain/composeResources/'
-STRINGS = (RES + 'values/strings.xml', RES + 'values-ru/strings.xml')
+STRINGS = tuple(RES + folder + '/strings.xml' for folder in ('values', 'values-ru', 'values-zh', 'values-fa'))
 BADGES = (RES + 'drawable/obhodus_menu_journal.xml', RES + 'drawable/obhodus_menu_journal_dark.xml')
 
 
@@ -137,11 +137,15 @@ def patch_host(s):
 LABELS = (
     ('Error journal', 'Connection events and diagnostic report', 'No events recorded yet. You can still export device and version information.', 'Review the report before sharing. Connection links and known sensitive fields are masked; nothing is sent automatically.'),
     ('Журнал ошибок', 'События подключения и отчёт', 'Событий пока нет. Можно сохранить отчёт с данными устройства и версии.', 'Перед отправкой проверьте отчёт. Ссылки подключения и известные чувствительные поля скрываются. Автоматической отправки нет.'),
+    ('错误日志', '连接事件和诊断报告', '暂时没有记录到事件。仍可导出设备和版本信息。', '分享前请检查报告。连接链接和已知敏感字段会被隐藏，不会自动发送。'),
+    ('گزارش خطاها', 'رویدادهای اتصال و گزارش عیب‌یابی', 'هنوز رویدادی ثبت نشده است. همچنان می‌توانید اطلاعات دستگاه و نسخه را صادر کنید.', 'پیش از اشتراک‌گذاری، گزارش را بررسی کنید. پیوندهای اتصال و فیلدهای حساس شناخته‌شده پنهان می‌شوند. هیچ داده‌ای به‌طور خودکار ارسال نمی‌شود.'),
 )
 KEYS = ('obhodus_error_journal', 'obhodus_error_journal_summary', 'obhodus_error_journal_empty', 'obhodus_error_journal_privacy')
 
 
 def patch_strings(s, labels):
+    if len(labels) != len(KEYS) or not all(v.strip() for v in labels):
+        raise ValueError('320 incomplete translation')
     before = ET.fromstring(s)
     if any(n.get('name') in KEYS for n in before):
         raise ValueError('320 duplicate resource key')
@@ -162,8 +166,16 @@ def badge(background, ink):
 
 def apply(root):
     paths = {SHEET: patch_sheet((root / SHEET).read_text()), HOST: patch_host((root / HOST).read_text())}
+    if len(STRINGS) != len(LABELS):
+        raise ValueError('320 translation catalog count mismatch')
     for name, labels in zip(STRINGS, LABELS):
         paths[name] = patch_strings((root / name).read_text(), labels)
+    # Mirror LocalizationTest's full string/plural key equality before compiling.
+    catalogs = [{e.get('name') for e in ET.fromstring(paths[name])
+                 if e.tag in ('string', 'plurals')} for name in STRINGS]
+    for name, keys in zip(STRINGS, catalogs):
+        if keys != catalogs[0]:
+            raise ValueError('320 translation keys differ: ' + name + ' missing=' + str(sorted(catalogs[0] - keys)) + ' extra=' + str(sorted(keys - catalogs[0])))
     for name, colors in zip(BADGES, (('#E1CFFB', '#6032A0'), ('#53386D', '#ECD8FF'))):
         if (root / name).exists():
             raise ValueError('320 badge already exists')

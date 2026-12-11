@@ -93,13 +93,31 @@ class JournalOverlayTest(unittest.TestCase):
             patch_host(HOST_FIXTURE * 2)
 
     def test_resource_keys(self):
+        self.assertEqual(len(LABELS), 4)
+        self.assertEqual({p.split('/')[-2] for p in STRINGS}, {'values', 'values-ru', 'values-zh', 'values-fa'})
+        with self.assertRaises(ValueError):
+            patch_strings('<resources></resources>', LABELS[0][:-1])
         for labels in LABELS:
             out = patch_strings('<resources>\n</resources>', labels)
             self.assertEqual({e.get('name') for e in ET.fromstring(out)}, set(KEYS))
             with self.assertRaises(ValueError):
                 patch_strings(out, labels)
 
-    def test_six_files_and_no_partial_write_on_preflight_failure(self):
+    def test_translation_mismatch_rejected_before_writing(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            for name, value in [(SHEET, SHEET_FIXTURE), (HOST, HOST_FIXTURE),
+                                *((p, '<resources>\n</resources>') for p in STRINGS)]:
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(value)
+            (root / STRINGS[-1]).write_text('<resources><string name="extra">x</string></resources>')
+            with self.assertRaisesRegex(ValueError, 'translation keys differ'):
+                apply(root)
+            self.assertEqual((root / SHEET).read_text(), SHEET_FIXTURE)
+            self.assertFalse((root / BADGES[0]).exists())
+
+    def test_eight_files_and_no_partial_write_on_preflight_failure(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             for name, value in [(SHEET, SHEET_FIXTURE), (HOST, HOST_FIXTURE),
@@ -114,7 +132,7 @@ class JournalOverlayTest(unittest.TestCase):
             self.assertEqual((root / SHEET).read_text(), SHEET_FIXTURE)
             (root / BADGES[0]).unlink()
             apply(root)
-            self.assertEqual(len([p for p in root.rglob('*') if p.is_file()]), 6)
+            self.assertEqual(len([p for p in root.rglob('*') if p.is_file()]), 8)
             for p in BADGES:
                 self.assertEqual(ET.fromstring((root / p).read_text()).tag, 'vector')
 
