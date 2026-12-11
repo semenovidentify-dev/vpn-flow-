@@ -84,8 +84,8 @@ jobs:
           grep -Fx 'release_temporary=true' build/preview-request.txt
           grep -Fx 'native_candidate=vp8-mtslink-stability' build/preview-request.txt
           grep -Fx 'native_batch=318' build/preview-request.txt
-          grep -Fx 'app_batch=319' build/preview-request.txt
-          grep -Fx 'version_name=35.6.319' build/preview-request.txt
+          grep -Fx 'app_batch=320' build/preview-request.txt
+          grep -Fx 'version_name=35.6.320' build/preview-request.txt
           grep -Fx 'idle_keepalive_lab=true' build/preview-request.txt
           grep -Fx 'idle_keepalive_ms=250' build/preview-request.txt
       - name: Compare stock, V32 and V33 VP8 behavior before Android build
@@ -98,6 +98,7 @@ jobs:
           (cd ghostlane-ui && python3 -m unittest -v test_preflight_318_native)
           (cd ghostlane-ui/rc318 && python3 -m unittest -v)
           (cd ghostlane-ui && python3 -m unittest -v test_preflight_319_app)
+          (cd ghostlane-ui/pixel3614 && python3 -m unittest -v test_prepare_error_journal)
       - name: Fetch and verify upstream
         run: |
           set -euo pipefail
@@ -221,6 +222,27 @@ jobs:
           python3 ghostlane-ui/preflight_319_app.py app upstream
           git -C upstream add -N -- sharedUI/src/commonMain/kotlin/org/olcbox/app/log/BetaDiagnosticSnapshot.kt sharedUI/src/commonTest/kotlin/org/olcbox/app/log/BetaDiagnosticSnapshotTest.kt
           git -C upstream diff --check
+      - name: Apply and verify 320 error journal settings route
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "ghostlane-ui")
+          from preflight_319_app import snapshot
+          sys.path.insert(0, "ghostlane-ui/pixel3614")
+          from prepare_error_journal import apply, SHEET, HOST, STRINGS, BADGES
+          root = Path("upstream").resolve()
+          before = snapshot(root)
+          apply(root)
+          after = snapshot(root)
+          changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
+          assert changed == {SHEET, HOST, *STRINGS, *BADGES}, changed
+          print("OBHODUS_320_EXACT_UI_SCOPE PASS", len(changed))
+          PY
+          git -C upstream add -N -- sharedUI/src/commonMain/composeResources/drawable/obhodus_menu_journal.xml sharedUI/src/commonMain/composeResources/drawable/obhodus_menu_journal_dark.xml
+          git -C upstream diff --check
+          sha256sum ghostlane-ui/pixel3614/prepare_error_journal.py ghostlane-ui/pixel3614/test_prepare_error_journal.py | tee 320-app-manifest.txt
       - name: Enable R8 for consolidated preview
         run: |
           set -euo pipefail
@@ -544,7 +566,7 @@ jobs:
           cp ../313-source-manifest.txt ../dist/
           cp ../314-native-manifest.txt ../dist/
           cp ../315-app-manifest.txt ../315-native-manifest.txt ../dist/
-          cp ../316-app-manifest.txt ../317-app-manifest.txt ../318-native-manifest.txt ../319-app-manifest.txt ../dist/
+          cp ../316-app-manifest.txt ../317-app-manifest.txt ../318-native-manifest.txt ../319-app-manifest.txt ../320-app-manifest.txt ../dist/
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
