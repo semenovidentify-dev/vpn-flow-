@@ -29,6 +29,46 @@ jobs:
       - name: Server race tests
         working-directory: upstream
         run: go test -race ./internal/server
+      - name: Compare stats endpoint overhead
+        working-directory: upstream
+        run: |
+          set -o pipefail
+          mkdir -p ../core-candidate
+          go test ./internal/server -run '^
+        working-directory: upstream
+        run: |
+          mkdir -p ../core-candidate
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o ../core-candidate/olcrtc ./cmd/olcrtc
+          go version -m ../core-candidate/olcrtc > ../core-candidate/build-info.txt
+          git diff --stat > ../core-candidate/patch-stat.txt
+          printf '%s\n' "$(git rev-parse HEAD)" > ../core-candidate/upstream-revision.txt
+          printf '%s\n' "$GITHUB_SHA" > ../core-candidate/manager-revision.txt
+          cd ../core-candidate
+          sha256sum olcrtc > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: olcrtc-online-linux-amd64-candidate
+          path: core-candidate/
+          if-no-files-found: error
+          retention-days: 7
+ -bench '^BenchmarkManagerStatsSnapshot
+        working-directory: upstream
+        run: |
+          mkdir -p ../core-candidate
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o ../core-candidate/olcrtc ./cmd/olcrtc
+          go version -m ../core-candidate/olcrtc > ../core-candidate/build-info.txt
+          git diff --stat > ../core-candidate/patch-stat.txt
+          printf '%s\n' "$(git rev-parse HEAD)" > ../core-candidate/upstream-revision.txt
+          printf '%s\n' "$GITHUB_SHA" > ../core-candidate/manager-revision.txt
+          cd ../core-candidate
+          sha256sum olcrtc > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: olcrtc-online-linux-amd64-candidate
+          path: core-candidate/
+          if-no-files-found: error
+          retention-days: 7
+ -benchmem -benchtime=300ms -count=3 | tee ../core-candidate/stats-benchmark.txt
       - name: Build Linux x86-64 candidate
         working-directory: upstream
         run: |
