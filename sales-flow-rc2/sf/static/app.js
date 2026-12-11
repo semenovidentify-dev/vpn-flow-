@@ -118,7 +118,7 @@ function wizard() {
 function telegramLogin() {
   const t = S.telegram;
   if (t.state === "no_api") return h("div", { class: "stack" },
-    h("p", { class: "small" }, "Нужны ключи Telegram API — один раз. Получите их на my.telegram.org (API development tools) и вставьте сюда. Они хранятся только на этом Mac."),
+    h("p", { class: "small" }, "Нужны собственные ключи Telegram API. Получите их на my.telegram.org (API development tools). Если сайт сообщает о слишком многих попытках, не повторяйте запросы подряд. Бот не заменяет доступ к вашим подпискам. Ключи хранятся только на этом Mac."),
     h("input", { type: "text", id: "api-id", placeholder: "api_id (число)", autocomplete: "off" }),
     h("input", { type: "password", id: "api-hash", placeholder: "api_hash (32 символа)", autocomplete: "off" }),
     h("button", { class: "btn primary", onclick: () => act(() => api("/api/telegram/api", "POST", { api_id: el("api-id").value, api_hash: el("api-hash").value })) }, "Сохранить"));
@@ -132,6 +132,7 @@ function telegramLogin() {
     h("button", { class: "btn primary", onclick: () => act(() => api("/api/telegram/password", "POST", { password: el("tg-pw").value })) }, "Подтвердить"));
   if (t.state === "need_login") return h("div", { class: "stack" }, t.error && h("p", { class: "err small" }, t.error),
     h("button", { class: "btn primary", onclick: () => act(() => api("/api/telegram/login", "POST")) }, "Войти в Telegram"));
+  if (t.state === "offline") return h("div", {class:"stack"}, h("p", {class:"err small"}, "Telegram недоступен. Проверьте сеть и регистрацию API."), t.error && h("p",{class:"muted small"},t.error));
   return h("p", { class: "muted small" }, "Подключаюсь…");
 }
 function botSetup() {

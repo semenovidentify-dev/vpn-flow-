@@ -170,15 +170,9 @@ def make_app(ctx) -> web.Application:
         if ctx.tg.api is not None:
             raise ValueError("Ключи Telegram API уже заданы")
         d = await body(request)
-        try:
-            api_id = int(str(d.get("api_id", "")).strip())
-        except ValueError:
-            raise ValueError("api_id — это число")
-        api_hash = str(d.get("api_hash", "")).strip().lower()
-        if not re.fullmatch(r"[0-9a-f]{32}", api_hash):
-            raise ValueError("api_hash — 32 символа: цифры и буквы a–f")
-        ctx.secrets.set("tg_api_id", str(api_id))
-        ctx.secrets.set("tg_api_hash", api_hash)
+        from .config import validate_telegram_api
+        api_id, api_hash = validate_telegram_api(d.get("api_id"), d.get("api_hash"))
+        ctx.secrets.set_tg_api(api_id, api_hash)
         ctx.tg.set_api((api_id, api_hash))
         return web.json_response({"ok": True})
 
