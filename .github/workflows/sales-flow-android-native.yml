@@ -38,6 +38,7 @@ jobs:
           python -m compileall -q sales-flow-android/app/src/main/python
           python sales-flow-android/test_native_http.py
           PYTHONPATH=sales-flow-android/app/src/main/python python sales-flow-android/test_native_login.py
+          PYTHONPATH=sales-flow-android/app/src/main/python python sales-flow-android/test_native_security.py
       - name: Build ARM64 APK
         working-directory: sales-flow-android
         run: gradle --no-daemon :app:assembleDebug
@@ -45,7 +46,10 @@ jobs:
         run: |
           APK=sales-flow-android/app/build/outputs/apk/debug/app-debug.apk
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
-          "$APKSIGNER" verify --verbose "$APK"
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+          AAPT="$(dirname "$APKSIGNER")/aapt"
+          "$AAPT" dump badging "$APK" > /tmp/salesflow-badging.txt
+          if grep -q application-debuggable /tmp/salesflow-badging.txt; then echo "Refusing debuggable APK"; exit 1; fi
           unzip -Z1 "$APK" | grep '^lib/arm64-v8a/'
           cp "$APK" SalesFlow-Android-arm64-preview.apk
           sha256sum SalesFlow-Android-arm64-preview.apk > SalesFlow-Android-arm64-preview.apk.sha256

@@ -104,11 +104,25 @@ TG.start_login = guarded_start
 TG._login_flow = login_flow
 TG.start_phone = start_phone
 TG.submit_code = submit_code
+def reset_api_keys(ctx):
+    """Only before the first successful login and while no login is active."""
+    if (ctx.settings.settings.owner_user_id or ctx.tg.me is not None
+            or ctx.engine.running or ctx.settings.settings.running
+            or ctx.tg.state != "need_login" or ctx.tg.api is None
+            or ctx.tg._login_wanted.is_set()):
+        raise ValueError("Сброс доступен только до первого успешного входа и вне активной авторизации")
+    ctx.secrets.clear_tg_api()
+    ctx.tg.state = "resetting_api"
+    asyncio.get_running_loop().call_later(.75, ctx.request_quit)
+
 original_make = panel.make_app
 def make_app(ctx):
     app = original_make(ctx)
+    app._client_max_size = 64 * 1024
     @web.middleware
     async def proof(request, handler):
+        if request.host != f"127.0.0.1:{ctx.port}" or "t" in request.query:
+            raise web.HTTPForbidden()
         if request.path == "/api/android/proof":
             nonce = request.query.get("nonce", "")
             if request.method != "GET" or request.host != f"127.0.0.1:{ctx.port}" or not re.fullmatch(r"[A-Za-z0-9_-]{32}", nonce):
@@ -120,6 +134,13 @@ def make_app(ctx):
                 raise web.HTTPForbidden()
         return await handler(request)
     app.middlewares.insert(0, proof)
+    async def secure_headers(request, response):
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+    app.on_response_prepare.append(secure_headers)
     async def read(request, key):
         if request.content_type != "application/json" or request.headers.get("Origin") != f"http://127.0.0.1:{ctx.port}":
             raise web.HTTPForbidden()
@@ -132,6 +153,12 @@ def make_app(ctx):
     async def code(request):
         ctx.tg.submit_code(await read(request,"code"))
         return web.json_response({"ok":True})
+    async def reset_api(request):
+        if await read(request, "confirm") != "True":
+            raise ValueError("Подтвердите сброс")
+        reset_api_keys(ctx)
+        return web.json_response({"ok": True})
+    app.router.add_post("/api/android/reset-api", reset_api)
     app.router.add_post("/api/android/phone", phone)
     app.router.add_post("/api/android/code", code)
     return app

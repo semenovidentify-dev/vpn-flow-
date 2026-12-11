@@ -6,6 +6,7 @@ import android.os.Bundle;
 import android.webkit.*;
 import android.widget.*;
 import java.io.File;
+import java.io.ByteArrayInputStream;
 import java.net.HttpURLConnection;
 import java.net.Proxy;
 import java.net.URL;
@@ -66,10 +67,14 @@ public class MainActivity extends Activity {
     }
     private void showStatus(String s){TextView t=new TextView(this);t.setPadding(32,64,32,32);t.setText(s);setContentView(t);}
     private void open(String token) {
+        WebView.setWebContentsDebuggingEnabled(false);
         web=new WebView(this);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setDomStorageEnabled(true);
         web.getSettings().setAllowFileAccess(false);
+        web.getSettings().setAllowFileAccessFromFileURLs(false);
+        web.getSettings().setAllowUniversalAccessFromFileURLs(false);
+        web.getSettings().setJavaScriptCanOpenWindowsAutomatically(false);
         web.getSettings().setAllowContentAccess(false);
         web.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         android.webkit.CookieManager.getInstance().setAcceptThirdPartyCookies(web,false);
@@ -77,6 +82,11 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient(){
             @Override public void onReceivedError(WebView w,WebResourceRequest r,WebResourceError e){
                 if(r.isForMainFrame()&&!isFinishing()&&!isDestroyed())showRetry("Нет связи с локальной службой Sales Flow.");
+            }
+            @Override public WebResourceResponse shouldInterceptRequest(WebView w, WebResourceRequest r) {
+                Uri u=r.getUrl();
+                if("http".equals(u.getScheme())&&"127.0.0.1".equals(u.getHost())&&u.getPort()==47822)return null;
+                return new WebResourceResponse("text/plain","UTF-8",403,"Forbidden",java.util.Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
             }
             @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){
                 Uri u=r.getUrl();
@@ -86,7 +96,13 @@ public class MainActivity extends Activity {
             }
         });
         setContentView(web);
-        web.loadUrl(BASE+"/?t="+token);
+        android.webkit.CookieManager cm=android.webkit.CookieManager.getInstance();
+        cm.setAcceptCookie(true);
+        cm.setCookie(BASE+"/","sf_token="+token+"; Path=/; HttpOnly; SameSite=Strict", ok -> {
+            if(isFinishing()||isDestroyed())return;
+            if(Boolean.TRUE.equals(ok))web.loadUrl(BASE+"/");
+            else showRetry("Не удалось создать защищённую сессию интерфейса.");
+        });
     }
     @Override protected void onDestroy(){if(web!=null)web.destroy();super.onDestroy();}
 }

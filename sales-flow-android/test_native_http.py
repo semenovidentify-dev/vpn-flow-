@@ -65,7 +65,17 @@ class NativeHTTP(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError) as e:
             self.call("/api/state")
         self.assertEqual(e.exception.code,403)
-        self.assertIn(b"Sales Flow",self.call("/?t="+self.token))
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self.call("/?t="+self.token)
+        self.assertEqual(e.exception.code,403)
+        from http.cookiejar import Cookie
+        jar=next(h.cookiejar for h in self.client.handlers if isinstance(h,urllib.request.HTTPCookieProcessor))
+        jar.set_cookie(Cookie(0,"sf_token",self.token,None,False,"127.0.0.1",False,False,"/",True,False,None,True,None,None,{"HttpOnly":None},False))
+        self.assertIn(b"Sales Flow",self.call("/"))
+        with self.client.open(BASE+"/") as response:
+            self.assertEqual(response.headers["Cache-Control"],"no-store")
+            self.assertEqual(response.headers["Referrer-Policy"],"no-referrer")
+            self.assertIn("frame-ancestors 'none'",response.headers["Content-Security-Policy"])
 
     def test_02_state_and_static(self):
         state=json.loads(self.call("/api/state"))
@@ -94,6 +104,11 @@ class NativeHTTP(unittest.TestCase):
 
     def test_05_diagnostics(self):
         self.assertIn("latency_seconds",json.loads(self.call("/api/diagnostics")))
+
+    def test_06_invalid_api_id_and_reset_preconditions(self):
+        for path,body in (("/api/telegram/api",{"api_id":0,"api_hash":"a"*32}),("/api/android/reset-api",{"confirm":True})):
+            with self.assertRaises(urllib.error.HTTPError) as e:self.call(path,body)
+            self.assertEqual(e.exception.code,400)
 
 if __name__=="__main__":
     unittest.main(verbosity=2)
