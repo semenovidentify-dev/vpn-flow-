@@ -86,7 +86,7 @@ def main():
         root=pathlib.Path(d)
         for name in ('manager.py','activate_core.py','stage_core.py','check_systemd_rollback.py'):
             shutil.copyfile(pathlib.Path(__file__).with_name(name),root/name)
-        run(sys.executable,str(root/'check_systemd_rollback.py'),'exercise')
+        subprocess.run([sys.executable,str(root/'check_systemd_rollback.py'),'exercise'],check=True,timeout=160)
 
 if __name__=='__main__':
     if len(sys.argv)==2 and sys.argv[1]=='rollback':
