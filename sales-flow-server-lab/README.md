@@ -1,4 +1,4 @@
-# Server Lab 1
+# Server Lab 3
 Experimental branch, not a production replacement. Existing Mac engine still requires own Telegram API credentials. No live Telegram integration or scraping implemented: Telegram terms restrict automated data collection (https://telegram.org/tos). Synthetic browser test only.
 
 Mac: run existing RC2-based Mac service, then from this folder `python3 gateway.py --init-token` once; `python3 gateway.py` starts a loopback-only gateway (127.0.0.1:47823). Use --home and --core-port if needed. Remote access requires a private HTTPS reverse proxy with authenticated private network ACL, e.g. Tailscale Serve (never Funnel); never expose port directly. Proxy must preserve Authorization and avoid logging credentials. Separate pairing token in ~/.salesflow-remote/token, 0600. No Telegram credentials transmitted. Endpoints GET /v1/status and POST /v1/stop (JSON {}). Emergency stop does not cancel sends already in flight. No remote start or sending.
@@ -6,3 +6,5 @@ Browser probe: install playwright and chromium then run python3 web_probe.py. Me
 Next: validate TLS/ACL with Mac and phone, permitted Telegram transport, private-channel selection, offline catch-up and 72h soak. No claim of API-free parity.
 
 Android: separate lightweight remote-only app in sales-flow-remote-android. No Python or background service. Enter private HTTPS origin and separate gateway token. Token stays in memory; status and stop only. For local mode use original V4. No public release yet. Screen capture disabled in remote client. The private overlay routing and TLS require on-device validation.
+
+Lab 3: GET /v1/diagnostics returns numeric aggregates only (sample count, p50, p95, uptime, memory and CPU). No event logs, chat content or credentials. Remote screen shows actual core metrics, not synthetic DOM timings. Empty metrics mean no measurements, not zero delay. Tests exercise actual local HTTP round trips and redirect rejection without a real Telegram account. macOS CI may remain unavailable due to runner queue.

@@ -8,6 +8,11 @@ class Tests(unittest.TestCase):
             self.calls.append((path,body))
             if path=="/api/state":
                 return {"running":True,"telegram":{"state":"online","user":"private"},"mode":"approve","counts":{"today":{"found":3,"sent":1}},"sources":["private"]}
+            if path=="/api/diagnostics":
+                return {"uptime_s":60,"rss_mb":50,"cpu_avg_percent":1.2,
+                        "events":[{"detail":"PRIVATE"}],
+                        "latency_seconds":{"publish_to_detect":{"n":3,"p50":0.2,"p95":0.5},
+                        "analyze":{"n":0,"p95":99},"notify":{"n":1,"p95":"secret"}}}
             return {"running":False}
         self.s=ThreadingHTTPServer(("127.0.0.1",0),handler_factory("a"*43,upstream))
         self.t=threading.Thread(target=self.s.serve_forever,daemon=True); self.t.start()
@@ -48,3 +53,15 @@ class Tests(unittest.TestCase):
         def broken(*args): raise RuntimeError("private secret")
         self.s.RequestHandlerClass=handler_factory("a"*43,broken)
         self.assertEqual(self.req("GET","/v1/status"),(503,{"error":"local core unavailable"}))
+
+    def test_diagnostics_minimal(self):
+        code,data=self.req("GET","/v1/diagnostics")
+        self.assertEqual(code,200)
+        self.assertEqual(data["latency_seconds"]["publish_to_detect"],{"n":3,"p50":0.2,"p95":0.5})
+        self.assertEqual(data["latency_seconds"]["analyze"],{"n":0,"p50":None,"p95":None})
+        self.assertIsNone(data["latency_seconds"]["notify"]["p95"])
+        self.assertNotIn("events",data)
+        self.assertNotIn("PRIVATE",json.dumps(data))
+    def test_diagnostics_auth(self):
+        self.assertEqual(self.req("GET","/v1/diagnostics",False)[0],401)
+        self.assertEqual(self.calls,[])

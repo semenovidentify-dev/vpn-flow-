@@ -1,5 +1,5 @@
 """Private loopback gateway for the existing Mac core. Requires external HTTPS/private ACL."""
-import argparse, hmac, json, os, re, secrets, urllib.request
+import argparse, hmac, json, math, os, re, secrets, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -27,6 +27,25 @@ def safe_state(raw):
             "mode":str(raw.get("mode","unknown"))[:16],
             "found_today":int(counts.get("found",0)), "sent_today":int(counts.get("sent",0))}
 
+def safe_diagnostics(raw):
+    """Only numeric aggregate metrics; never relay event text, identities or secrets."""
+    def num(value, upper):
+        if type(value) not in (int,float) or not math.isfinite(value) or not 0 <= value <= upper:
+            return None
+        return value
+    metrics = raw.get("latency_seconds",{})
+    out = {}
+    for key in ("publish_to_detect","analyze","notify","send_and_confirm","publish_to_confirmed"):
+        value=metrics.get(key,{})
+        n=value.get("n",0)
+        if type(n) is not int or not 0 <= n <= 10000000: n=0
+        out[key]={"n":n,"p50":num(value.get("p50"),8640000) if n else None,
+                  "p95":num(value.get("p95"),8640000) if n else None}
+    return {"uptime_s":num(raw.get("uptime_s"),315360000),
+            "rss_mb":num(raw.get("rss_mb"),1000000),
+            "cpu_avg_percent":num(raw.get("cpu_avg_percent"),10000),
+            "latency_seconds":out}
+
 def handler_factory(token, call):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args): pass
@@ -49,9 +68,11 @@ def handler_factory(token, call):
             if self.headers.get("Origin") or self.headers.get("Transfer-Encoding") or self.headers.get("Expect"):
                 return self.reply(403,{"error":"not allowed"})
             try:
-                if method=="GET" and self.path=="/v1/status":
-                    if self.headers.get("Content-Length") not in (None,"0"):
+                if method=="GET" and self.path in ("/v1/status","/v1/diagnostics"):
+                    if self.headers.get_all("Content-Length") not in (None,["0"]):
                         return self.reply(400,{"error":"unexpected body"})
+                    if self.path=="/v1/diagnostics":
+                        return self.reply(200,safe_diagnostics(call("/api/diagnostics")))
                     return self.reply(200,safe_state(call("/api/state")))
                 if method=="POST" and self.path=="/v1/stop":
                     if (self.headers.get_all("Content-Length")!=["2"] or

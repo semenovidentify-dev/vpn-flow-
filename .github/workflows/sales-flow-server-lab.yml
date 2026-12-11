@@ -4,6 +4,9 @@ on:
     branches: [sales-flow-server-lab]
 permissions:
   contents: read
+concurrency:
+  group: sales-flow-server-lab
+  cancel-in-progress: true
 jobs:
   gateway-linux:
     runs-on: ubuntu-latest
@@ -17,6 +20,7 @@ jobs:
       - run: python sales-flow-server-lab/web_probe.py
   mac-gateway:
     runs-on: macos-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
