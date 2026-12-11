@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Obhodus Manager 1.0: compact navigation and observed traffic activity on unchanged core."""
+"""Obhodus Manager 1.0.1: shared minute snapshots and compact dashboard on unchanged core."""
 import base64, contextlib, fcntl, getpass, hashlib, hmac, html, json, os, re, secrets, shutil, sqlite3, subprocess, sys, tempfile, threading, time, uuid
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -100,12 +100,14 @@ def core_operation_lock():
         fcntl.flock(fd,fcntl.LOCK_EX)
         yield
     finally: os.close(fd)
-def ready():
+def ready(display_diagnostic=None):
     if core_trial_pending(): return False
-    if not (STATE/'attached').is_file() or not ring_configured() or not active(SERVICE): return False
+    if not (STATE/'attached').is_file(): return False
     try:
-        # No writes if a different binary/config has been deployed since attachment.
-        d=diagnostic()
+        # Mutations call ready() without an argument and always recheck live state.
+        # The renderer may reuse its own fresh diagnostic only within that request.
+        d=diagnostic() if display_diagnostic is None else display_diagnostic
+        if not d.get('vpn_active') or not d.get('ring_configured'): return False
         if not d['expected_active_config'] or not d['expected_active_binary'] or d['binary_sha256']!=(STATE/'attached').read_text().strip(): return False
         load(); return True
     except (OSError,ValueError,KeyError,TypeError): return False
@@ -285,13 +287,13 @@ def updates_panel(button):
     checked=r.get('checked')
     date=time.strftime('%Y-%m-%d %H:%M UTC',time.gmtime(checked)) if type(checked) is int and 0<checked<4102444800 else '—'
     tag=r.get('tag','')
-    s='<section><h2>Обновления olcRTC</h2><p>Установленная ревизия: <b>'+e(rev[:12] or 'не определена')+'</b></p>'
+    s='<section><details><summary>Обновления olcRTC</summary><p>Установленная ревизия: <b>'+e(rev[:12] or 'не определена')+'</b></p>'
     if isinstance(tag,str) and TAG_RE.fullmatch(tag):
         s+='<p>Последний опубликованный релиз: <b>'+e(tag)+'</b>'+(' · предварительный' if r.get('prerelease') else '')+'</p>'
         s+='<p><a rel="noreferrer" href="https://github.com/ghostlane-project/olcrtc/releases/tag/'+e(tag,quote=True)+'">Описание релиза</a></p>'
     s+='<p class="muted">'+e(labels.get(status,labels['unknown']))+'</p><p class="muted">Последняя проверка: '+date+'</p>'
     if status=='ahead' and type(r.get('ahead_by')) is int: s+='<p>Новых коммитов: '+str(r['ahead_by'])+'</p>'
-    return s+button('','check_updates','Проверить обновления')+'<p class="muted">Только проверка. Установка ядра пока отключена в браузере.</p></section>'
+    return s+button('','check_updates','Проверить обновления')+'<p class="muted">Только информация. Рабочее ядро не обновляется.</p></details></section>'
 STATS_URL='http://127.0.0.1:9464/stats'
 def key_id(key):
     return hashlib.sha256(bytes.fromhex(key)).hexdigest()[:16]
@@ -429,14 +431,26 @@ def history_sample(stats,epoch,stamp):
                 db.execute('DELETE FROM recent_activity WHERE stamp<?',(stamp-600,))
             return True
         finally: db.close()
-def collect_history():
+SNAPSHOT_LOCK=threading.Lock()
+SNAPSHOT=None
+SNAPSHOT_MAX_AGE=90
+def publish_snapshot(stats,res,stamp=None):
+    global SNAPSHOT
+    stamp=time.monotonic() if stamp is None else stamp
+    with SNAPSHOT_LOCK:
+        SNAPSHOT=(stamp,stats,res)
+def collect_history(publish=False):
+    stats=None
     try:
         before=identity()
-        stats=read_stats()
+        candidate=read_stats()
         after=identity()
-        if stats is None or before!=after: return False
+        if candidate is None or before!=after: return False
+        stats=candidate
         return history_sample(stats,before['invocation'],int(time.time()))
     except (OSError,ValueError,TypeError,KeyError,sqlite3.Error,subprocess.SubprocessError): return False
+    finally:
+        if publish: publish_snapshot(stats,server_resources())
 def default_ipv4_interface(routes):
     candidates=[]
     for line in routes.splitlines()[1:]:
@@ -529,19 +543,19 @@ def network_values(d,budget,now):
 def network_panel(csrf=''):
     budget=budget_gb()
     v=network_values(network_month(),budget,time.time())
-    s='<div><h2>Сетевой трафик VPS</h2><p class="muted">Календарный месяц · UTC</p><div class="metrics">'
+    s='<div class="stat-group"><h2>Сетевой трафик VPS</h2><p class="muted">Месяц · UTC</p><div class="metrics triple">'
     for key,label in (('net_rx','Входящий'),('net_tx','Исходящий'),('net_total','Суммарно')):
         s+=metric(label,v[key],live=key)
     s+='</div><p class="muted" data-live="net_stamp">'+html.escape(v['net_stamp'])+'</p><p class="muted" data-live="net_note">'+html.escape(v['net_note'])+'</p>'
-    s+='<h2>Месячный бюджет трафика</h2><div class="metrics">'
+    s+='<details class="budget"'+(' open' if budget else '')+'><summary>Месячный бюджет'+(' · не задан' if not budget else '')+'</summary><div class="metrics triple">'
     for key,label in (('budget','Заданный бюджет'),('budget_remaining','Остаток по учтённому расходу'),('budget_percent','Учтено от бюджета')):
         s+=metric(label,v[key],live=key)
     s+='</div><form method="post"><input type="hidden" name="csrf" value="'+html.escape(csrf,quote=True)+'"><input type="number" min="1" max="100000" step="1" name="name" aria-label="Бюджет в ГБ" placeholder="ГБ в месяц" value="'+(str(budget) if budget else '')+'"><button name="action" value="set_budget">Сохранить</button></form>'
-    s+='<p class="muted">Пустое поле отключает бюджет. Это локальный ориентир, не остаток по тарифу Play2Go. Трафик до установки и пропущенные интервалы не учтены.</p></div>'
+    s+='<p class="muted">Локальный ориентир, не квота Play2Go. Пустое поле отключает бюджет.</p></details></div>'
     return s
 def history_worker(stop):
     while not stop.is_set():
-        collect_history()
+        collect_history(publish=True)
         collect_network()
         if stop.wait(HISTORY_INTERVAL): break
 def history_summary(stamp=None):
@@ -586,7 +600,7 @@ def history_values(h,now):
     return values,widths
 def history_panel():
     v,widths=history_values(history_summary(),time.time())
-    s='<div id="history"><h2>История трафика VPN</h2><div class="metrics">'
+    s='<div id="history"><h2>История трафика VPN</h2><div class="metrics triple">'
     for n,label in ((1,'Сегодня · UTC'),(7,'7 дней'),(30,'30 дней')):
         k='hist'+str(n)
         s+=metric(label,v[k],live=k)
@@ -622,8 +636,18 @@ def history_telemetry():
     v['recent_count']=a['recent_count']
     return {'values':v,'widths':widths,'activity':a['activity']}
 def telemetry():
-    running=active(SERVICE)
-    return live_values(read_stats() if running else None,server_resources(),running)
+    # The existing one-minute collector owns the read-only stats snapshot.
+    # Browser refreshes never invoke systemctl or query olcRTC.
+    with SNAPSHOT_LOCK: snap=SNAPSHOT
+    age=time.monotonic()-snap[0] if snap else None
+    if snap is None or not 0<=age<=SNAPSHOT_MAX_AGE:
+        data=live_values(None,{},True)
+    else:
+        data=live_values(snap[1],snap[2],True)
+    data['sample_age']=int(age) if snap and 0<=age<=SNAPSHOT_MAX_AGE else None
+    return data
+def combined_telemetry():
+    return {'live':telemetry(),'history':history_telemetry()}
 def resource_panel(res):
     s='<section id="system"><h2>Система</h2><div class="metrics">'
     for prefix,label in (('ram','RAM'),('disk','Диск')):
@@ -666,11 +690,11 @@ def page(csrf,message='',nonce=''):
         return '<form method="post"><input type="hidden" name="csrf" value="'+csrf+'"><input type="hidden" name="id" value="'+uid+'"><button name="action" value="'+action+'">'+label+'</button></form>'
     d=diagnostic()
     stats=read_stats() if d['vpn_active'] else None
-    usable=ready()
+    usable=ready(d)
     doc=load() if usable else None
-    s='<header><span class="brand">◇</span><div><h1>Обходус Manager</h1><p class="muted">1.0 · MTS Link / olcRTC</p></div></header>'
+    s='<header><span class="brand">◇</span><div><h1>Обходус Manager</h1><p class="muted">1.0.1 · MTS Link / olcRTC</p></div></header>'
     if message: s+='<section role="alert">'+e(message)+'</section>'
-    s+='<p id="live-status" class="muted live-status">Автообновление включено</p><div data-screen="home">'+dashboard(doc,stats,d)
+    s+='<p id="live-status" class="muted live-status">Обновление раз в минуту</p><div data-screen="home">'+dashboard(doc,stats,d)
     s+='<section class="overview"><h2>Сегодня</h2>'+metric('Трафик VPN',history_values(history_summary(),time.time())[0]['hist1'],live='hist1')+'<p class="muted">Активность — прирост счётчика за 5 минут, не онлайн.</p></section></div><div data-screen="access" id="access">'
     if core_trial_pending():
         s+='<section><h2>Пробное обновление ядра</h2><p class="warn">Изменения ключей приостановлены до завершения проверки или отката. Проверяйте VPN отдельно. Подтверждение выполняется оператором через SSH.</p></section>'
@@ -701,10 +725,10 @@ def page(csrf,message='',nonce=''):
     s+='</div><div data-screen="traffic" id="traffic"><section><h2>Статистика</h2>'
     s+='<div class="metrics">'+metric('Отправлено',byte_label(stats['total']['up'] if stats else None),live='up')+metric('Получено',byte_label(stats['total']['down'] if stats else None),live='down')+'</div><p class="muted">С запуска ядра · завершённые потоки.</p>'
     s+=history_panel()+network_panel(csrf)+'</section></div><div data-screen="system">'+resource_panel(server_resources())+updates_panel(button)
-    s+='<section><h2>Приложение</h2><p class="muted">В Chrome откройте меню ⋮ → Добавить на главный экран / Установить приложение. На iPad в Safari: Поделиться → На экран «Домой». Доступ требует сети, сертификата клиента и авторизации.</p><button type="button" id="install-app" hidden>Установить Manager</button><p class="muted">Офлайн-копии панели и ключей не создаются.</p></section>'
+    s+='<section><details><summary>Установить приложение</summary><p class="muted">В Chrome откройте меню ⋮ → Добавить на главный экран / Установить приложение. На iPad в Safari: Поделиться → На экран «Домой». Доступ требует сети, сертификата клиента и авторизации.</p><button type="button" id="install-app" hidden>Установить Manager</button><p class="muted">Офлайн-копии панели и ключей не создаются.</p></details></section>'
     s+='<section><details><summary>Диагностика сервисов</summary><p>VPN: '+('запущен' if d['vpn_active'] else 'остановлен')+'</p><p>Старый менеджер: '+('запущен' if d['old_manager_active'] else 'остановлен')+'</p></details></section></div>'
     s+='<nav aria-label="Разделы"><a href="#home">▦<small>Главная</small></a><a href="#access">♙<small>Доступ</small></a><a href="#traffic">▥<small>Статистика</small></a><a href="#system">⚙<small>Система</small></a></nav>'
-    return '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#1a1a1a"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="/?view=manifest" crossorigin="use-credentials"><link rel="apple-touch-icon" href="/?view=icon192"><link rel="icon" href="/?view=icon192"><title>Обходус Manager</title><style>body{background:#121015;color:#f5efff;font:16px system-ui;margin:auto;max-width:760px;padding:20px}section{border:1px solid #393244;background:#201b28;border-radius:16px;padding:16px;margin:12px 0}h1{font-size:28px}h2{font-size:18px}.muted{color:#bcb1c8}input,button{background:#2e2639;color:inherit;padding:12px;border:1px solid #675477;border-radius:9px;font:inherit;max-width:100%;box-sizing:border-box}button{background:#d0b4ff;color:#241637;cursor:pointer}form{display:flex;flex-wrap:wrap;gap:8px}.actions{display:flex;flex-wrap:wrap;gap:8px}.link{width:100%;font-size:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px}.metrics section{margin:0}.metrics h2{font-size:30px;margin:6px 0}a{color:#d0b4ff}.good{color:#b4ed9a}.warn{color:#ffd08c}small{color:#bcb1c8}.copy{margin:8px 0}.copy-status{display:block}button[value=delete]{background:#462b3d;color:#ffd2df}summary{cursor:pointer;padding:10px 0}main{padding-bottom:92px}body{max-width:920px;background:#1a1a1a;padding:20px;scroll-behavior:smooth}header{display:flex;align-items:center;gap:12px;margin:12px 0 24px}header h1{margin:0;font-size:clamp(22px,5vw,30px)}header p{margin:4px 0}.brand,.avatar{display:grid;place-items:center;flex:none;border-radius:13px;background:#322846;color:#cfb7ff;width:44px;height:44px;font-size:26px}.brand{background:#8250dc;color:white}.tile{background:#25212d;border-radius:14px;padding:15px;min-width:0}.tile strong{display:block;font-size:clamp(18px,4vw,27px);margin-top:12px;overflow-wrap:anywhere}.history-bars{margin:18px 0}.history-row{display:grid;grid-template-columns:48px 1fr 76px;align-items:center;gap:8px;margin:9px 0}.history-row small:last-child{text-align:right}.history-track{height:8px;background:#30283e;border-radius:8px;overflow:hidden}.history-track i{display:block;height:100%;background:#cdb3ff;border-radius:8px}.user{padding:10px 12px}.user>details>summary{display:flex;list-style:none;align-items:center;gap:12px}.username{flex:1;min-width:0;overflow-wrap:anywhere}.username small{display:block;margin-top:5px}.blocked{color:#ed9999}.session-on:before,.session-off:before{content:"";display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%;background:currentColor}nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,960px);box-sizing:border-box;display:flex;justify-content:space-around;background:#202020;border-top:1px solid #393244;padding:10px 4px max(12px,env(safe-area-inset-bottom));z-index:2}nav a{text-decoration:none;text-align:center;font-size:24px;min-width:64px}nav small{display:block;font-size:12px}section{scroll-margin-top:16px}button:disabled{opacity:.55}button[name=action]{min-height:44px}@media(min-width:700px){.metrics{grid-template-columns:repeat(4,1fr)}section .metrics{grid-template-columns:repeat(2,1fr)}}[hidden]{display:none!important}*{box-sizing:border-box}body{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right));padding-top:max(12px,env(safe-area-inset-top))}main{padding-bottom:calc(92px + env(safe-area-inset-bottom))}button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid #cdb3ff;outline-offset:3px}nav a[aria-current]{color:#fff}nav a{min-height:44px;display:grid;align-content:center}input[name=name]{flex:1;min-width:0}form input[type=hidden]{display:none}.user>details>summary>span{min-width:0}.user>details>summary>span:last-child{flex:none}@media(max-width:380px){.tile{padding:10px}.user>details>summary{gap:7px}.avatar{width:34px;height:34px}section{padding:12px}}@media(prefers-reduced-motion:reduce){body{scroll-behavior:auto}}.live-status{font-size:12px;margin:0 0 16px}.overview .tile{padding:10px 0;background:none}.sync{padding:4px 14px}.sync summary{font-size:14px}header{margin-bottom:16px}nav a[aria-current]{background:#352945;border-radius:12px;color:#e3d3ff}nav a{flex:1;padding:4px}nav{gap:4px;padding-left:8px;padding-right:8px}.user{margin:8px 0}.username small{font-size:12px}.tile{padding:12px}.tile strong{margin-top:7px}h2 small{font-weight:400;margin-left:8px}main{max-width:760px;margin:auto}</style><main>'+s+'</main><script nonce="'+e(nonce,quote=True)+'">document.querySelectorAll(".copy").forEach(b=>b.addEventListener("click",async()=>{const p=b.parentElement;const i=p.querySelector("input");const t=p.querySelector(".copy-status");try{await navigator.clipboard.writeText(i.value);t.textContent="Ссылка скопирована"}catch(e){i.select();t.textContent="Выделено — скопируйте вручную"}}));document.querySelectorAll("button[value=delete],button[value=rotate]").forEach(b=>b.addEventListener("click",e=>{if(!confirm("Подтвердить изменение доступа?"))e.preventDefault()}));document.querySelectorAll("form").forEach(f=>f.addEventListener("submit",e=>{if(e.defaultPrevented)return;const b=e.submitter;if(!b)return;const h=document.createElement("input");h.type="hidden";h.name=b.name;h.value=b.value;f.appendChild(h);b.disabled=true;b.textContent="Выполняется…"}));let liveTimer=null,liveBusy=false,lastHistory=0;async function refreshLive(){if(document.hidden||liveBusy)return;liveBusy=true;const status=document.getElementById("live-status");const ac=new AbortController();const timeout=setTimeout(()=>ac.abort(),5000);try{const r=await fetch("/?view=telemetry",{cache:"no-store",credentials:"same-origin",signal:ac.signal});if(!r.ok)throw Error("HTTP");const d=await r.json();document.querySelectorAll("[data-live]").forEach(n=>{const k=n.dataset.live;if(k&&Object.hasOwn(d.values,k)){n.textContent=d.values[k];if(k==="state")n.className=d.healthy?"good":"warn"}});document.querySelectorAll("[data-user]").forEach(n=>{n.textContent=Object.hasOwn(d.users,n.dataset.user)?d.users[n.dataset.user]:"—"});status.textContent=(d.available?"Данные обновлены: ":"API статистики недоступен · ")+new Date().toLocaleTimeString();if(!document.hidden&&Date.now()-lastHistory>=60000){try{const hr=await fetch("/?view=history",{cache:"no-store",credentials:"same-origin",signal:ac.signal});if(!hr.ok)throw Error("history");const h=await hr.json();document.querySelectorAll("[data-live]").forEach(n=>{if(Object.hasOwn(h.values,n.dataset.live))n.textContent=h.values[n.dataset.live]});document.querySelectorAll("[data-history-bar]").forEach(n=>{const w=h.widths[Number(n.dataset.historyBar)];if(Number.isFinite(w))n.style.width=Math.max(0,Math.min(100,w))+"%"});document.querySelectorAll("[data-activity]").forEach(n=>{const v=h.activity[n.dataset.activity];n.textContent=v||"Нет данных";n.className=v==="Недавний трафик"?"good session-on":"muted"});lastHistory=Date.now()}catch(e){status.textContent+=" · история не обновилась"}}}catch(e){status.textContent="Не удалось обновить · показаны предыдущие данные"}finally{clearTimeout(timeout);liveBusy=false;if(!document.hidden){clearTimeout(liveTimer);liveTimer=setTimeout(refreshLive,10000)}}}function visibility(){clearTimeout(liveTimer);if(!document.hidden)refreshLive()}document.addEventListener("visibilitychange",visibility);if(!document.hidden)liveTimer=setTimeout(refreshLive,10000);let installPrompt=null;const installButton=document.getElementById("install-app");window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();installPrompt=e;installButton.hidden=false});installButton.addEventListener("click",async()=>{if(!installPrompt)return;const p=installPrompt;installPrompt=null;installButton.hidden=true;try{await p.prompt()}catch(e){}});window.addEventListener("appinstalled",()=>{installPrompt=null;installButton.hidden=true});function navState(){const allowed=["home","access","traffic","system"];const name=allowed.includes(location.hash.slice(1))?location.hash.slice(1):"home";document.querySelectorAll("[data-screen]").forEach(n=>n.hidden=n.dataset.screen!==name);document.querySelectorAll("nav a").forEach(a=>{if(a.hash==="#"+name)a.setAttribute("aria-current","location");else a.removeAttribute("aria-current")});window.scrollTo(0,0)}window.addEventListener("hashchange",navState);navState();</script></html>'
+    return '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#1a1a1a"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="/?view=manifest" crossorigin="use-credentials"><link rel="apple-touch-icon" href="/?view=icon192"><link rel="icon" href="/?view=icon192"><title>Обходус Manager</title><style>body{background:#121015;color:#f5efff;font:16px system-ui;margin:auto;max-width:760px;padding:20px}section{border:1px solid #393244;background:#201b28;border-radius:16px;padding:16px;margin:12px 0}h1{font-size:28px}h2{font-size:18px}.muted{color:#bcb1c8}input,button{background:#2e2639;color:inherit;padding:12px;border:1px solid #675477;border-radius:9px;font:inherit;max-width:100%;box-sizing:border-box}button{background:#d0b4ff;color:#241637;cursor:pointer}form{display:flex;flex-wrap:wrap;gap:8px}.actions{display:flex;flex-wrap:wrap;gap:8px}.link{width:100%;font-size:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px}.metrics section{margin:0}.metrics h2{font-size:30px;margin:6px 0}a{color:#d0b4ff}.good{color:#b4ed9a}.warn{color:#ffd08c}small{color:#bcb1c8}.copy{margin:8px 0}.copy-status{display:block}button[value=delete]{background:#462b3d;color:#ffd2df}summary{cursor:pointer;padding:10px 0}main{padding-bottom:92px}body{max-width:920px;background:#1a1a1a;padding:20px;scroll-behavior:smooth}header{display:flex;align-items:center;gap:12px;margin:12px 0 24px}header h1{margin:0;font-size:clamp(22px,5vw,30px)}header p{margin:4px 0}.brand,.avatar{display:grid;place-items:center;flex:none;border-radius:13px;background:#322846;color:#cfb7ff;width:44px;height:44px;font-size:26px}.brand{background:#8250dc;color:white}.tile{background:#25212d;border-radius:14px;padding:15px;min-width:0}.tile strong{display:block;font-size:clamp(18px,4vw,27px);margin-top:12px;overflow-wrap:anywhere}.history-bars{margin:18px 0}.history-row{display:grid;grid-template-columns:48px 1fr 76px;align-items:center;gap:8px;margin:9px 0}.history-row small:last-child{text-align:right}.history-track{height:8px;background:#30283e;border-radius:8px;overflow:hidden}.history-track i{display:block;height:100%;background:#cdb3ff;border-radius:8px}.user{padding:10px 12px}.user>details>summary{display:flex;list-style:none;align-items:center;gap:12px}.username{flex:1;min-width:0;overflow-wrap:anywhere}.username small{display:block;margin-top:5px}.blocked{color:#ed9999}.session-on:before,.session-off:before{content:"";display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%;background:currentColor}nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,960px);box-sizing:border-box;display:flex;justify-content:space-around;background:#202020;border-top:1px solid #393244;padding:10px 4px max(12px,env(safe-area-inset-bottom));z-index:2}nav a{text-decoration:none;text-align:center;font-size:24px;min-width:64px}nav small{display:block;font-size:12px}section{scroll-margin-top:16px}button:disabled{opacity:.55}button[name=action]{min-height:44px}@media(min-width:700px){.metrics{grid-template-columns:repeat(4,1fr)}section .metrics{grid-template-columns:repeat(2,1fr)}}[hidden]{display:none!important}*{box-sizing:border-box}body{padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right));padding-top:max(12px,env(safe-area-inset-top))}main{padding-bottom:calc(92px + env(safe-area-inset-bottom))}button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid #cdb3ff;outline-offset:3px}nav a[aria-current]{color:#fff}nav a{min-height:44px;display:grid;align-content:center}input[name=name]{flex:1;min-width:0}form input[type=hidden]{display:none}.user>details>summary>span{min-width:0}.user>details>summary>span:last-child{flex:none}@media(max-width:380px){.tile{padding:10px}.user>details>summary{gap:7px}.avatar{width:34px;height:34px}section{padding:12px}}@media(prefers-reduced-motion:reduce){body{scroll-behavior:auto}}.live-status{font-size:12px;margin:0 0 16px}.overview .tile{padding:10px 0;background:none}.sync{padding:4px 14px}.sync summary{font-size:14px}header{margin-bottom:16px}nav a[aria-current]{background:#352945;border-radius:12px;color:#e3d3ff}nav a{flex:1;padding:4px}nav{gap:4px;padding-left:8px;padding-right:8px}.user{margin:8px 0}.username small{font-size:12px}.tile{padding:12px}.tile strong{margin-top:7px}h2 small{font-weight:400;margin-left:8px}main{max-width:760px;margin:auto}.metrics.triple{grid-template-columns:repeat(3,minmax(0,1fr))}.metrics.triple .tile{padding:9px}.metrics.triple .tile strong{font-size:clamp(14px,3.8vw,22px)}.metrics.triple .tile small{font-size:11px}.stat-group,.budget{margin-top:16px;border-top:1px solid #393244;padding-top:12px}.budget form{margin-top:12px}.history-row{margin:6px 0}.history-bars{margin:12px 0}section p{font-size:14px;line-height:1.45}section summary{min-height:36px}header h1{font-size:clamp(20px,5vw,27px)}.username small{line-height:1.35}</style><main>'+s+'</main><script nonce="'+e(nonce,quote=True)+'">document.querySelectorAll(".copy").forEach(b=>b.addEventListener("click",async()=>{const p=b.parentElement;const i=p.querySelector("input");const t=p.querySelector(".copy-status");try{await navigator.clipboard.writeText(i.value);t.textContent="Ссылка скопирована"}catch(e){i.select();t.textContent="Выделено — скопируйте вручную"}}));document.querySelectorAll("button[value=delete],button[value=rotate]").forEach(b=>b.addEventListener("click",e=>{if(!confirm("Подтвердить изменение доступа?"))e.preventDefault()}));document.querySelectorAll("form").forEach(f=>f.addEventListener("submit",e=>{if(e.defaultPrevented)return;const b=e.submitter;if(!b)return;const h=document.createElement("input");h.type="hidden";h.name=b.name;h.value=b.value;f.appendChild(h);b.disabled=true;b.textContent="Выполняется…"}));let liveTimer=null,liveBusy=false,lastRefresh=0;const REFRESH_MS=60000;async function refreshLive(){if(document.hidden||liveBusy)return;liveBusy=true;const status=document.getElementById("live-status");const ac=new AbortController();const timeout=setTimeout(()=>ac.abort(),5000);try{const r=await fetch("/?view=snapshot",{cache:"no-store",credentials:"same-origin",signal:ac.signal});if(!r.ok)throw Error("HTTP");const payload=await r.json();const d=payload.live,h=payload.history;document.querySelectorAll("[data-live]").forEach(n=>{const k=n.dataset.live;if(k&&Object.hasOwn(d.values,k)){n.textContent=d.values[k];if(k==="state")n.className=d.healthy?"good":"warn"}else if(k&&Object.hasOwn(h.values,k))n.textContent=h.values[k]});document.querySelectorAll("[data-user]").forEach(n=>{n.textContent=Object.hasOwn(d.users,n.dataset.user)?d.users[n.dataset.user]:"—"});document.querySelectorAll("[data-history-bar]").forEach(n=>{const w=h.widths[Number(n.dataset.historyBar)];if(Number.isFinite(w))n.style.width=Math.max(0,Math.min(100,w))+"%"});document.querySelectorAll("[data-activity]").forEach(n=>{const v=d.available?h.activity[n.dataset.activity]:null;n.textContent=v||"Нет данных";n.className=v==="Недавний трафик"?"good session-on":"muted"});if(!d.available){document.querySelectorAll("[data-live=recent_count]").forEach(n=>n.textContent="—")}status.textContent=d.available?"Обновлено: "+new Date(Date.now()-(d.sample_age||0)*1000).toLocaleTimeString():"Статистика временно недоступна";lastRefresh=Date.now()}catch(e){status.textContent="Нет связи · предыдущие данные";document.querySelectorAll("[data-activity]").forEach(n=>{n.textContent="Нет данных";n.className="muted"});document.querySelectorAll("[data-live=recent_count]").forEach(n=>n.textContent="—");document.querySelectorAll("[data-live=state]").forEach(n=>{n.textContent="Нет свежих данных";n.className="warn"})}finally{clearTimeout(timeout);liveBusy=false;if(!document.hidden){clearTimeout(liveTimer);liveTimer=setTimeout(refreshLive,REFRESH_MS)}}}function visibility(){clearTimeout(liveTimer);if(!document.hidden){const remaining=REFRESH_MS-(Date.now()-lastRefresh);if(remaining<=0)refreshLive();else liveTimer=setTimeout(refreshLive,remaining)}}document.addEventListener("visibilitychange",visibility);if(!document.hidden)liveTimer=setTimeout(refreshLive,REFRESH_MS);let installPrompt=null;const installButton=document.getElementById("install-app");window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();installPrompt=e;installButton.hidden=false});installButton.addEventListener("click",async()=>{if(!installPrompt)return;const p=installPrompt;installPrompt=null;installButton.hidden=true;try{await p.prompt()}catch(e){}});window.addEventListener("appinstalled",()=>{installPrompt=null;installButton.hidden=true});function navState(){const allowed=["home","access","traffic","system"];const name=allowed.includes(location.hash.slice(1))?location.hash.slice(1):"home";document.querySelectorAll("[data-screen]").forEach(n=>n.hidden=n.dataset.screen!==name);document.querySelectorAll("nav a").forEach(a=>{if(a.hash==="#"+name)a.setAttribute("aria-current","location");else a.removeAttribute("aria-current")});window.scrollTo(0,0)}window.addEventListener("hashchange",navState);navState();</script></html>'
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*a): pass
     def send(self,status,body='',headers=(),nonce='',content_type='text/html; charset=utf-8'):
@@ -726,6 +750,9 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200,json.dumps(app_manifest(),ensure_ascii=False),content_type='application/manifest+json')
         elif self.path in ('/?view=icon192','/?view=icon512'):
             self.send(200,app_icon(int(self.path[-3:])),content_type='image/png')
+        elif self.path=='/?view=snapshot':
+            try: self.send(200,json.dumps(combined_telemetry(),ensure_ascii=False),content_type='application/json; charset=utf-8')
+            except (OSError,ValueError,TypeError,subprocess.SubprocessError): self.send(503,'{}',content_type='application/json; charset=utf-8')
         elif self.path=='/?view=history':
             self.send(200,json.dumps(history_telemetry(),ensure_ascii=False),content_type='application/json; charset=utf-8')
         elif self.path=='/?view=telemetry':
