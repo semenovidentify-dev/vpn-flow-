@@ -13,9 +13,12 @@ FILES=(manager.py stage_core.py activate_core.py)
 [[ -f "$APP/manager.py" && ! -L "$APP/manager.py" && -f "$STATE/password" ]] || exit 1
 systemctl is-active --quiet "$UNIT"
 systemctl is-active --quiet ghostlane-mts.service
+CORE_ID=$(systemctl show ghostlane-mts.service -p InvocationID --value)
+[[ "$CORE_ID" =~ ^[0-9a-f]{32}$ && "$CORE_ID" != 00000000000000000000000000000000 ]] || exit 1
 python3 -m py_compile manager.py stage_core.py activate_core.py test_manager.py test_stage_core.py test_activate_core.py
 python3 -m unittest -v test_manager test_stage_core test_activate_core
-exec 9>"$STATE/core-operation.lock"
+[[ ! -L "$STATE/core-operation.lock" ]] || exit 1
+exec 9>>"$STATE/core-operation.lock"
 flock -w 15 -x 9
 [[ ! -e "$STATE/core-trial.json" ]] || { echo "Core trial pending; no deployment"; exit 1; }
 BACKUP=$(mktemp -d /root/obhodus-manager-backup.XXXXXX)
@@ -29,6 +32,7 @@ rollback() {
     rc=$?
     trap - EXIT
     if (( rc != 0 )); then
+        systemctl stop "$UNIT" || true
         echo "Manager deployment failed; restoring previous files: $BACKUP" >&2
         for f in "${FILES[@]}"; do
             if [[ -f "$BACKUP/$f" ]]; then
@@ -42,9 +46,16 @@ rollback() {
     exit "$rc"
 }
 trap rollback EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+# Quiesce even an older Manager that does not know the cross-process lock.
+# Do not stop or restart the VPN service.
+systemctl stop "$UNIT"
 for f in "${FILES[@]}"; do
-    install -m 0644 -- "$f" "$APP/$f.new"
-    mv -T -- "$APP/$f.new" "$APP/$f"
+    temp=$(mktemp "$APP/.manager-deploy.XXXXXX")
+    install -m 0644 -- "$f" "$temp"
+    mv -T -- "$temp" "$APP/$f"
 done
 systemctl restart "$UNIT"
 python3 - <<'PY'
@@ -67,6 +78,7 @@ for attempt in range(10):
         time.sleep(1)
 PY
 systemctl is-active --quiet ghostlane-mts.service
-trap - EXIT
+[[ "$(systemctl show ghostlane-mts.service -p InvocationID --value)" == "$CORE_ID" ]]
+trap - EXIT HUP INT TERM
 echo "MANAGER READY; backup: $BACKUP"
 echo "VPN core, configuration and access keys were not changed."
