@@ -51,7 +51,13 @@ func (s *Server) onlineByKey() *map[string]int {
 """
     test="""package server
 
-import "testing"
+import (
+    "encoding/json"
+    "net/http"
+    "net/http/httptest"
+    "sync"
+    "testing"
+)
 
 func TestOnlineByKeySnapshot(t *testing.T) {
     s := &Server{meter: newMeter(), peerSessions: map[string]*peerSession{}}
@@ -67,6 +73,57 @@ func TestOnlineByKeySnapshot(t *testing.T) {
     if got == nil || (*got)["aaaaaaaaaaaaaaaa"] != 2 || len(*got) != 1 { t.Fatalf("unexpected snapshot: %v", got) }
     s.peerSessions["unknown"] = &peerSession{sessionID:"unattributed"}
     if s.onlineByKey() != nil { t.Fatal("incomplete attribution should be unavailable") }
+}
+func TestOnlineStatsLifecycle(t *testing.T) {
+    s := &Server{meter: newMeter(), peerSessions: map[string]*peerSession{}}
+    handler := s.meter.statsHandler(func() LinkState { return LinkUp }, s.onlineByKey)
+    read := func() StatsBody {
+        t.Helper()
+        rec := httptest.NewRecorder()
+        handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet,"/stats",http.NoBody))
+        var d StatsBody
+        if err:=json.Unmarshal(rec.Body.Bytes(), &d); err!=nil { t.Fatal(err) }
+        return d
+    }
+    if d:=read(); d.Sessions==nil || len(*d.Sessions)!=0 { t.Fatal("empty snapshot must be explicit") }
+    p:= &peerSession{}
+    s.peerSessions["p"]=p
+    if d:=read(); d.Sessions==nil || len(*d.Sessions)!=0 { t.Fatal("pending handshake counted") }
+    if !p.setHandshake(handshakeResult{sessionID:"s1"}) { t.Fatal("handshake") }
+    if d:=read(); d.Sessions!=nil { t.Fatal("unattributed session should be unknown") }
+    s.meter.bind("s1","aaaaaaaaaaaaaaaa")
+    s.meter.add("s1",7,9)
+    if d:=read(); d.Sessions==nil || (*d.Sessions)["aaaaaaaaaaaaaaaa"]!=1 || d.Total.Up!=7 { t.Fatal("bound session missing") }
+    p.closeSnapshot()
+    if d:=read(); d.Sessions==nil || len(*d.Sessions)!=0 || d.Total.Down!=9 { t.Fatal("closed session or traffic accounting wrong") }
+    delete(s.peerSessions,"p")
+    s.meter.bind("s2","bbbbbbbbbbbbbbbb")
+    s.peerSessions["p"]=&peerSession{sessionID:"s2"}
+    if d:=read(); d.Sessions==nil || (*d.Sessions)["bbbbbbbbbbbbbbbb"]!=1 || len(*d.Sessions)!=1 { t.Fatal("replacement session wrong") }
+}
+func TestOnlineConcurrentSnapshots(t *testing.T) {
+    s := &Server{meter: newMeter(), peerSessions: map[string]*peerSession{}}
+    var wg sync.WaitGroup
+    wg.Add(2)
+    go func(){ defer wg.Done(); for i:=0;i<1000;i++ {
+        p:=&peerSession{}
+        s.sessMu.Lock()
+        s.peerSessions["p"]=p
+        s.sessMu.Unlock()
+        p.setHandshake(handshakeResult{sessionID:"s"})
+        s.meter.bind("s","aaaaaaaaaaaaaaaa")
+        s.meter.add("s",1,1)
+        p.closeSnapshot()
+        s.sessMu.Lock()
+        delete(s.peerSessions,"p")
+        s.sessMu.Unlock()
+    }}()
+    go func(){ defer wg.Done(); for i:=0;i<1000;i++ {
+        d:=s.onlineByKey()
+        if d!=nil && ((*d)["aaaaaaaaaaaaaaaa"]>1 || len(*d)>1) { t.Error("invalid session count") }
+        _=s.meter.snapshot()
+    }}()
+    wg.Wait()
 }
 """
     (root/"meter.go").write_text(meter)
