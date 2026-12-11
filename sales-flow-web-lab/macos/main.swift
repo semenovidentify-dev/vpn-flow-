@@ -104,7 +104,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
         alert.addButton(withTitle:"Начать")
         alert.addButton(withTitle:"Отмена")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
-        marker="SFTEST-"+UUID().uuidString.replacingOccurrences(of:"-",with:"").lowercased().prefix(24)
+        marker="SFTEST-"+String(UUID().uuidString.replacingOccurrences(of:"-",with:"").lowercased().prefix(24))
         markerLabel.stringValue=marker
         copyButton.isEnabled=true
         startButton.isEnabled=false
@@ -127,7 +127,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, WKUIDele
         (() => {
           const root = document.querySelector('#column-center');
           if (!root) return false;
-          const marker = '(marker)';
+          const marker = '\(marker)';
           const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
           let node;
           while ((node = walker.nextNode())) {
