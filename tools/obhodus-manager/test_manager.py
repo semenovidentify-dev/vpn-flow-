@@ -81,4 +81,36 @@ class ManagerTests(unittest.TestCase):
         self.assertIn('Подтверждена журналом',page)
         self.assertIn('nonce="test"',page)
 
+
+    def test_release_selection_excludes_drafts(self):
+        rows=[{'tag_name':'v1.0.0','draft':False,'published_at':'2026-01-01T00:00:00Z'},{'tag_name':'v2.0.0','draft':True,'published_at':'2026-02-01T00:00:00Z'},{'tag_name':'v1.1.0-beta.1','draft':False,'prerelease':True,'published_at':'2026-01-15T00:00:00Z'}]
+        self.assertEqual(m.choose_release(rows)['tag_name'],'v1.1.0-beta.1')
+    def test_release_rejects_unsafe_tag(self):
+        with self.assertRaises(ValueError):
+            m.choose_release([{'tag_name':'../../test','draft':False,'published_at':'2026-01-01T00:00:00Z'}])
+    def test_check_update_is_read_only(self):
+        old=m.RING.read_bytes()
+        release={'tag_name':'v0.17.0','draft':False,'published_at':'2026-12-03T00:00:00Z','prerelease':False}
+        with patch.object(m,'installed_revision',return_value='a'*40), patch.object(m,'github_json',side_effect=[[release],{'status':'ahead','ahead_by':30,'behind_by':0}]), patch.object(m,'cmd') as command:
+            rec=m.check_updates()
+            command.assert_not_called()
+        self.assertEqual(rec['status'],'ahead')
+        self.assertEqual(rec['ahead_by'],30)
+        self.assertEqual(m.RING.read_bytes(),old)
+        self.assertEqual(m.update_record(),rec)
+    def test_unavailable_release_api(self):
+        with patch.object(m,'installed_revision',return_value='a'*40), patch.object(m,'github_json',side_effect=OSError):
+            self.assertEqual(m.check_updates()['status'],'unavailable')
+        self.assertTrue(m.confirmed())
+    def test_no_installed_revision_no_compare(self):
+        release={'tag_name':'v0.17.0','draft':False,'published_at':'2026-12-03T00:00:00Z'}
+        with patch.object(m,'installed_revision',return_value=''), patch.object(m,'github_json',return_value=[release]) as api:
+            self.assertEqual(m.check_updates()['status'],'unknown')
+            self.assertEqual(api.call_count,1)
+    def test_update_panel_does_not_offer_install(self):
+        with patch.object(m,'installed_revision',return_value='a'*40):
+            page=m.updates_panel(lambda *a:'check button')
+        self.assertIn('Установка ядра пока отключена',page)
+        self.assertIn('check button',page)
+
 if __name__=='__main__': unittest.main()
