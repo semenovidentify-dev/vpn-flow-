@@ -148,7 +148,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('0.7 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('0.8 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -244,5 +244,38 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual((m.STATE/'traffic.sqlite3').read_bytes(),before)
         self.assertNotIn(self.owner['key'].encode(),before)
         self.assertIn('История трафика',m.history_panel())
+
+
+    def test_online_legacy_is_unknown_not_offline(self):
+        stats={'link':'up','keys':{},'total':{'up':0,'down':0}}
+        self.assertIsNone(m.online_counts(stats))
+        self.assertEqual(m.live_values(stats,{},True)['values']['online'],'—')
+        self.assertEqual(m.online_label(None,'a'*16),'Онлайн: —')
+    def test_online_counts_distinct_keys(self):
+        owner=m.key_id(self.owner['key'])
+        guest=m.key_id(self.guest['key'])
+        stats={'link':'up','keys':{},'total':{'up':0,'down':0},'sessions':{owner:2,guest:1}}
+        live=m.live_values(stats,{},True)
+        self.assertEqual(live['values']['online'],'2')
+        self.assertEqual(live['sessions'][owner],2)
+        self.assertEqual(m.online_label(live['sessions'],owner),'Онлайн · 2 сесс.')
+    def test_online_empty_snapshot_is_zero(self):
+        stats={'link':'up','keys':{},'total':{'up':0,'down':0},'sessions':{}}
+        self.assertEqual(m.live_values(stats,{},True)['values']['online'],'0')
+        self.assertEqual(m.online_label({},'a'*16),'Офлайн')
+    def test_online_down_or_invalid_snapshot_is_unknown(self):
+        for stats in ({'link':'down','sessions':{'a'*16:1}},{'link':'up','sessions':{'a'*64:1}},{'link':'up','sessions':{'a'*16:True}},{'link':'up','sessions':{'a'*16:0}}):
+            self.assertIsNone(m.online_counts(stats))
+    def test_online_is_unknown_if_service_stopped(self):
+        stats={'link':'up','keys':{},'total':{'up':0,'down':0},'sessions':{'a'*16:1}}
+        self.assertIsNone(m.live_values(stats,{},False)['sessions'])
+    def test_online_ui_uses_owner_fingerprint_not_key(self):
+        kid=m.key_id(self.owner['key'])
+        stats={'link':'up','keys':{},'total':{'up':0,'down':0},'sessions':{kid:1}}
+        with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=stats):
+            page=m.page('csrf')
+        self.assertIn('data-session="'+kid+'"',page)
+        self.assertIn('Онлайн · 1 сесс.',page)
+        self.assertNotIn(self.owner['key'],page)
 
 if __name__=='__main__': unittest.main()
