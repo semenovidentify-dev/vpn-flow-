@@ -110,7 +110,8 @@ class ManagerTests(unittest.TestCase):
     def test_update_panel_does_not_offer_install(self):
         with patch.object(m,'installed_revision',return_value='a'*40):
             page=m.updates_panel(lambda *a:'check button')
-        self.assertIn('Установка ядра пока отключена',page)
+        self.assertIn('Рабочее ядро не обновляется',page)
+        self.assertNotIn('value="activate"',page)
         self.assertIn('check button',page)
 
 
