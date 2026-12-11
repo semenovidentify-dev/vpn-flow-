@@ -78,7 +78,7 @@ class ManagerTests(unittest.TestCase):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}):
             page=m.page('csrf',nonce='test')
         self.assertIn('Копировать ссылку',page)
-        self.assertIn('Подтверждена журналом',page)
+        self.assertIn('Ключи синхронизированы',page)
         self.assertIn('nonce="test"',page)
 
 
@@ -133,7 +133,7 @@ class ManagerTests(unittest.TestCase):
         page=m.dashboard(m.load(),None,{'vpn_active':True})
         self.assertIn('Сервис запущен',page)
         self.assertNotIn('Комната доступна',page)
-        self.assertIn('Онлайн',page)
+        self.assertIn('С трафиком · 5 мин',page)
     def test_dashboard_actual_traffic(self):
         stats={'link':'up','keys':{},'total':{'up':1000000000,'down':2000000000}}
         page=m.dashboard(m.load(),stats,{'vpn_active':True})
@@ -148,7 +148,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('1.0 RC2 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.0 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -274,8 +274,8 @@ class ManagerTests(unittest.TestCase):
         stats={'link':'up','keys':{},'total':{'up':0,'down':0},'sessions':{kid:1}}
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=stats):
             page=m.page('csrf')
-        self.assertIn('data-session="'+kid+'"',page)
-        self.assertIn('Онлайн · 1 сесс.',page)
+        self.assertIn('data-activity="'+kid+'"',page)
+        self.assertNotIn('Онлайн · 1 сесс.',page)
         self.assertNotIn(self.owner['key'],page)
 
 
@@ -418,7 +418,47 @@ class ManagerTests(unittest.TestCase):
     def test_history_page_refresh_and_budget_form(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('/?view=history','60000','data-history-bar="6"','data-live="net_total"','value="set_budget"','Статус неизвестен'):
+        for fragment in ('/?view=history','60000','data-history-bar="6"','data-live="net_total"','value="set_budget"','Нет данных'):
             self.assertIn(fragment,page)
+
+    def test_activity_first_baseline_not_online(self):
+        stamp=1796990400
+        self.sample(100,200,stamp)
+        self.assertEqual(m.recent_activity(stamp),set())
+        self.sample(110,200,stamp+60)
+        kid=m.key_id(self.owner['key'])
+        self.assertEqual(m.recent_activity(stamp+60),{kid})
+        self.assertEqual(m.activity_values(m.load(),{kid})['recent_count'],'1')
+        self.assertIsNone(m.recent_activity(stamp+241))
+        for t in (120,180,240,300,360,420):
+            self.sample(110,200,stamp+t)
+        self.assertEqual(m.recent_activity(stamp+420),set())
+    def test_activity_clears_on_reset_or_gap(self):
+        stamp=1796990400
+        self.sample(1,1,stamp)
+        self.sample(2,2,stamp+60)
+        self.assertTrue(m.recent_activity(stamp+60))
+        self.sample(100,100,stamp+120,'b'*32)
+        self.assertEqual(m.recent_activity(stamp+120),set())
+        self.sample(101,101,stamp+180,'b'*32)
+        self.assertTrue(m.recent_activity(stamp+180))
+        self.sample(105,105,stamp+600,'b'*32)
+        self.assertEqual(m.recent_activity(stamp+600),set())
+    def test_activity_excludes_revoked_and_unknown_keys(self):
+        doc=m.load()
+        doc['users'][1]['active']=False
+        owner=m.key_id(self.owner['key'])
+        guest=m.key_id(self.guest['key'])
+        v=m.activity_values(doc,{owner,guest,'f'*16})
+        self.assertEqual(v['recent_count'],'1')
+        self.assertEqual(v['activity'],{owner:'Недавний трафик'})
+        self.assertEqual(m.activity_values(doc,None)['recent_count'],'—')
+    def test_four_separate_screens(self):
+        with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
+            page=m.page('csrf')
+        for screen in ('home','access','traffic','system'):
+            self.assertEqual(page.count('data-screen="'+screen+'"'),1)
+        self.assertIn('n.hidden=n.dataset.screen!==name',page)
+        self.assertNotIn('data-session=',page)
 
 if __name__=='__main__': unittest.main()
