@@ -113,4 +113,43 @@ class ManagerTests(unittest.TestCase):
         self.assertIn('Установка ядра пока отключена',page)
         self.assertIn('check button',page)
 
+
+    def test_stats_schema_and_key_id(self):
+        import hashlib
+        kid=m.key_id('a'*64)
+        self.assertEqual(kid,hashlib.sha256(bytes.fromhex('a'*64)).hexdigest()[:16])
+        stats={'link':'up','keys':{kid:{'up':10,'down':20}},'total':{'up':10,'down':20}}
+        self.assertEqual(m.validate_stats(stats),stats)
+        self.assertEqual(m.traffic_total(stats['total']),30)
+    def test_stats_rejects_bad_totals_and_key(self):
+        stats={'link':'up','keys':{'a'*16:{'up':10,'down':20}},'total':{'up':11,'down':20}}
+        self.assertIsNone(m.validate_stats(stats))
+        stats['total']['up']=10
+        stats['keys']={'a'*64:{'up':10,'down':20}}
+        self.assertIsNone(m.validate_stats(stats))
+    def test_stats_missing_is_not_zero(self):
+        self.assertEqual(m.byte_label(None),'—')
+        self.assertEqual(m.byte_label(0),'0 Б')
+        page=m.dashboard(m.load(),None,{'vpn_active':True})
+        self.assertIn('Сервис запущен',page)
+        self.assertNotIn('Комната доступна',page)
+        self.assertIn('Онлайн',page)
+    def test_dashboard_actual_traffic(self):
+        stats={'link':'up','keys':{},'total':{'up':1000000000,'down':2000000000}}
+        page=m.dashboard(m.load(),stats,{'vpn_active':True})
+        self.assertIn('3,0 ГБ',page)
+        self.assertIn('Комната доступна',page)
+        self.assertNotIn('за сутки',page)
+    def test_resources_have_explicit_units(self):
+        page=m.resource_panel({'ram_used':1000000000,'ram_total':4000000000,'load':0.5,'cores':2,'uptime':86400})
+        self.assertIn('1,0 ГБ / 4,0 ГБ',page)
+        self.assertIn('0.5 / 2 CPU',page)
+        self.assertIn('1 д 0 ч',page)
+    def test_dashboard_navigation_and_pending_feedback(self):
+        with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
+            page=m.page('csrf')
+        for fragment in ('0.5 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+            self.assertIn(fragment,page)
+        self.assertNotIn(self.owner['key'],page)
+
 if __name__=='__main__': unittest.main()
