@@ -1,11 +1,12 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-test "$(uname -m)" = arm64
-mkdir -p dist
-APP="dist/Sales Flow Web Test.app"
+ARCH="${1:-arm64}"
+case "$ARCH" in arm64|x86_64) ;; *) echo "Unsupported architecture"; exit 1 ;; esac
+mkdir -p "dist/$ARCH"
+APP="dist/$ARCH/Sales Flow Web Test.app"
 mkdir -p "$APP/Contents/MacOS"
-swiftc -O -target arm64-apple-macos13.0 -framework AppKit -framework WebKit main.swift -o "$APP/Contents/MacOS/SalesFlowWebTest"
+swiftc -O -target "$ARCH-apple-macos13.0" -framework AppKit -framework WebKit main.swift -o "$APP/Contents/MacOS/SalesFlowWebTest"
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -24,7 +25,7 @@ PLIST
 plutil -lint "$APP/Contents/Info.plist"
 codesign --force --sign - "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
-test "$(lipo -archs "$APP/Contents/MacOS/SalesFlowWebTest")" = arm64
-ditto -c -k --sequesterRsrc --keepParent "$APP" dist/SalesFlow-WebTest-macOS-arm64.zip
-cd dist
-shasum -a 256 SalesFlow-WebTest-macOS-arm64.zip > SalesFlow-WebTest-macOS-arm64.zip.sha256
+test "$(lipo -archs "$APP/Contents/MacOS/SalesFlowWebTest")" = "$ARCH"
+ditto -c -k --sequesterRsrc --keepParent "$APP" "dist/$ARCH/SalesFlow-WebTest-macOS-$ARCH.zip"
+cd "dist/$ARCH"
+shasum -a 256 "SalesFlow-WebTest-macOS-$ARCH.zip" > "SalesFlow-WebTest-macOS-$ARCH.zip.sha256"

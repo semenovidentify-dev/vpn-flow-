@@ -13,4 +13,4 @@ with tempfile.TemporaryDirectory() as d:
     report=p/"launchservices.txt"
     subprocess.run(["open","-n","-W",str(app),"--args","--selftest",str(report)],check=True,timeout=45)
     assert report.read_text()=="PASS\n"
-    print("PASS: extracted ARM64 app, WKWebView synthetic hidden/visible marker, LaunchServices")
+    print("PASS: extracted native-host app, WKWebView synthetic hidden/visible marker, LaunchServices")

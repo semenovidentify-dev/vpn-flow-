@@ -7,8 +7,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: sales-flow-web-macos
-  cancel-in-progress: true
+  group: sales-flow-web-macos-${{ github.sha }}
+  cancel-in-progress: false
 jobs:
   offline-probe-tests:
     runs-on: ubuntu-latest
@@ -26,13 +26,13 @@ jobs:
       - name: Native Swift build, no Python runtime dependency
         run: bash sales-flow-web-lab/macos/build.sh
       - name: Verify actual extracted app and double-click launch path
-        run: python3 sales-flow-web-lab/macos/smoke.py sales-flow-web-lab/macos/dist/SalesFlow-WebTest-macOS-arm64.zip
+        run: python3 sales-flow-web-lab/macos/smoke.py sales-flow-web-lab/macos/dist/arm64/SalesFlow-WebTest-macOS-arm64.zip
       - uses: actions/upload-artifact@v4
         with:
           name: SalesFlow-WebTest-macOS-arm64
           path: |
-            sales-flow-web-lab/macos/dist/SalesFlow-WebTest-macOS-arm64.zip
-            sales-flow-web-lab/macos/dist/SalesFlow-WebTest-macOS-arm64.zip.sha256
+            sales-flow-web-lab/macos/dist/arm64/SalesFlow-WebTest-macOS-arm64.zip
+            sales-flow-web-lab/macos/dist/arm64/SalesFlow-WebTest-macOS-arm64.zip.sha256
           if-no-files-found: error
   publish:
     needs: [macos-build-test, offline-probe-tests]
@@ -52,3 +52,53 @@ jobs:
           cd dist
           sha256sum -c SalesFlow-WebTest-macOS-arm64.zip.sha256
           gh release create "salesflow-web-macos-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" SalesFlow-WebTest-macOS-arm64.zip SalesFlow-WebTest-macOS-arm64.zip.sha256 --target "$GITHUB_SHA" --prerelease --latest=false --title "Sales Flow Web Test macOS 0.3" --notes "Native ARM64, no external Python or Chrome. Extracted app and LaunchServices synthetic WKWebView tests passed. Ad-hoc signed, not notarized. Actual Telegram login and marker detection on official site still unverified; this is not automated monitoring."
+  intel-cross-build:
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm Intel runner and Apple SDK
+        run: |
+          test "$(uname -m)" = x86_64
+          xcrun --show-sdk-version
+      - name: Build and execute Intel app from archive
+        run: |
+          bash sales-flow-web-lab/macos/build.sh x86_64
+          python3 sales-flow-web-lab/macos/smoke.py sales-flow-web-lab/macos/dist/x86_64/SalesFlow-WebTest-macOS-x86_64.zip
+      - name: Cross compile the same source for Apple Silicon
+        run: |
+          bash sales-flow-web-lab/macos/build.sh arm64
+          cd sales-flow-web-lab/macos/dist/arm64
+          shasum -a 256 -c SalesFlow-WebTest-macOS-arm64.zip.sha256
+          mkdir unpacked
+          ditto -x -k SalesFlow-WebTest-macOS-arm64.zip unpacked
+          app="unpacked/Sales Flow Web Test.app"
+          plutil -lint "$app/Contents/Info.plist"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          test "$(lipo -archs "$app/Contents/MacOS/SalesFlowWebTest")" = arm64
+          otool -L "$app/Contents/MacOS/SalesFlowWebTest"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SalesFlow-WebTest-ARM64-cross-candidate
+          path: |
+            sales-flow-web-lab/macos/dist/arm64/SalesFlow-WebTest-macOS-arm64.zip
+            sales-flow-web-lab/macos/dist/arm64/SalesFlow-WebTest-macOS-arm64.zip.sha256
+          if-no-files-found: error
+  publish-cross-candidate:
+    needs: [intel-cross-build, offline-probe-tests]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SalesFlow-WebTest-ARM64-cross-candidate
+          path: dist
+      - name: Publish explicitly labeled cross-build candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd dist
+          sha256sum -c SalesFlow-WebTest-macOS-arm64.zip.sha256
+          gh release create "salesflow-web-cross-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" SalesFlow-WebTest-macOS-arm64.zip SalesFlow-WebTest-macOS-arm64.zip.sha256 --target "$GITHUB_SHA" --prerelease --latest=false --title "Sales Flow Web Test 0.3 — ARM64 cross-build candidate" --notes "Intel macOS runtime and LaunchServices synthetic tests passed on same source. ARM64 package cross-compiled with Apple SDK, signature, architecture and checksum verified. Actual Apple Silicon runtime and real Telegram authorization NOT verified. Ad-hoc signed, not notarized. No Python or Chrome dependency."
