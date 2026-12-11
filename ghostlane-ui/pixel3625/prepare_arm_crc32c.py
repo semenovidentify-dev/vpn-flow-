@@ -140,6 +140,45 @@ fn crc32c_portable(data: &[u8]) -> u32 {
     }
 
 """ + marker)
+    s = one(s, marker, """    // Isolated release-mode measurement; never assert wall-clock speed in CI.
+    #[test]
+    #[ignore]
+    fn pixel3625_crc_microbench() {
+        use std::{hint::black_box, time::Instant};
+        assert!(olc_crc32c_arm::checksum(b"probe").is_some(), "hardware runner required");
+        let bytes: Vec<u8> = (0..4096u32).map(|i| (i.wrapping_mul(2654435761) >> 11) as u8).collect();
+        for size in [24usize, 64, 512, 1400, 2048] {
+            let count = 100_000usize;
+            let run = |fun: fn(&[u8]) -> u32| {
+                let start = Instant::now();
+                let mut acc = 0u32;
+                for i in 0..count {
+                    let off = i & 127;
+                    acc ^= black_box(fun(black_box(&bytes[off..off+size])));
+                }
+                (start.elapsed().as_nanos(), black_box(acc))
+            };
+            let mut portable = Vec::new();
+            let mut dispatched = Vec::new();
+            for i in 0..7 {
+                let (a,b) = if i % 2 == 0 {
+                    (run(crc32c_portable), run(crc32c))
+                } else {
+                    let b = run(crc32c);
+                    (run(crc32c_portable), b)
+                };
+                assert_eq!(a.1, b.1);
+                portable.push(a.0);
+                dispatched.push(b.0);
+            }
+            portable.sort_unstable();
+            dispatched.sort_unstable();
+            println!("OBHODUS_CRC_BENCH size={} iterations={} portable_ns={} dispatch_ns={}",
+                size, count, portable[3], dispatched[3]);
+        }
+    }
+
+""" + marker)
     p.write_text(s)
     (root/CRATE/"src").mkdir(parents=True)
     (root/CRATE/"Cargo.toml").write_text(TOML)
