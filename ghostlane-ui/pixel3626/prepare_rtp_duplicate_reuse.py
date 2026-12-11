@@ -100,7 +100,60 @@ def apply(root):
     s = s[:first] + modified + "\n" + reference + s[last:]
     marker = "    #[test]\n    fn the_reorder_buffer_waits_for_a_gap_then_gives_it_up() {"
     assert s.count(marker) == 1
-    p.write_text(s.replace(marker, TEST + marker, 1))
+    benchmark = """    #[test]
+    #[ignore]
+    fn pixel3626_rtp_reuse_microbench() {
+        use std::hint::black_box;
+        type Push = fn(&mut ReorderBuffer, u16, bool, u8, &[u8], Instant, &mut dyn FnMut(&Received));
+        let payload = [0x5au8; 1200];
+        let count = 100_000usize;
+        for (name, duplicates) in [("held_duplicate", true), ("ordered", false)] {
+            let run = |push: Push| {
+                let mut b = ReorderBuffer::new();
+                let t = Instant::now();
+                let mut checksum = 0u64;
+                let mut n = 0usize;
+                let mut delivered = |p: &Received| {
+                    checksum = checksum.wrapping_add(u64::from(p.seq) + u64::from(p.payload[0]));
+                    n += 1;
+                };
+                push(&mut b, 0, false, 96, &payload, t, &mut delivered);
+                if duplicates {
+                    push(&mut b, 2, false, 96, &payload, t, &mut delivered);
+                }
+                let start = Instant::now();
+                for i in 0..count {
+                    let seq = if duplicates { 2 } else { (i as u16).wrapping_add(1) };
+                    push(&mut b, seq, false, 96, black_box(&payload), t, &mut delivered);
+                }
+                let elapsed = start.elapsed().as_nanos();
+                if duplicates {
+                    push(&mut b, 1, false, 96, &payload, t, &mut delivered);
+                }
+                (elapsed, black_box((checksum, n, b.next_seq(), b.held())))
+            };
+            let mut reference = Vec::new();
+            let mut candidate = Vec::new();
+            for i in 0..7 {
+                let (a,b) = if i % 2 == 0 {
+                    (run(ReorderBuffer::pixel3626_original_push), run(ReorderBuffer::push))
+                } else {
+                    let b = run(ReorderBuffer::push);
+                    (run(ReorderBuffer::pixel3626_original_push), b)
+                };
+                assert_eq!(a.1, b.1);
+                reference.push(a.0);
+                candidate.push(b.0);
+            }
+            reference.sort_unstable();
+            candidate.sort_unstable();
+            println!("OBHODUS_RTP_BENCH workload={} iterations={} original_ns={} candidate_ns={}",
+                name, count, reference[3], candidate[3]);
+        }
+    }
+
+"""
+    p.write_text(s.replace(marker, TEST + benchmark + marker, 1))
     print("OBHODUS_3626_SOURCE PASS")
 if __name__ == "__main__":
     if len(sys.argv) != 2 or sys.flags.optimize:
