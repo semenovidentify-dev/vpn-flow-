@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Obhodus Manager 0.8: optional per-key session status with legacy compatibility."""
+"""Obhodus Manager 0.8.1: optional sessions and physical interface traffic accounting."""
 import base64, getpass, hashlib, hmac, html, json, os, re, secrets, shutil, sqlite3, subprocess, sys, tempfile, threading, time, uuid
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -420,9 +420,87 @@ def collect_history():
         if stats is None or before!=after: return False
         return history_sample(stats,before['invocation'],int(time.time()))
     except (OSError,ValueError,TypeError,KeyError,sqlite3.Error,subprocess.SubprocessError): return False
+def default_ipv4_interface(routes):
+    candidates=[]
+    for line in routes.splitlines()[1:]:
+        f=line.split()
+        if len(f)<8 or f[1]!='00000000' or f[7]!='00000000': continue
+        try:
+            if not (int(f[3],16)&1): continue
+            if re.fullmatch(r'[A-Za-z0-9_.:-]{1,15}',f[0]) and f[0]!='lo':
+                candidates.append((int(f[6]),f[0]))
+        except ValueError: continue
+    if not candidates: return None
+    metric=min(x[0] for x in candidates)
+    names={name for cost,name in candidates if cost==metric}
+    return next(iter(names)) if len(names)==1 else None
+def network_snapshot():
+    try:
+        boot=Path('/proc/sys/kernel/random/boot_id').read_text().strip()
+        routes=Path('/proc/net/route').read_text()
+        iface=default_ipv4_interface(routes)
+        if not iface: return None
+        root=Path('/sys/class/net')/iface
+        index=int((root/'ifindex').read_text())
+        rx=int((root/'statistics/rx_bytes').read_text())
+        tx=int((root/'statistics/tx_bytes').read_text())
+        if not re.fullmatch(r'[a-f0-9-]{36}',boot) or index<=0 or min(rx,tx)<0 or max(rx,tx)>2**63-1: return None
+        if int((root/'ifindex').read_text())!=index or default_ipv4_interface(Path('/proc/net/route').read_text())!=iface: return None
+        return (boot+':'+str(index)+':'+iface,iface,rx,tx)
+    except (OSError,ValueError): return None
+def network_sample(snapshot,stamp):
+    epoch,iface,rx,tx=snapshot
+    day=utc_day(stamp).isoformat()
+    cutoff=(utc_day(stamp)-timedelta(days=HISTORY_RETENTION-1)).isoformat()
+    with HISTORY_LOCK:
+        db=history_db()
+        try:
+            with db:
+                db.execute('CREATE TABLE IF NOT EXISTS net_baseline (id INTEGER PRIMARY KEY CHECK(id=1), stamp INTEGER, epoch TEXT, iface TEXT, rx INTEGER, tx INTEGER)')
+                db.execute('CREATE TABLE IF NOT EXISTS net_daily (day TEXT PRIMARY KEY, rx INTEGER, tx INTEGER, samples INTEGER, gaps INTEGER)')
+                old=db.execute('SELECT stamp,epoch,iface,rx,tx FROM net_baseline WHERE id=1').fetchone()
+                if old and stamp<=old[0]: return False
+                comparable=old and old[1]==epoch and old[2]==iface and rx>=old[3] and tx>=old[4]
+                delta=(rx-old[3],tx-old[4]) if comparable else (0,0)
+                gap=not comparable or stamp-old[0]>HISTORY_INTERVAL*3
+                db.execute('INSERT INTO net_daily VALUES(?,?,?,1,?) ON CONFLICT(day) DO UPDATE SET rx=rx+excluded.rx,tx=tx+excluded.tx,samples=samples+1,gaps=gaps+excluded.gaps',(day,*delta,int(gap)))
+                db.execute('INSERT OR REPLACE INTO net_baseline VALUES(1,?,?,?,?,?)',(stamp,epoch,iface,rx,tx))
+                db.execute('DELETE FROM net_daily WHERE day<?',(cutoff,))
+            return True
+        finally: db.close()
+def collect_network():
+    try:
+        snap=network_snapshot()
+        return network_sample(snap,int(time.time())) if snap else False
+    except (OSError,ValueError,TypeError,sqlite3.Error,OverflowError): return False
+def network_month(stamp=None):
+    stamp=int(time.time()) if stamp is None else stamp
+    if not (STATE/'traffic.sqlite3').exists(): return None
+    try:
+        db=sqlite3.connect((STATE/'traffic.sqlite3').as_uri()+'?mode=ro',uri=True,timeout=1)
+        try:
+            day=utc_day(stamp)
+            row=db.execute('SELECT SUM(rx),SUM(tx),SUM(gaps),COUNT(*) FROM net_daily WHERE day>=? AND day<=?',(day.replace(day=1).isoformat(),day.isoformat())).fetchone()
+            last=db.execute('SELECT stamp,iface FROM net_baseline WHERE id=1').fetchone()
+            if not last or not row[3]: return None
+            return {'rx':row[0],'tx':row[1],'gaps':row[2],'days':row[3],'stamp':last[0],'iface':last[1]}
+        finally: db.close()
+    except (OSError,ValueError,sqlite3.Error,OverflowError): return None
+def network_panel():
+    d=network_month()
+    s='<div><h2>Сетевой трафик VPS</h2><div class="metrics">'
+    for k,label in (('rx','Входящий · месяц UTC'),('tx','Исходящий · месяц UTC')):
+        s+=metric(label,byte_label(d[k] if d else None))
+    s+=metric('Суммарно',byte_label(d['rx']+d['tx'] if d else None))+'</div>'
+    if d:
+        s+='<p class="muted">Интерфейс последнего замера: '+html.escape(d['iface'])+' · '+time.strftime('%Y-%m-%d %H:%M UTC',time.gmtime(d['stamp']))+'</p>'
+        if d['gaps'] or time.time()-d['stamp']>180: s+='<p class="muted">История неполная или есть пропуски.</p>'
+    else: s+='<p class="muted">Нет данных. Сбор начинается с первого замера.</p>'
+    return s+'<p class="muted">Счётчики интерфейса маршрута IPv4 по умолчанию, включая не-VPN трафик и накладные расходы. Не официальная квота хостинга и не расчётный период провайдера.</p></div>'
 def history_worker(stop):
     while not stop.is_set():
         collect_history()
+        collect_network()
         if stop.wait(HISTORY_INTERVAL): break
 def history_summary(stamp=None):
     stamp=int(time.time()) if stamp is None else stamp
@@ -496,7 +574,7 @@ def page(csrf,message='',nonce=''):
     stats=read_stats() if d['vpn_active'] else None
     usable=ready()
     doc=load() if usable else None
-    s='<header><span class="brand">◇</span><div><h1>Обходус Manager</h1><p class="muted">0.8 · MTS Link / olcRTC</p></div></header>'
+    s='<header><span class="brand">◇</span><div><h1>Обходус Manager</h1><p class="muted">0.8.1 · MTS Link / olcRTC</p></div></header>'
     s+=dashboard(doc,stats,d)+'<p id="live-status" class="muted">Обновление данных каждые 10 секунд, пока панель открыта.</p>'
     s+='<section><b>VPN: '+('сервис запущен' if d['vpn_active'] else 'сервис не активен')+'</b><p>Старый менеджер: '+('запущен' if d['old_manager_active'] else 'не активен')+'</p></section>'
     if message: s+='<section>'+e(message)+'</section>'
@@ -527,7 +605,7 @@ def page(csrf,message='',nonce=''):
         s+='<p class="muted">Статус доступа в файле ключей, не статус онлайн. Подтверждение ядра не доказывает, какой профиль использует клиент.</p>'
     s+='<section id="traffic"><h2>Статистика</h2>'
     s+='<div class="metrics">'+metric('Отправлено',byte_label(stats['total']['up'] if stats else None),live='up')+metric('Получено',byte_label(stats['total']['down'] if stats else None),live='down')+'</div><p class="muted">С запуска ядра; учитываются завершённые потоки. Не равно суточному трафику. Онлайн доступен только на ядре с поддержкой снимка сессий.</p>'
-    s+=history_panel()+'</section>'+resource_panel(server_resources())+updates_panel(button)
+    s+=history_panel()+network_panel()+'</section>'+resource_panel(server_resources())+updates_panel(button)
     s+='<nav aria-label="Разделы"><a href="#home">▦<small>Главная</small></a><a href="#access">♙<small>Доступ</small></a><a href="#traffic">▥<small>Статистика</small></a><a href="#system">⚙<small>Система</small></a></nav>'
     return '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Обходус Manager</title><style>body{background:#121015;color:#f5efff;font:16px system-ui;margin:auto;max-width:760px;padding:20px}section{border:1px solid #393244;background:#201b28;border-radius:16px;padding:16px;margin:12px 0}h1{font-size:28px}h2{font-size:18px}.muted{color:#bcb1c8}input,button{background:#2e2639;color:inherit;padding:12px;border:1px solid #675477;border-radius:9px;font:inherit;max-width:100%;box-sizing:border-box}button{background:#d0b4ff;color:#241637;cursor:pointer}form{display:flex;flex-wrap:wrap;gap:8px}.actions{display:flex;flex-wrap:wrap;gap:8px}.link{width:100%;font-size:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px}.metrics section{margin:0}.metrics h2{font-size:30px;margin:6px 0}a{color:#d0b4ff}.good{color:#b4ed9a}.warn{color:#ffd08c}small{color:#bcb1c8}.copy{margin:8px 0}.copy-status{display:block}button[value=delete]{background:#462b3d;color:#ffd2df}summary{cursor:pointer;padding:10px 0}main{padding-bottom:92px}body{max-width:920px;background:#1a1a1a;padding:20px;scroll-behavior:smooth}header{display:flex;align-items:center;gap:12px;margin:12px 0 24px}header h1{margin:0;font-size:clamp(22px,5vw,30px)}header p{margin:4px 0}.brand,.avatar{display:grid;place-items:center;flex:none;border-radius:13px;background:#322846;color:#cfb7ff;width:44px;height:44px;font-size:26px}.brand{background:#8250dc;color:white}.tile{background:#25212d;border-radius:14px;padding:15px;min-width:0}.tile strong{display:block;font-size:clamp(18px,4vw,27px);margin-top:12px;overflow-wrap:anywhere}.history-bars{margin:18px 0}.history-row{display:grid;grid-template-columns:48px 1fr 76px;align-items:center;gap:8px;margin:9px 0}.history-row small:last-child{text-align:right}.history-track{height:8px;background:#30283e;border-radius:8px;overflow:hidden}.history-track i{display:block;height:100%;background:#cdb3ff;border-radius:8px}.user{padding:10px 12px}.user>details>summary{display:flex;list-style:none;align-items:center;gap:12px}.username{flex:1;min-width:0;overflow-wrap:anywhere}.username small{display:block;margin-top:5px}.blocked{color:#ed9999}nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,960px);box-sizing:border-box;display:flex;justify-content:space-around;background:#202020;border-top:1px solid #393244;padding:10px 4px max(12px,env(safe-area-inset-bottom));z-index:2}nav a{text-decoration:none;text-align:center;font-size:24px;min-width:64px}nav small{display:block;font-size:12px}section{scroll-margin-top:16px}button:disabled{opacity:.55}button[name=action]{min-height:44px}@media(min-width:700px){.metrics{grid-template-columns:repeat(4,1fr)}section .metrics{grid-template-columns:repeat(2,1fr)}}</style><main>'+s+'</main><script nonce="'+e(nonce,quote=True)+'">document.querySelectorAll(".copy").forEach(b=>b.addEventListener("click",async()=>{const p=b.parentElement;const i=p.querySelector("input");const t=p.querySelector(".copy-status");try{await navigator.clipboard.writeText(i.value);t.textContent="Ссылка скопирована"}catch(e){i.select();t.textContent="Выделено — скопируйте вручную"}}));document.querySelectorAll("button[value=delete],button[value=rotate]").forEach(b=>b.addEventListener("click",e=>{if(!confirm("Подтвердить изменение доступа?"))e.preventDefault()}));document.querySelectorAll("form").forEach(f=>f.addEventListener("submit",e=>{if(e.defaultPrevented)return;const b=e.submitter;if(!b)return;const h=document.createElement("input");h.type="hidden";h.name=b.name;h.value=b.value;f.appendChild(h);b.disabled=true;b.textContent="Выполняется…"}));let liveTimer=null,liveBusy=false;async function refreshLive(){if(document.hidden||liveBusy)return;liveBusy=true;const status=document.getElementById("live-status");const ac=new AbortController();const timeout=setTimeout(()=>ac.abort(),5000);try{const r=await fetch("/?view=telemetry",{cache:"no-store",credentials:"same-origin",signal:ac.signal});if(!r.ok)throw Error("HTTP");const d=await r.json();document.querySelectorAll("[data-live]").forEach(n=>{const k=n.dataset.live;if(k&&Object.hasOwn(d.values,k)){n.textContent=d.values[k];if(k==="state")n.className=d.healthy?"good":"warn"}});document.querySelectorAll("[data-user]").forEach(n=>{n.textContent=Object.hasOwn(d.users,n.dataset.user)?d.users[n.dataset.user]:"—"});document.querySelectorAll("[data-session]").forEach(n=>{const c=d.sessions;const v=c&&Object.hasOwn(c,n.dataset.session)?c[n.dataset.session]:0;n.textContent=c===null?"Онлайн: —":v?"Онлайн · "+v+" сесс.":"Офлайн";n.className=v?"good":"muted"});status.textContent=(d.available?"Данные обновлены: ":"API статистики недоступен · ")+new Date().toLocaleTimeString()}catch(e){status.textContent="Не удалось обновить · показаны предыдущие данные"}finally{clearTimeout(timeout);liveBusy=false;if(!document.hidden){clearTimeout(liveTimer);liveTimer=setTimeout(refreshLive,10000)}}}function visibility(){clearTimeout(liveTimer);if(!document.hidden)refreshLive()}document.addEventListener("visibilitychange",visibility);if(!document.hidden)liveTimer=setTimeout(refreshLive,10000);</script></html>'
 class Handler(BaseHTTPRequestHandler):
