@@ -50,7 +50,7 @@ jobs:
         working-directory: core
         run: |
           set -euo pipefail
-          env -u OLC_RX_STATS cargo +1.96.0 test --locked -p olc-rtc --lib -- --nocapture --test-threads=1 2>&1 | tee ../native-audit.log
+          env -u OLC_RX_STATS cargo +1.96.0 test --locked -p olc-rtc --lib -- --test-threads=1 2>&1 | tee ../native-audit.log
           for name in pixel355_short_writes_preserve_bytes_without_repeated_compaction pixel355_partial_buffer_is_released_on_error_or_eof pixel356_stall_deadline_tracks_live_pending_connections pixel3618_deframer_matches_eager_compaction_across_chunking pixel3618_partial_frame_uses_tail_and_compacts_when_needed pixel3620_disabled_diagnostics_do_not_read_clock the_receive_statistics_are_off_by_default raw_packets_feed_the_receive_statistics; do
             grep -Ex "test ([[:alnum:]_]+::)*${name} [.][.][.] ok" ../native-audit.log
           done
