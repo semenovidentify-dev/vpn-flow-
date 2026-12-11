@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Obhodus Manager 0.3: acknowledged key-ring reload, protected owner."""
+"""Obhodus Manager 0.4: read-only upstream release checks."""
 import base64, getpass, hashlib, hmac, html, json, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
+from urllib.request import Request, urlopen
 
 STATE=Path('/var/lib/obhodus-manager')
 APP=Path('/opt/obhodus-manager/manager.py')
@@ -214,14 +215,80 @@ def mutate(action,uid,name):
             rec=apply_record()
             rec['digest']=ring_digest()
             atomic(STATE/'apply.json',json.dumps(rec))
+UPSTREAM='https://api.github.com/repos/ghostlane-project/olcrtc'
+TAG_RE=re.compile(r'v\d+\.\d+\.\d+(?:[-.][A-Za-z0-9.-]+)?\Z')
+REV_RE=re.compile(r'[a-f0-9]{40}\Z')
+def installed_revision():
+    go=shutil.which('go') or '/usr/local/go/bin/go'
+    try:
+        r=cmd(go,'version','-m',str(BIN))
+        if r.returncode==0:
+            m=re.search(r'vcs\.revision=([a-f0-9]{40})(?:\s|$)',r.stdout)
+            dirty=re.search(r'vcs\.modified=true(?:\s|$)',r.stdout)
+            if m and not dirty: return m.group(1)
+    except (OSError,subprocess.SubprocessError): pass
+    return ''
+def github_json(path):
+    req=Request(UPSTREAM+path,headers={'Accept':'application/vnd.github+json','User-Agent':'Obhodus-Manager/0.4','X-GitHub-Api-Version':'2022-11-28'})
+    with urlopen(req,timeout=6) as response:
+        raw=response.read(4*1024*1024+1)
+        if len(raw)>4*1024*1024: raise ValueError('Response too large')
+        return json.loads(raw)
+def choose_release(rows):
+    if not isinstance(rows,list): raise ValueError('Invalid releases')
+    eligible=[r for r in rows if isinstance(r,dict) and r.get('draft') is False and isinstance(r.get('tag_name'),str) and TAG_RE.fullmatch(r['tag_name']) and isinstance(r.get('published_at'),str) and re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z',r['published_at'])]
+    if not eligible: raise ValueError('No published release')
+    return max(eligible,key=lambda r:r['published_at'])
+def update_record():
+    try:
+        r=json.loads((STATE/'upstream.json').read_text())
+        return r if isinstance(r,dict) else {}
+    except (OSError,ValueError): return {}
+def check_updates():
+    rev=installed_revision()
+    record={'checked':int(time.time()),'revision':rev,'status':'unavailable'}
+    try:
+        rel=choose_release(github_json('/releases?per_page=10'))
+        tag=rel['tag_name']
+        record.update(tag=tag,published=rel['published_at'],prerelease=bool(rel.get('prerelease')),status='unknown')
+        if REV_RE.fullmatch(rev):
+            try:
+                compare=github_json('/compare/'+rev+'...'+tag+'?per_page=1')
+                status=compare.get('status')
+                if status in ('ahead','behind','identical','diverged'):
+                    record['status']=status
+                    for k in ('ahead_by','behind_by'):
+                        if type(compare.get(k)) is int and compare[k]>=0: record[k]=compare[k]
+            except (OSError,ValueError,TypeError,AttributeError): pass
+    except (OSError,ValueError,TypeError,AttributeError): pass
+    atomic(STATE/'upstream.json',json.dumps(record))
+    return record
+def updates_panel(button):
+    e=html.escape
+    r=update_record()
+    rev=installed_revision()
+    status=r.get('status','unchecked')
+    if r.get('revision')!=rev and r: status='unknown'
+    labels={'ahead':'Есть более новая ревизия','behind':'Установленная ревизия новее релиза','identical':'Ревизия совпадает с релизом','diverged':'Ветки разошлись — нужен аудит','unknown':'Совместимость и порядок версий не подтверждены','unavailable':'GitHub недоступен или нет данных','unchecked':'Проверка ещё не выполнялась'}
+    checked=r.get('checked')
+    date=time.strftime('%Y-%m-%d %H:%M UTC',time.gmtime(checked)) if type(checked) is int and 0<checked<4102444800 else '—'
+    tag=r.get('tag','')
+    s='<section><h2>Обновления olcRTC</h2><p>Установленная ревизия: <b>'+e(rev[:12] or 'не определена')+'</b></p>'
+    if isinstance(tag,str) and TAG_RE.fullmatch(tag):
+        s+='<p>Последний опубликованный релиз: <b>'+e(tag)+'</b>'+(' · предварительный' if r.get('prerelease') else '')+'</p>'
+        s+='<p><a rel="noreferrer" href="https://github.com/ghostlane-project/olcrtc/releases/tag/'+e(tag,quote=True)+'">Описание релиза</a></p>'
+    s+='<p class="muted">'+e(labels.get(status,labels['unknown']))+'</p><p class="muted">Последняя проверка: '+date+'</p>'
+    if status=='ahead' and type(r.get('ahead_by')) is int: s+='<p>Новых коммитов: '+str(r['ahead_by'])+'</p>'
+    return s+button('','check_updates','Проверить обновления')+'<p class="muted">Только проверка. Установка ядра пока отключена.</p></section>'
 def page(csrf,message='',nonce=''):
     e=html.escape
     def button(uid,action,label):
         return '<form method="post"><input type="hidden" name="csrf" value="'+csrf+'"><input type="hidden" name="id" value="'+uid+'"><button name="action" value="'+action+'">'+label+'</button></form>'
     d=diagnostic()
-    s='<h1>Обходус Manager</h1><p class="muted">0.3 · MTS Link / olcRTC</p>'
+    s='<h1>Обходус Manager</h1><p class="muted">0.4 · MTS Link / olcRTC</p>'
     s+='<section><b>VPN: '+('сервис запущен' if d['vpn_active'] else 'сервис не активен')+'</b><p>Старый менеджер: '+('запущен' if d['old_manager_active'] else 'не активен')+'</p></section>'
     if message: s+='<section>'+e(message)+'</section>'
+    s+=updates_panel(button)
     if not ready():
         s+='<section><h2>Подключение к VPN не активировано</h2><p>Панель установлена на VPS. Действующие настройки не менялись. Управление пользователями откроется после безопасной миграции и проверки ядра.</p><pre>'+e(json.dumps(d,ensure_ascii=False,indent=2))+'</pre></section>'
     else:
@@ -244,7 +311,7 @@ def page(csrf,message='',nonce=''):
                 if u['active']: s+='<details><summary>Ссылка для подключения</summary><input class="link" readonly value="'+e(doc['prefix']+u['key']+doc['suffix'],quote=True)+'"><button type="button" class="copy">Копировать ссылку</button><small class="copy-status" aria-live="polite"></small></details>'
             s+='</section>'
         s+='<p class="muted">Статус доступа в файле ключей, не статус онлайн. Подтверждение ядра не доказывает, какой профиль использует клиент.</p>'
-    return '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Обходус Manager</title><style>body{background:#121015;color:#f5efff;font:16px system-ui;margin:auto;max-width:760px;padding:20px}section{border:1px solid #393244;background:#201b28;border-radius:16px;padding:16px;margin:12px 0}h1{font-size:28px}h2{font-size:18px}.muted{color:#bcb1c8}input,button{background:#2e2639;color:inherit;padding:12px;border:1px solid #675477;border-radius:9px;font:inherit;max-width:100%;box-sizing:border-box}button{background:#d0b4ff;color:#241637;cursor:pointer}form{display:flex;flex-wrap:wrap;gap:8px}.actions{display:flex;flex-wrap:wrap;gap:8px}.link{width:100%;font-size:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px}.metrics section{margin:0}.metrics h2{font-size:30px;margin:6px 0}.good{color:#b4ed9a}.warn{color:#ffd08c}small{color:#bcb1c8}.copy{margin:8px 0}.copy-status{display:block}button[value=delete]{background:#462b3d;color:#ffd2df}summary{cursor:pointer;padding:10px 0}main{padding-bottom:24px}</style><main>'+s+'</main><script nonce="'+e(nonce,quote=True)+'">document.querySelectorAll(".copy").forEach(b=>b.addEventListener("click",async()=>{const p=b.parentElement;const i=p.querySelector("input");const t=p.querySelector(".copy-status");try{await navigator.clipboard.writeText(i.value);t.textContent="Ссылка скопирована"}catch(e){i.select();t.textContent="Выделено — скопируйте вручную"}}));document.querySelectorAll("button[value=delete],button[value=rotate]").forEach(b=>b.addEventListener("click",e=>{if(!confirm("Подтвердить изменение доступа?"))e.preventDefault()}));</script></html>'
+    return '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Обходус Manager</title><style>body{background:#121015;color:#f5efff;font:16px system-ui;margin:auto;max-width:760px;padding:20px}section{border:1px solid #393244;background:#201b28;border-radius:16px;padding:16px;margin:12px 0}h1{font-size:28px}h2{font-size:18px}.muted{color:#bcb1c8}input,button{background:#2e2639;color:inherit;padding:12px;border:1px solid #675477;border-radius:9px;font:inherit;max-width:100%;box-sizing:border-box}button{background:#d0b4ff;color:#241637;cursor:pointer}form{display:flex;flex-wrap:wrap;gap:8px}.actions{display:flex;flex-wrap:wrap;gap:8px}.link{width:100%;font-size:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px}.metrics section{margin:0}.metrics h2{font-size:30px;margin:6px 0}a{color:#d0b4ff}.good{color:#b4ed9a}.warn{color:#ffd08c}small{color:#bcb1c8}.copy{margin:8px 0}.copy-status{display:block}button[value=delete]{background:#462b3d;color:#ffd2df}summary{cursor:pointer;padding:10px 0}main{padding-bottom:24px}</style><main>'+s+'</main><script nonce="'+e(nonce,quote=True)+'">document.querySelectorAll(".copy").forEach(b=>b.addEventListener("click",async()=>{const p=b.parentElement;const i=p.querySelector("input");const t=p.querySelector(".copy-status");try{await navigator.clipboard.writeText(i.value);t.textContent="Ссылка скопирована"}catch(e){i.select();t.textContent="Выделено — скопируйте вручную"}}));document.querySelectorAll("button[value=delete],button[value=rotate]").forEach(b=>b.addEventListener("click",e=>{if(!confirm("Подтвердить изменение доступа?"))e.preventDefault()}));</script></html>'
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*a): pass
     def send(self,status,body='',headers=(),nonce=''):
@@ -269,7 +336,10 @@ class Handler(BaseHTTPRequestHandler):
             if not 0<n<=4096 or self.headers.get_content_type()!='application/x-www-form-urlencoded': raise ValueError('Invalid request')
             fields=parse_qs(self.rfile.read(n).decode(),strict_parsing=True,max_num_fields=6)
             if any(len(v)!=1 for v in fields.values()) or not hmac.compare_digest(fields.get('csrf',[''])[0],self.server.csrf): self.send(403,'Forbidden');return
-            mutate(fields.get('action',[''])[0],fields.get('id',[''])[0],fields.get('name',[''])[0])
+            action=fields.get('action',[''])[0]
+            if action=='check_updates':
+                with LOCK: check_updates()
+            else: mutate(action,fields.get('id',[''])[0],fields.get('name',[''])[0])
             self.send(303,headers=[('Location','/')])
         except (ValueError,OSError,KeyError,TypeError,subprocess.SubprocessError):
             self.render(400,'Действие не подтверждено. Проверьте состояние синхронизации. Если ключ отозван, он не восстанавливается автоматически.')
@@ -319,6 +389,6 @@ def serve():
     s.password=(STATE/'password').read_text().strip();s.csrf=secrets.token_urlsafe(32)
     s.serve_forever()
 if __name__=='__main__':
-    modes={'install':install,'serve':serve,'diagnose':lambda:print(json.dumps(diagnostic(),indent=2)),'attach':attach}
-    if len(sys.argv)!=2 or sys.argv[1] not in modes: raise SystemExit('Usage: manager.py install|serve|diagnose|attach')
+    modes={'install':install,'serve':serve,'diagnose':lambda:print(json.dumps(diagnostic(),indent=2)),'attach':attach,'check-updates':lambda: print(json.dumps(check_updates()))}
+    if len(sys.argv)!=2 or sys.argv[1] not in modes: raise SystemExit('Usage: manager.py install|serve|diagnose|attach|check-updates')
     modes[sys.argv[1]]()
