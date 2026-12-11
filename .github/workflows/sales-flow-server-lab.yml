@@ -20,6 +20,8 @@ jobs:
           python -m pip install -r requirements.txt
           python -m unittest discover -v
           node --check sf/static/app.js
+      - name: Test real local core and gateway lifecycle without credentials
+        run: python sales-flow-server-lab/integration_core.py
   gateway-linux:
     runs-on: ubuntu-latest
     steps:
