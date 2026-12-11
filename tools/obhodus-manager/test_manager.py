@@ -348,4 +348,33 @@ class ManagerTests(unittest.TestCase):
         self.assertNotIn('localStorage',page)
         self.assertNotIn('caches.open',page)
 
+    def test_http_manifest_icons_and_telemetry_require_auth(self):
+        import base64,http.client,threading
+        srv=m.ThreadingHTTPServer(('127.0.0.1',0),m.Handler)
+        srv.password='test-password'
+        srv.csrf='test-csrf'
+        worker=threading.Thread(target=srv.serve_forever,daemon=True)
+        worker.start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        auth='Basic '+base64.b64encode(b'admin:test-password').decode()
+        def request(path,authorized):
+            conn=http.client.HTTPConnection('127.0.0.1',srv.server_port,timeout=3)
+            try:
+                headers={'Host':'127.0.0.1:8790'}
+                if authorized: headers['Authorization']=auth
+                conn.request('GET',path,headers=headers)
+                response=conn.getresponse()
+                return response.status,dict(response.getheaders()),response.read()
+            finally: conn.close()
+        for path,ctype in (('/?view=manifest','application/manifest+json'),('/?view=icon192','image/png'),('/?view=telemetry','application/json; charset=utf-8')):
+            self.assertEqual(request(path,False)[0],401)
+            with patch.object(m,'telemetry',return_value={'values':{},'sessions':None}):
+                code,headers,body=request(path,True)
+            self.assertEqual(code,200)
+            self.assertEqual(headers['Content-Type'],ctype)
+            self.assertEqual(headers['Cache-Control'],'no-store')
+            self.assertIn("manifest-src 'self'",headers['Content-Security-Policy'])
+            self.assertNotIn(self.owner['key'].encode(),body)
+
 if __name__=='__main__': unittest.main()
