@@ -52,7 +52,8 @@ def stage(candidate,expected_sha,review_ref,root):
         raise ValueError('Installed binary differs from approved binary')
     if expected_sha==current_hash:
         raise ValueError('Candidate is identical to current binary')
-    if not m.read_stats() or m.read_stats().get('link')!='up':
+    stats=m.read_stats()
+    if not stats or stats.get('link')!='up':
         raise ValueError('Current carrier is not confirmed healthy')
     validate_elf(candidate,platform.machine())
     if not root.is_dir() or root.is_symlink() or root.stat().st_uid!=os.geteuid() or root.stat().st_mode&0o077:
