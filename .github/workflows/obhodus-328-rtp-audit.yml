@@ -166,18 +166,8 @@ jobs:
           test "$(uname -m)" = aarch64
           cargo +1.96.0 test --release --locked -p olc-vp8channel --lib pixel3626_rtp_reuse_microbench -- --ignored --nocapture 2>&1 | tee ../audit/rtp-bench.log
           test "$(grep -c '^OBHODUS_RTP_BENCH workload=' ../audit/rtp-bench.log)" = 2
-          grep -E '^OBHODUS_RTP_BENCH workload=held_duplicate iterations=100000 original_ns=[0-9]+ candidate_ns=[0-9]+
-        with:
-          name: effective-328-rtp-audit-${{ matrix.runner }}
-          path: audit/
-          if-no-files-found: warn
- ../audit/rtp-bench.log
-          grep -E '^OBHODUS_RTP_BENCH workload=ordered iterations=100000 original_ns=[0-9]+ candidate_ns=[0-9]+
-        with:
-          name: effective-328-rtp-audit-${{ matrix.runner }}
-          path: audit/
-          if-no-files-found: warn
- ../audit/rtp-bench.log
+          grep -Ex 'OBHODUS_RTP_BENCH workload=held_duplicate iterations=100000 original_ns=[0-9]+ candidate_ns=[0-9]+' ../audit/rtp-bench.log
+          grep -Ex 'OBHODUS_RTP_BENCH workload=ordered iterations=100000 original_ns=[0-9]+ candidate_ns=[0-9]+' ../audit/rtp-bench.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
