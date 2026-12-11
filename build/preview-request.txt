@@ -1,7 +1,7 @@
-reviewed_base=d5a81c38068cd47bdcf2b727fc7606cc87101cdf
-batch=35.6.319 - owner-approved closed beta diagnostic snapshot and link privacy; native 318 unchanged
-version_name=35.6.319
-app_batch=319
+reviewed_base=4004a4ce22d032484ea74d661216c67e3e7c4e41
+batch=35.6.320 - owner-approved visible error journal and report export; native 318 unchanged
+version_name=35.6.320
+app_batch=320
 native_batch=318
 native_candidate=vp8-mtslink-stability
 profile_lab=false
