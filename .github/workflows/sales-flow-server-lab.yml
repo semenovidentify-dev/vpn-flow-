@@ -5,8 +5,8 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: sales-flow-server-lab
-  cancel-in-progress: true
+  group: sales-flow-server-lab-${{ github.sha }}
+  cancel-in-progress: false
 jobs:
   gateway-linux:
     runs-on: ubuntu-latest
@@ -44,6 +44,11 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.10.2'
+      - name: Test pairing origin validation
+        working-directory: sales-flow-remote-android
+        run: |
+          javac -d /tmp/salesflow-pairing app/src/main/java/media/semenov/salesflow/remote/PairingTarget.java tests/PairingTargetTest.java
+          java -cp /tmp/salesflow-pairing media.semenov.salesflow.remote.PairingTargetTest
       - working-directory: sales-flow-remote-android
         run: gradle --no-daemon :app:assembleDebug
       - name: Verify experimental APK

@@ -1,11 +1,11 @@
-# Server Lab 4
+# Server Lab 5
 Experimental branch, not a production replacement. Existing Mac engine still requires own Telegram API credentials. No live Telegram integration or scraping implemented: Telegram terms restrict automated data collection (https://telegram.org/tos). Synthetic browser test only.
 
 Mac: run existing RC2-based Mac service, then from this folder `python3 gateway.py --init-token` once; `python3 gateway.py` starts a loopback-only gateway (127.0.0.1:47823). Use --home and --core-port if needed. Remote access requires a private HTTPS reverse proxy with authenticated private network ACL, e.g. Tailscale Serve (never Funnel); never expose port directly. Proxy must preserve Authorization and avoid logging credentials. Separate pairing token in ~/.salesflow-remote/token, 0600. No Telegram credentials transmitted. Endpoints GET /v1/status and POST /v1/stop (JSON {}). Emergency stop does not cancel sends already in flight. No remote start or sending.
 Browser probe: install playwright and chromium then run python3 web_probe.py. Measures local DOM observation, NOT end-to-end Telegram latency.
 Next: validate TLS/ACL with Mac and phone, permitted Telegram transport, private-channel selection, offline catch-up and 72h soak. No claim of API-free parity.
 
-Android: separate lightweight remote-only app in sales-flow-remote-android. No Python or background service. Enter private HTTPS origin and separate gateway token. Token stays in memory; status and stop only. For local mode use original V4. No public release yet. Screen capture disabled in remote client. The private overlay routing and TLS require on-device validation.
+Android: separate lightweight remote-only app in sales-flow-remote-android. No Python or background service. Enter private HTTPS origin and separate gateway token. Token stays in memory unless explicitly saved; status, diagnostics and stop only. For local mode use original V4. No public release yet. Screen capture disabled in remote client. The private overlay routing and TLS require on-device validation.
 
 Lab 3: GET /v1/diagnostics returns numeric aggregates only (sample count, p50, p95, uptime, memory and CPU). No event logs, chat content or credentials. Remote screen shows actual core metrics, not synthetic DOM timings. Empty metrics mean no measurements, not zero delay. Tests exercise actual local HTTP round trips and redirect rejection without a real Telegram account. macOS CI may remain unavailable due to runner queue.
 
@@ -21,3 +21,5 @@ The gateway starts at login and restarts after exit with launchd throttling. Tes
 launchctl bootout "gui/$(id -u)/media.semenov.salesflow.gateway"
 ```
 To disable it for future logins, after bootout remove only the named plist. To upgrade, stop the old agent, remove its plist and the lab gateway.py and gateway.log inside ~/.salesflow-remote, keep the token, and rerun preparation. Existing files are never overwritten by the installer. No token value in plist or process arguments. Local log currently contains gateway startup and runtime errors only; do not share unreviewed logs. This has not been validated with a real macOS login session yet. Existing Sales Flow core still needs its own autostart and network configuration.
+
+Lab 5: pair once after verified status; explicitly save origin and token with AES-GCM using Android Keystore, no plain-text preferences. Saved origin is locked until forgotten. Stop requires a recent successful status for the exact pairing (60 seconds), and confirmation. App checks saved connection once on launch; no background polling. Forget removes local encrypted pairing, not the server token. TLS validation remains standard; private routing is still required. Keystore persistence and Android UI behavior need physical-device testing. CI runs for different commits no longer automatically cancel one another.

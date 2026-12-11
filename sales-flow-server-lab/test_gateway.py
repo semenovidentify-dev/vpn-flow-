@@ -65,3 +65,8 @@ class Tests(unittest.TestCase):
     def test_diagnostics_auth(self):
         self.assertEqual(self.req("GET","/v1/diagnostics",False)[0],401)
         self.assertEqual(self.calls,[])
+
+    def test_unrecognized_fields_not_exposed(self):
+        from gateway import safe_state
+        result=safe_state({"telegram":{"state":"SECRET"},"mode":"PRIVATE","counts":{"today":{"found":True,"sent":-1}}})
+        self.assertEqual(result,{"running":False,"telegram":"unknown","mode":"unknown","found_today":0,"sent_today":0})

@@ -22,10 +22,14 @@ def upstream(home, port, path, body=None):
 
 def safe_state(raw):
     counts = raw.get("counts",{}).get("today",{})
+    state=raw.get("telegram",{}).get("state")
+    mode=raw.get("mode")
+    def count(value):
+        return value if type(value) is int and 0 <= value <= 2147483647 else 0
     return {"running":raw.get("running") is True,
-            "telegram":str(raw.get("telegram",{}).get("state","unknown"))[:32],
-            "mode":str(raw.get("mode","unknown"))[:16],
-            "found_today":int(counts.get("found",0)), "sent_today":int(counts.get("sent",0))}
+            "telegram":state if state in ("no_api","starting","need_login","connecting","offline","qr_wait","need_password","online") else "unknown",
+            "mode":mode if mode in ("search","approve","auto") else "unknown",
+            "found_today":count(counts.get("found")), "sent_today":count(counts.get("sent"))}
 
 def safe_diagnostics(raw):
     """Only numeric aggregate metrics; never relay event text, identities or secrets."""
