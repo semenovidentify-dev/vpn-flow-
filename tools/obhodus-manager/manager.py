@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Obhodus Manager 0.6: lightweight foreground-only live telemetry."""
-import base64, getpass, hashlib, hmac, html, json, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time, uuid
+"""Obhodus Manager 0.7: durable sampled traffic history and foreground telemetry."""
+import base64, getpass, hashlib, hmac, html, json, os, re, secrets, shutil, sqlite3, subprocess, sys, tempfile, threading, time, uuid
+from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs
@@ -345,6 +346,118 @@ def live_values(stats,res,running):
                   state=state)
     return {'values':values,'healthy':running and link=='up','available':stats is not None,
             'users':{k:byte_label(traffic_total(v)) for k,v in stats['keys'].items()} if stats else {}}
+HISTORY_INTERVAL=60
+HISTORY_RETENTION=90
+HISTORY_LOCK=threading.Lock()
+def utc_day(ts):
+    return datetime.fromtimestamp(ts,timezone.utc).date()
+def history_db():
+    db=sqlite3.connect(STATE/'traffic.sqlite3',timeout=2)
+    try:
+        db.execute('CREATE TABLE IF NOT EXISTS baseline (id INTEGER PRIMARY KEY CHECK(id=1), stamp INTEGER NOT NULL, epoch TEXT NOT NULL, counters TEXT NOT NULL)')
+        db.execute('CREATE TABLE IF NOT EXISTS daily (day TEXT NOT NULL, kid TEXT NOT NULL, up INTEGER NOT NULL, down INTEGER NOT NULL, PRIMARY KEY(day,kid))')
+        db.execute('CREATE TABLE IF NOT EXISTS coverage (day TEXT PRIMARY KEY, samples INTEGER NOT NULL, gaps INTEGER NOT NULL)')
+        return db
+    except Exception:
+        db.close()
+        raise
+def history_sample(stats,epoch,stamp):
+    # First observation is a baseline, not historical usage. Never infer
+    # bytes that disappeared between two samples or from an unavailable API.
+    if validate_stats(stats) is None or not isinstance(epoch,str) or not re.fullmatch('[a-f0-9]{32}',epoch) or epoch=='0'*32:
+        raise ValueError('Invalid history sample')
+    if type(stamp) is not int or stamp<=0: raise ValueError('Invalid timestamp')
+    keys=stats['keys']
+    if any(v[k]>2**63-1 for v in keys.values() for k in ('up','down')): raise ValueError('Counter exceeds storage range')
+    day=utc_day(stamp).isoformat()
+    cutoff=(utc_day(stamp)-timedelta(days=HISTORY_RETENTION-1)).isoformat()
+    with HISTORY_LOCK:
+        db=history_db()
+        try:
+            with db:
+                row=db.execute('SELECT stamp,epoch,counters FROM baseline WHERE id=1').fetchone()
+                if row and stamp<=row[0]: return False
+                gap=not row or stamp-row[0]>HISTORY_INTERVAL*3 or epoch!=row[1]
+                deltas={}
+                if row:
+                    previous=json.loads(row[2])
+                    if epoch!=row[1]:
+                        deltas={kid:(v['up'],v['down']) for kid,v in keys.items()}
+                    elif any(kid not in keys or any(keys[kid][k]<v[k] for k in ('up','down')) for kid,v in previous.items()):
+                        # Internal reset with same service invocation: rebase.
+                        # The interval is incomplete and cannot be recovered.
+                        gap=True
+                    else:
+                        for kid,v in keys.items():
+                            old=previous.get(kid,{'up':0,'down':0})
+                            deltas[kid]=(v['up']-old['up'],v['down']-old['down'])
+                for kid,(up,down) in deltas.items():
+                    if up or down:
+                        db.execute('INSERT INTO daily VALUES(?,?,?,?) ON CONFLICT(day,kid) DO UPDATE SET up=up+excluded.up,down=down+excluded.down',(day,kid,up,down))
+                db.execute('INSERT INTO coverage VALUES(?,1,?) ON CONFLICT(day) DO UPDATE SET samples=samples+1,gaps=gaps+excluded.gaps',(day,int(gap)))
+                db.execute('INSERT OR REPLACE INTO baseline VALUES(1,?,?,?)',(stamp,epoch,json.dumps(keys,separators=(',',':'))))
+                db.execute('DELETE FROM daily WHERE day<?',(cutoff,))
+                db.execute('DELETE FROM coverage WHERE day<?',(cutoff,))
+            return True
+        finally: db.close()
+def collect_history():
+    try:
+        before=identity()
+        stats=read_stats()
+        after=identity()
+        if stats is None or before!=after: return False
+        return history_sample(stats,before['invocation'],int(time.time()))
+    except (OSError,ValueError,TypeError,KeyError,sqlite3.Error,subprocess.SubprocessError): return False
+def history_worker(stop):
+    while not stop.is_set():
+        collect_history()
+        if stop.wait(HISTORY_INTERVAL): break
+def history_summary(stamp=None):
+    stamp=int(time.time()) if stamp is None else stamp
+    today=utc_day(stamp)
+    result={'periods':{},'days':[],'last':None}
+    if not (STATE/'traffic.sqlite3').exists(): return result
+    try:
+        # Read only; rendering must never create or modify the database.
+        db=sqlite3.connect((STATE/'traffic.sqlite3').as_uri()+'?mode=ro',uri=True,timeout=1)
+        try:
+            start=(today-timedelta(days=29)).isoformat()
+            rows=db.execute('SELECT day, SUM(up), SUM(down) FROM daily WHERE day>=? AND day<=? GROUP BY day',(start,today.isoformat())).fetchall()
+            coverage=dict((d,(n,g)) for d,n,g in db.execute('SELECT day,samples,gaps FROM coverage WHERE day>=? AND day<=?',(start,today.isoformat())))
+            byday={d:(up,down) for d,up,down in rows}
+            row=db.execute('SELECT stamp FROM baseline WHERE id=1').fetchone()
+            result['last']=row[0] if row else None
+            for n in (1,7,30):
+                days=[(today-timedelta(days=i)).isoformat() for i in range(n)]
+                observed=[d for d in days if d in coverage]
+                result['periods'][n]={'up':sum(byday.get(d,(0,0))[0] for d in observed),'down':sum(byday.get(d,(0,0))[1] for d in observed),'observed':len(observed),'gaps':sum(coverage[d][1] for d in observed)}
+            for i in range(6,-1,-1):
+                day=(today-timedelta(days=i)).isoformat()
+                result['days'].append({'day':day,'bytes':sum(byday.get(day,(0,0))) if day in coverage else None})
+        finally: db.close()
+    except (OSError,ValueError,sqlite3.Error,OverflowError): return {'periods':{},'days':[],'last':None}
+    return result
+def history_panel():
+    h=history_summary()
+    s='<div id="history"><h2>История трафика</h2><div class="metrics">'
+    for n,label in ((1,'Сегодня · UTC'),(7,'7 дней'),(30,'30 дней')):
+        p=h['periods'].get(n)
+        value=byte_label(p['up']+p['down']) if p and p['observed'] else '—'
+        s+=metric(label,value)
+    s+='</div>'
+    if h['days']:
+        maximum=max((d['bytes'] or 0 for d in h['days']),default=0)
+        s+='<div class="history-bars">'
+        for d in h['days']:
+            width=round(100*(d['bytes'] or 0)/maximum) if maximum else 0
+            s+='<div class="history-row"><small>'+d['day'][5:]+'</small><div class="history-track"><i style="width:'+str(width)+'%"></i></div><small>'+byte_label(d['bytes'])+'</small></div>'
+        s+='</div>'
+    last=h.get('last')
+    if last:
+        s+='<p class="muted">Последний замер: '+time.strftime('%Y-%m-%d %H:%M UTC',time.gmtime(last))+'. '+('Сбор приостановлен или данные устарели. ' if time.time()-last>180 else '')+'</p>'
+    else: s+='<p class="muted">История начнёт накапливаться после запуска сборщика.</p>'
+    s+='<p class="muted">Только измеренные завершённые потоки после начала сбора. Дни UTC, интервалы относятся к дню окончания замера; при сбоях и перезапусках возможны пропуски. Хранение 90 дней.</p>'
+    return s+'</div>'
 def telemetry():
     running=active(SERVICE)
     return live_values(read_stats() if running else None,server_resources(),running)
@@ -371,7 +484,7 @@ def page(csrf,message='',nonce=''):
     stats=read_stats() if d['vpn_active'] else None
     usable=ready()
     doc=load() if usable else None
-    s='<header><span class="brand">◇</span><div><h1>Обходус Manager</h1><p class="muted">0.6 · MTS Link / olcRTC</p></div></header>'
+    s='<header><span class="brand">◇</span><div><h1>Обходус Manager</h1><p class="muted">0.7 · MTS Link / olcRTC</p></div></header>'
     s+=dashboard(doc,stats,d)+'<p id="live-status" class="muted">Обновление данных каждые 10 секунд, пока панель открыта.</p>'
     s+='<section><b>VPN: '+('сервис запущен' if d['vpn_active'] else 'сервис не активен')+'</b><p>Старый менеджер: '+('запущен' if d['old_manager_active'] else 'не активен')+'</p></section>'
     if message: s+='<section>'+e(message)+'</section>'
@@ -401,9 +514,9 @@ def page(csrf,message='',nonce=''):
         s+='<p class="muted">Статус доступа в файле ключей, не статус онлайн. Подтверждение ядра не доказывает, какой профиль использует клиент.</p>'
     s+='<section id="traffic"><h2>Статистика</h2>'
     s+='<div class="metrics">'+metric('Отправлено',byte_label(stats['total']['up'] if stats else None),live='up')+metric('Получено',byte_label(stats['total']['down'] if stats else None),live='down')+'</div><p class="muted">С запуска ядра; учитываются завершённые потоки. Не равно суточному трафику. Онлайн по ключам API не сообщает.</p>'
-    s+='</section>'+resource_panel(server_resources())+updates_panel(button)
+    s+=history_panel()+'</section>'+resource_panel(server_resources())+updates_panel(button)
     s+='<nav aria-label="Разделы"><a href="#home">▦<small>Главная</small></a><a href="#access">♙<small>Доступ</small></a><a href="#traffic">▥<small>Статистика</small></a><a href="#system">⚙<small>Система</small></a></nav>'
-    return '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Обходус Manager</title><style>body{background:#121015;color:#f5efff;font:16px system-ui;margin:auto;max-width:760px;padding:20px}section{border:1px solid #393244;background:#201b28;border-radius:16px;padding:16px;margin:12px 0}h1{font-size:28px}h2{font-size:18px}.muted{color:#bcb1c8}input,button{background:#2e2639;color:inherit;padding:12px;border:1px solid #675477;border-radius:9px;font:inherit;max-width:100%;box-sizing:border-box}button{background:#d0b4ff;color:#241637;cursor:pointer}form{display:flex;flex-wrap:wrap;gap:8px}.actions{display:flex;flex-wrap:wrap;gap:8px}.link{width:100%;font-size:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px}.metrics section{margin:0}.metrics h2{font-size:30px;margin:6px 0}a{color:#d0b4ff}.good{color:#b4ed9a}.warn{color:#ffd08c}small{color:#bcb1c8}.copy{margin:8px 0}.copy-status{display:block}button[value=delete]{background:#462b3d;color:#ffd2df}summary{cursor:pointer;padding:10px 0}main{padding-bottom:92px}body{max-width:920px;background:#1a1a1a;padding:20px;scroll-behavior:smooth}header{display:flex;align-items:center;gap:12px;margin:12px 0 24px}header h1{margin:0;font-size:clamp(22px,5vw,30px)}header p{margin:4px 0}.brand,.avatar{display:grid;place-items:center;flex:none;border-radius:13px;background:#322846;color:#cfb7ff;width:44px;height:44px;font-size:26px}.brand{background:#8250dc;color:white}.tile{background:#25212d;border-radius:14px;padding:15px;min-width:0}.tile strong{display:block;font-size:clamp(18px,4vw,27px);margin-top:12px;overflow-wrap:anywhere}.user{padding:10px 12px}.user>details>summary{display:flex;list-style:none;align-items:center;gap:12px}.username{flex:1;min-width:0;overflow-wrap:anywhere}.username small{display:block;margin-top:5px}.blocked{color:#ed9999}nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,960px);box-sizing:border-box;display:flex;justify-content:space-around;background:#202020;border-top:1px solid #393244;padding:10px 4px max(12px,env(safe-area-inset-bottom));z-index:2}nav a{text-decoration:none;text-align:center;font-size:24px;min-width:64px}nav small{display:block;font-size:12px}section{scroll-margin-top:16px}button:disabled{opacity:.55}button[name=action]{min-height:44px}@media(min-width:700px){.metrics{grid-template-columns:repeat(4,1fr)}section .metrics{grid-template-columns:repeat(2,1fr)}}</style><main>'+s+'</main><script nonce="'+e(nonce,quote=True)+'">document.querySelectorAll(".copy").forEach(b=>b.addEventListener("click",async()=>{const p=b.parentElement;const i=p.querySelector("input");const t=p.querySelector(".copy-status");try{await navigator.clipboard.writeText(i.value);t.textContent="Ссылка скопирована"}catch(e){i.select();t.textContent="Выделено — скопируйте вручную"}}));document.querySelectorAll("button[value=delete],button[value=rotate]").forEach(b=>b.addEventListener("click",e=>{if(!confirm("Подтвердить изменение доступа?"))e.preventDefault()}));document.querySelectorAll("form").forEach(f=>f.addEventListener("submit",e=>{if(e.defaultPrevented)return;const b=e.submitter;if(!b)return;const h=document.createElement("input");h.type="hidden";h.name=b.name;h.value=b.value;f.appendChild(h);b.disabled=true;b.textContent="Выполняется…"}));let liveTimer=null,liveBusy=false;async function refreshLive(){if(document.hidden||liveBusy)return;liveBusy=true;const status=document.getElementById("live-status");const ac=new AbortController();const timeout=setTimeout(()=>ac.abort(),5000);try{const r=await fetch("/?view=telemetry",{cache:"no-store",credentials:"same-origin",signal:ac.signal});if(!r.ok)throw Error("HTTP");const d=await r.json();document.querySelectorAll("[data-live]").forEach(n=>{const k=n.dataset.live;if(k&&Object.hasOwn(d.values,k)){n.textContent=d.values[k];if(k==="state")n.className=d.healthy?"good":"warn"}});document.querySelectorAll("[data-user]").forEach(n=>{n.textContent=Object.hasOwn(d.users,n.dataset.user)?d.users[n.dataset.user]:"—"});status.textContent=(d.available?"Данные обновлены: ":"API статистики недоступен · ")+new Date().toLocaleTimeString()}catch(e){status.textContent="Не удалось обновить · показаны предыдущие данные"}finally{clearTimeout(timeout);liveBusy=false;if(!document.hidden){clearTimeout(liveTimer);liveTimer=setTimeout(refreshLive,10000)}}}function visibility(){clearTimeout(liveTimer);if(!document.hidden)refreshLive()}document.addEventListener("visibilitychange",visibility);if(!document.hidden)liveTimer=setTimeout(refreshLive,10000);</script></html>'
+    return '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Обходус Manager</title><style>body{background:#121015;color:#f5efff;font:16px system-ui;margin:auto;max-width:760px;padding:20px}section{border:1px solid #393244;background:#201b28;border-radius:16px;padding:16px;margin:12px 0}h1{font-size:28px}h2{font-size:18px}.muted{color:#bcb1c8}input,button{background:#2e2639;color:inherit;padding:12px;border:1px solid #675477;border-radius:9px;font:inherit;max-width:100%;box-sizing:border-box}button{background:#d0b4ff;color:#241637;cursor:pointer}form{display:flex;flex-wrap:wrap;gap:8px}.actions{display:flex;flex-wrap:wrap;gap:8px}.link{width:100%;font-size:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px}.metrics section{margin:0}.metrics h2{font-size:30px;margin:6px 0}a{color:#d0b4ff}.good{color:#b4ed9a}.warn{color:#ffd08c}small{color:#bcb1c8}.copy{margin:8px 0}.copy-status{display:block}button[value=delete]{background:#462b3d;color:#ffd2df}summary{cursor:pointer;padding:10px 0}main{padding-bottom:92px}body{max-width:920px;background:#1a1a1a;padding:20px;scroll-behavior:smooth}header{display:flex;align-items:center;gap:12px;margin:12px 0 24px}header h1{margin:0;font-size:clamp(22px,5vw,30px)}header p{margin:4px 0}.brand,.avatar{display:grid;place-items:center;flex:none;border-radius:13px;background:#322846;color:#cfb7ff;width:44px;height:44px;font-size:26px}.brand{background:#8250dc;color:white}.tile{background:#25212d;border-radius:14px;padding:15px;min-width:0}.tile strong{display:block;font-size:clamp(18px,4vw,27px);margin-top:12px;overflow-wrap:anywhere}.history-bars{margin:18px 0}.history-row{display:grid;grid-template-columns:48px 1fr 76px;align-items:center;gap:8px;margin:9px 0}.history-row small:last-child{text-align:right}.history-track{height:8px;background:#30283e;border-radius:8px;overflow:hidden}.history-track i{display:block;height:100%;background:#cdb3ff;border-radius:8px}.user{padding:10px 12px}.user>details>summary{display:flex;list-style:none;align-items:center;gap:12px}.username{flex:1;min-width:0;overflow-wrap:anywhere}.username small{display:block;margin-top:5px}.blocked{color:#ed9999}nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,960px);box-sizing:border-box;display:flex;justify-content:space-around;background:#202020;border-top:1px solid #393244;padding:10px 4px max(12px,env(safe-area-inset-bottom));z-index:2}nav a{text-decoration:none;text-align:center;font-size:24px;min-width:64px}nav small{display:block;font-size:12px}section{scroll-margin-top:16px}button:disabled{opacity:.55}button[name=action]{min-height:44px}@media(min-width:700px){.metrics{grid-template-columns:repeat(4,1fr)}section .metrics{grid-template-columns:repeat(2,1fr)}}</style><main>'+s+'</main><script nonce="'+e(nonce,quote=True)+'">document.querySelectorAll(".copy").forEach(b=>b.addEventListener("click",async()=>{const p=b.parentElement;const i=p.querySelector("input");const t=p.querySelector(".copy-status");try{await navigator.clipboard.writeText(i.value);t.textContent="Ссылка скопирована"}catch(e){i.select();t.textContent="Выделено — скопируйте вручную"}}));document.querySelectorAll("button[value=delete],button[value=rotate]").forEach(b=>b.addEventListener("click",e=>{if(!confirm("Подтвердить изменение доступа?"))e.preventDefault()}));document.querySelectorAll("form").forEach(f=>f.addEventListener("submit",e=>{if(e.defaultPrevented)return;const b=e.submitter;if(!b)return;const h=document.createElement("input");h.type="hidden";h.name=b.name;h.value=b.value;f.appendChild(h);b.disabled=true;b.textContent="Выполняется…"}));let liveTimer=null,liveBusy=false;async function refreshLive(){if(document.hidden||liveBusy)return;liveBusy=true;const status=document.getElementById("live-status");const ac=new AbortController();const timeout=setTimeout(()=>ac.abort(),5000);try{const r=await fetch("/?view=telemetry",{cache:"no-store",credentials:"same-origin",signal:ac.signal});if(!r.ok)throw Error("HTTP");const d=await r.json();document.querySelectorAll("[data-live]").forEach(n=>{const k=n.dataset.live;if(k&&Object.hasOwn(d.values,k)){n.textContent=d.values[k];if(k==="state")n.className=d.healthy?"good":"warn"}});document.querySelectorAll("[data-user]").forEach(n=>{n.textContent=Object.hasOwn(d.users,n.dataset.user)?d.users[n.dataset.user]:"—"});status.textContent=(d.available?"Данные обновлены: ":"API статистики недоступен · ")+new Date().toLocaleTimeString()}catch(e){status.textContent="Не удалось обновить · показаны предыдущие данные"}finally{clearTimeout(timeout);liveBusy=false;if(!document.hidden){clearTimeout(liveTimer);liveTimer=setTimeout(refreshLive,10000)}}}function visibility(){clearTimeout(liveTimer);if(!document.hidden)refreshLive()}document.addEventListener("visibilitychange",visibility);if(!document.hidden)liveTimer=setTimeout(refreshLive,10000);</script></html>'
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*a): pass
     def send(self,status,body='',headers=(),nonce='',content_type='text/html; charset=utf-8'):
@@ -483,7 +596,11 @@ WantedBy=multi-user.target
 def serve():
     s=ThreadingHTTPServer(('127.0.0.1',PORT),Handler)
     s.password=(STATE/'password').read_text().strip();s.csrf=secrets.token_urlsafe(32)
-    s.serve_forever()
+    stop=threading.Event()
+    worker=threading.Thread(target=history_worker,args=(stop,),daemon=True,name='traffic-history')
+    worker.start()
+    try: s.serve_forever()
+    finally: stop.set(); s.server_close()
 if __name__=='__main__':
     modes={'install':install,'serve':serve,'diagnose':lambda:print(json.dumps(diagnostic(),indent=2)),'attach':attach,'check-updates':lambda: print(json.dumps(check_updates()))}
     if len(sys.argv)!=2 or sys.argv[1] not in modes: raise SystemExit('Usage: manager.py install|serve|diagnose|attach|check-updates')
