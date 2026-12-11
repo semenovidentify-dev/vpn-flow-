@@ -1,0 +1,21 @@
+name: Obhodus Manager checks
+on:
+  push:
+    branches: [feature/obhodus-manager-web]
+    paths:
+      - 'tools/obhodus-manager/**'
+      - '.github/workflows/obhodus-manager-check.yml'
+permissions:
+  contents: read
+jobs:
+  manager:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/obhodus-manager
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax check
+        run: python3 -m py_compile manager.py test_manager.py
+      - name: Unit tests
+        run: python3 -m unittest -v test_manager
