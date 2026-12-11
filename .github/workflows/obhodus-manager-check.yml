@@ -20,6 +20,6 @@ jobs:
       - name: Deployment script syntax
         run: bash -n deploy_manager.sh
       - name: Unit tests
-        run: python3 -m unittest -v test_manager test_stage_core test_activate_core test_deploy_manager
+        run: python3 -m unittest -v test_manager test_stage_core test_activate_core test_deploy_manager test_import_core_candidate
       - name: Render real page and check JavaScript syntax
         run: python3 check_frontend.py
