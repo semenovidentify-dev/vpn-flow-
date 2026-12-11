@@ -27,13 +27,22 @@ def apply(root):
     assert subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip() == PIN
     channel = (root / "olc/olc-vp8channel/src/channel.rs").read_text()
     assert "mod pixel3612_idle_reservation_tests" in channel, "318 base missing"
+    # Retain earlier send-side compaction and stall-clock behavior.
+    existing = (
+        "pixel355_short_writes_preserve_bytes_without_repeated_compaction",
+        "pixel355_partial_buffer_is_released_on_error_or_eof",
+        "pixel356_stall_deadline_tracks_live_pending_connections",
+    )
+    prior = (root / TARGET).read_text()
+    for name in existing:
+        assert prior.count("fn " + name + "(") == 1, name
     before = snapshot(root)
     subprocess.run([sys.executable, str(BASE / SCRIPT), str(root)], check=True)
     after = snapshot(root)
     changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
     assert changed == {TARGET}, changed
     source = (root / TARGET).read_text()
-    for name in TESTS:
+    for name in (*existing, *TESTS):
         assert source.count("fn " + name + "(") == 1, name
     subprocess.run(["git", "-C", str(root), "diff", "--check", "HEAD"], check=True)
     print("OBHODUS_324_NATIVE_SCOPE PASS")
