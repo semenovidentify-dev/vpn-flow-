@@ -1,5 +1,5 @@
-reviewed_base=0d6df7112fac32fe92d9bdedcb9654819d44ae71
-batch=35.6.323 - retry exact Compose module via official Central alternate; native 318 unchanged
+reviewed_base=469a81cd0299fecca880115961bad5591299775b
+batch=35.6.323 - fix legacy journal title regression expectations; native 318 unchanged
 version_name=35.6.323
 app_batch=323
 native_batch=318
