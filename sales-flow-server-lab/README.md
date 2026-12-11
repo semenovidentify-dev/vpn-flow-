@@ -1,4 +1,4 @@
-# Server Lab 3
+# Server Lab 4
 Experimental branch, not a production replacement. Existing Mac engine still requires own Telegram API credentials. No live Telegram integration or scraping implemented: Telegram terms restrict automated data collection (https://telegram.org/tos). Synthetic browser test only.
 
 Mac: run existing RC2-based Mac service, then from this folder `python3 gateway.py --init-token` once; `python3 gateway.py` starts a loopback-only gateway (127.0.0.1:47823). Use --home and --core-port if needed. Remote access requires a private HTTPS reverse proxy with authenticated private network ACL, e.g. Tailscale Serve (never Funnel); never expose port directly. Proxy must preserve Authorization and avoid logging credentials. Separate pairing token in ~/.salesflow-remote/token, 0600. No Telegram credentials transmitted. Endpoints GET /v1/status and POST /v1/stop (JSON {}). Emergency stop does not cancel sends already in flight. No remote start or sending.
@@ -8,3 +8,16 @@ Next: validate TLS/ACL with Mac and phone, permitted Telegram transport, private
 Android: separate lightweight remote-only app in sales-flow-remote-android. No Python or background service. Enter private HTTPS origin and separate gateway token. Token stays in memory; status and stop only. For local mode use original V4. No public release yet. Screen capture disabled in remote client. The private overlay routing and TLS require on-device validation.
 
 Lab 3: GET /v1/diagnostics returns numeric aggregates only (sample count, p50, p95, uptime, memory and CPU). No event logs, chat content or credentials. Remote screen shows actual core metrics, not synthetic DOM timings. Empty metrics mean no measurements, not zero delay. Tests exercise actual local HTTP round trips and redirect rejection without a real Telegram account. macOS CI may remain unavailable due to runner queue.
+
+## Optional macOS login launch agent (Lab 4)
+This prepares the gateway only; it does not start Telegram, change the existing core, prevent sleep, or install anything remotely. Run as the normal Mac user, never sudo. Python 3 must remain installed at its original path. First initialize the pairing token as above, then:
+```sh
+python3 prepare_launch_agent.py
+launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/media.semenov.salesflow.gateway.plist"
+launchctl print "gui/$(id -u)/media.semenov.salesflow.gateway"
+```
+The gateway starts at login and restarts after exit with launchd throttling. Test after logout/login, and after a crash. To stop it:
+```sh
+launchctl bootout "gui/$(id -u)/media.semenov.salesflow.gateway"
+```
+To disable it for future logins, after bootout remove only the named plist. To upgrade, stop the old agent, remove its plist and the lab gateway.py and gateway.log inside ~/.salesflow-remote, keep the token, and rerun preparation. Existing files are never overwritten by the installer. No token value in plist or process arguments. Local log currently contains gateway startup and runtime errors only; do not share unreviewed logs. This has not been validated with a real macOS login session yet. Existing Sales Flow core still needs its own autostart and network configuration.
