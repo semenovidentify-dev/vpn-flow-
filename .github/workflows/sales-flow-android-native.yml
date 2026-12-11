@@ -4,7 +4,10 @@ on:
     branches: [sales-flow-android-native]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
+concurrency:
+  group: sales-flow-android-native
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -50,3 +53,9 @@ jobs:
           path: |
             SalesFlow-Android-arm64-preview.apk
             SalesFlow-Android-arm64-preview.apk.sha256
+      - name: Publish direct APK preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="salesflow-android-preview-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$TAG" SalesFlow-Android-arm64-preview.apk SalesFlow-Android-arm64-preview.apk.sha256 --target "$GITHUB_SHA" --prerelease --title "Sales Flow Android ARM64 preview" --notes "Debug-signed standalone RC2-based Android preview. Compilation and signature checks only; physical-device Telegram login, background stability and live delivery are not yet verified."
