@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Obhodus Manager 0.8.1: optional sessions and physical interface traffic accounting."""
-import base64, getpass, hashlib, hmac, html, json, os, re, secrets, shutil, sqlite3, subprocess, sys, tempfile, threading, time, uuid
+import base64, contextlib, fcntl, getpass, hashlib, hmac, html, json, os, re, secrets, shutil, sqlite3, subprocess, sys, tempfile, threading, time, uuid
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -91,7 +91,17 @@ def validate(doc):
 def save(doc):
     validate(doc)
     atomic(RING,'# obhodus-manager/v2\n# '+json.dumps(doc,ensure_ascii=True,separators=(',',':'))+'\n'+''.join(u['key']+'\n' for u in doc['users'] if u['active']))
+def core_trial_pending():
+    return (STATE/'core-trial.json').exists()
+@contextlib.contextmanager
+def core_operation_lock():
+    fd=os.open(STATE/'core-operation.lock',os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+    try:
+        fcntl.flock(fd,fcntl.LOCK_EX)
+        yield
+    finally: os.close(fd)
 def ready():
+    if core_trial_pending(): return False
     if not (STATE/'attached').is_file() or not ring_configured() or not active(SERVICE): return False
     try:
         # No writes if a different binary/config has been deployed since attachment.
@@ -186,7 +196,8 @@ def resync():
     record_pending()
     reload_confirm(check,expected,None)
 def mutate(action,uid,name):
-    with LOCK:
+    with LOCK, core_operation_lock():
+        if core_trial_pending(): raise ValueError('Идёт пробное обновление ядра')
         if not ready(): raise ValueError('Интеграция не активирована')
         if action=='sync':
             resync(); return
@@ -280,7 +291,7 @@ def updates_panel(button):
         s+='<p><a rel="noreferrer" href="https://github.com/ghostlane-project/olcrtc/releases/tag/'+e(tag,quote=True)+'">Описание релиза</a></p>'
     s+='<p class="muted">'+e(labels.get(status,labels['unknown']))+'</p><p class="muted">Последняя проверка: '+date+'</p>'
     if status=='ahead' and type(r.get('ahead_by')) is int: s+='<p>Новых коммитов: '+str(r['ahead_by'])+'</p>'
-    return s+button('','check_updates','Проверить обновления')+'<p class="muted">Только проверка. Установка ядра пока отключена.</p></section>'
+    return s+button('','check_updates','Проверить обновления')+'<p class="muted">Только проверка. Установка ядра пока отключена в браузере.</p></section>'
 STATS_URL='http://127.0.0.1:9464/stats'
 def key_id(key):
     return hashlib.sha256(bytes.fromhex(key)).hexdigest()[:16]
@@ -574,11 +585,13 @@ def page(csrf,message='',nonce=''):
     stats=read_stats() if d['vpn_active'] else None
     usable=ready()
     doc=load() if usable else None
-    s='<header><span class="brand">◇</span><div><h1>Обходус Manager</h1><p class="muted">0.8.1 · MTS Link / olcRTC</p></div></header>'
+    s='<header><span class="brand">◇</span><div><h1>Обходус Manager</h1><p class="muted">0.9 · MTS Link / olcRTC</p></div></header>'
     s+=dashboard(doc,stats,d)+'<p id="live-status" class="muted">Обновление данных каждые 10 секунд, пока панель открыта.</p>'
     s+='<section><b>VPN: '+('сервис запущен' if d['vpn_active'] else 'сервис не активен')+'</b><p>Старый менеджер: '+('запущен' if d['old_manager_active'] else 'не активен')+'</p></section>'
     if message: s+='<section>'+e(message)+'</section>'
-    if not usable:
+    if core_trial_pending():
+        s+='<section><h2>Пробное обновление ядра</h2><p class="warn">Изменения ключей приостановлены до завершения проверки или отката. Проверяйте VPN отдельно. Подтверждение выполняется оператором через SSH.</p></section>'
+    elif not usable:
         s+='<section><h2>Подключение к VPN не активировано</h2><p>Панель установлена на VPS. Действующие настройки не менялись. Управление пользователями откроется после безопасной миграции и проверки ядра.</p><pre>'+e(json.dumps(d,ensure_ascii=False,indent=2))+'</pre></section>'
     else:
         ok=confirmed()
