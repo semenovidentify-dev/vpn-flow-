@@ -57,7 +57,7 @@ TEST = """    #[test]
             assert_eq!(x, y, "delivery {i}");
             assert_eq!(a.pkts, b.pkts, "held packets {i}");
             assert_eq!((a.next_seq, a.started, a.gap_since), (b.next_seq, b.started, b.gap_since));
-            assert_eq!(a.payload_capacity, a.pkts.iter().chain(&a.free).map(|p| p.payload.capacity()).sum());
+            assert_eq!(a.payload_capacity, a.pkts.iter().chain(&a.free).map(|p| p.payload.capacity()).sum::<usize>());
         }
     }
 
