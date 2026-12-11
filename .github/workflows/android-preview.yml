@@ -41,6 +41,7 @@ jobs:
       VPNFLOW_PIXEL_CORE_BATCH_313: "1"
       VPNFLOW_PIXEL_CORE_BATCH_314: "1"
       VPNFLOW_PIXEL_CORE_BATCH_315: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_318: "1"
       VPNFLOW_CONNECTION_PATCH: ${{ github.workspace }}/ghostlane-ui/connection/gateway.patch
       UPSTREAM_COMMIT: '9bde5e4c023a96cabc04d43f3a111f9c5d7b433c'
       ANDROID_NDK_VERSION: '28.2.13676358'
@@ -82,9 +83,9 @@ jobs:
           done
           grep -Fx 'release_temporary=true' build/preview-request.txt
           grep -Fx 'native_candidate=vp8-mtslink-stability' build/preview-request.txt
-          grep -Fx 'native_batch=315' build/preview-request.txt
+          grep -Fx 'native_batch=318' build/preview-request.txt
           grep -Fx 'app_batch=317' build/preview-request.txt
-          grep -Fx 'version_name=35.6.317' build/preview-request.txt
+          grep -Fx 'version_name=35.6.318' build/preview-request.txt
           grep -Fx 'idle_keepalive_lab=true' build/preview-request.txt
           grep -Fx 'idle_keepalive_ms=250' build/preview-request.txt
       - name: Compare stock, V32 and V33 VP8 behavior before Android build
@@ -92,6 +93,10 @@ jobs:
         run: bash ghostlane-ui/native-candidates/compare-network.sh
       - name: Verify Pixel profiler package selection
         run: python3 tools/pixel10_profile.py --self-test
+      - name: Test 318 verification tools
+        run: |
+          (cd ghostlane-ui && python3 -m unittest -v test_preflight_318_native)
+          (cd ghostlane-ui/rc318 && python3 -m unittest -v)
       - name: Fetch and verify upstream
         run: |
           set -euo pipefail
@@ -285,7 +290,10 @@ jobs:
               beta315="$(python3 ghostlane-ui/preflight_315.py --manifest-native | tee 315-native-manifest.txt | awk '$1=="OBHODUS_315_MANIFEST" && $2=="native" {print $3}')"
               [[ "$beta315" =~ ^[0-9a-f]{64}$ ]]
               echo "VPNFLOW_315_NATIVE_MANIFEST=$beta315" >> "$GITHUB_ENV"
-              identity="$(printf '%s\n' "$digest" "$extra" "$pixel" "$next" "$responsive" "$energy" "$active" "$refine" "$beta" "$beta312" "$beta313" "$beta314" "$beta315" | sha256sum | cut -d ' ' -f 1)"
+              beta318="$(python3 ghostlane-ui/preflight_318_native.py --candidate 3612 --manifest | tee 318-native-manifest.txt | awk '$1=="OBHODUS_318_NATIVE_MANIFEST" && $2=="3612" {print $3}')"
+              [[ "$beta318" =~ ^[0-9a-f]{64}$ ]]
+              echo "VPNFLOW_318_NATIVE_MANIFEST=$beta318" >> "$GITHUB_ENV"
+              identity="$(printf '%s\n' "$digest" "$extra" "$pixel" "$next" "$responsive" "$energy" "$active" "$refine" "$beta" "$beta312" "$beta313" "$beta314" "$beta315" "$beta318" | sha256sum | cut -d ' ' -f 1)"
               [[ "$identity" =~ ^[0-9a-f]{64}$ ]]
               echo "cache_suffix=-vp8-v2-$identity-arm64" >> "$GITHUB_OUTPUT"
               python3 ghostlane-ui/prepare_native_candidate.py upstream
@@ -341,7 +349,9 @@ jobs:
                  ! grep -Fxq 'VPNFLOW_PIXEL_CORE_BATCH_314_TESTS PASS' "$out/report.txt" ||
                  ! grep -Fxq "VPNFLOW_PIXEL_CORE_BATCH_315_SHA256 $VPNFLOW_315_NATIVE_MANIFEST" "$out/report.txt" ||
                  ! grep -Fxq 'VPNFLOW_PIXEL_CORE_BATCH_315_PROFILE android-mtslink-vp9-quiet-250ms' "$out/report.txt" ||
-                 ! grep -Fxq 'VPNFLOW_PIXEL_CORE_BATCH_315_TESTS PASS' "$out/report.txt"; then
+                 ! grep -Fxq 'VPNFLOW_PIXEL_CORE_BATCH_315_TESTS PASS' "$out/report.txt" ||
+                 ! grep -Fxq "VPNFLOW_PIXEL_CORE_BATCH_318_SHA256 $VPNFLOW_318_NATIVE_MANIFEST" "$out/report.txt" ||
+                 ! grep -Fxq 'VPNFLOW_PIXEL_CORE_BATCH_318_TESTS PASS' "$out/report.txt"; then
                 usable=false
               fi
             fi
@@ -415,6 +425,8 @@ jobs:
             grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_315_SHA256 $VPNFLOW_315_NATIVE_MANIFEST" out/core/report.txt
             grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_315_PROFILE android-mtslink-vp9-quiet-250ms" out/core/report.txt
             grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_315_TESTS PASS" out/core/report.txt
+            grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_318_SHA256 $VPNFLOW_318_NATIVE_MANIFEST" out/core/report.txt
+            grep -Fx "VPNFLOW_PIXEL_CORE_BATCH_318_TESTS PASS" out/core/report.txt
             grep -Fx "VPNFLOW_CONNECTION_SHA256 $(sha256sum "$VPNFLOW_CONNECTION_PATCH" | cut -d ' ' -f 1)" out/core/report.txt
             if [[ "$(basename "$VPNFLOW_NATIVE_PATCH")" == vp8-mtslink-stability.patch ]]; then
               fixture="$(dirname "$VPNFLOW_NATIVE_PATCH")/mtslink-mixed-regression.patch"
@@ -524,7 +536,7 @@ jobs:
           cp ../313-source-manifest.txt ../dist/
           cp ../314-native-manifest.txt ../dist/
           cp ../315-app-manifest.txt ../315-native-manifest.txt ../dist/
-          cp ../316-app-manifest.txt ../317-app-manifest.txt ../dist/
+          cp ../316-app-manifest.txt ../317-app-manifest.txt ../318-native-manifest.txt ../dist/
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
@@ -545,6 +557,7 @@ jobs:
           PY
           python3 ../ghostlane-ui/preflight_316.py verify-tests sharedUI/build/test-results/jvmTest
           python3 ../ghostlane-ui/preflight_317.py verify-tests sharedUI/build/test-results/jvmTest
+          python3 ../ghostlane-ui/rc318/verify_regressions.py sharedUI/build/test-results/jvmTest
           test -s "$mapping"
           cp "$mapping" ../dist/r8-mapping.txt
           printf "app_commit=%s\nupstream_commit=%s\n" "$GITHUB_SHA" "$UPSTREAM_COMMIT" > ../dist/build-revisions.txt
@@ -727,6 +740,15 @@ jobs:
           name: VPNFlow-pixel-arm64
           path: dist/
           if-no-files-found: error
+      - name: Independent archive and ELF gate
+        run: |
+          set -euo pipefail
+          (cd ghostlane-ui/rc317 && python3 -m unittest -v test_verify_apk.py) 2>&1 | tee dist/318-archive-tests.txt
+          apk=dist/VPNFlow-theme-arm64.apk
+          core=upstream/out/core/jniLibs/arm64-v8a/libghostlane_core.so
+          apk_sha="$(sha256sum "$apk" | cut -d ' ' -f 1)"
+          core_sha="$(sha256sum "$core" | cut -d ' ' -f 1)"
+          python3 ghostlane-ui/rc317/verify_apk.py "$apk" --sha256 "$apk_sha" --core-sha256 "$core_sha" --offline | tee dist/318-archive-audit.txt
       - name: Stage verified standalone Pixel APK
         if: steps.personal-signing.outputs.temporary == 'true'
         run: cp dist/VPNFlow-theme-arm64.apk Obhodus-arm64.apk

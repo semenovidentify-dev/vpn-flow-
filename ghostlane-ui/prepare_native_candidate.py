@@ -783,4 +783,35 @@ git -C "$src" diff --check
         raise SystemExit("315 native overlay order invalid")
     if s.index('say "VPNFLOW_PIXEL_CORE_BATCH_315_TESTS PASS"') <= s.index('say "VPNFLOW_PIXEL_CORE_BATCH_314_TESTS PASS"'):
         raise SystemExit("315 gate order invalid")
+# 318: one isolated native candidate. Do not mix the unmeasured UDP visitor.
+if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH_318") == "1":
+    if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH_315") != "1":
+        raise SystemExit("318 requires verified 315 stack")
+    import subprocess
+    preflight318 = Path(__file__).parent / "preflight_318_native.py"
+    manifest_out318 = subprocess.check_output(
+        [sys.executable, str(preflight318), "--candidate", "3612", "--manifest"], text=True
+    )
+    native_manifest318 = next(line.split()[-1] for line in manifest_out318.splitlines()
+                              if line.startswith("OBHODUS_318_NATIVE_MANIFEST 3612 "))
+    anchor_318 = 'python3 "$preflight315" native "$src"\n'
+    install_318 = '''preflight318="$candidate_dir/../preflight_318_native.py"
+test "$(python3 "$preflight318" --candidate 3612 --manifest | awk '$1=="OBHODUS_318_NATIVE_MANIFEST" && $2=="3612" {print $3}')" = "DIGEST318"
+python3 "$preflight318" --candidate 3612 "$src"
+git -C "$src" diff --check
+'''.replace("DIGEST318", native_manifest318)
+    replace(anchor_318, anchor_318 + install_318)
+    gate_318 = '''say "VPNFLOW_PIXEL_CORE_BATCH_315_TESTS PASS"
+grep -Fx "test channel::pixel3612_idle_reservation_tests::pixel3612_reservation_matches_reference_across_lifecycle_and_work ... ok" "$cargo_log"
+say "VPNFLOW_PIXEL_CORE_BATCH_318_SHA256 DIGEST318"
+say "VPNFLOW_PIXEL_CORE_BATCH_318_TESTS PASS"
+'''.replace("DIGEST318", native_manifest318)
+    replace('say "VPNFLOW_PIXEL_CORE_BATCH_315_TESTS PASS"\n', gate_318)
+    command_318 = 'python3 "$preflight318" --candidate 3612 "$src"'
+    if s.count(command_318) != 1 or not (
+        s.index(anchor_318) < s.index(command_318) < s.index("$cargo_ test --locked -p olc-vp8channel")
+    ):
+        raise SystemExit("318 native overlay order invalid")
+    if s.index('say "VPNFLOW_PIXEL_CORE_BATCH_318_TESTS PASS"') <= s.index('say "VPNFLOW_PIXEL_CORE_BATCH_315_TESTS PASS"'):
+        raise SystemExit("318 gate order invalid")
 p.write_text(s)
