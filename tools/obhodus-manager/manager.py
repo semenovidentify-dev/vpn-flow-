@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Obhodus Manager 0.4: read-only upstream release checks."""
+"""Obhodus Manager 0.5: responsive dashboard and local server telemetry."""
 import base64, getpass, hashlib, hmac, html, json, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -280,38 +280,111 @@ def updates_panel(button):
     s+='<p class="muted">'+e(labels.get(status,labels['unknown']))+'</p><p class="muted">Последняя проверка: '+date+'</p>'
     if status=='ahead' and type(r.get('ahead_by')) is int: s+='<p>Новых коммитов: '+str(r['ahead_by'])+'</p>'
     return s+button('','check_updates','Проверить обновления')+'<p class="muted">Только проверка. Установка ядра пока отключена.</p></section>'
+STATS_URL='http://127.0.0.1:9464/stats'
+def key_id(key):
+    return hashlib.sha256(bytes.fromhex(key)).hexdigest()[:16]
+def read_stats():
+    # Fixed loopback endpoint. Never forward a browser-supplied URL.
+    from urllib.request import build_opener, ProxyHandler
+    try:
+        with build_opener(ProxyHandler({})).open(STATS_URL,timeout=1) as response:
+            raw=response.read(1024*1024+1)
+        if len(raw)>1024*1024: return None
+        return validate_stats(json.loads(raw))
+    except (OSError,ValueError,TypeError): return None
+def validate_stats(d):
+    def pair(p):
+        return isinstance(p,dict) and all(type(p.get(k)) is int and 0<=p[k]<2**64 for k in ('up','down'))
+    if not isinstance(d,dict) or d.get('link') not in ('up','down','connecting') or not pair(d.get('total')) or not isinstance(d.get('keys'),dict): return None
+    if any(not isinstance(k,str) or not re.fullmatch('[a-f0-9]{16}',k) or not pair(v) for k,v in d['keys'].items()): return None
+    if any(sum(v[k] for v in d['keys'].values())!=d['total'][k] for k in ('up','down')): return None
+    return d
+def byte_label(n):
+    if n is None: return '—'
+    for unit,scale in (('ТБ',10**12),('ГБ',10**9),('МБ',10**6),('КБ',10**3)):
+        if n>=scale: return ('%.1f'%(n/scale)).replace('.',',')+' '+unit
+    return str(n)+' Б'
+def traffic_total(pair):
+    return pair['up']+pair['down'] if pair is not None else None
+def server_resources():
+    result={}
+    try:
+        mem={}
+        for line in Path('/proc/meminfo').read_text().splitlines():
+            k,v=line.split(':',1)
+            if k in ('MemTotal','MemAvailable'): mem[k]=int(v.split()[0])*1024
+        if mem['MemTotal']>0 and 0<=mem['MemAvailable']<=mem['MemTotal']:
+            result['ram_used']=mem['MemTotal']-mem['MemAvailable']; result['ram_total']=mem['MemTotal']
+    except (OSError,ValueError,KeyError): pass
+    try:
+        disk=shutil.disk_usage('/')
+        result['disk_used']=disk.used; result['disk_total']=disk.total
+    except OSError: pass
+    try:
+        result['load']=os.getloadavg()[0]; result['cores']=os.cpu_count() or 1
+        result['uptime']=int(float(Path('/proc/uptime').read_text().split()[0]))
+    except (OSError,ValueError,IndexError): pass
+    return result
+def metric(label,value,cls=''):
+    return '<div class="tile"><small>'+html.escape(label)+'</small><strong class="'+cls+'">'+html.escape(str(value))+'</strong></div>'
+def resource_panel(res):
+    s='<section id="system"><h2>Система</h2><div class="metrics">'
+    for prefix,label in (('ram','RAM'),('disk','Диск')):
+        total=res.get(prefix+'_total')
+        if total: s+=metric(label,byte_label(res[prefix+'_used'])+' / '+byte_label(total))
+        else: s+=metric(label,'—')
+    s+=metric('Load average · 1 мин',str(round(res['load'],2))+' / '+str(res['cores'])+' CPU' if 'load' in res and 'cores' in res else '—')
+    s+=metric('Аптайм VPS',str(res['uptime']//86400)+' д '+str(res['uptime']//3600%24)+' ч' if 'uptime' in res else '—')
+    return s+'</div><p class="muted">Load average — нагрузка, не процент загрузки CPU.</p></section>'
+def dashboard(doc,stats,d):
+    total=len(doc['users']) if doc else '—'
+    link=stats.get('link') if stats else None
+    state='Остановлен' if not d['vpn_active'] else {'up':'Комната доступна','down':'Связь потеряна','connecting':'Подключение'}.get(link,'Сервис запущен')
+    traffic=traffic_total(stats['total']) if stats else None
+    return '<div id="home" class="metrics">'+metric('Пользователи',total)+metric('Онлайн','—')+metric('Трафик с запуска ядра',byte_label(traffic))+metric('Состояние сервера',state,'good' if link=='up' and d['vpn_active'] else 'warn')+'</div>'
 def page(csrf,message='',nonce=''):
     e=html.escape
     def button(uid,action,label):
         return '<form method="post"><input type="hidden" name="csrf" value="'+csrf+'"><input type="hidden" name="id" value="'+uid+'"><button name="action" value="'+action+'">'+label+'</button></form>'
     d=diagnostic()
-    s='<h1>Обходус Manager</h1><p class="muted">0.4 · MTS Link / olcRTC</p>'
+    stats=read_stats() if d['vpn_active'] else None
+    usable=ready()
+    doc=load() if usable else None
+    s='<header><span class="brand">◇</span><div><h1>Обходус Manager</h1><p class="muted">0.5 · MTS Link / olcRTC</p></div></header>'
+    s+=dashboard(doc,stats,d)
     s+='<section><b>VPN: '+('сервис запущен' if d['vpn_active'] else 'сервис не активен')+'</b><p>Старый менеджер: '+('запущен' if d['old_manager_active'] else 'не активен')+'</p></section>'
     if message: s+='<section>'+e(message)+'</section>'
-    s+=updates_panel(button)
-    if not ready():
+    if not usable:
         s+='<section><h2>Подключение к VPN не активировано</h2><p>Панель установлена на VPS. Действующие настройки не менялись. Управление пользователями откроется после безопасной миграции и проверки ядра.</p><pre>'+e(json.dumps(d,ensure_ascii=False,indent=2))+'</pre></section>'
     else:
-        doc=load()
         ok=confirmed()
         rec=apply_record()
         total=len(doc['users']); enabled=sum(u['active'] for u in doc['users'])
-        s+='<div class="metrics"><section><small>Профили</small><h2>'+str(total)+'</h2></section><section><small>Разрешён доступ</small><h2>'+str(enabled)+'</h2></section></div>'
+        s+='<p class="muted">Разрешён доступ: '+str(enabled)+' из '+str(total)+'</p>'
         s+='<section><h2>Синхронизация ядра</h2><p class="'+('good' if ok else 'warn')+'">'+('Подтверждена журналом olcRTC' if ok else 'Не подтверждена · изменения приостановлены')+'</p>'
         if ok:
             res=rec['result']; s+='<p>Ключей: '+str(res['count'])+' · закрыто сессий при последнем обновлении: '+str(res['closed'])+'</p>'
         s+=button('','sync','Синхронизировать ключи')+'</section>'
-        if ok: s+='<section><h2>Пользователи</h2><form method="post"><input type="hidden" name="csrf" value="'+csrf+'"><input name="name" maxlength="80" required placeholder="Имя пользователя"><button name="action" value="create">Добавить</button></form></section>'
+        s+='<h2 id="access">Пользователи</h2>'
+        if ok: s+='<section><h2>Добавить пользователя</h2><form method="post"><input type="hidden" name="csrf" value="'+csrf+'"><input name="name" maxlength="80" required placeholder="Имя пользователя"><button name="action" value="create">Добавить</button></form></section>'
         for u in doc['users']:
-            s+='<section><b>'+e(u['name'])+'</b><p>'+('Владелец · защищён' if u['owner'] else 'Разрешён' if u['active'] else 'Заблокирован')+'</p>'
+            amount=traffic_total(stats['keys'].get(key_id(u['key']))) if stats else None
+            label='Владелец · защищён' if u['owner'] else 'Разрешён доступ' if u['active'] else 'Заблокирован'
+            s+='<section class="user"><details><summary><span class="avatar">'+('◇' if u['owner'] else '○')+'</span><span class="username"><b>'+e(u['name'])+'</b><small class="'+('muted' if u['active'] else 'blocked')+'">'+label+'</small></span><span>'+byte_label(amount)+'</span><span aria-hidden="true">›</span></summary><p class="muted">Отпечаток: '+key_id(u['key'])+'</p>'
             if not u['owner'] and ok:
                 s+='<div class="actions">'+button(u['id'],'block' if u['active'] else 'enable','Заблокировать' if u['active'] else 'Разблокировать')
                 if u['active']: s+=button(u['id'],'rotate','Новый ключ')
                 s+=button(u['id'],'delete','Удалить')+'</div>'
                 if u['active']: s+='<details><summary>Ссылка для подключения</summary><input class="link" readonly value="'+e(doc['prefix']+u['key']+doc['suffix'],quote=True)+'"><button type="button" class="copy">Копировать ссылку</button><small class="copy-status" aria-live="polite"></small></details>'
-            s+='</section>'
+            s+='</details></section>'
         s+='<p class="muted">Статус доступа в файле ключей, не статус онлайн. Подтверждение ядра не доказывает, какой профиль использует клиент.</p>'
-    return '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Обходус Manager</title><style>body{background:#121015;color:#f5efff;font:16px system-ui;margin:auto;max-width:760px;padding:20px}section{border:1px solid #393244;background:#201b28;border-radius:16px;padding:16px;margin:12px 0}h1{font-size:28px}h2{font-size:18px}.muted{color:#bcb1c8}input,button{background:#2e2639;color:inherit;padding:12px;border:1px solid #675477;border-radius:9px;font:inherit;max-width:100%;box-sizing:border-box}button{background:#d0b4ff;color:#241637;cursor:pointer}form{display:flex;flex-wrap:wrap;gap:8px}.actions{display:flex;flex-wrap:wrap;gap:8px}.link{width:100%;font-size:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px}.metrics section{margin:0}.metrics h2{font-size:30px;margin:6px 0}a{color:#d0b4ff}.good{color:#b4ed9a}.warn{color:#ffd08c}small{color:#bcb1c8}.copy{margin:8px 0}.copy-status{display:block}button[value=delete]{background:#462b3d;color:#ffd2df}summary{cursor:pointer;padding:10px 0}main{padding-bottom:24px}</style><main>'+s+'</main><script nonce="'+e(nonce,quote=True)+'">document.querySelectorAll(".copy").forEach(b=>b.addEventListener("click",async()=>{const p=b.parentElement;const i=p.querySelector("input");const t=p.querySelector(".copy-status");try{await navigator.clipboard.writeText(i.value);t.textContent="Ссылка скопирована"}catch(e){i.select();t.textContent="Выделено — скопируйте вручную"}}));document.querySelectorAll("button[value=delete],button[value=rotate]").forEach(b=>b.addEventListener("click",e=>{if(!confirm("Подтвердить изменение доступа?"))e.preventDefault()}));</script></html>'
+    s+='<section id="traffic"><h2>Статистика</h2>'
+    if stats:
+        s+='<div class="metrics">'+metric('Отправлено',byte_label(stats['total']['up']))+metric('Получено',byte_label(stats['total']['down']))+'</div><p class="muted">С запуска ядра; учитываются завершённые потоки. Не равно суточному трафику. Онлайн по ключам API не сообщает.</p>'
+    else: s+='<p class="muted">Локальная статистика olcRTC недоступна. Требуется stats.listen: 127.0.0.1:9464.</p>'
+    s+='</section>'+resource_panel(server_resources())+updates_panel(button)
+    s+='<nav aria-label="Разделы"><a href="#home">▦<small>Главная</small></a><a href="#access">♙<small>Доступ</small></a><a href="#traffic">▥<small>Статистика</small></a><a href="#system">⚙<small>Система</small></a></nav>'
+    return '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Обходус Manager</title><style>body{background:#121015;color:#f5efff;font:16px system-ui;margin:auto;max-width:760px;padding:20px}section{border:1px solid #393244;background:#201b28;border-radius:16px;padding:16px;margin:12px 0}h1{font-size:28px}h2{font-size:18px}.muted{color:#bcb1c8}input,button{background:#2e2639;color:inherit;padding:12px;border:1px solid #675477;border-radius:9px;font:inherit;max-width:100%;box-sizing:border-box}button{background:#d0b4ff;color:#241637;cursor:pointer}form{display:flex;flex-wrap:wrap;gap:8px}.actions{display:flex;flex-wrap:wrap;gap:8px}.link{width:100%;font-size:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px}.metrics section{margin:0}.metrics h2{font-size:30px;margin:6px 0}a{color:#d0b4ff}.good{color:#b4ed9a}.warn{color:#ffd08c}small{color:#bcb1c8}.copy{margin:8px 0}.copy-status{display:block}button[value=delete]{background:#462b3d;color:#ffd2df}summary{cursor:pointer;padding:10px 0}main{padding-bottom:92px}body{max-width:920px;background:#1a1a1a;padding:20px;scroll-behavior:smooth}header{display:flex;align-items:center;gap:12px;margin:12px 0 24px}header h1{margin:0;font-size:clamp(22px,5vw,30px)}header p{margin:4px 0}.brand,.avatar{display:grid;place-items:center;flex:none;border-radius:13px;background:#322846;color:#cfb7ff;width:44px;height:44px;font-size:26px}.brand{background:#8250dc;color:white}.tile{background:#25212d;border-radius:14px;padding:15px;min-width:0}.tile strong{display:block;font-size:clamp(18px,4vw,27px);margin-top:12px;overflow-wrap:anywhere}.user{padding:10px 12px}.user>details>summary{display:flex;list-style:none;align-items:center;gap:12px}.username{flex:1;min-width:0;overflow-wrap:anywhere}.username small{display:block;margin-top:5px}.blocked{color:#ed9999}nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(100%,960px);box-sizing:border-box;display:flex;justify-content:space-around;background:#202020;border-top:1px solid #393244;padding:10px 4px max(12px,env(safe-area-inset-bottom));z-index:2}nav a{text-decoration:none;text-align:center;font-size:24px;min-width:64px}nav small{display:block;font-size:12px}section{scroll-margin-top:16px}button:disabled{opacity:.55}button[name=action]{min-height:44px}@media(min-width:700px){.metrics{grid-template-columns:repeat(4,1fr)}section .metrics{grid-template-columns:repeat(2,1fr)}}</style><main>'+s+'</main><script nonce="'+e(nonce,quote=True)+'">document.querySelectorAll(".copy").forEach(b=>b.addEventListener("click",async()=>{const p=b.parentElement;const i=p.querySelector("input");const t=p.querySelector(".copy-status");try{await navigator.clipboard.writeText(i.value);t.textContent="Ссылка скопирована"}catch(e){i.select();t.textContent="Выделено — скопируйте вручную"}}));document.querySelectorAll("button[value=delete],button[value=rotate]").forEach(b=>b.addEventListener("click",e=>{if(!confirm("Подтвердить изменение доступа?"))e.preventDefault()}));document.querySelectorAll("form").forEach(f=>f.addEventListener("submit",e=>{if(e.defaultPrevented)return;const b=e.submitter;if(!b)return;const h=document.createElement("input");h.type="hidden";h.name=b.name;h.value=b.value;f.appendChild(h);b.disabled=true;b.textContent="Выполняется…"}));</script></html>'
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*a): pass
     def send(self,status,body='',headers=(),nonce=''):
