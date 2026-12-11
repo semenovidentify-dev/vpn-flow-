@@ -1,5 +1,5 @@
-reviewed_base=ac6dfb8ec9c8e7ca1aa94a6d0f2aae90fa36c87e
-batch=35.6.318 - isolated 3612 native beta; app 317 unchanged
+reviewed_base=9fdd48a7790b4599f095c1771e335f7ba7999902
+batch=35.6.318 - retry CI 165 test-only helper correction; scope unchanged
 version_name=35.6.318
 app_batch=317
 native_batch=318
