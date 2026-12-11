@@ -1,8 +1,8 @@
-reviewed_base=469a81cd0299fecca880115961bad5591299775b
-batch=35.6.323 - fix legacy journal title regression expectations; native 318 unchanged
-version_name=35.6.323
+reviewed_base=8a2e0a46ea999aeeb1c2201bbff4f0fcbeb3aecb
+batch=35.6.324 - isolated ICE TCP receive compaction; full native regression; app 323 unchanged
+version_name=35.6.324
 app_batch=323
-native_batch=318
+native_batch=324
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
