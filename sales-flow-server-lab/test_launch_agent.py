@@ -56,3 +56,13 @@ class LaunchAgentTests(unittest.TestCase):
     def test_invalid_token_rejected(self):
         self.token.write_text("not a token")
         with self.assertRaises(ValueError): self.install()
+
+    def test_tls_arguments(self):
+        cert=self.state/"cert.pem"
+        key=self.state/"key.pem"
+        p=prepare(self.home,self.python,self.source,self.core,tls_cert=cert,tls_key=key)
+        args=plistlib.loads(p.read_bytes())["ProgramArguments"]
+        self.assertEqual(args[-4:],["--tls-cert",str(cert),"--tls-key",str(key)])
+    def test_partial_tls_config_rejected(self):
+        with self.assertRaises(ValueError):
+            build_plist(self.python,self.source,self.core,self.token,self.state/"log",tls_cert=self.state/"cert")

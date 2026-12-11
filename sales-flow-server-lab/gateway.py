@@ -1,7 +1,54 @@
 """Private loopback gateway for the existing Mac core. Requires external HTTPS/private ACL."""
-import argparse, hmac, json, math, os, re, secrets, urllib.request
+import argparse, hmac, json, math, os, re, secrets, ssl, stat, threading, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+class BoundedGateway(ThreadingHTTPServer):
+    """Fixed loopback binding, bounded workers, TLS handshake in worker."""
+    daemon_threads = True
+    request_queue_size = 32
+
+    def __init__(self, port, handler, tls=None, max_workers=16):
+        self.tls = tls
+        self.slots = threading.BoundedSemaphore(max_workers)
+        super().__init__(("127.0.0.1", port), handler)
+
+    def process_request(self, request, address):
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, address)
+        except BaseException:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, address):
+        try:
+            if self.tls is None:
+                super().process_request_thread(request, address)
+                return
+            request.settimeout(5)
+            try:
+                with self.tls.wrap_socket(request, server_side=True) as secure:
+                    super().process_request_thread(secure, address)
+            except (OSError, ssl.SSLError):
+                self.shutdown_request(request)
+        finally:
+            self.slots.release()
+
+def tls_context(cert, key):
+    if (cert is None) != (key is None):
+        raise ValueError("Both TLS certificate and private key required")
+    if cert is None:
+        return None
+    st = key.lstat()
+    if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077:
+        raise ValueError("TLS key must be a private regular file owned by you")
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.load_cert_chain(str(cert), str(key))
+    return ctx
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
@@ -98,6 +145,8 @@ def main():
     p.add_argument("--token-file",type=Path,default=Path.home()/".salesflow-remote/token")
     p.add_argument("--core-port",type=int,default=47821)
     p.add_argument("--port",type=int,default=47823)
+    p.add_argument("--tls-cert",type=Path)
+    p.add_argument("--tls-key",type=Path)
     p.add_argument("--init-token",action="store_true")
     a=p.parse_args()
     if a.init_token:
@@ -110,7 +159,8 @@ def main():
         raise ValueError("private token file required")
     token=a.token_file.read_text().strip()
     if not re.fullmatch(r"[A-Za-z0-9_-]{43,100}",token): raise ValueError("bad token")
-    with ThreadingHTTPServer(("127.0.0.1",a.port),handler_factory(token,lambda path,body=None:upstream(a.home,a.core_port,path,body))) as server:
-        print("Sales Flow remote gateway: loopback only",flush=True)
+    tls = tls_context(a.tls_cert,a.tls_key)
+    with BoundedGateway(a.port,handler_factory(token,lambda path,body=None:upstream(a.home,a.core_port,path,body)),tls=tls) as server:
+        print("Sales Flow remote gateway: loopback only; TLS "+("enabled" if tls else "disabled"),flush=True)
         server.serve_forever()
 if __name__=="__main__": main()

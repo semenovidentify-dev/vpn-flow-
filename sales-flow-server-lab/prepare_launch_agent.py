@@ -21,16 +21,23 @@ def exclusive_write(path, data, mode=0o600):
         file.flush()
         os.fsync(file.fileno())
 
-def build_plist(python, script, core_home, token_file, log, core_port=47821, port=47823):
+def build_plist(python, script, core_home, token_file, log, core_port=47821, port=47823, tls_cert=None, tls_key=None):
     paths = [python, script, core_home, token_file, log]
     if any(not p.is_absolute() for p in paths):
         raise ValueError("Absolute paths required")
     if not all(type(p) is int and 1024 <= p <= 65535 for p in (core_port,port)) or port == core_port:
         raise ValueError("Distinct non-privileged ports required")
+    args=[str(python),str(script),"--home",str(core_home),
+          "--token-file",str(token_file),"--core-port",str(core_port),"--port",str(port)]
+    if (tls_cert is None) != (tls_key is None):
+        raise ValueError("Both TLS paths required")
+    if tls_cert is not None:
+        if not tls_cert.is_absolute() or not tls_key.is_absolute():
+            raise ValueError("Absolute TLS paths required")
+        args += ["--tls-cert",str(tls_cert),"--tls-key",str(tls_key)]
     return {
         "Label":LABEL,
-        "ProgramArguments":[str(python),str(script),"--home",str(core_home),
-            "--token-file",str(token_file),"--core-port",str(core_port),"--port",str(port)],
+        "ProgramArguments":args,
         "RunAtLoad":True,
         "KeepAlive":True,
         "ThrottleInterval":15,
@@ -41,7 +48,7 @@ def build_plist(python, script, core_home, token_file, log, core_port=47821, por
         "Umask":0o077
     }
 
-def prepare(home, python, source, core_home, core_port=47821, port=47823):
+def prepare(home, python, source, core_home, core_port=47821, port=47823, tls_cert=None, tls_key=None):
     state = home / ".salesflow-remote"
     private_dir(state)
     token_file = state / "token"
@@ -61,7 +68,7 @@ def prepare(home, python, source, core_home, core_port=47821, port=47823):
     plist = agents / (LABEL + ".plist")
     if any(p.exists() or p.is_symlink() for p in (script,log,plist)):
         raise FileExistsError("Existing installation; stop and remove only the old lab files first")
-    config = build_plist(python,script,core_home,token_file,log,core_port,port)
+    config = build_plist(python,script,core_home,token_file,log,core_port,port,tls_cert,tls_key)
     created=[]
     try:
         for path,data in ((script,source.read_bytes()),(log,b""),(plist,plistlib.dumps(config))):
@@ -80,8 +87,11 @@ def main():
     p.add_argument("--home",type=Path,default=Path.home()/"Library/Application Support/SalesFlow")
     p.add_argument("--core-port",type=int,default=47821)
     p.add_argument("--port",type=int,default=47823)
+    p.add_argument("--tls-cert",type=Path)
+    p.add_argument("--tls-key",type=Path)
     a=p.parse_args()
-    plist=prepare(Path.home(),Path(sys.executable).absolute(),Path(__file__).with_name("gateway.py"),a.home.absolute(),a.core_port,a.port)
+    plist=prepare(Path.home(),Path(sys.executable).absolute(),Path(__file__).with_name("gateway.py"),a.home.absolute(),a.core_port,a.port,
+                  a.tls_cert.absolute() if a.tls_cert else None,a.tls_key.absolute() if a.tls_key else None)
     print("Prepared:",plist)
     print("Not started. See README for launchctl commands.")
 
