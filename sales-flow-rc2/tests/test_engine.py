@@ -318,6 +318,23 @@ class EngineTests(Base):
         self.assertEqual(await self.e.approve(1),"paused")
         self.assertEqual(self.s.sent,[])
 
+    async def test_recovered_auto_draft_requires_review(self):
+        self.settings.mode = "approve"
+        await self.e.handle(inc(1, GOOD))
+        self.store.transition(1, ("awaiting_approval",), "new")
+        self.settings.mode = "auto"
+        await self.e.recover()
+        self.assertEqual(self.store.get_lead(1)["status"], "awaiting_approval")
+        self.assertEqual(self.s.sent, [])
+
+    async def test_stopped_recovery_preserves_pending(self):
+        await self.e.handle(inc(1, GOOD))
+        self.store.transition(1, ("awaiting_approval",), "new")
+        self.e.running = False
+        await self.e.recover()
+        self.assertEqual(self.store.get_lead(1)["status"], "new")
+        self.assertEqual(self.s.sent, [])
+
     async def test_latency_timestamps_recorded(self):
         self.settings.mode = "auto"
         await self.e.handle(inc(1, GOOD))

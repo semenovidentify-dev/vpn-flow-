@@ -20,6 +20,7 @@ log = logging.getLogger("sf.tg")
 
 CATCHUP_LIMIT = 100
 CATCHUP_BATCHES = 10
+MAX_LIVE_TASKS = 32
 WATCHDOG_S = 45          # keep-alive/health check, NOT a content poll
 WATCHDOG_FAILS_TO_RESET = 3
 
@@ -49,6 +50,7 @@ class TelegramService:
         self._login_wanted = asyncio.Event()
         self._pw_future: asyncio.Future | None = None
         self._tasks: set[asyncio.Task] = set()
+        self._live_tasks: set[asyncio.Task] = set()
         self._was_ok = True
 
     # ------------------------------------------------------------------ public
@@ -208,7 +210,16 @@ class TelegramService:
         self._tasks.add(t)
         t.add_done_callback(self._tasks.discard)
 
+    async def cancel_tasks(self) -> None:
+        tasks = list(self._tasks | self._live_tasks)
+        for t in tasks:
+            t.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+
     async def _on_new_message(self, event) -> None:
+        if not self.is_running() or self.state != "online":
+            return
         received = time.time()
         m = event.message
         if (getattr(m, "out", False) and not m.post) or not (m.message or "").strip():
@@ -216,12 +227,19 @@ class TelegramService:
         src = self._sources().get(event.chat_id)
         if not src:
             return
-        self._spawn(self._safe_handle(m, src, received))
+        if len(self._live_tasks) >= MAX_LIVE_TASKS:
+            # Leave the durable recovery checkpoint untouched.
+            self._catchup_pending = True
+            return
+        task = asyncio.create_task(self._safe_handle(m, src, received))
+        self._live_tasks.add(task)
+        task.add_done_callback(self._live_tasks.discard)
 
     async def _safe_handle(self, m, src, received: float) -> None:
         try:
             await self.on_message(await self._to_incoming(m, src, received))
         except Exception:
+            self._catchup_pending = True
             log.exception("handling message failed")
 
     async def _to_incoming(self, m, src, received: float) -> Incoming:

@@ -116,13 +116,21 @@ class Engine:
         ok = self.store.transition(lead_id, ("awaiting_approval", "new"), "skipped", "пропущено вручную")
         return "skipped" if ok else "already_handled"
 
-    async def recover(self) -> None:
-        """Run once at startup, before accepting new messages."""
-        for lid in self.store.recover_interrupted():
+    def reconcile_startup(self) -> list[int]:
+        """Repair persisted in-flight states before accepting any new work."""
+        return self.store.recover_interrupted()
+
+    async def recover_pending(self, interrupted) -> None:
+        for lid in interrupted:
             await self._report(f"⚠️ Отправка заявки №{lid} была прервана перезапуском. "
                                "Проверьте переписку вручную — повторно автоматически не отправляю.", "problems")
         for lid in self.store.pending_new(self.clock() - STALE_DROP_S):
-            await self._proceed(lid)
+            if not self.running:
+                break
+            await self._proceed(lid, force_review=True)
+
+    async def recover(self) -> None:
+        await self.recover_pending(self.reconcile_startup())
 
     async def flush_notifications(self) -> None:
         for lid in self.store.unnotified():
@@ -152,13 +160,15 @@ class Engine:
                 self.store.log_event("ai_error", type(e).__name__)
         return draft
 
-    async def _proceed(self, lead_id: int) -> str:
+    async def _proceed(self, lead_id: int, force_review=False) -> str:
         lead = self.store.get_lead(lead_id)
         s = self.get_settings()
         contact = Contact.from_json(lead["contact_json"])
         now = self.clock()
         decision, note = decide(s.mode, lead["confidence"], contact.usable(), bool(lead["expired"]),
                                 self._pause_reason(now))
+        if decision == "auto" and force_review:
+            decision, note = "approve", "Восстановлено после перезапуска — требуется подтверждение"
         if decision == "auto" and not self._rate_ok(s.limits, now):
             decision, note = "approve", f"лимит {s.limits.max_per_hour} откликов в час исчерпан"
         if contact.usable() and s.mode != "search" and not lead["expired"]:

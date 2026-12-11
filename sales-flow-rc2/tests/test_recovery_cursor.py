@@ -1,4 +1,5 @@
 import unittest
+import asyncio
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -83,3 +84,30 @@ class RecoveryTests(unittest.IsolatedAsyncioTestCase):
         await self.svc.catch_up()
         self.assertEqual(self.svc.client.calls,[])
         self.assertEqual(self.recovery,1)
+
+    async def test_live_task_cap_and_cancellation(self):
+        gate=asyncio.Event()
+        async def hold(*args):
+            await gate.wait()
+        self.svc._safe_handle=hold
+        event=SimpleNamespace(message=msg(2),chat_id=-1)
+        with patch.object(tgclient,"MAX_LIVE_TASKS",2):
+            for _ in range(10):
+                await self.svc._on_new_message(event)
+        self.assertEqual(len(self.svc._live_tasks),2)
+        self.assertTrue(self.svc._catchup_pending)
+        self.assertEqual(self.recovery,1)
+        await self.svc.cancel_tasks()
+        self.assertEqual(len(self.svc._live_tasks),0)
+
+    async def test_live_failure_schedules_recovery(self):
+        async def broken(*args):
+            raise RuntimeError("test")
+        self.svc.on_message=broken
+        await self.svc._safe_handle(msg(2),self.source,0)
+        self.assertTrue(self.svc._catchup_pending)
+
+    async def test_stopped_ignores_live_event(self):
+        self.running=False
+        await self.svc._on_new_message(SimpleNamespace(message=msg(2),chat_id=-1))
+        self.assertEqual(len(self.svc._live_tasks),0)

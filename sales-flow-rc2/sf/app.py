@@ -121,6 +121,7 @@ async def amain() -> int:
         is_running=lambda: ctx.engine.running)
     ctx.engine = Engine(store, S, notifier=ctx.bot, sender=ctx.tg, refiner=RefinerProxy())
     ctx.engine.running = S().running  # monitoring state survives restarts
+    interrupted = ctx.engine.reconcile_startup()  # before HTTP or Telegram workers
 
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
@@ -132,12 +133,12 @@ async def amain() -> int:
     log.info("Sales Flow started, UI on 127.0.0.1:%s", ctx.port)
 
     async def maintenance():
-        await ctx.engine.recover()
         store.prune()
         while True:
             await asyncio.sleep(60)
             await ctx.engine.flush_notifications()  # re-sends cards that failed while offline
 
+    recovery = asyncio.create_task(ctx.engine.recover_pending(interrupted))
     workers = [asyncio.create_task(_supervise("telegram", ctx.tg.run, log)),
                asyncio.create_task(_supervise("bot", ctx.bot.run, log)),
                asyncio.create_task(_supervise("maintenance", maintenance, log))]
@@ -145,12 +146,19 @@ async def amain() -> int:
 
     log.info("shutting down")
     ctx.engine.running = False  # stop taking new work; persisted flag in settings is untouched
+    # Stop accepting HTTP work and let the web runner drain its handlers.
+    await runner.cleanup()
+    recovery.cancel()
     for w in workers:
         w.cancel()
-    if ctx.tasks:  # let in-flight sends finish (bounded by SEND_TIMEOUT_S)
-        await asyncio.wait(ctx.tasks, timeout=35)
-    await asyncio.gather(*workers, return_exceptions=True)
-    await runner.cleanup()
+    await asyncio.gather(recovery, *workers, return_exceptions=True)
+    await ctx.tg.cancel_tasks()
+    pending = list(ctx.tasks)
+    for task in pending:
+        task.cancel()
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)
+    # Interrupted sends retain their reservation and are reconciled on startup.
     store.close()
     return 0
 
