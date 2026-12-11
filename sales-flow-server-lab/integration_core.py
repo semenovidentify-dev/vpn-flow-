@@ -13,7 +13,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
-from gateway import BoundedGateway, handler_factory, upstream
+from gateway import BoundedGateway, handler_factory, upstream_private
 
 CORE=Path(__file__).resolve().parent.parent/"sales-flow-rc2"
 
@@ -39,7 +39,7 @@ class CoreIntegration(unittest.TestCase):
             "owner_username":"integration_private_owner","bot_chat_title":"integration_private_chat"}))
         self.start_core()
         self.gateway=BoundedGateway(0,handler_factory(self.token,
-            lambda path,body=None:upstream(self.home,self.port,path,body)))
+            lambda path,body=None:upstream_private(self.home,self.port,path,body)))
         self.thread=threading.Thread(target=self.gateway.serve_forever,daemon=True)
         self.thread.start()
         self.addCleanup(self.stop_gateway)
@@ -52,7 +52,7 @@ class CoreIntegration(unittest.TestCase):
             if self.proc.poll() is not None:
                 self.fail("Core exited during startup")
             try:
-                state=upstream(self.home,self.port,"/api/state")
+                state=upstream_private(self.home,self.port,"/api/state")
                 if state["telegram"]["state"]=="no_api":
                     self.assertFalse(state["bot"]["has_token"])
                     return
@@ -88,6 +88,7 @@ class CoreIntegration(unittest.TestCase):
     def test_real_process_lifecycle(self):
         code,state=self.req("/v1/status")
         self.assertEqual(code,200)
+        self.assertEqual((self.home/"remote.sock").stat().st_mode & 0o777,0o600)
         self.assertEqual(state,{"running":True,"telegram":"no_api","mode":"approve","found_today":0,"sent_today":0})
         self.assertEqual(self.req("/v1/status",token="wrong")[0],401)
         self.assertEqual(self.req("/api/settings")[0],404)
@@ -97,9 +98,10 @@ class CoreIntegration(unittest.TestCase):
         self.assertEqual(diag["latency_seconds"]["publish_to_detect"],{"n":0,"p50":None,"p95":None})
         self.assertNotIn("integration_private",json.dumps([state,diag]))
         self.assertEqual(self.req("/v1/stop","POST",body=b"{}"),(200,{"running":False}))
-        self.assertFalse(upstream(self.home,self.port,"/api/state")["running"])
+        self.assertFalse(upstream_private(self.home,self.port,"/api/state")["running"])
         self.assertFalse(json.loads((self.home/"settings.json").read_text())["running"])
         self.stop_core()
+        self.assertFalse((self.home/"remote.sock").exists())
         self.assertEqual(self.req("/v1/status"),(503,{"error":"local core unavailable"}))
         self.start_core()
         self.assertFalse(self.req("/v1/status")[1]["running"])

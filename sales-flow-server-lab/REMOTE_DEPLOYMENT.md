@@ -1,6 +1,6 @@
 # Remote access design — Lab 10 (not deployed)
 
-Goal: Android uses standard HTTPS; no second Android VPN. The Mac opens an outbound SSH tunnel to an owner-controlled VPS, with TLS terminating on the Mac. The VPS forwards TCP without decrypting the application session. The gateway binds only to 127.0.0.1. Do not expose the original Mac core.
+Goal: Android uses standard HTTPS; no second Android VPN. The Mac opens an outbound SSH tunnel to an owner-controlled VPS, with TLS terminating on the Mac. The VPS forwards TCP without decrypting the application session. The gateway binds only to 127.0.0.1 and uses the private Unix socket of the lab core locally. Never forward the core UI port 47824. Do not expose the original Mac core.
 
 ## Required before any external exposure
 - Owner-controlled DNS name, trusted certificate covering that name, private key held only on Mac (0600), certificate renewal plan. Android validates its hostname and trust chain normally.

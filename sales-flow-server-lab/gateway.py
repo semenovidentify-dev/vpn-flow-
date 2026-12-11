@@ -1,5 +1,5 @@
 """Private loopback gateway for the existing Mac core. Requires external HTTPS/private ACL."""
-import argparse, hmac, json, math, os, re, secrets, ssl, stat, threading, urllib.request
+import argparse, hmac, http.client, json, math, os, re, secrets, socket, ssl, stat, threading, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -66,6 +66,51 @@ def upstream(home, port, path, body=None):
         raw = resp.read(65537)
         if len(raw)>65536: raise ValueError("oversized")
         return json.loads(raw)
+
+class UnixHTTPConnection(http.client.HTTPConnection):
+    def __init__(self, path, port):
+        super().__init__("127.0.0.1",port,timeout=4)
+        self.path=path
+    def connect(self):
+        sock=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM)
+        try:
+            sock.settimeout(self.timeout)
+            sock.connect(str(self.path))
+        except BaseException:
+            sock.close()
+            raise
+        self.sock=sock
+
+def upstream_private(home, port, path, body=None):
+    """Connect only to the owner's private IPC socket; never fall back to TCP."""
+    directory=home.lstat()
+    if not stat.S_ISDIR(directory.st_mode) or directory.st_uid!=os.getuid() or directory.st_mode&0o077:
+        raise ValueError("private core directory required")
+    ipc=home/"remote.sock"
+    info=ipc.lstat()
+    if not stat.S_ISSOCK(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode&0o077:
+        raise ValueError("private IPC socket required")
+    secret_path=home/"secrets.json"
+    info=secret_path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode&0o077:
+        raise ValueError("private core credentials required")
+    token=json.loads(secret_path.read_text())["web_token"]
+    if not re.fullmatch(r"[A-Za-z0-9_-]{32,100}",token):
+        raise ValueError("invalid local token")
+    if (path,body) not in (("/api/state",None),("/api/diagnostics",None),("/api/engine",b'{"running":false}')):
+        raise ValueError("unsupported operation")
+    conn=UnixHTTPConnection(ipc,port)
+    try:
+        conn.request("GET" if body is None else "POST",path,body,
+                     {"Cookie":"sf_token="+token,"Content-Type":"application/json",
+                      "Origin":f"http://127.0.0.1:{port}","Connection":"close"})
+        res=conn.getresponse()
+        if res.status!=200: raise ValueError("core request rejected")
+        raw=res.read(65537)
+        if len(raw)>65536: raise ValueError("oversized")
+        return json.loads(raw)
+    finally:
+        conn.close()
 
 def safe_state(raw):
     counts = raw.get("counts",{}).get("today",{})
@@ -160,7 +205,7 @@ def main():
     token=a.token_file.read_text().strip()
     if not re.fullmatch(r"[A-Za-z0-9_-]{43,100}",token): raise ValueError("bad token")
     tls = tls_context(a.tls_cert,a.tls_key)
-    with BoundedGateway(a.port,handler_factory(token,lambda path,body=None:upstream(a.home,a.core_port,path,body)),tls=tls) as server:
+    with BoundedGateway(a.port,handler_factory(token,lambda path,body=None:upstream_private(a.home,a.core_port,path,body)),tls=tls) as server:
         print("Sales Flow remote gateway: loopback only; TLS "+("enabled" if tls else "disabled"),flush=True)
         server.serve_forever()
 if __name__=="__main__": main()

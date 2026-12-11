@@ -7,6 +7,9 @@ import fcntl
 import logging
 import logging.handlers
 import signal
+import stat
+import socket
+import os
 import sys
 import time
 from dataclasses import dataclass, field
@@ -130,6 +133,28 @@ async def amain() -> int:
     runner = web.AppRunner(make_app(ctx), access_log=None)
     await runner.setup()
     await web.TCPSite(runner, "127.0.0.1", ctx.port).start()
+    # The private directory and existing single-instance lock protect this local
+    # IPC endpoint from other OS users and stale sockets after a crash.
+    ipc = home / "remote.sock"
+    home_stat = home.lstat()
+    if not stat.S_ISDIR(home_stat.st_mode) or home_stat.st_uid != os.getuid() or home_stat.st_mode & 0o077:
+        raise RuntimeError("Private core directory required for IPC")
+    if ipc.exists() or ipc.is_symlink():
+        old = ipc.lstat()
+        if not stat.S_ISSOCK(old.st_mode) or old.st_uid != os.getuid():
+            raise RuntimeError("Unexpected IPC path; refusing to replace it")
+        ipc.unlink()
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        listener.bind(str(ipc))
+        os.chmod(ipc, 0o600)
+        listener.listen(32)
+        listener.setblocking(False)
+        await web.SockSite(runner, listener).start()
+    except BaseException:
+        listener.close()
+        await runner.cleanup()
+        raise
     log.info("Sales Flow started, UI on 127.0.0.1:%s", ctx.port)
 
     async def maintenance():
@@ -148,6 +173,10 @@ async def amain() -> int:
     ctx.engine.running = False  # stop taking new work; persisted flag in settings is untouched
     # Stop accepting HTTP work and let the web runner drain its handlers.
     await runner.cleanup()
+    try:
+        if stat.S_ISSOCK(ipc.lstat().st_mode): ipc.unlink()
+    except FileNotFoundError:
+        pass
     recovery.cancel()
     for w in workers:
         w.cancel()
