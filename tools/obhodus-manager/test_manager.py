@@ -148,8 +148,29 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('0.5 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('0.6 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
+
+
+    def test_live_values_only_exposes_fingerprints_and_totals(self):
+        kid=m.key_id(self.owner['key'])
+        stats={'link':'up','keys':{kid:{'up':10,'down':20}},'total':{'up':10,'down':20}}
+        result=m.live_values(stats,{},True)
+        self.assertEqual(result['users'],{kid:'30 Б'})
+        self.assertEqual(result['values']['traffic'],'30 Б')
+        self.assertTrue(result['healthy'])
+        self.assertNotIn(self.owner['key'],json.dumps(result))
+    def test_live_unavailable_clears_counters(self):
+        result=m.live_values(None,{},True)
+        self.assertFalse(result['available'])
+        self.assertEqual(result['values']['traffic'],'—')
+        self.assertEqual(result['users'],{})
+    def test_live_page_does_not_reload_or_poll_hidden(self):
+        with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
+            page=m.page('csrf')
+        for fragment in ('/?view=telemetry','document.hidden','10000','data-live="traffic"','data-user=','visibilitychange'):
+            self.assertIn(fragment,page)
+        self.assertNotIn('location.reload()',page)
 
 if __name__=='__main__': unittest.main()
