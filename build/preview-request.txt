@@ -1,8 +1,8 @@
-reviewed_base=1c17a3e87b7a651101fbbd7d7f324358b06ebafa
-batch=35.6.325 - direct name journal sampling; native 324 unchanged; limited beta candidate
-version_name=35.6.325
+reviewed_base=1f4f44b3a78670369a5fc3acb2f4923dcae1b229
+batch=35.6.326 - effective-tree KCP delivery scan and health diagnostics; app 325 unchanged
+version_name=35.6.326
 app_batch=325
-native_batch=324
+native_batch=326
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
