@@ -1,0 +1,33 @@
+name: Obhodus candidate import check
+on:
+  push:
+    branches: [feature/obhodus-manager-web]
+    paths:
+      - 'tools/obhodus-manager/import_core_candidate.py'
+      - '.github/workflows/obhodus-candidate-import-check.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify-candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download exact reviewed archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fsSL --retry 2 --max-time 120 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" https://api.github.com/repos/semenovidentify-dev/vpn-flow-/actions/artifacts/16535503382/zip -o "$RUNNER_TEMP/candidate.zip"
+      - name: Verify published binary and provenance without execution
+        working-directory: tools/obhodus-manager
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, tempfile
+          import import_core_candidate as ic
+          import stage_core as sc
+          with tempfile.TemporaryDirectory() as d:
+              binary, sha = ic.extract_verified(pathlib.Path(os.environ['RUNNER_TEMP'])/'candidate.zip', pathlib.Path(d))
+              sc.validate_elf(binary,'x86_64')
+              print('VERIFIED CANDIDATE SHA256:',sha)
+          PY
