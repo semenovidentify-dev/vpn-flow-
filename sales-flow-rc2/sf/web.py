@@ -269,6 +269,7 @@ def make_app(ctx) -> web.Application:
         if any(x.chat_id == info["chat_id"] for x in S().sources):
             raise ValueError("Этот канал уже добавлен")
         ctx.store.set_progress(info["chat_id"], info["last_msg_id"])
+        ctx.store.set_recovery(info["chat_id"], info["last_msg_id"])
         S().sources.append(Source(id=uuid.uuid4().hex[:8], link=link, title=info["title"], chat_id=info["chat_id"]))
         ctx.settings.save()
         return web.json_response({"title": info["title"]})

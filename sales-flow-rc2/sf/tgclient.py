@@ -19,17 +19,24 @@ from .models import Contact, FloodWait, Incoming, NotSent, UnknownOutcome
 log = logging.getLogger("sf.tg")
 
 CATCHUP_LIMIT = 100
+CATCHUP_BATCHES = 10
 WATCHDOG_S = 45          # keep-alive/health check, NOT a content poll
 WATCHDOG_FAILS_TO_RESET = 3
 
 
 class TelegramService:
     def __init__(self, home: Path, api, on_message, get_sources, get_progress, set_progress,
-                 on_login=None, on_problem=None):
+                 on_login=None, on_problem=None, get_recovery=None, set_recovery=None,
+                 is_running=None):
         self.home, self.api = home, api
         self.on_message, self.get_sources = on_message, get_sources
         self.get_progress, self.set_progress = get_progress, set_progress
         self.on_login, self.on_problem = on_login, on_problem
+        self.get_recovery = get_recovery or get_progress
+        self.set_recovery = set_recovery or set_progress
+        self.is_running = is_running or (lambda: True)
+        self._catchup_lock = asyncio.Lock()
+        self._catchup_pending = False
         self.client = None
         self.state = "no_api" if api is None else "starting"
         self._api_set = asyncio.Event()
@@ -121,6 +128,12 @@ class TelegramService:
         self.me = await self.client.get_me()
         if self.on_login:
             self.on_login(self.me)
+        # Migrate legacy checkpoints before live events can advance the old cursor.
+        for src in self._sources().values():
+            if self.get_recovery(src.chat_id) is None:
+                previous = self.get_progress(src.chat_id)
+                if previous is not None:
+                    self.set_recovery(src.chat_id, previous)
         self.client.add_event_handler(self._on_new_message, events.NewMessage())
         self.state, self.error, self._was_ok = "online", "", True
         await self.catch_up()
@@ -228,21 +241,67 @@ class TelegramService:
             channel_username=uname, link=f"https://t.me/{uname}/{m.id}" if uname else "")
 
     async def catch_up(self) -> None:
-        """Fetch what arrived while we were offline/stopped (no content polling:
-        runs at start and after reconnect only). Engine deduplicates and applies freshness."""
-        for src in list(self._sources().values()):
-            try:
-                last = self.get_progress(src.chat_id)
-                if last is None:  # first time: only messages from now on
-                    msgs = await self.client.get_messages(src.chat_id, limit=1)
-                    self.set_progress(src.chat_id, msgs[0].id if msgs else 0)
-                    continue
-                async for m in self.client.iter_messages(src.chat_id, min_id=last, reverse=True,
-                                                         limit=CATCHUP_LIMIT):
-                    if (m.message or "").strip() and (m.post or not m.out):
-                        await self.on_message(await self._to_incoming(m, src, time.time()))
-            except Exception as e:
-                log.warning("catch-up failed for %s: %s", src.title, type(e).__name__)
+        """Recover in ascending order, independently of live-message high water marks.
+        A bounded pass resumes on the next health check if more work remains.
+        No history polling when no recovery is pending.
+        """
+        from telethon import errors
+        async with self._catchup_lock:
+            if time.monotonic() < getattr(self, "_catchup_after", 0):
+                self._catchup_pending = True
+                return
+            self._catchup_pending = False
+            if self.state != "online" or self.client is None or not self.is_running():
+                return
+            client = self.client
+            for src in list(self._sources().values()):
+                def active():
+                    current = self._sources().get(src.chat_id)
+                    return (self.client is client and self.state == "online"
+                            and self.is_running() and current is not None and current.id == src.id)
+                try:
+                    if not active():
+                        continue
+                    last = self.get_recovery(src.chat_id)
+                    if last is None:
+                        # Initial enrollment starts from now; normal new sources
+                        # have a checkpoint initialized by the source-add handler.
+                        msgs = await client.get_messages(src.chat_id, limit=1)
+                        if active():
+                            self.set_recovery(src.chat_id, msgs[0].id if msgs else 0)
+                        continue
+                    for _ in range(CATCHUP_BATCHES):
+                        count = 0
+                        async for m in client.iter_messages(src.chat_id, min_id=last,
+                                                            reverse=True, limit=CATCHUP_LIMIT):
+                            if not active():
+                                break
+                            if m.id <= last:
+                                raise RuntimeError("non-increasing recovery cursor")
+                            if (m.message or "").strip() and (m.post or not m.out):
+                                result = await self.on_message(await self._to_incoming(m, src, time.time()))
+                                if result == "not_running":
+                                    break
+                            # Advance only after successful ingestion or intentional ignore.
+                            # Replays after a crash are deduplicated by the engine.
+                            if not active():
+                                break
+                            self.set_recovery(src.chat_id, m.id)
+                            last = m.id
+                            count += 1
+                        if not active() or count < CATCHUP_LIMIT:
+                            break
+                    else:
+                        self._catchup_pending = True
+                except errors.FloodWaitError as e:
+                    # Do not retry until Telegram's requested pause has elapsed.
+                    self._catchup_pending = True
+                    self._catchup_after = max(getattr(self,"_catchup_after",0), time.monotonic() + e.seconds)
+                    log.warning("catch-up paused by Telegram")
+                    return
+                except Exception as e:
+                    self._catchup_pending = True
+                    log.warning("catch-up failed for %s: %s", src.title, type(e).__name__)
 
     async def _watchdog(self) -> None:
         from telethon import functions
@@ -264,6 +323,8 @@ class TelegramService:
                 continue
             if fails or self.state != "online":
                 fails, self.state, self._was_ok = 0, "online", True
+                await self.catch_up()
+            elif self._catchup_pending:
                 await self.catch_up()
 
     # ------------------------------------------------------------------ sources

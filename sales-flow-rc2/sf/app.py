@@ -116,7 +116,9 @@ async def amain() -> int:
 
     ctx.tg = TelegramService(
         home, telegram_api(secrets), lambda inc: ctx.engine.handle(inc), lambda: S().sources,
-        store.get_progress, store.set_progress, on_login=on_login, on_problem=ctx.bot.problem)
+        store.get_progress, store.set_progress, on_login=on_login, on_problem=ctx.bot.problem,
+        get_recovery=store.get_recovery, set_recovery=store.set_recovery,
+        is_running=lambda: ctx.engine.running)
     ctx.engine = Engine(store, S, notifier=ctx.bot, sender=ctx.tg, refiner=RefinerProxy())
     ctx.engine.running = S().running  # monitoring state survives restarts
 

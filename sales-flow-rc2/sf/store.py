@@ -150,6 +150,17 @@ class Store:
                 "ON CONFLICT(chat_id) DO UPDATE SET last_msg_id=MAX(last_msg_id, excluded.last_msg_id)",
                 (chat_id, msg_id))
 
+    def get_recovery(self, chat_id: int) -> int | None:
+        value = self.get_kv(f"recovery_cursor:{chat_id}")
+        return int(value) if value else None
+
+    def set_recovery(self, chat_id: int, msg_id: int) -> None:
+        with self.lock:
+            self.db.execute(
+                "INSERT INTO kv(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET "
+                "value=CAST(MAX(CAST(value AS INTEGER),CAST(excluded.value AS INTEGER)) AS TEXT)",
+                (f"recovery_cursor:{chat_id}", str(msg_id)))
+
     def get_kv(self, key: str, default: str = "") -> str:
         with self.lock:
             r = self.db.execute("SELECT value FROM kv WHERE key=?", (key,)).fetchone()
