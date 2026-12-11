@@ -14,7 +14,7 @@ MANAGER = 'sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/AndroidVpnManager.
 HELPER = 'sharedUI/src/commonMain/kotlin/org/olcbox/app/log/BetaDiagnosticSnapshot.kt'
 TEST = 'sharedUI/src/commonTest/kotlin/org/olcbox/app/log/BetaDiagnosticSnapshotTest.kt'
 METHODS = ('exactBuildAndBattery', 'missingValuesNotZero', 'rejectsInjectedMetadata',
-           'negativeTemperatureAndLargeScale', 'metadataSurvivesScrubbedExport')
+           'negativeTemperatureAndLargeScale', 'metadataSurvivesScrubbedExport', 'connectionLinksNeverReachExport')
 CLASS = 'org.olcbox.app.log.BetaDiagnosticSnapshotTest'
 NAME = re.compile(r'([A-Za-z_][A-Za-z0-9_]*)(?:\(\))?(?:\[jvm\])?')
 
@@ -62,7 +62,7 @@ def apply(root):
     (root / TEST).write_text((STEP.parent / 'BetaDiagnosticSnapshotGradleTest.kt').read_text())
     after = snapshot(root)
     changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
-    require(changed == {MANAGER, HELPER, TEST}, 'Unexpected changed paths: ' + str(sorted(changed)))
+    require(changed == {MANAGER, HELPER, TEST, 'sharedUI/src/commonMain/kotlin/org/olcbox/app/log/LogScrubber.kt'}, 'Unexpected changed paths: ' + str(sorted(changed)))
     source = (root / TEST).read_text()
     require(all(source.count('@Test fun ' + method + '(') == 1 for method in METHODS), 'Missing Gradle tests')
     subprocess.run(['git', '-C', str(root), 'diff', '--check', 'HEAD'], check=True)

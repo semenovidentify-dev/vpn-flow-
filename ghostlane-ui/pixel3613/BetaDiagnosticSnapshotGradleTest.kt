@@ -41,4 +41,33 @@ class BetaDiagnosticSnapshotTest {
         assertFalse(output.contains("203.0.113.77"), output)
         assertTrue(output.contains("--- tunnel diagnostics ---"), output)
     }
+    @Test fun connectionLinksNeverReachExport() {
+        val links = listOf(
+            "olcrtc://crypt1/dummy_secret",
+            "happ://crypt5/dummy_secret",
+            "proofkit://add?url=olcrtc%3A%2F%2Fcrypt1%2Fdummy_secret",
+            "ghostlane://import/https%3A%2F%2Fexample.test%2Fdummy_secret",
+            "GHOSTLANE://add?url=dummy_secret",
+            "proofkit://add/https://example.test/dummy_secret",
+            "vmess://dummy_secret",
+            "ss://dummy_secret",
+            "vless://dummy_secret@example.test:443",
+            "hysteria2://dummy_secret@example.test:443",
+            "hy2://dummy_secret@example.test:443",
+            "trojan://dummy_secret@example.test:443",
+            "olcrtc://dummy_secret",
+            "HAPP://CRYPT5/dummy_secret"
+        )
+        for (link in links) {
+            val line = "import $link failed"
+            assertEquals("import <link> failed", LogScrubber.default.scrub(line))
+            val output = LogsExport.build(emptyList(), listOf(line), null)
+            assertFalse(output.contains("dummy_secret"), output)
+            assertTrue(output.lines().contains("import <link> failed"), output)
+        }
+        assertEquals("import <link> <link> failed",
+            LogScrubber.default.scrub("import ${links[0]} ${links[2]} failed"))
+        assertEquals("verify through socks5://127.0.0.1:10810",
+            LogScrubber.default.scrub("verify through socks5://127.0.0.1:10810"))
+    }
 }

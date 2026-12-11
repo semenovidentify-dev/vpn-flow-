@@ -20,6 +20,14 @@ helper = root / "sharedUI/src/commonMain/kotlin/org/olcbox/app/log/BetaDiagnosti
 assert not helper.exists()
 assert s.count("BetaDiagnosticSnapshot.lines(") == 1
 assert s.count("RustCoreSection.lines(CorePin.COMMIT, OlcboxVpnState.logs.value)") == 1
+# Hide complete credential-bearing URI tokens before generic URL handling.
+scrubber = root / "sharedUI/src/commonMain/kotlin/org/olcbox/app/log/LogScrubber.kt"
+logs = scrubber.read_text()
+old_link = "        private val CRYPT_LINK = Regex(\"\"\"\\b(?:olcrtc|happ)://crypt\\d/\\S+\"\"\")"
+new_link = "        private val CRYPT_LINK = Regex(\"\"\"(?i)\\b(?:olcrtc|happ|proofkit|ghostlane|vless|hysteria2|hy2|trojan|ss|vmess)://\\S+\"\"\")"
+assert logs.count(old_link) == 1
+assert "out = CRYPT_LINK.replace(out," in logs
+scrubber.write_text(logs.replace(old_link, new_link, 1))
 helper.write_text((Path(__file__).parent / "BetaDiagnosticSnapshot.kt").read_text())
 p.write_text(s)
 print("OBHODUS_319_BETA_DIAGNOSTIC_SOURCE PASS")
