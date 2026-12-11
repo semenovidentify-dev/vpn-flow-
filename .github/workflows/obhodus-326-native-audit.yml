@@ -51,9 +51,40 @@ jobs:
         run: |
           set -euo pipefail
           env -u OLC_RX_STATS cargo +1.96.0 test --locked -p olc-rtc --lib -- --test-threads=1 2>&1 | tee ../native-audit.log
-          for name in pixel355_short_writes_preserve_bytes_without_repeated_compaction pixel355_partial_buffer_is_released_on_error_or_eof pixel356_stall_deadline_tracks_live_pending_connections pixel3618_deframer_matches_eager_compaction_across_chunking pixel3618_partial_frame_uses_tail_and_compacts_when_needed pixel3620_disabled_diagnostics_do_not_read_clock the_receive_statistics_are_off_by_default raw_packets_feed_the_receive_statistics; do
-            grep -Ex "test ([[:alnum:]_]+::)*${name} [.][.][.] ok" ../native-audit.log
-          done
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          lines = Path("../native-audit.log").read_text().splitlines()
+          expected = set("pixel355_short_writes_preserve_bytes_without_repeated_compaction pixel355_partial_buffer_is_released_on_error_or_eof pixel356_stall_deadline_tracks_live_pending_connections pixel3618_deframer_matches_eager_compaction_across_chunking pixel3618_partial_frame_uses_tail_and_compacts_when_needed pixel3620_disabled_diagnostics_do_not_read_clock the_receive_statistics_are_off_by_default raw_packets_feed_the_receive_statistics".split())
+          passed = set()
+          pending = None
+          total = 0
+          for line in lines:
+              match = re.match(r"^test ((?:[A-Za-z0-9_]+::)*[A-Za-z0-9_]+) \.\.\. (.*)$", line)
+              if match:
+                  assert pending is None, pending
+                  pending = match.group(1).split("::")[-1]
+                  status = match.group(2)
+              elif pending is not None and line in ("ok", "FAILED", "ignored"):
+                  status = line
+              else:
+                  continue
+              if status == "ok":
+                  total += 1
+                  if pending in expected:
+                      assert pending not in passed, pending
+                      passed.add(pending)
+                  pending = None
+              elif status in ("FAILED", "ignored"):
+                  assert pending not in expected, pending
+                  pending = None
+          assert pending is None, pending
+          assert passed == expected, expected - passed
+          summary = [re.fullmatch(r"test result: ok\. (\d+) passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in .+", line) for line in lines]
+          summary = [m for m in summary if m]
+          assert len(summary) == 1 and int(summary[0][1]) == total, (total, summary)
+          print("Exact RTC tests passed:", sorted(passed), "total:", total)
+          PY
           echo "OBHODUS_326_ISOLATED_HOST_RTC PASS"
       - name: Preserve audit log
         if: always()
