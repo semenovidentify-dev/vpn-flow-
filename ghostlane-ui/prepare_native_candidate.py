@@ -814,4 +814,41 @@ say "VPNFLOW_PIXEL_CORE_BATCH_318_TESTS PASS"
         raise SystemExit("318 native overlay order invalid")
     if s.index('say "VPNFLOW_PIXEL_CORE_BATCH_318_TESTS PASS"') <= s.index('say "VPNFLOW_PIXEL_CORE_BATCH_315_TESTS PASS"'):
         raise SystemExit("318 gate order invalid")
+
+# 324 experimental native candidate, opt-in only after the verified 318 stack.
+if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH_324") == "1":
+    if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH_318") != "1":
+        raise SystemExit("324 requires verified 318 stack")
+    import subprocess
+    preflight324 = Path(__file__).parent / "preflight_324_native.py"
+    manifest_out324 = subprocess.check_output(
+        [sys.executable, str(preflight324), "--manifest"], text=True
+    ).strip()
+    native_manifest324 = manifest_out324.split()[-1]
+    if len(native_manifest324) != 64 or any(c not in "0123456789abcdef" for c in native_manifest324):
+        raise SystemExit("invalid 324 manifest")
+    anchor_324 = 'python3 "$preflight318" --candidate 3612 "$src"\n'
+    install_324 = '''preflight324="$candidate_dir/../preflight_324_native.py"
+test "$(python3 "$preflight324" --manifest | awk '$1=="OBHODUS_324_NATIVE_MANIFEST" {print $2}')" = "DIGEST324"
+python3 "$preflight324" "$src"
+git -C "$src" diff --check
+'''.replace("DIGEST324", native_manifest324)
+    replace(anchor_324, anchor_324 + install_324)
+    gate_324 = '''say "VPNFLOW_PIXEL_CORE_BATCH_318_TESTS PASS"
+grep -Ex 'test ([[:alnum:]_]+::)*pixel3618_deframer_matches_eager_compaction_across_chunking [.][.][.] ok' "$cargo_log"
+grep -Ex 'test ([[:alnum:]_]+::)*pixel3618_partial_frame_uses_tail_and_compacts_when_needed [.][.][.] ok' "$cargo_log"
+say "VPNFLOW_PIXEL_CORE_BATCH_324_SHA256 DIGEST324"
+say "VPNFLOW_PIXEL_CORE_BATCH_324_TESTS PASS"
+'''.replace("DIGEST324", native_manifest324)
+    replace('say "VPNFLOW_PIXEL_CORE_BATCH_318_TESTS PASS"\n', gate_324)
+    if s.index('$cargo_ test --locked -p olc-rtc --lib)') >= s.index('say "VPNFLOW_PIXEL_CORE_BATCH_324_TESTS PASS"'):
+        raise SystemExit("324 full RTC suite must precede pass gate")
+    command_324 = 'python3 "$preflight324" "$src"'
+    if s.count(command_324) != 1 or not (
+        s.index(anchor_324) < s.index(command_324) < s.index("$cargo_ test --locked -p olc-vp8channel")
+    ):
+        raise SystemExit("324 native overlay order invalid")
+    if s.index('say "VPNFLOW_PIXEL_CORE_BATCH_324_TESTS PASS"') <= s.index('say "VPNFLOW_PIXEL_CORE_BATCH_318_TESTS PASS"'):
+        raise SystemExit("324 gate order invalid")
+
 p.write_text(s)
