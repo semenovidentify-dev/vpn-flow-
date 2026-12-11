@@ -1,7 +1,7 @@
-reviewed_base=439cd0d75083cbdabd693c97b45198143a544bef
-batch=35.6.322 - owner-approved direct-route RTC recovery isolation; native 318 unchanged
-version_name=35.6.322
-app_batch=322
+reviewed_base=eef57db33853ec624950ff0fd6762b45f7398023
+batch=35.6.323 - compact routine journal and battery snapshot first; native 318 unchanged
+version_name=35.6.323
+app_batch=323
 native_batch=318
 native_candidate=vp8-mtslink-stability
 profile_lab=false
