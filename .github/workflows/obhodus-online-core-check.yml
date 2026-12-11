@@ -1,0 +1,31 @@
+name: Obhodus online core checks
+on:
+  push:
+    branches: [feature/obhodus-manager-web]
+    paths:
+      - 'tools/obhodus-manager/prepare_online_core.py'
+      - '.github/workflows/obhodus-online-core-check.yml'
+permissions:
+  contents: read
+jobs:
+  upstream:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ghostlane-project/olcrtc
+          ref: ae7455145c62294094c551569fae4165823b6ed2
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: upstream/go.mod
+          cache-dependency-path: upstream/go.sum
+      - name: Apply isolated candidate
+        working-directory: upstream
+        run: python3 ../tools/obhodus-manager/prepare_online_core.py
+      - name: Server race tests
+        working-directory: upstream
+        run: go test -race ./internal/server
