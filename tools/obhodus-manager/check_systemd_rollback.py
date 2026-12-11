@@ -34,17 +34,19 @@ def exercise():
     folder=m.STATE/'core-staging'/'core-ci'
     folder.mkdir(parents=True,mode=0o700)
     folder.parent.chmod(0o700)
-    shutil.copy2('/bin/sleep',m.BIN)
-    shutil.copy2(m.BIN,folder/'previous')
-    shutil.copy2(m.BIN,folder/'candidate')
-    with (folder/'candidate').open('ab') as stream:
-        stream.write(b'CI candidate marker')
+    # Use two purpose-built ELF fixtures, not a renamed distro utility
+    # (which may dispatch by argv[0], e.g. a multicall coreutils binary).
+    source=root/'dummy.c'
+    source.write_text('#include <unistd.h>\n#include <stdio.h>\n#ifndef BUILD_ID\n#define BUILD_ID 0\n#endif\nint main(void) { printf("fixture %d\\n", BUILD_ID); fflush(stdout); for (;;) sleep(1); }\n')
+    for build,name in ((1,'previous'),(2,'candidate')):
+        run('cc','-O2','-DBUILD_ID='+str(build),str(source),'-o',str(folder/name))
+    shutil.copy2(folder/'previous',m.BIN)
     old=ac.sha256_file(folder/'previous')
     new=ac.sha256_file(folder/'candidate')
     keys=m.STATE/'keys.txt'
     keys.write_text('current access state, must survive rollback')
     unit=ac.UNITS/m.SERVICE
-    unit.write_text('[Unit]\nDescription=Isolated CI dummy core\n[Service]\nType=simple\nExecStart='+str(m.BIN)+' 600\n')
+    unit.write_text('[Unit]\nDescription=Isolated CI dummy core\n[Service]\nType=exec\nExecStart='+str(m.BIN)+'\n')
     try:
         run('systemctl','daemon-reload')
         run('systemctl','start',m.SERVICE)
@@ -55,7 +57,7 @@ def exercise():
         ac.replace_binary(folder/'candidate',new)
         run('systemctl','restart',m.SERVICE)
         assert ac.sha256_file(m.BIN)==new
-        assert m.active(m.SERVICE)
+        if not m.active(m.SERVICE): raise AssertionError('Candidate fixture failed to stay active')
         # No manual rollback call: systemd must launch the actual recovery
         # script as a separate process even after this test's activation returns.
         end=time.monotonic()+70
@@ -70,6 +72,11 @@ def exercise():
         assert (m.STATE/'attached').read_text().strip()==old
         assert m.apply_record()['status']=='pending'
         print('SYSTEMD ROLLBACK PASS: binary restored; current keys unchanged',flush=True)
+    except Exception:
+        for name in (m.SERVICE,ac.TIMER,ac.SERVICE):
+            subprocess.run(['systemctl','status',name,'--no-pager'],check=False)
+            subprocess.run(['journalctl','-u',name,'--no-pager','-n','30'],check=False)
+        raise
     finally:
         subprocess.run(['systemctl','disable','--now',ac.TIMER],check=False)
         subprocess.run(['systemctl','stop',ac.SERVICE,m.SERVICE],check=False)
