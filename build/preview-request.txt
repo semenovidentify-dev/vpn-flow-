@@ -1,7 +1,7 @@
-reviewed_base=9fdd48a7790b4599f095c1771e335f7ba7999902
-batch=35.6.318 - retry CI 165 test-only helper correction; scope unchanged
-version_name=35.6.318
-app_batch=317
+reviewed_base=d5a81c38068cd47bdcf2b727fc7606cc87101cdf
+batch=35.6.319 - owner-approved closed beta diagnostic snapshot and link privacy; native 318 unchanged
+version_name=35.6.319
+app_batch=319
 native_batch=318
 native_candidate=vp8-mtslink-stability
 profile_lab=false
