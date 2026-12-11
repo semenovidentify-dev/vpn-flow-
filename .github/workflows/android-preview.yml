@@ -84,8 +84,8 @@ jobs:
           grep -Fx 'release_temporary=true' build/preview-request.txt
           grep -Fx 'native_candidate=vp8-mtslink-stability' build/preview-request.txt
           grep -Fx 'native_batch=318' build/preview-request.txt
-          grep -Fx 'app_batch=322' build/preview-request.txt
-          grep -Fx 'version_name=35.6.322' build/preview-request.txt
+          grep -Fx 'app_batch=323' build/preview-request.txt
+          grep -Fx 'version_name=35.6.323' build/preview-request.txt
           grep -Fx 'idle_keepalive_lab=true' build/preview-request.txt
           grep -Fx 'idle_keepalive_ms=250' build/preview-request.txt
       - name: Compare stock, V32 and V33 VP8 behavior before Android build
@@ -101,6 +101,7 @@ jobs:
           (cd ghostlane-ui/pixel3614 && python3 -m unittest -v test_prepare_error_journal)
           python3 ghostlane-ui/pixel3615/prepare_journal_export.py --self-test
           python3 ghostlane-ui/pixel3616/prepare_rtc_recovery_scope.py --self-test
+          python3 ghostlane-ui/pixel3617/prepare_compact_journal.py --self-test
       - name: Fetch and verify upstream
         run: |
           set -euo pipefail
@@ -287,6 +288,27 @@ jobs:
           git -C upstream add -N -- sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/service/RtcRecoverySignal.kt sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/service/RtcRecoverySignalTest.kt
           git -C upstream diff --check
           sha256sum ghostlane-ui/pixel3616/prepare_rtc_recovery_scope.py | tee 322-app-manifest.txt
+      - name: Apply and verify 323 compact Android journal
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "ghostlane-ui")
+          from preflight_319_app import snapshot
+          sys.path.insert(0, "ghostlane-ui/pixel3617")
+          from prepare_compact_journal import apply, SCOPE
+          root = Path("upstream").resolve()
+          before = snapshot(root)
+          apply(root)
+          after = snapshot(root)
+          changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
+          assert changed == SCOPE, changed
+          print("OBHODUS_323_EXACT_SCOPE PASS", len(changed))
+          PY
+          git -C upstream add -N -- sharedUI/src/commonMain/kotlin/org/olcbox/app/log/RoutineRtcJournal.kt sharedUI/src/commonTest/kotlin/org/olcbox/app/log/CompactJournalTest.kt
+          git -C upstream diff --check
+          sha256sum ghostlane-ui/pixel3617/prepare_compact_journal.py | tee 323-app-manifest.txt
       - name: Enable R8 for consolidated preview
         run: |
           set -euo pipefail
@@ -610,7 +632,7 @@ jobs:
           cp ../313-source-manifest.txt ../dist/
           cp ../314-native-manifest.txt ../dist/
           cp ../315-app-manifest.txt ../315-native-manifest.txt ../dist/
-          cp ../316-app-manifest.txt ../317-app-manifest.txt ../318-native-manifest.txt ../319-app-manifest.txt ../320-app-manifest.txt ../321-app-manifest.txt ../322-app-manifest.txt ../dist/
+          cp ../316-app-manifest.txt ../317-app-manifest.txt ../318-native-manifest.txt ../319-app-manifest.txt ../320-app-manifest.txt ../321-app-manifest.txt ../322-app-manifest.txt ../323-app-manifest.txt ../dist/
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
@@ -635,6 +657,7 @@ jobs:
           python3 ../ghostlane-ui/preflight_319_app.py verify-tests sharedUI/build/test-results/jvmTest
           python3 ../ghostlane-ui/pixel3615/prepare_journal_export.py --verify-tests sharedUI/build/test-results/jvmTest
           python3 ../ghostlane-ui/pixel3616/prepare_rtc_recovery_scope.py --verify-tests sharedUI/build/test-results/jvmTest
+          python3 ../ghostlane-ui/pixel3617/prepare_compact_journal.py --verify-tests sharedUI/build/test-results/jvmTest
           test -s "$mapping"
           cp "$mapping" ../dist/r8-mapping.txt
           printf "app_commit=%s\nupstream_commit=%s\n" "$GITHUB_SHA" "$UPSTREAM_COMMIT" > ../dist/build-revisions.txt
