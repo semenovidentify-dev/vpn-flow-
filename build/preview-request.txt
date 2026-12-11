@@ -1,8 +1,8 @@
-reviewed_base=da3822c2f388d38c57f345f2fe8d75b4e95904d4
-batch=35.6.317 - retry after documentation whitespace cleanup; unchanged app and native scope
-version_name=35.6.317
+reviewed_base=ac6dfb8ec9c8e7ca1aa94a6d0f2aae90fa36c87e
+batch=35.6.318 - isolated 3612 native beta; app 317 unchanged
+version_name=35.6.318
 app_batch=317
-native_batch=315
+native_batch=318
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
