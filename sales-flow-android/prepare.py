@@ -20,16 +20,19 @@ patch("tgclient.py",[
     ('device_model="Mac mini", system_version="macOS"','device_model="Android", system_version="Android"'),
     ('scale=6, border=2,','scale=6, border=4,'),
 ])
-patch("__init__.py",[('0.6.0-rc2','0.6.0-rc2-android-native-preview')])
+patch("__init__.py",[('0.6.0-rc2','0.6.0-rc2-android-native-preview.2')])
 patch("static/app.js",[
     ('["need_login", "qr_wait", "need_password", "no_api"]','["need_login", "qr_wait", "need_password", "no_api", "phone_request", "phone_wait", "phone_check"]'),
     ('Они хранятся только на этом Mac.','Они хранятся только на этом телефоне.'),
+    ('h("input", { type: "text", id: "api-id",', 'h("a", {href:"https://my.telegram.org",rel:"noreferrer"}, "Открыть my.telegram.org"), h("input", { type: "text", id: "api-id",'),
+    ('try { S = await api("/api/state"); } catch (e) { return; }','try { S = await api("/api/state"); } catch (e) { if(!S) root.replaceChildren(h("p",{class:"err"},"Нет связи с Sales Flow. Повторяем подключение…")); return; }'),
     ('Токен хранится только на этом Mac.','Токен хранится только на этом телефоне.'),
     ('h("button", { class: "btn primary", onclick: () => act(() => api("/api/telegram/login", "POST")) }, "Войти в Telegram"));','''h("input", {type:"tel",id:"tg-phone",placeholder:"+79991234567",autocomplete:"tel"}),
     h("button",{class:"btn primary",onclick:()=>act(()=>api("/api/android/phone","POST",{phone:el("tg-phone").value}))},"Получить код"),
     h("button",{class:"btn",onclick:()=>act(()=>api("/api/telegram/login","POST"))},"Вход по QR (другой экран)"));
   if(t.state==="phone_wait")return h("div",{class:"stack"},t.error&&h("p",{class:"err small"},t.error),h("input",{id:"tg-code",type:"text",inputmode:"numeric",autocomplete:"one-time-code",placeholder:"Код Telegram"}),h("button",{class:"btn primary",onclick:()=>act(()=>api("/api/android/code","POST",{code:el("tg-code").value}))},"Подтвердить"));
   if(["phone_request","phone_check"].includes(t.state))return h("p",{},"Ожидаем Telegram…");'''),
+    ('На телефоне: Telegram → Настройки → Устройства → Подключить устройство, и наведите камеру.', 'QR требует второго экрана. Для входа только на этом телефоне используйте номер телефона.'),
     ('Запускать при входе в macOS','Автозапуск Android недоступен'),
     ('autostart: c("auto-start")','autostart: false'),
     ('h("div", { class: "card" }, chk("auto-start", "Автозапуск Android недоступен", s.autostart)),','h("p", {class:"muted small"}, "Фоновая работа зависит от Android."),'),

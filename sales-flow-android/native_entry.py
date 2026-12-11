@@ -1,6 +1,8 @@
 import os
 import asyncio
 import re
+import hmac
+import hashlib
 import time
 from aiohttp import web
 from sf import tgclient, service, web as panel
@@ -92,6 +94,19 @@ TG.submit_code = submit_code
 original_make = panel.make_app
 def make_app(ctx):
     app = original_make(ctx)
+    @web.middleware
+    async def proof(request, handler):
+        if request.path == "/api/android/proof":
+            nonce = request.query.get("nonce", "")
+            if request.method != "GET" or request.host != f"127.0.0.1:{ctx.port}" or not re.fullmatch(r"[A-Za-z0-9_-]{32}", nonce):
+                raise web.HTTPForbidden()
+            digest = hmac.new(ctx.secrets.web_token().encode(), nonce.encode("ascii"), hashlib.sha256).hexdigest()
+            return web.Response(text=digest, headers={"Cache-Control": "no-store"})
+        if request.path.startswith("/api/") and request.method not in ("GET", "HEAD"):
+            if request.headers.get("Origin") != f"http://127.0.0.1:{ctx.port}" or request.content_type != "application/json":
+                raise web.HTTPForbidden()
+        return await handler(request)
+    app.middlewares.insert(0, proof)
     async def read(request, key):
         if request.content_type != "application/json" or request.headers.get("Origin") != f"http://127.0.0.1:{ctx.port}":
             raise web.HTTPForbidden()
