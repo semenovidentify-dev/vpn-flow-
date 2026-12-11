@@ -1,5 +1,5 @@
-reviewed_base=4004a4ce22d032484ea74d661216c67e3e7c4e41
-batch=35.6.320 - owner-approved visible error journal and report export; native 318 unchanged
+reviewed_base=16fbf69f66d52579a1e35c2a05a86b0c3726b451
+batch=35.6.320 - fix all four journal locales after CI 168; native 318 unchanged
 version_name=35.6.320
 app_batch=320
 native_batch=318
