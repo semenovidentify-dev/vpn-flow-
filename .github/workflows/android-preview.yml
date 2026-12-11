@@ -591,9 +591,35 @@ jobs:
           test "$version_code" -gt 100514
           test "$version_code" -le 2100000000
           args=(-Polcbox.version="$version_name" -Polcbox.versionCode="$version_code" -Polcbox.labSuffix=.vpnflowtheme -Polcbox.android.abiFilters=arm64-v8a -PghostlaneCoreDir="$PWD/out/core")
+          # Only the official alternate Central endpoint, only for the exact
+          # module repeatedly throttled in CI 170 and 172. No version changes.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("settings.gradle.kts")
+          s = p.read_text()
+          anchor = """dependencyResolutionManagement {
+              repositories {
+                  google()
+                  mavenCentral()"""
+          replacement = """dependencyResolutionManagement {
+              repositories {
+                  google()
+                  if (System.getenv("OBHODUS_CENTRAL_FALLBACK") == "1") {
+                      exclusiveContent {
+                          forRepository {
+                              maven { url = uri("https://repo1.maven.org/maven2") }
+                          }
+                          filter { includeModule("org.jetbrains.compose.desktop", "desktop-jvm-linux-x64") }
+                      }
+                  }
+                  mavenCentral()"""
+          assert s.count(anchor) == 1, "unexpected repository settings"
+          p.write_text(s.replace(anchor, replacement, 1))
+          PY
           # Retry only transient dependency download failures; keep test failures fatal.
           run_gradle() {
             local attempt rc log
+            export OBHODUS_CENTRAL_FALLBACK=0
             log="$(mktemp)"
             for attempt in 1 2 3; do
               if ./gradlew "$@" 2>&1 | tee "$log"; then
@@ -608,6 +634,11 @@ jobs:
                  grep -Eq '(^e: |Compilation error|[0-9]+ tests? completed, [1-9][0-9]* failed|There were failing tests)' "$log"; then
                 rm -f "$log"
                 return "$rc"
+              fi
+              if grep -Fq 'desktop-jvm-linux-x64-1.12.0-beta03.jar' "$log" &&
+                 grep -Fq 'Received status code 429 from server' "$log"; then
+                export OBHODUS_CENTRAL_FALLBACK=1
+                echo "::warning::Retrying exact throttled Compose module via official repo1.maven.org."
               fi
               echo "::warning::Transient dependency repository error; retry $attempt of 2 after backoff."
               sleep "$((attempt * 30))"
