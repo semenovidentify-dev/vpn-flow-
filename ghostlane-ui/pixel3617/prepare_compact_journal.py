@@ -123,6 +123,14 @@ class CompactJournalTest {
         assertFalse(report.contains("example.invalid"))
     }
 
+    @Test fun batterySnapshotPrecedesNumberedEntries() {
+        val metadata = listOf("App version: 35.6.323", "App build: 123", "Device: Pixel 10; API: 37",
+            "Battery temperature (snapshot): 35.0 C", "Battery level (snapshot): 18%", "Power source: unplugged")
+        val report = LogsExport.build(listOf("VPN connected"), metadata + "--- Rust core ---", null)
+        assertTrue(report.indexOf("Battery temperature (snapshot): 35.0 C") < report.indexOf("1. VPN connected"))
+        assertEquals(1, report.lines().count { it.startsWith("Battery temperature") })
+    }
+
     @Test fun journalTitleAndSamplingNoticeAreExplicit() {
         val report = LogsExport.build(emptyList(), emptyList(), null)
         assertTrue(report.startsWith("Obhodus application logs"))
@@ -140,6 +148,24 @@ def apply(root):
     # after numbered entries, rather than altering the export header contract.
     paths[EXPORT] = one(paths[EXPORT], '        // Scrubbed like every other line:',
                         '        appendLine("Routine RTC openings sampled on Android: first 8, then 1 in 4")\n        // Scrubbed like every other line:')
+    # Android diagnostic snapshots are six allowlisted lines. Place them
+    # before the long journal, so chat truncation does not lose temperature.
+    paths[EXPORT] = one(paths[EXPORT], '        appendLine()\n        // Store only scrubbed strings',
+        '''        val lines = diagnostics.map { it.trim() }.filter { it.isNotEmpty() }
+        val prefixes = listOf("App version: ", "App build: ", "Device: ",
+            "Battery temperature (snapshot): ", "Battery level (snapshot): ", "Power source: ")
+        val snapshot = lines.take(prefixes.size).takeIf { head ->
+            head.size == prefixes.size && head.zip(prefixes).all { (line, prefix) -> line.startsWith(prefix) }
+        }.orEmpty()
+        if (snapshot.isNotEmpty()) {
+            appendLine()
+            snapshot.forEach { appendLine(LogScrubber.default.scrub(it)) }
+        }
+        appendLine()
+        // Store only scrubbed strings''')
+    paths[EXPORT] = one(paths[EXPORT], '        val lines = diagnostics.map { it.trim() }.filter { it.isNotEmpty() }\n        if (lines.isNotEmpty()) {',
+        '        val remaining = lines.drop(snapshot.size)\n        if (remaining.isNotEmpty()) {')
+    paths[EXPORT] = one(paths[EXPORT], '            for (line in lines) {', '            for (line in remaining) {')
     paths[HEAD_TEST] = one((root / HEAD_TEST).read_text(), 'assertEquals("Ghostlane application logs", out[0])',
                             'assertEquals("Obhodus application logs", out[0])')
     assert not (root / HELPER).exists() and not (root / TEST).exists()
@@ -156,7 +182,7 @@ def self_test():
 
 def verify_tests(root):
     expected = {'onlyExactRoutineOpeningEventsAreSampled', 'samplingPreservesFirstEightAndThenOneInFour',
-                'exportOmitsOnlyAlreadyPresentRustLines', 'journalTitleAndSamplingNoticeAreExplicit'}
+                'exportOmitsOnlyAlreadyPresentRustLines', 'journalTitleAndSamplingNoticeAreExplicit', 'batterySnapshotPrecedesNumberedEntries'}
     passed = set()
     for path in root.glob('TEST-*CompactJournalTest.xml'):
         for case in ET.parse(path).iter('testcase'):
