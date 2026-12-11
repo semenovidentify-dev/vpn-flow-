@@ -1,0 +1,18 @@
+# Obhodus 319 — closed beta admission
+
+Owner instruction: finish a reliable version for a small group of testers, following the finite 318 delivery plan. Do not equate compilation with a release. Current 318 retry 166 / 48754620523 is still active; do not change its request or start concurrent builds.
+
+## Candidate selected for review
+Add the 3613 one-shot diagnostic metadata overlay to the existing export path, no new screen or styling. Existing LogsSheet/AndroidLogExporter/LogsExport support user-initiated export; generated AndroidVpnManager supplies RustCoreSection. The new snapshot supplies exact installed version/build and coarse device family/API, battery temperature/level/power state only at export, using sticky ACTION_BATTERY_CHANGED without registering a receiver. No remote collection, no keys/URLs/IDs, no app list, no polling, no continuous battery statistics, no new permissions. Existing log scrubbing remains; it is not a guarantee of complete anonymity: before sharing, inspect the full export, exclude raw logcat, config, connection links and secrets. Do not include Perfetto/raw diagnostic traces in casual tester reports.
+
+Tested pure Kotlin helper via kotlinc 1.9 JVM with four explicit host cases (exact identity, missing values, injection rejection, edge numeric values); Android wrapper not compiled and overlay not selected yet. Run after complete 317 app overlay, check exact source anchors and scope, compile Android and run host and existing privacy/LogsExport tests. Verify through real UI: export while connected/disconnected, no crash, expected metadata and no credentials. Unknown manufacturer/model is deliberately coarse. A battery snapshot is not a measured energy delta or CPU temperature. The existing external ADB sampler and Perfetto config remain developer-only.
+
+## Beta gates before distribution
+1. 318 CI success and actual APK verification, or resolve concrete failure before using it as base. Preserve 317 fallback. Do not add a different native experiment without controlled evidence.
+2. Select 319 app overlay, check privacy export and installed identity, complete source preflight and native/JVM/Android tests; verify actual ARM64 APK, package/versionCode, signature, 16KiB alignment, SHA256. Use same verified APK across testers. No public release or permanent signing without separate permission. Temporary signing may require uninstall; back up only through safe existing supported methods, never send profile secrets.
+3. Owner smoke test on Pixel 10: installation, connect/cancel/disconnect, recovery, Wi-Fi/LTE, screen-off/resume, YouTube, browser, Telegram, DNS/direct rules/split tunneling and kill-switch; no leaks or unexpected crashes. Then limited beta, not RC, with individually issued connection profiles; do not distribute owner key or embed credentials.
+4. Ask testers to record model, Android version, APK version/build, Wi-Fi/LTE, scenario and duration, expected vs actual, repeatability, battery/heat symptoms. Share diagnostic export only voluntarily after reviewing it. 10 minute 1080p video and 48–72h ordinary use. Developer measures via ADB/Perfetto separately. No forced new logging or debug mode in normal use.
+5. Freeze changes during test cycle. Fix reproduced issues, not speculative micro-optimizations. ADPF, Tokio worker changes, UDP batch and pacing remain separate experiments contingent on measurement. Promote to RC only after evidence from device/functional and thermal acceptance. No claim of lower heating yet.
+
+## Current blockers
+318 full native compile in progress at last check. 319 candidate not integrated or compiled. No physical device access here; cannot approve tester distribution yet.
