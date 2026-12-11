@@ -15,3 +15,38 @@ jobs:
       - run: python -m unittest discover -s sales-flow-server-lab -v
       - run: python -m pip install playwright && python -m playwright install chromium
       - run: python sales-flow-server-lab/web_probe.py
+  android-lab:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+      - run: |
+          python sales-flow-android/prepare.py
+          AIOHTTP_NO_EXTENSIONS=1 YARL_NO_EXTENSIONS=1 MULTIDICT_NO_EXTENSIONS=1 PROPCACHE_NO_EXTENSIONS=1 FROZENLIST_NO_EXTENSIONS=1 python -m pip install --target sales-flow-android/app/src/main/python --no-binary aiohttp,yarl,multidict,propcache,frozenlist 'aiohttp==3.10.11' 'telethon>=1.36,<2' 'segno>=1.6,<2'
+          find sales-flow-android/app/src/main/python -name '*.so' -delete
+          python sales-flow-android/test_native_http.py
+          PYTHONPATH=sales-flow-android/app/src/main/python python sales-flow-android/test_native_login.py
+          PYTHONPATH=sales-flow-android/app/src/main/python python sales-flow-android/test_native_security.py
+      - working-directory: sales-flow-android
+        run: gradle --no-daemon :app:assembleDebug
+      - name: Verify experimental APK
+        run: |
+          APK=sales-flow-android/app/build/outputs/apk/debug/app-debug.apk
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --verbose "$APK"
+          "$(dirname "$APKSIGNER")/aapt" dump badging "$APK" > /tmp/lab-badging.txt
+          grep "media.semenov.salesflow.serverlab" /tmp/lab-badging.txt
+          if grep -q application-debuggable /tmp/lab-badging.txt; then exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SalesFlow-ServerLab-Android
+          path: sales-flow-android/app/build/outputs/apk/debug/app-debug.apk
