@@ -140,7 +140,7 @@ class RtcRecoverySignalTest {
             "rtc: 2026/01/01 00:00:15 DIRECT TO example.invalid:443 failed: read/write on closed pipe",
             "direct to example.invalid:443 failed: Connection refused (os error 111)"
         )
-        assertEquals(List(lines.size) { RtcRecoverySignal.None }, lines.map(RtcRecoverySignal::classify))
+        assertEquals(List(lines.size) { RtcRecoverySignal.None }, lines.map { RtcRecoverySignal.classify(it) })
     }
 
     @Test fun realRtcStateChangesStillDriveRecovery() {
