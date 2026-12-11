@@ -16,6 +16,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Syntax check
-        run: python3 -m py_compile manager.py test_manager.py stage_core.py test_stage_core.py
+        run: python3 -m py_compile manager.py test_manager.py stage_core.py test_stage_core.py activate_core.py test_activate_core.py
       - name: Unit tests
-        run: python3 -m unittest -v test_manager test_stage_core
+        run: python3 -m unittest -v test_manager test_stage_core test_activate_core
