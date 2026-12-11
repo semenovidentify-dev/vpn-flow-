@@ -186,7 +186,11 @@ def resync():
 def mutate(action,uid,name):
     with LOCK:
         if not ready(): raise ValueError('Интеграция не активирована')
+        if action=='sync':
+            resync(); return
+        if not confirmed(): raise ValueError('Сначала подтвердите синхронизацию ядра')
         old=RING.read_text(); doc=load(); users=doc['users']
+        before={u['key'] for u in users if u['active']}
         owner=next(u.copy() for u in users if u['owner'])
         if action=='create':
             users.append({'id':uuid.uuid4().hex,'name':name.strip(),'key':secrets.token_hex(32),'owner':False,'active':True})
@@ -200,52 +204,64 @@ def mutate(action,uid,name):
             else: raise ValueError('Недопустимое действие')
         if owner!=next(x for x in users if x['owner']): raise ValueError('Ключ владельца изменён')
         validate(doc)
+        after={u['key'] for u in users if u['active']}
+        check=checkpoint() if before!=after else None
         atomic(STATE/'keys.backup',old)
+        if check: record_pending()
         save(doc)
-        r=cmd('systemctl','kill','--kill-whom=main','--signal=HUP',SERVICE)
-        if r.returncode:
-            atomic(RING,old)
-            cmd('systemctl','kill','--kill-whom=main','--signal=HUP',SERVICE)
-            raise ValueError('Не удалось передать сигнал. Файл восстановлен.')
-        # Signal delivery is not an acknowledgement from the engine.
-def page(csrf,message=''):
+        if check: reload_confirm(check,len(after),(len(after-before),len(before-after)))
+        else:
+            rec=apply_record()
+            rec['digest']=ring_digest()
+            atomic(STATE/'apply.json',json.dumps(rec))
+def page(csrf,message='',nonce=''):
     e=html.escape
     def button(uid,action,label):
         return '<form method="post"><input type="hidden" name="csrf" value="'+csrf+'"><input type="hidden" name="id" value="'+uid+'"><button name="action" value="'+action+'">'+label+'</button></form>'
     d=diagnostic()
-    s='<h1>Обходус Manager</h1><p class="muted">0.2 · MTS Link / olcRTC</p>'
+    s='<h1>Обходус Manager</h1><p class="muted">0.3 · MTS Link / olcRTC</p>'
     s+='<section><b>VPN: '+('сервис запущен' if d['vpn_active'] else 'сервис не активен')+'</b><p>Старый менеджер: '+('запущен' if d['old_manager_active'] else 'не активен')+'</p></section>'
     if message: s+='<section>'+e(message)+'</section>'
     if not ready():
         s+='<section><h2>Подключение к VPN не активировано</h2><p>Панель установлена на VPS. Действующие настройки не менялись. Управление пользователями откроется после безопасной миграции и проверки ядра.</p><pre>'+e(json.dumps(d,ensure_ascii=False,indent=2))+'</pre></section>'
     else:
         doc=load()
-        s+='<section><h2>Пользователи</h2><form method="post"><input type="hidden" name="csrf" value="'+csrf+'"><input name="name" maxlength="80" required placeholder="Имя пользователя"><button name="action" value="create">Добавить</button></form></section>'
+        ok=confirmed()
+        rec=apply_record()
+        total=len(doc['users']); enabled=sum(u['active'] for u in doc['users'])
+        s+='<div class="metrics"><section><small>Профили</small><h2>'+str(total)+'</h2></section><section><small>Разрешён доступ</small><h2>'+str(enabled)+'</h2></section></div>'
+        s+='<section><h2>Синхронизация ядра</h2><p class="'+('good' if ok else 'warn')+'">'+('Подтверждена журналом olcRTC' if ok else 'Не подтверждена · изменения приостановлены')+'</p>'
+        if ok:
+            res=rec['result']; s+='<p>Ключей: '+str(res['count'])+' · закрыто сессий при последнем обновлении: '+str(res['closed'])+'</p>'
+        s+=button('','sync','Синхронизировать ключи')+'</section>'
+        if ok: s+='<section><h2>Пользователи</h2><form method="post"><input type="hidden" name="csrf" value="'+csrf+'"><input name="name" maxlength="80" required placeholder="Имя пользователя"><button name="action" value="create">Добавить</button></form></section>'
         for u in doc['users']:
             s+='<section><b>'+e(u['name'])+'</b><p>'+('Владелец · защищён' if u['owner'] else 'Разрешён' if u['active'] else 'Заблокирован')+'</p>'
-            if not u['owner']:
+            if not u['owner'] and ok:
                 s+='<div class="actions">'+button(u['id'],'block' if u['active'] else 'enable','Заблокировать' if u['active'] else 'Разблокировать')
                 if u['active']: s+=button(u['id'],'rotate','Новый ключ')
                 s+=button(u['id'],'delete','Удалить')+'</div>'
-                if u['active']: s+='<details><summary>Ссылка для подключения</summary><input class="link" readonly value="'+e(doc['prefix']+u['key']+doc['suffix'],quote=True)+'"></details>'
+                if u['active']: s+='<details><summary>Ссылка для подключения</summary><input class="link" readonly value="'+e(doc['prefix']+u['key']+doc['suffix'],quote=True)+'"><button type="button" class="copy">Копировать ссылку</button><small class="copy-status" aria-live="polite"></small></details>'
             s+='</section>'
-        s+='<p class="muted">Статус доступа в файле ключей, не статус онлайн. Подтверждение применения ядром требует отдельной проверки.</p>'
-    return '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Обходус Manager</title><style>body{background:#121015;color:#f5efff;font:16px system-ui;margin:auto;max-width:760px;padding:20px}section{border:1px solid #393244;background:#201b28;border-radius:16px;padding:16px;margin:12px 0}h1{font-size:28px}h2{font-size:18px}.muted{color:#bcb1c8}input,button{background:#2e2639;color:inherit;padding:12px;border:1px solid #675477;border-radius:9px;font:inherit;max-width:100%;box-sizing:border-box}button{background:#d0b4ff;color:#241637;cursor:pointer}form{display:flex;flex-wrap:wrap;gap:8px}.actions{display:flex;flex-wrap:wrap;gap:8px}.link{width:100%;font-size:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}</style><main>'+s+'</main></html>'
+        s+='<p class="muted">Статус доступа в файле ключей, не статус онлайн. Подтверждение ядра не доказывает, какой профиль использует клиент.</p>'
+    return '<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Обходус Manager</title><style>body{background:#121015;color:#f5efff;font:16px system-ui;margin:auto;max-width:760px;padding:20px}section{border:1px solid #393244;background:#201b28;border-radius:16px;padding:16px;margin:12px 0}h1{font-size:28px}h2{font-size:18px}.muted{color:#bcb1c8}input,button{background:#2e2639;color:inherit;padding:12px;border:1px solid #675477;border-radius:9px;font:inherit;max-width:100%;box-sizing:border-box}button{background:#d0b4ff;color:#241637;cursor:pointer}form{display:flex;flex-wrap:wrap;gap:8px}.actions{display:flex;flex-wrap:wrap;gap:8px}.link{width:100%;font-size:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px}.metrics section{margin:0}.metrics h2{font-size:30px;margin:6px 0}.good{color:#b4ed9a}.warn{color:#ffd08c}small{color:#bcb1c8}.copy{margin:8px 0}.copy-status{display:block}button[value=delete]{background:#462b3d;color:#ffd2df}summary{cursor:pointer;padding:10px 0}main{padding-bottom:24px}</style><main>'+s+'</main><script nonce="'+e(nonce,quote=True)+'">document.querySelectorAll(".copy").forEach(b=>b.addEventListener("click",async()=>{const p=b.parentElement;const i=p.querySelector("input");const t=p.querySelector(".copy-status");try{await navigator.clipboard.writeText(i.value);t.textContent="Ссылка скопирована"}catch(e){i.select();t.textContent="Выделено — скопируйте вручную"}}));document.querySelectorAll("button[value=delete],button[value=rotate]").forEach(b=>b.addEventListener("click",e=>{if(!confirm("Подтвердить изменение доступа?"))e.preventDefault()}));</script></html>'
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*a): pass
-    def send(self,status,body='',headers=()):
+    def send(self,status,body='',headers=(),nonce=''):
         raw=body.encode(); self.send_response(status)
-        for k,v in [('Content-Type','text/html; charset=utf-8'),('Cache-Control','no-store'),('Referrer-Policy','no-referrer'),('X-Content-Type-Options','nosniff'),('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"),('Content-Length',str(len(raw))),*headers]: self.send_header(k,v)
+        for k,v in [('Content-Type','text/html; charset=utf-8'),('Cache-Control','no-store'),('Referrer-Policy','no-referrer'),('X-Content-Type-Options','nosniff'),('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-"+nonce+"'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"),('Content-Length',str(len(raw))),*headers]: self.send_header(k,v)
         self.end_headers(); self.wfile.write(raw)
     def auth(self):
         if self.headers.get('Host') not in ('127.0.0.1:8790','localhost:8790'): self.send(403,'Forbidden');return False
-        if not hmac.compare_digest(self.headers.get('Authorization',''),'Basic '+base64.b64encode(('admin:'+self.server.password).encode()).decode()):
+        if not hmac.compare_digest(self.headers.get('Authorization','').encode(),b'Basic '+base64.b64encode(('admin:'+self.server.password).encode())):
             self.send(401,'Login required',[('WWW-Authenticate','Basic realm="Obhodus Manager"')]);return False
-        if self.path!='/': self.send(404,'Not found');return False
+        if self.path.split('?',1)[0]!='/': self.send(404,'Not found');return False
         return True
+    def render(self,status,message=''):
+        nonce=secrets.token_urlsafe(24)
+        with LOCK: self.send(status,page(self.server.csrf,message,nonce),nonce=nonce)
     def do_GET(self):
-        if self.auth():
-            with LOCK: self.send(200,page(self.server.csrf))
+        if self.auth(): self.render(200)
     def do_POST(self):
         if not self.auth():return
         try:
@@ -256,7 +272,7 @@ class Handler(BaseHTTPRequestHandler):
             mutate(fields.get('action',[''])[0],fields.get('id',[''])[0],fields.get('name',[''])[0])
             self.send(303,headers=[('Location','/')])
         except (ValueError,OSError,KeyError,TypeError,subprocess.SubprocessError):
-            with LOCK: self.send(400,page(self.server.csrf,'Действие отклонено. Проверьте конфигурацию.'))
+            self.render(400,'Действие не подтверждено. Проверьте состояние синхронизации. Если ключ отозван, он не восстанавливается автоматически.')
 def install():
     if os.geteuid()!=0: raise SystemExit('Run as root')
     if UNIT.exists() or STATE.exists() or APP.parent.exists(): raise SystemExit('STOP: установка уже существует, не перезаписываю.')
