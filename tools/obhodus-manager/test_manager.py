@@ -148,7 +148,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('0.8 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('0.8.1 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -277,5 +277,41 @@ class ManagerTests(unittest.TestCase):
         self.assertIn('data-session="'+kid+'"',page)
         self.assertIn('Онлайн · 1 сесс.',page)
         self.assertNotIn(self.owner['key'],page)
+
+
+    def test_default_route_lowest_metric(self):
+        routes='Iface Destination Gateway Flags RefCnt Use Metric Mask\neth0 00000000 01000000 0003 0 0 10 00000000\neth1 00000000 01000000 0003 0 0 20 00000000\n'
+        self.assertEqual(m.default_ipv4_interface(routes),'eth0')
+        self.assertIsNone(m.default_ipv4_interface(routes.replace('0 20 00000000','0 10 00000000')))
+    def test_network_month_baseline_delta_and_reboot(self):
+        stamp=1796990400
+        m.network_sample(('boot1:2:eth0','eth0',100,200),stamp)
+        m.network_sample(('boot1:2:eth0','eth0',150,260),stamp+60)
+        m.network_sample(('boot2:2:eth0','eth0',20,30),stamp+120)
+        m.network_sample(('boot2:2:eth0','eth0',25,37),stamp+180)
+        result=m.network_month(stamp+180)
+        self.assertEqual((result['rx'],result['tx']),(55,67))
+        self.assertEqual(result['gaps'],2)
+    def test_network_counter_reset_rebases(self):
+        stamp=1796990400
+        m.network_sample(('boot1:2:eth0','eth0',100,200),stamp)
+        m.network_sample(('boot1:2:eth0','eth0',10,20),stamp+60)
+        m.network_sample(('boot1:2:eth0','eth0',15,27),stamp+120)
+        self.assertEqual((m.network_month(stamp+120)['rx'],m.network_month(stamp+120)['tx']),(5,7))
+    def test_network_and_vpn_history_are_independent(self):
+        stamp=1796990400
+        self.sample(0,0,stamp)
+        m.network_sample(('boot1:2:eth0','eth0',100,200),stamp)
+        self.sample(10,20,stamp+60)
+        m.network_sample(('boot1:2:eth0','eth0',150,260),stamp+60)
+        self.assertEqual(m.history_summary(stamp+60)['periods'][1]['up'],10)
+        self.assertEqual(m.network_month(stamp+60)['rx'],50)
+    def test_network_unavailable_does_not_create_history(self):
+        with patch.object(m,'network_snapshot',return_value=None):
+            self.assertFalse(m.collect_network())
+        self.assertIsNone(m.network_month())
+        self.assertFalse((m.STATE/'traffic.sqlite3').exists())
+    def test_network_panel_disclaims_provider_quota(self):
+        self.assertIn('Не официальная квота хостинга',m.network_panel())
 
 if __name__=='__main__': unittest.main()
