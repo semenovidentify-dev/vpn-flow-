@@ -1,8 +1,8 @@
-reviewed_base=80b657b3e1bd595fecdae2a7628cd7296a0b31ff
-batch=35.6.327 - validated sender wake gate and runtime ARM CRC32C; app 325 unchanged
-version_name=35.6.327
+reviewed_base=e8bb5024b9f5e040e7b1c5aac1e1aaba8b67b921
+batch=35.6.328 - measured RTP duplicate reuse and ordered fast path; app 325 unchanged
+version_name=35.6.328
 app_batch=325
-native_batch=327
+native_batch=328
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
