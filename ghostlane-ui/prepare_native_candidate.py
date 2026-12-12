@@ -922,4 +922,38 @@ say "VPNFLOW_PIXEL_CORE_BATCH_327_TESTS PASS"
     if s.index("$cargo_ test --locked -p olc-kcp") >= s.index('say "VPNFLOW_PIXEL_CORE_BATCH_327_TESTS PASS"'):
         raise SystemExit("327 requires KCP suite before gate")
 
+
+# 328: measured RTP duplicate reuse and ordered fast path.
+if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH_328") == "1":
+    if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH_327") != "1":
+        raise SystemExit("328 requires verified 327 stack")
+    import subprocess
+    preflight328 = Path(__file__).parent / "preflight_328_native.py"
+    manifest328 = subprocess.check_output(
+        [sys.executable, str(preflight328), "--manifest"], text=True
+    ).strip().split()[-1]
+    if len(manifest328) != 64 or any(c not in "0123456789abcdef" for c in manifest328):
+        raise SystemExit("invalid 328 manifest")
+    anchor328 = 'python3 "$preflight327" "$src"\n'
+    install328 = '''preflight328="$candidate_dir/../preflight_328_native.py"
+test "$(python3 "$preflight328" --manifest | awk '$1=="OBHODUS_328_NATIVE_MANIFEST" {print $2}')" = "DIGEST328"
+python3 "$preflight328" "$src"
+git -C "$src" diff --check
+'''.replace("DIGEST328", manifest328)
+    replace(anchor328, anchor328 + install328)
+    gate328 = '''say "VPNFLOW_PIXEL_CORE_BATCH_327_TESTS PASS"
+grep -Ex 'test rtp_reader::tests::pixel3626_replacement_reuses_held_buffer_and_keeps_latest_packet [.][.][.] ok' "$cargo_log"
+grep -Ex 'test rtp_reader::tests::pixel3626_reorder_matches_original_across_duplicate_gap_and_wrap [.][.][.] ok' "$cargo_log"
+grep -Ex 'test rtp_reader::tests::pixel3627_ordered_bypass_matches_original_and_never_grows_queue [.][.][.] ok' "$cargo_log"
+say "VPNFLOW_PIXEL_CORE_BATCH_328_SHA256 DIGEST328"
+say "VPNFLOW_PIXEL_CORE_BATCH_328_TESTS PASS"
+'''.replace("DIGEST328", manifest328)
+    replace('say "VPNFLOW_PIXEL_CORE_BATCH_327_TESTS PASS"\n', gate328)
+    command328 = 'python3 "$preflight328" "$src"'
+    if s.count(command328) != 1 or not (
+        s.index(anchor328) < s.index(command328) < s.index("$cargo_ test --locked -p olc-vp8channel")
+        < s.index('say "VPNFLOW_PIXEL_CORE_BATCH_328_TESTS PASS"')
+    ):
+        raise SystemExit("328 native overlay/test order invalid")
+
 p.write_text(s)
