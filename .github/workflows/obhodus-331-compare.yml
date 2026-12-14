@@ -1,0 +1,49 @@
+name: Obhodus 331 ARM64 idle causes and CPU
+on:
+  push:
+    branches: ['lab/obhodus-35.6.30-pixel-optimization']
+    paths:
+      - '.github/workflows/obhodus-331-compare.yml'
+      - 'tools/pixel331/compare.py'
+      - 'tools/pixel331/idle_probe.rs'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Reproduce actual 330 and 331 delivery builders
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = aarch64
+          rustup toolchain install 1.96.0 --profile minimal
+          python3 -m venv .venv
+          .venv/bin/pip install --only-binary=:all: PyYAML==6.0.2
+          .venv/bin/python tools/pixel330/expand.py 330 "$RUNNER_TEMP/ref"
+          .venv/bin/python - 331 "$RUNNER_TEMP/test" --app "$RUNNER_TEMP/ref/upstream" --core "$RUNNER_TEMP/ref/core" <<'PYTHON'
+          import sys
+          sys.path.insert(0, "tools/pixel330")
+          import expand
+          expand.DELIVERIES["331"] = "c6c0e118b50c48cc7d670d6cc8b19a06a14cd2bc"
+          expand.main()
+          PYTHON
+      - name: Check real writer and meter under controlled peer traffic
+        run: |
+          set -euo pipefail
+          cp -a "$RUNNER_TEMP/test/core" "$RUNNER_TEMP/probe"
+          cat tools/pixel331/idle_probe.rs >> "$RUNNER_TEMP/probe/olc/olc-vp8channel/src/transport.rs"
+          (cd "$RUNNER_TEMP/probe" && cargo +1.96.0 test --locked -p olc-vp8channel --lib dwell_probe -- --nocapture --test-threads=1) 2>&1 | tee "$RUNNER_TEMP/probe.log"
+          grep -o 'DWELL kind=.*' "$RUNNER_TEMP/probe.log" > "$RUNNER_TEMP/samples.log"
+          test "$(wc -l < "$RUNNER_TEMP/samples.log")" = 16
+          python3 tools/pixel330/energy.py --journal "$RUNNER_TEMP/samples.log" > "$RUNNER_TEMP/summary.json"
+          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["idle_all_complete_windows"]["windows"] == r["carrier_all_complete_windows"]["windows"] == 8 and r["rejected_lines"] == 0' "$RUNNER_TEMP/summary.json"
+      - name: Compare release-mode transfers, CPU and virtual latency on one CPU
+        if: always() && !cancelled()
+        run: |
+          set -euo pipefail
+          python3 tools/pixel331/compare.py "$RUNNER_TEMP/ref/core" "$RUNNER_TEMP/test/core"
