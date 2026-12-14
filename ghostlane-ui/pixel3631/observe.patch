@@ -1,6 +1,6 @@
 --- a/olc/olc-vp8channel/src/channel.rs
 +++ b/olc/olc-vp8channel/src/channel.rs
-@@ -166,6 +166,68 @@
+@@ -166,6 +166,75 @@
  /// Takes each datagram as it arrives (`OnDatagram`); it must not block.
  pub type DatagramSink = Box<dyn FnMut(&[u8]) + Send>;
 
@@ -13,7 +13,7 @@
 +}
 +
 +#[derive(Clone, Copy, Default)]
-+pub(crate) struct IdleCounts {
++struct IdleCounts {
 +    queued: u64,
 +    flight: u64,
 +    wack: u64,
@@ -66,18 +66,25 @@
 +    }
 +}
 +
++impl CarrierCounts {
++    pub(crate) fn idle_line(&self, ms: i64) -> String {
++        format!("idle331 interval_ms={ms} ticks={} relaxed={} other={} {}",
++            self.ticks, self.relaxed, self.other, self.idle)
++    }
++}
++
  // One interval on the existing data-lane health clock. Only aggregates
  // cross the callback. These are sample admissions, not socket packets.
  #[derive(Clone, Copy, Default)]
-@@ -183,6 +245,7 @@
+@@ -183,6 +252,7 @@
      peer_idle: u64,
      control: u64,
      other: u64,
-+    pub(crate) idle: IdleCounts,
++    idle: IdleCounts,
  }
 
  impl std::fmt::Display for CarrierCounts {
-@@ -401,7 +464,7 @@
+@@ -401,7 +471,7 @@
          }
          self.data
              .set_header(epoch_header(self.token, self.local_epoch, epoch));
@@ -86,7 +93,7 @@
          self.peer_epoch = epoch;
          self.last_peer_frame = Some(now);
          self.peer_restarting = false;
-@@ -424,7 +487,7 @@
+@@ -424,7 +494,7 @@
 
      /// `NotifyLinkHealth`.
      pub fn notify_link_health(&mut self, unhealthy: bool) {
@@ -95,7 +102,7 @@
          self.link_unhealthy = unhealthy;
      }
 
-@@ -432,7 +495,7 @@
+@@ -432,7 +502,7 @@
      /// this way answers.
      pub fn request_keyframe(&mut self) {
          if self.carrier == Carrier::Vp9 {
@@ -104,7 +111,7 @@
              self.keyframe_wanted = true;
          }
      }
-@@ -451,7 +514,7 @@
+@@ -451,7 +521,7 @@
              return Err(SendError::Closed);
          }
          let ns = self.ns(now);
@@ -113,7 +120,7 @@
          self.data.send(msg, now, ns)
      }
 
-@@ -464,7 +527,7 @@
+@@ -464,7 +534,7 @@
              return Err(SendError::Closed);
          }
          let ns = self.ns(now);
@@ -122,7 +129,7 @@
          self.control.send(msg, now, ns)
      }
 
-@@ -487,7 +550,7 @@
+@@ -487,7 +557,7 @@
          }
          let hdr = epoch_header(self.token, self.local_epoch, self.peer_epoch);
          let frame = datagram_frame(&hdr, data).map_err(|TooLarge| DatagramError::TooLarge)?;
@@ -131,14 +138,15 @@
          self.datagram.push_back(frame);
          Ok(())
      }
-@@ -549,23 +612,42 @@
+@@ -549,23 +619,43 @@
          }
      }
 
 -    /// Lab only: extend ordinary empty samples, never KCP or keyframe deadlines.
 +    fn interrupt(&mut self, event: Reset) {
-+        if self.idle_quiet_since.take().is_some() && self.meter.is_some() {
-+            self.counts.idle.resets[event as usize] += 1;
++        if self.idle_quiet_since.is_some() {
++            self.idle_quiet_since = None;
++            if self.meter.is_some() { self.counts.idle.resets[event as usize] += 1; }
 +        }
 +    }
 +
@@ -189,7 +197,7 @@
      }
 
      // Default off; enabling cannot itself qualify the channel. No OS power
-@@ -573,24 +655,45 @@
+@@ -573,24 +663,45 @@
      pub(crate) fn set_idle_lab_enabled(&mut self, enabled: bool) {
          if self.idle_lab_enabled != enabled {
              self.idle_lab_enabled = enabled;
@@ -249,7 +257,7 @@
      }
 
      #[cfg(test)]
-@@ -641,7 +744,21 @@
+@@ -641,7 +752,21 @@
              Inbound::DataKeepalive => self.counts.peer_idle += 1,
              Inbound::Control | Inbound::ControlKeepalive => self.counts.control += 1,
              Inbound::Data | Inbound::Datagram(true) | Inbound::DatagramBatch(_) => {}
@@ -272,7 +280,7 @@
          }
      }
 
-@@ -784,7 +901,7 @@
+@@ -784,7 +909,7 @@
                  return Inbound::ControlNotOurs;
              }
              let ns = self.ns(now);
@@ -281,7 +289,7 @@
              deliver_kcp_payload(&mut self.control, payload, now, ns);
              return Inbound::Control;
          }
-@@ -816,15 +933,22 @@
+@@ -816,15 +941,22 @@
          // A delayed valid keepalive must not revive an expired dwell.
          if self.idle_quiet_since.is_some() && self.last_peer_frame.is_some_and(|last|
              now.saturating_duration_since(last) > Duration::from_secs(3)) {
@@ -306,7 +314,7 @@
          Inbound::Data
      }
 
-@@ -833,7 +957,7 @@
+@@ -833,7 +965,7 @@
          if !self.peer_confirmed || src != self.peer_epoch {
              return false;
          }
@@ -317,12 +325,11 @@
              sink(payload);
 --- a/olc/olc-vp8channel/src/transport.rs
 +++ b/olc/olc-vp8channel/src/transport.rs
-@@ -492,6 +492,8 @@
+@@ -492,6 +492,7 @@
                          // Do not call into Android with the channel mutex held.
                          drop(c);
                          receive(&format!("carrier interval_ms={ms} {power} {kcp}"));
-+                        receive(&format!("idle331 interval_ms={ms} ticks={} relaxed={} other={} {}",
-+                            power.ticks, power.relaxed, power.other, power.idle));
++                        receive(&power.idle_line(ms));
                      }
                  }
              }

@@ -116,8 +116,7 @@ mod pixel3631 {
         assert_eq!(totals.idle.gates[Gate::Health as usize], 1);
         assert_eq!(c.counts.idle.resets, [0; 12]);
         assert_eq!(c.counts.idle.gates, [0; 8]);
-        println!("idle331 interval_ms=60000 ticks={} relaxed={} other={} {}",
-            totals.ticks, totals.relaxed, totals.other, totals.idle);
+        println!("{}", totals.idle_line(60_000));
     }
 
     #[test]
