@@ -1,0 +1,123 @@
+name: Obhodus 330 idle and KCP verification
+on:
+  push:
+    branches: ['lab/obhodus-35.6.30-pixel-optimization']
+    paths:
+      - '.github/workflows/obhodus-330-energy.yml'
+      - 'ghostlane-ui/pixel3630/**'
+      - 'ghostlane-ui/preflight_330_native.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: obhodus-330-energy
+  cancel-in-progress: false
+jobs:
+  replay:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      CORE_PIN: b51b37cbe3cb19332cae0e3a7e1c57b81fa19546
+      APP_PIN: 9bde5e4c023a96cabc04d43f3a111f9c5d7b433c
+      DELIVERY_PIN: e664b5240979c369a8a7d3e8d826116a53ce5b11
+      VPNFLOW_PIXEL35: "1"
+      VPNFLOW_PIXEL351: "1"
+      VPNFLOW_PIXEL352: "1"
+      VPNFLOW_PIXEL353: "1"
+      VPNFLOW_PIXEL354: "1"
+      VPNFLOW_PIXEL355: "1"
+      VPNFLOW_PIXEL356: "1"
+      VPNFLOW_PIXEL358: "1"
+      VPNFLOW_PIXEL359: "1"
+      VPNFLOW_PIXEL3510: "1"
+      VPNFLOW_PIXEL_CORE_BATCH: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_306: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_307: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_308: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_309: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_310: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_311: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_312: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_313: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_314: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_315: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_318: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_324: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_326: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_327: "1"
+      VPNFLOW_PIXEL_CORE_BATCH_328: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e664b5240979c369a8a7d3e8d826116a53ce5b11
+          persist-credentials: false
+      - name: Fetch exact app and core, reconstruct shipped builder
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$DELIVERY_PIN"
+          git init -q upstream
+          git -C upstream fetch --depth 1 https://github.com/ghostlane-project/ghostlane.git "$APP_PIN"
+          git -C upstream checkout --detach FETCH_HEAD
+          test "$(git -C upstream rev-parse HEAD)" = "$APP_PIN"
+          git init -q core
+          git -C core fetch --depth 1 https://github.com/ghostlane-project/xray-rust.git "$CORE_PIN"
+          git -C core checkout --detach FETCH_HEAD
+          test "$(git -C core rev-parse HEAD)" = "$CORE_PIN"
+          export VPNFLOW_NATIVE_PATCH="$PWD/ghostlane-ui/native-candidates/vp8-mtslink-stability.patch"
+          export VPNFLOW_CONNECTION_PATCH="$PWD/ghostlane-ui/connection/gateway.patch"
+          test "$(sha256sum "$VPNFLOW_NATIVE_PATCH" | cut -d ' ' -f1)" = 98e8b0a19c7d0efd259c72f28f2751f807b53f6b7e59e3839f1a99d896fd498a
+          python3 ghostlane-ui/prepare_arm64_only.py upstream
+          python3 ghostlane-ui/prepare_native_candidate.py upstream
+          bash -n upstream/scripts/build-ghostlane-core-android.sh
+          mkdir audit
+          cp upstream/scripts/build-ghostlane-core-android.sh audit/generated-builder.sh
+          python3 - <<'PY'
+          from pathlib import Path
+          s = Path("audit/generated-builder.sh").read_text()
+          start = 'test "$(git -C "$src" rev-parse HEAD)" = "$GHOSTLANE_CORE_COMMIT"\n'
+          end = 'rustup toolchain install "$GHOSTLANE_CORE_TOOLCHAIN"'
+          assert s.count(start) == 1 and s.count(end) == 1
+          body = s[s.index(start):s.index(end)]
+          assert 'python3 "$preflight328" "$src"' in body
+          assert '$cargo_ test' not in body
+          Path("audit/replay.sh").write_text("set -euo pipefail\n" + body)
+          PY
+          bash -n audit/replay.sh
+          export src="$PWD/core" GHOSTLANE_CORE_COMMIT="$CORE_PIN"
+          bash audit/replay.sh
+          git -C core diff --check
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+          persist-credentials: false
+      - name: Gate exact delivery and candidate changes
+        run: |
+          set -euo pipefail
+          cp -a core reference
+          python3 candidate/ghostlane-ui/preflight_330_native.py --baseline reference
+          python3 candidate/ghostlane-ui/preflight_330_native.py core
+          rustup toolchain install 1.96.0 --profile minimal
+      - name: Measure reference and candidate with the same paused Tokio clock
+        run: |
+          set -euo pipefail
+          for tree in reference core; do
+            (cd "$tree" && cargo +1.96.0 test --locked -p olc-vp8channel --lib carrier_comparison -- --ignored --nocapture --test-threads=1) 2>&1 | tee "audit/$tree.log"
+            test "$(grep -c 'OBHODUS_IDLE loss=' "audit/$tree.log")" = 6
+          done
+          grep -F 'OBHODUS_IDLE loss=true phase=None ticks=1800 samples=315' audit/reference.log
+          grep -F 'OBHODUS_IDLE loss=true phase=None ticks=135 samples=135' audit/core.log
+      - name: Verify native regressions and measure release KCP input and read
+        working-directory: core
+        run: |
+          set -euo pipefail
+          cargo +1.96.0 test --locked -p olc-kcp -p olc-crc32c-arm -p olc-vp8channel --lib -- --test-threads=1 2>&1 | tee ../audit/regression.log
+          test "$(grep -Ec '^test [a-z_]+::pixel3630(_meter)?::[a-z_]+ [.][.][.] ok$' ../audit/regression.log)" = 5
+          cargo +1.96.0 test --release --locked -p olc-kcp --lib body_receive_benchmark -- --ignored --nocapture 2>&1 | tee ../audit/kcp.log
+          for case in stream reordered remainder small; do
+            grep -E "OBHODUS_BODY workload=$case bytes=[0-9]+ old_ns=[0-9]+ new_ns=[0-9]+ n=9" ../audit/kcp.log
+          done
+          uname -m

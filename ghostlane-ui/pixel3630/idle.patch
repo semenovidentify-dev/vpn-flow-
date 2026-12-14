@@ -1,0 +1,309 @@
+--- a/olc/olc-vp8channel/src/channel.rs
++++ b/olc/olc-vp8channel/src/channel.rs
+@@ -166,6 +166,33 @@
+ /// Takes each datagram as it arrives (`OnDatagram`); it must not block.
+ pub type DatagramSink = Box<dyn FnMut(&[u8]) + Send>;
+
++// One interval on the existing data-lane health clock. Only aggregates
++// cross the callback. These are sample admissions, not socket packets.
++#[derive(Clone, Copy, Default)]
++pub(crate) struct CarrierCounts {
++    ticks: u64,
++    relaxed: u64,
++    capped: u64,
++    skipped: u64,
++    tx: u64,
++    tx_bytes: u64,
++    empty: u64,
++    forced: u64,
++    refused: u64,
++    rx: u64,
++    peer_idle: u64,
++    control: u64,
++    other: u64,
++}
++
++impl std::fmt::Display for CarrierCounts {
++    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        write!(out, "ticks={} relaxed={} capped={} skipped={} tx={} tx_bytes={} empty={} forced={} refused={} rx={} peer_idle={} control={} other={}",
++            self.ticks, self.relaxed, self.capped, self.skipped, self.tx, self.tx_bytes,
++            self.empty, self.forced, self.refused, self.rx, self.peer_idle, self.control, self.other)
++    }
++}
++
+ /// The client's transport state.
+ pub struct Channel {
+     base: Instant,
+@@ -192,6 +219,8 @@
+     keyframe_wanted: bool,
+     carrier: Carrier,
+     constrained: bool,
++    pub(crate) meter: Option<fn(&str)>,
++    counts: CarrierCounts,
+     idle_lab_enabled: bool,
+     idle_quiet_since: Option<Instant>,
+     dress_buf: Vec<u8>,
+@@ -255,6 +284,8 @@
+             keyframe_wanted: false,
+             carrier: cfg.carrier,
+             constrained: cfg.constrained,
++            meter: None,
++            counts: CarrierCounts::default(),
+             idle_lab_enabled: false,
+             idle_quiet_since: None,
+             dress_buf: Vec::new(),
+@@ -344,6 +375,7 @@
+     /// `restartPlanes` (`ResetPeer`, and the provider's reconnect): a new
+     /// epoch, both planes restarted on it, the peer forgotten.
+     pub fn restart_planes(&mut self, now: Instant) {
++        self.counts = CarrierCounts::default();
+         self.idle_quiet_since = None;
+         // A pending sample already carries the previous session's epoch header.
+         self.writer.release(&mut self.control, &mut self.data);
+@@ -580,17 +612,43 @@
+             self.datagram.is_empty(), self.keyframe_wanted) {
+             return (0, false);
+         }
+-        let relaxed = self.idle_quiet_since.is_some_and(|since| {
++        // Only an opted-in, fresh VP9 peer may park after a frame cut.
++        // Leave the original stock, stale and reconnecting paths alone.
++        let capped = self.writer.data.frames.limit != 0;
++        let relaxed = if capped || self.idle_quiet_since.is_some() {
+             let now = tokio::time::Instant::now().into_std();
+-            now.saturating_duration_since(since) >= Duration::from_secs(5)
+-                && self.idle_lab_quiet_after_writer(now)
+-        });
++            let ready = self.idle_quiet_since.is_some_and(|since|
++                now.saturating_duration_since(since) >= Duration::from_secs(5));
++            let eligible = (capped || ready) && self.idle_lab_quiet_after_writer(now);
++            if capped && !eligible { return (0, false); }
++            ready && eligible
++        } else {
++            false
++        };
+         let skipped = self.writer.idle_skip_ticks_known_quiet(relaxed);
+         (skipped, relaxed && skipped != 0)
+     }
+
+     pub(crate) fn advance_idle_ticks(&mut self, n: u32) {
+         self.writer.advance_idle_ticks(n);
++        if self.meter.is_some() { self.counts.skipped += u64::from(n); }
++    }
++
++    pub(crate) fn observe_rx(&mut self, verdict: Inbound) {
++        if self.meter.is_none() { return; }
++        self.counts.rx += 1;
++        match verdict {
++            Inbound::DataKeepalive => self.counts.peer_idle += 1,
++            Inbound::Control | Inbound::ControlKeepalive => self.counts.control += 1,
++            Inbound::Data | Inbound::Datagram(true) | Inbound::DatagramBatch(_) => {}
++            _ => self.counts.other += 1,
++        }
++    }
++
++    pub(crate) fn take_power(&mut self) -> Option<(i64, CarrierCounts, crate::lane::HealthCounts)> {
++        let (ms, kcp) = self.writer.data.take_health()?;
++        let counts = std::mem::take(&mut self.counts);
++        Some((ms, counts, kcp?))
+     }
+
+     /// One writer tick (`writerLoop`): `write` is the track's
+@@ -606,7 +664,14 @@
+         let relaxed = self.refresh_idle_lab(now);
+         let keepalive = self.epoch_header();
+         let carrier = self.carrier;
++        let counts = self.meter.map(|_| {
++            self.counts.ticks += 1;
++            self.counts.relaxed += u64::from(relaxed);
++            self.counts.capped += u64::from(self.writer.data.frames.limit != 0);
++            &mut self.counts
++        });
+         let mut sink = Dress {
++            counts,
+             carrier,
+             buf: &mut self.dress_buf,
+             out: write,
+@@ -814,6 +879,7 @@
+
+ /// `writeLocked`'s dress: a carrier that is not VP8 re-heads the sample.
+ struct Dress<'a> {
++    counts: Option<&'a mut CarrierCounts>,
+     carrier: Carrier,
+     buf: &'a mut Vec<u8>,
+     out: &'a mut dyn FnMut(&[u8]) -> bool,
+@@ -821,13 +887,25 @@
+
+ impl SampleSink for Dress<'_> {
+     fn write(&mut self, sample: &[u8], keyframe: bool) -> bool {
+-        match self.carrier {
+-            Carrier::Vp8 => (self.out)(sample),
++        let bytes = match self.carrier {
++            Carrier::Vp8 => sample,
+             Carrier::Vp9 => {
+                 vp9::dress(self.buf, sample, keyframe);
+-                (self.out)(self.buf)
++                self.buf.as_slice()
+             }
+-        }
++        };
++        let accepted = (self.out)(bytes);
++        if let Some(c) = self.counts.as_mut() {
++            if accepted {
++                c.tx += 1;
++                c.tx_bytes += bytes.len() as u64;
++                c.empty += u64::from(sample.len() == EPOCH_HDR_LEN && !keyframe);
++                c.forced += u64::from(keyframe);
++            } else {
++                c.refused += 1;
++            }
++        }
++        accepted
+     }
+ }
+
+@@ -1023,3 +1101,8 @@
+         }
+     }
+ }
++
++#[cfg(test)]
++impl Channel {
++    pub(crate) fn pixel3630_limit(&self) -> usize { self.writer.data.frames.limit }
++}
+--- a/olc/olc-vp8channel/src/frames.rs
++++ b/olc/olc-vp8channel/src/frames.rs
+@@ -88,6 +88,11 @@
+ }
+
+ impl DeliveryTrack {
++    // When false, take() is a no-op until new evidence arrives.
++    pub(crate) fn verdict_pending(&self) -> bool {
++        self.needs_take
++    }
++
+     /// `count`: adds under the push timestamp `ts`, returns its bucket. An
+     /// acknowledgement for a bucket already judged or reused is dropped.
+     pub fn count(&mut self, ts: u32, pushes: i64, acks: i64, frames: i64) -> i64 {
+--- a/olc/olc-vp8channel/src/lane.rs
++++ b/olc/olc-vp8channel/src/lane.rs
+@@ -117,12 +117,19 @@
+ const HEALTH_SAMPLE_NS: i64 = 60_000_000_000;
+
+ #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+-struct HealthCounts {
++pub(crate) struct HealthCounts {
+     out: u64,
+     input: u64,
+     retrans: u64,
+     repeat: u64,
+     dropped: u64,
++}
++
++impl std::fmt::Display for HealthCounts {
++    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        write!(out, "kout={} kin={} retrans={} repeat={} drop={}",
++            self.out, self.input, self.retrans, self.repeat, self.dropped)
++    }
+ }
+
+ impl HealthCounts {
+@@ -138,22 +145,29 @@
+ }
+
+ #[derive(Debug, Default)]
+-struct HealthSample(Option<(i64, HealthCounts)>);
++struct HealthSample {
++    previous: Option<(i64, HealthCounts)>,
++    window: Option<(i64, Option<HealthCounts>)>,
++}
+
+ impl HealthSample {
+     fn observe(&mut self, now: i64, read: impl FnOnce() -> HealthCounts)
+         -> Option<(i64, HealthCounts)>
+     {
+-        if let Some((at, previous)) = self.0 {
++        if let Some((at, previous)) = self.previous {
+             let elapsed = now.saturating_sub(at);
+             if elapsed < HEALTH_SAMPLE_NS { return None; }
+             let current = read();
+-            self.0 = Some((now, current));
+-            let delta = current.delta(previous)?;
++            self.previous = Some((now, current));
++            // Carrier activity matters even in a zero-segment KCP window.
++            // Keep the historical KCP log quiet for zero deltas.
++            let delta = current.delta(previous);
++            self.window = Some((elapsed / 1_000_000, delta));
++            let delta = delta?;
+             if delta == HealthCounts::default() { return None; }
+             return Some((elapsed / 1_000_000, delta));
+         }
+-        self.0 = Some((now, read()));
++        self.previous = Some((now, read()));
+         None
+     }
+ }
+@@ -212,9 +226,17 @@
+             && self.dark_since == 0
+             && self.pace.rate == 0.0
+             && !self.pace.held
+-            && self.frames.limit == 0
++            // A packet-count ceiling survives a blackout. It changes on new
++            // delivery evidence, never by the passage of time. Keep the cap
++            // and the reduced send window, and process any late ACK first.
++            && (self.frames.limit == 0 || plane.rt.as_ref()
++                .is_some_and(|rt| !rt.delivery.verdict_pending()))
+             && !self.frames.rate_kept
+             && !self.held_back
++    }
++
++    pub(crate) fn take_health(&mut self) -> Option<(i64, Option<HealthCounts>)> {
++        self.health.window.take()
+     }
+
+     /// `flush`: this tick's data; whether a sample went out.
+--- a/olc/olc-vp8channel/src/transport.rs
++++ b/olc/olc-vp8channel/src/transport.rs
+@@ -194,6 +194,7 @@
+             self.with_channel(|c| {
+                 let was_seen = c.peer_seen();
+                 let v = c.handle_incoming_frame(frame, now());
++                c.observe_rx(v);
+                 // Inbound::Data/Control includes ACK-only, corrupt and
+                 // out-of-order packets. Only wake a reader when its plane
+                 // has bytes to consume. A blocked sender similarly needs
+@@ -334,6 +335,11 @@
+     /// Explicit experiment toggle. Default off in all existing tests/callers.
+     pub fn set_idle_lab_enabled(&self, enabled: bool) {
+         self.with_channel(|c| c.set_idle_lab_enabled(enabled));
++    }
++
++    /// Install an aggregate-only observer before the first session sample.
++    pub fn set_carrier_meter(&self, receive: fn(&str)) {
++        self.core().meter = Some(receive);
+     }
+
+     /// `PeerSeen`.
+@@ -481,6 +487,13 @@
+                 #[cfg(test)]
+                 inner.frame_ticks.fetch_add(1, Ordering::Relaxed);
+                 c.tick(now(), &mut |s| stream.write_sample(s));
++                if let Some(receive) = c.meter {
++                    if let Some((ms, power, kcp)) = c.take_power() {
++                        // Do not call into Android with the channel mutex held.
++                        drop(c);
++                        receive(&format!("carrier interval_ms={ms} {power} {kcp}"));
++                    }
++                }
+             }
+             () = sleep => {}
+             () = inner.wake.notified() => {}
+--- a/olc/olc-client/src/vp8link.rs
++++ b/olc/olc-client/src/vp8link.rs
+@@ -144,6 +144,7 @@
+         // Explicitly selected Android lab APK only, never host/stock tests.
+         #[cfg(target_os = "android")]
+         if cfg.engine_name().ok() == Some(crate::config::ENGINE_MTSLINK) && carrier == Carrier::Vp9 {
++            transport.set_carrier_meter(|line| crate::info!("{line}"));
+             transport.set_idle_lab_enabled(true);
+         }
+         {

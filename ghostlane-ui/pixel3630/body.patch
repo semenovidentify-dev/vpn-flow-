@@ -1,0 +1,72 @@
+--- a/olc/olc-kcp/src/kcp.rs
++++ b/olc/olc-kcp/src/kcp.rs
+@@ -332,12 +332,25 @@
+             return -2;
+         }
+
++        self.consume_message(|pos, bytes| {
++            buffer[pos..pos + bytes.len()].copy_from_slice(bytes);
++        })
++    }
++
++    // Only Session::read_body, after peek_size() on this queue and a
++    // successful size check. No mutation can intervene under &mut Session.
++    pub(crate) fn append_peeked(&mut self, body: &mut Vec<u8>) -> usize {
++        self.consume_message(|_, bytes| body.extend_from_slice(bytes)) as usize
++    }
++
++    // Single owner of fragment recycling and window/probe transitions.
++    fn consume_message(&mut self, mut append: impl FnMut(usize, &[u8])) -> i32 {
+         let fast_recover = self.rcv_queue.len() >= self.rcv_wnd as usize;
+
+         // merge fragment
+         let mut n = 0usize;
+         while let Some(seg) = self.rcv_queue.pop_front() {
+-            buffer[n..n + seg.data.len()].copy_from_slice(&seg.data);
++            append(n, &seg.data);
+             n += seg.data.len();
+             let frg = seg.frg;
+             self.pool.put(seg.data);
+--- a/olc/olc-kcp/src/session.rs
++++ b/olc/olc-kcp/src/session.rs
+@@ -313,9 +313,8 @@
+         if size < 0 { None } else { Some(size as usize) }
+     }
+
+-    // Append at most one segment/remainder without repeating the Session
+-    // peek on the full-segment path. Kcp::recv still validates length and
+-    // owns queue/window/probe updates.
++    // Append at most one segment/remainder. Only initialize bytes once
++    // for complete segments and remainders. KCP still owns queue recovery.
+     pub(crate) fn read_body(&mut self, body: &mut Vec<u8>, limit: usize) -> Option<usize> {
+         let have = body.len();
+         let buffered = self.bufptr < self.recvbuf.len();
+@@ -331,16 +330,19 @@
+             self.stats.empty_segments += 1;
+         };
+         let want = limit.min(size);
++        if buffered {
++            body.extend_from_slice(&self.recvbuf[self.bufptr..self.bufptr + want]);
++            self.bufptr += want;
++            return Some(want);
++        }
++        if size <= limit {
++            let n = self.kcp.append_peeked(body);
++            debug_assert_eq!(n, size);
++            return Some(n);
++        }
++        // Partial segments retain the same Session remainder semantics.
+         body.resize(have + want, 0);
+-        let result = if !buffered && size > 0 && size <= limit {
+-            let n = self.kcp.recv(&mut body[have..]);
+-            debug_assert_eq!(n, size as i32);
+-            if n < 0 { None } else { Some(n as usize) }
+-        } else {
+-            // Preserve partial reads, buffered remainders and empty PUSH
+-            // handling, including empty-segment statistics.
+-            self.read(&mut body[have..])
+-        };
++        let result = self.read(&mut body[have..]);
+         body.truncate(have + result.unwrap_or(0));
+         result
+     }
