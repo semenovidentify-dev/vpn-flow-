@@ -1,8 +1,8 @@
-reviewed_base=4dabcb29c4171dcdddc2d9579bfe2fc1d8bfd6d5
-batch=35.6.329 - passive battery and watchdog journal diagnostics; native 328 unchanged
-version_name=35.6.329
+reviewed_base=fcec722bec689e1f67dc62bf968bbc550b63b85e
+batch=35.6.330 - verified post-loss idle parking, carrier counters and KCP reads
+version_name=35.6.330
 app_batch=329
-native_batch=328
+native_batch=330
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
