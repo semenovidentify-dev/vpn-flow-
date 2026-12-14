@@ -149,7 +149,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('1.0.2 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.1 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -526,5 +526,68 @@ class ManagerTests(unittest.TestCase):
         self.assertIn('вручную',panel)
         self.assertIn('value="set_billing"',panel)
         self.assertNotIn('type="password"',panel)
+
+    def test_personal_traffic_periods_isolate_keys(self):
+        stamp=1796990400
+        self.sample(100,200,stamp)
+        self.sample(110,225,stamp+60)
+        h=m.personal_history(m.load(),stamp+60)
+        self.assertEqual(h[m.key_id(self.owner['key'])],{1:35,7:35,30:35})
+        self.assertEqual(h[m.key_id(self.guest['key'])],{1:None,7:None,30:None})
+        h=m.personal_history(m.load(),stamp+86400)
+        self.assertEqual(h[m.key_id(self.owner['key'])],{1:None,7:35,30:35})
+    def test_quick_copy_is_outside_details_and_owner_key_hidden(self):
+        with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
+            page=m.page('csrf')
+        self.assertIn('</details><div class="quick-copy">',page)
+        self.assertEqual(page.count('class="quick-copy"'),1)
+        self.assertNotIn(self.owner['key'],page)
+        self.assertIn('user_'+m.key_id(self.guest['key'])+'_7',page)
+    def test_alerts_disabled_without_local_secret(self):
+        import telegram_alerts as a
+        with patch.object(a,'api') as api:
+            self.assertFalse(a.tick(m.STATE,healthy=False))
+            api.assert_not_called()
+        self.assertFalse((m.STATE/'telegram-alert-state.json').exists())
+    def test_alerts_dedup_retry_recovery_and_billing(self):
+        import telegram_alerts as a
+        from datetime import date
+        config={'token':'123456:'+'x'*35,'chat':'12345'}
+        a.write_private(m.STATE/'telegram-alerts.json',config)
+        messages=[]
+        def sender(c,msg): messages.append(msg)
+        for _ in range(5): a.tick(m.STATE,healthy=False,sender=sender)
+        self.assertEqual(len(messages),1)
+        self.assertIn('недоступна',messages[-1])
+        for _ in range(4): a.tick(m.STATE,healthy=True,sender=sender)
+        self.assertEqual(len(messages),2)
+        self.assertIn('восстановлена',messages[-1])
+        bill={'due':'2027-01-15','service':'123456','amount':'500'}
+        for _ in range(3): a.tick(m.STATE,billing=bill,today=date(2027,1,12),sender=sender)
+        self.assertEqual(len(messages),3)
+        self.assertIn('До продления: 3',messages[-1])
+        self.assertIn('500 ₽',messages[-1])
+        def fail(c,msg): raise RuntimeError('unavailable')
+        a.tick(m.STATE,billing=bill,today=date(2027,1,14),sender=fail)
+        a.tick(m.STATE,billing=bill,today=date(2027,1,14),sender=sender)
+        self.assertEqual(len(messages),4)
+        self.assertNotIn(config['token'],''.join(messages))
+    def test_external_monitor_does_not_claim_vpn_health(self):
+        import telegram_alerts as a
+        a.write_private(m.STATE/'telegram-alerts.json',{'token':'123456:'+'x'*35,'chat':'12345','target':'192.0.2.1'})
+        messages=[]
+        for _ in range(3): a.tick(m.STATE,healthy=False,external=True,sender=lambda c,msg:messages.append(msg))
+        self.assertEqual(len(messages),1)
+        self.assertIn('HTTPS-порт',messages[0])
+        self.assertNotIn('VPN-комнат',messages[0])
+        self.assertFalse(a.tick(m.STATE,healthy=False))
+    def test_alert_disk_threshold_and_hysteresis(self):
+        import telegram_alerts as a
+        a.write_private(m.STATE/'telegram-alerts.json',{'token':'123456:'+'x'*35,'chat':'12345'})
+        messages=[]
+        for disk in (86,87,86,82,79,79,79): a.tick(m.STATE,disk=disk,sender=lambda c,msg:messages.append(msg))
+        self.assertEqual(len(messages),2)
+        self.assertIn('85%',messages[0])
+        self.assertIn('восстановлено',messages[1])
 
 if __name__=='__main__': unittest.main()
