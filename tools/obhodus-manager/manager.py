@@ -715,7 +715,8 @@ def billing_panel(csrf):
     s+='<details class="billing-settings"><summary>Настроить оплату</summary><form method="post"><input type="hidden" name="csrf" value="'+e(csrf,quote=True)+'"><label>Ссылка или номер услуги<input name="name" maxlength="160" placeholder="Номер услуги" value="'+e(d['service'],quote=True)+'"></label><label>Следующее продление<input type="date" name="due" min="2000-01-01" max="2100-12-31" value="'+e(d['due'],quote=True)+'"></label><label>Сумма, ₽<input name="amount" inputmode="decimal" maxlength="9" placeholder="Не указана" value="'+e(d['amount'],quote=True)+'"></label><button name="action" value="set_billing">Сохранить</button></form><p class="muted">Дата и сумма указываются вручную. Оплата и подтверждение — только в Play2Go.</p></details></section>'
     return s
 def alerts_panel():
-    configured=(STATE/'telegram-alerts.json').is_file()
+    import telegram_alerts as alerts
+    configured=alerts.load_config(STATE) is not None
     return '<section><details><summary>Telegram · '+('настроен' if configured else 'не настроен')+'</summary><p class="muted">Оплата, недоступность VPN, восстановление и заполнение диска. Настройка выполняется по SSH. Полное отключение VPS обнаруживает отдельный наблюдатель.</p></details></section>'
 def resource_panel(res):
     s='<section id="system"><h2>Система</h2><div class="metrics">'
@@ -894,12 +895,26 @@ WantedBy=multi-user.target
     else: raise SystemExit('Панель не ответила; проверьте systemctl status obhodus-manager.')
     print('PANEL READY\nURL: http://127.0.0.1:8790/\nLogin: admin\nPassword: '+(STATE/'password').read_text().strip())
     print('DIAGNOSTICS (no keys):\n'+json.dumps(diagnostic(),indent=2))
+def alert_worker(stop):
+    import telegram_alerts as alerts
+    # Separate worker: Telegram latency cannot delay collection or VPN access.
+    while not stop.wait(HISTORY_INTERVAL):
+        try:
+            if not (STATE/'telegram-alerts.json').is_file(): continue
+            with SNAPSHOT_LOCK: snap=SNAPSHOT
+            fresh=snap is not None and 0<=time.monotonic()-snap[0]<=SNAPSHOT_MAX_AGE
+            healthy=bool(fresh and snap[1] and snap[1].get('link')=='up')
+            res=snap[2] if fresh else {}
+            disk=100*res['disk_used']/res['disk_total'] if res.get('disk_total') and 'disk_used' in res else None
+            alerts.tick(STATE,healthy=healthy,disk=disk,billing=billing_settings())
+        except (OSError,ValueError,TypeError,KeyError,RuntimeError,AttributeError): continue
 def serve():
     s=ThreadingHTTPServer(('127.0.0.1',PORT),Handler)
     s.password=(STATE/'password').read_text().strip();s.csrf=secrets.token_urlsafe(32)
     stop=threading.Event()
     worker=threading.Thread(target=history_worker,args=(stop,),daemon=True,name='traffic-history')
     worker.start()
+    threading.Thread(target=alert_worker,args=(stop,),daemon=True,name='telegram-alerts').start()
     try: s.serve_forever()
     finally: stop.set(); s.server_close()
 if __name__=='__main__':
