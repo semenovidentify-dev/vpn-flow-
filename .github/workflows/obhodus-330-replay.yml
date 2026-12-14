@@ -1,0 +1,57 @@
+name: Obhodus 330 encrypted path A-B on ARM64
+on:
+  push:
+    branches: ['lab/obhodus-35.6.30-pixel-optimization']
+    paths:
+      - '.github/workflows/obhodus-330-replay.yml'
+      - 'tools/pixel330/expand.py'
+      - 'tools/pixel330/replay.py'
+      - 'tools/pixel330/replay.rs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Expand verified 329 and 330 builds
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = aarch64
+          rustup toolchain install 1.96.0 --profile minimal
+          python3 -m venv .replay-env
+          .replay-env/bin/pip install --only-binary=:all: PyYAML==6.0.2
+          .replay-env/bin/python tools/pixel330/expand.py 329 "$RUNNER_TEMP/ref"
+          .replay-env/bin/python tools/pixel330/expand.py 330 "$RUNNER_TEMP/test" --app "$RUNNER_TEMP/ref/upstream" --core "$RUNNER_TEMP/ref/core"
+      - name: Verify identical workloads and compare both implementations on the same core
+        run: |
+          set -euo pipefail
+          processor=$(python3 -c 'import os; print(max(os.sched_getaffinity(0)))')
+          python3 - <<'PY'
+          import os, sys
+          from pathlib import Path
+          sys.path.insert(0, "tools/pixel330")
+          import replay
+          temp = Path(os.environ["RUNNER_TEMP"])
+          for name, label in [("ref", 329), ("test", 330)]:
+              replay.build(temp / name / "core", temp / f"host-{label}", temp / "target")
+          PY
+          taskset -c "$processor" python3 - <<'PY'
+          import hashlib, os, sys
+          from pathlib import Path
+          sys.path.insert(0, "tools/pixel330")
+          import replay
+          bins = {v: Path(os.environ["RUNNER_TEMP"]) / ("host-" + v) for v in ("330", "329")}
+          for v, binary in bins.items():
+              print(v, hashlib.sha256(binary.read_bytes()).hexdigest())
+              for mode in replay.MODES:
+                  replay.run(binary, mode)
+          replay.measure(bins, Path("results.csv"), 40)
+          PY
+          test "$(wc -l <results.csv)" = 241
+          cat results.csv
