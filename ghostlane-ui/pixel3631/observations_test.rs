@@ -28,13 +28,17 @@ mod pixel3631 {
     #[test]
     fn exact_partition_and_unchanged_output_with_or_without_meter() {
         let t = Instant::now();
+        // The generic seg() fixture advertises a zero remote window, which
+        // independently holds the KCP probe timer open. Isolate an ACK here.
+        let mut open_ack = seg(CMD_ACK, 0, 0);
+        open_ack[6..8].copy_from_slice(&512u16.to_le_bytes());
         let run = |metered| {
             let mut c = channel(t, metered);
             let mut samples = Vec::new();
             for i in 0..=660 {
                 let now = t + Duration::from_micros(i * 1_000_000 / 60);
                 if i % 30 == 0 { receive(&mut c, now, &[]); }
-                if i == 350 { receive(&mut c, now, &seg(CMD_ACK, 0, 0)); }
+                if i == 350 { receive(&mut c, now, &open_ack); }
                 if i == 400 { c.request_keyframe(); }
                 c.tick(now, &mut |s| { samples.push((i, s.len())); true });
             }

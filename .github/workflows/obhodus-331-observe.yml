@@ -7,6 +7,10 @@ on:
       - 'ghostlane-ui/pixel3631/**'
       - 'ghostlane-ui/preflight_331_native.py'
       - 'tools/pixel331/watch_queue.py'
+      - 'tools/pixel331/test_diagnostics.py'
+      - 'tools/pixel331/paired.py'
+      - 'tools/perfetto/compare_battery_snapshots.py'
+      - 'tools/pixel330/energy.py'
       - 'tools/pixel331/check_app.py'
 permissions:
   contents: read
@@ -32,8 +36,12 @@ jobs:
       - name: Compare cadence and delivery with the original on a paused Tokio clock
         run: |
           set -euo pipefail
-          export CARGO_TARGET_DIR="$RUNNER_TEMP/debug-target"
           for variant in base/core observed; do
+            export CARGO_TARGET_DIR="$RUNNER_TEMP/debug-${variant##*/}"
+            (cd "$RUNNER_TEMP/$variant" && cargo +1.96.0 test --locked -p olc-vp8channel --lib -- --list) > "$CARGO_TARGET_DIR.list"
+            n=$(grep -c '^channel::pixel3631::' "$CARGO_TARGET_DIR.list" || true)
+            if [[ "$variant" = observed ]]; then test "$n" = 5; else test "$n" = 0; fi
+            echo "Verified $variant contains $n observation tests"
             log="$RUNNER_TEMP/${variant##*/}"
             (cd "$RUNNER_TEMP/$variant" && cargo +1.96.0 test --locked -p olc-vp8channel --lib carrier_comparison -- --ignored --nocapture --test-threads=1) 2>&1 | tee "$log.log"
             grep -o 'OBHODUS_IDLE .*' "$log.log" > "$log.results"
@@ -43,13 +51,15 @@ jobs:
       - name: Verify native counters, full KCP and carrier regression
         run: |
           set -euo pipefail
+          repo="$PWD"
           cd "$RUNNER_TEMP/observed"
-          export CARGO_TARGET_DIR="$RUNNER_TEMP/debug-target"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/debug-observed"
           cargo +1.96.0 test --locked -p olc-kcp -p olc-crc32c-arm -p olc-vp8channel --lib -- --test-threads=1 2>&1 | tee "$RUNNER_TEMP/native.log"
           test "$(grep -Ec '^test channel::pixel3631::.* [.][.][.] ok$' "$RUNNER_TEMP/native.log")" = 5
-          cargo +1.96.0 test --locked -p olc-vp8channel --lib pixel3631 -- --nocapture --test-threads=1
+          cargo +1.96.0 test --locked -p olc-vp8channel --lib pixel3631 -- --nocapture --test-threads=1 | tee "$RUNNER_TEMP/counters.log"
+          python3 "$repo/tools/pixel330/energy.py" --journal "$RUNNER_TEMP/counters.log" > "$RUNNER_TEMP/counters.json"
+          python3 -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["idle_all_complete_windows"]["windows"] == 1 and not r["rejected_lines"]' "$RUNNER_TEMP/counters.json"
       - name: Observe sender only on pristine 330, no queue filter
-        if: always() && !cancelled()
         run: |
           set -euo pipefail
           python3 tools/pixel331/watch_queue.py "$RUNNER_TEMP/base/core" | tee "$RUNNER_TEMP/queue.csv"
@@ -62,6 +72,12 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Verify 330 and 331 readers and archived sender pairs
+        run: |
+          set -euo pipefail
+          python3 tools/perfetto/compare_battery_snapshots.py --self-test
+          python3 -m unittest discover -s tools/pixel330 -v
+          python3 -m unittest discover -s tools/pixel331 -v
       - name: Verify battery policy and Android API bindings
         run: |
           set -euo pipefail

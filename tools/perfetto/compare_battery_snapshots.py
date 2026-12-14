@@ -5,6 +5,18 @@ import json
 from pathlib import Path
 import re
 
+
+def counter_status(raw, percent):
+    """Match Power331.fields. A plausible scale is not a calibrated counter."""
+    if raw is None or raw <= 0:
+        return "missing"
+    if percent is None or not 2 <= percent <= 100:
+        return "unverified"
+    if not 200_000 * percent <= raw * 100 <= 30_000_000 * percent:
+        return "suspect_scale"
+    return "plausible"
+
+
 def parse(raw):
     def number(key):
         hits = re.findall(r"^\s*" + re.escape(key) + r":\s*(-?\d+)\s*$", raw, re.M | re.I)
@@ -19,10 +31,13 @@ def parse(raw):
         unplugged = False
     temp, level, charge = number("temperature"), number("level"), number("Charge counter")
     scale = number("scale")
+    percent = level * 100 / scale if level is not None and scale and 0 <= level <= scale else None
+    status = counter_status(charge, percent)
     return {"unplugged": unplugged,
             "temperature_c": temp / 10 if temp is not None and -400 <= temp <= 1000 else None,
-            "level_percent": level * 100 / scale if level is not None and scale and 0 <= level <= scale else None,
-            "charge_uah": charge if charge is not None and charge > 0 else None}
+            "level_percent": percent, "charge_status": status,
+            "charge_raw": charge if charge is not None and charge > 0 else None,
+            "charge_uah": charge if status == "plausible" else None}
 
 def compare(before, after, minutes):
     if not 0 < minutes <= 1440:
@@ -37,7 +52,7 @@ def compare(before, after, minutes):
     return {"minutes": minutes, "start": before, "end": after,
             "temperature_delta_c": delta("temperature_c"),
             "battery_percent_delta": delta("level_percent"),
-            "discharge_uah_per_min": -charge/minutes if valid and charge is not None and charge <= 0 else None,
+            "discharge_uah_per_min": -charge/minutes if valid and charge is not None and charge < 0 else None,
             "notes": "Endpoint samples only; cannot establish peak temperature, continuous unplugged state, CPU or VPN-specific energy."}
 
 def self_test():
@@ -60,6 +75,10 @@ Charge counter: 1000000
     assert compare(a,parse("temperature: 340"),15)["discharge_uah_per_min"] is None
     assert parse("temperature: 330\n temperature: 340")["temperature_c"] is None
     assert parse(sample.replace("1000000","-1"))["charge_uah"] is None
+    bad = parse(sample.replace("1000000", "500"))
+    assert bad["charge_raw"] == 500 and bad["charge_status"] == "suspect_scale"
+    assert compare(a, bad, 5)["discharge_uah_per_min"] is None
+    assert compare(a, a, 5)["discharge_uah_per_min"] is None
     print("OBHODUS_BATTERY_SNAPSHOT_FIXTURES PASS")
 
 if __name__ == "__main__":
