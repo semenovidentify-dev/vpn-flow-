@@ -1,8 +1,8 @@
-reviewed_base=fcec722bec689e1f67dc62bf968bbc550b63b85e
-batch=35.6.330 - verified post-loss idle parking, carrier counters and KCP reads
-version_name=35.6.330
-app_batch=329
-native_batch=330
+reviewed_base=b50f3df63024452fe9c3b00f70decb5873bdc26a
+batch=35.6.331 - passive idle attribution, battery scale validation and temperature on watchdog samples
+version_name=35.6.331
+app_batch=331
+native_batch=331
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false

@@ -994,4 +994,45 @@ say "VPNFLOW_PIXEL_CORE_BATCH_330_TESTS PASS"
     if s.index("$cargo_ test --locked -p olc-kcp") >= s.index('say "VPNFLOW_PIXEL_CORE_BATCH_330_TESTS PASS"'):
         raise SystemExit("330 requires KCP suite before gate")
 
+# 331: passively attribute idle decisions, interrupted dwell and carrier verdicts.
+if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH_331") == "1":
+    if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH_330") != "1":
+        raise SystemExit("331 requires verified 330 stack")
+    import subprocess
+    preflight331 = Path(__file__).parent / "preflight_331_native.py"
+    manifest331 = subprocess.check_output(
+        [sys.executable, str(preflight331), "--manifest"], text=True
+    ).strip().split()[-1]
+    if len(manifest331) != 64 or any(c not in "0123456789abcdef" for c in manifest331):
+        raise SystemExit("invalid 331 manifest")
+    anchor331 = 'python3 "$preflight330" "$src"\n'
+    install331 = '''preflight331="$candidate_dir/../preflight_331_native.py"
+test "$(python3 "$preflight331" --manifest | awk '$1=="OBHODUS_331_NATIVE_MANIFEST" {print $2}')" = "DIGEST331"
+python3 "$preflight331" "$src"
+git -C "$src" diff --check
+'''.replace("DIGEST331", manifest331)
+    replace(anchor331, anchor331 + install331)
+    expected331 = (
+        "exact_partition_and_unchanged_output_with_or_without_meter",
+        "one_interruption_per_dwell_even_with_multiple_packets",
+        "other_partition_and_session_reset",
+        "stale_gap_health_deadline_and_separate_window_reset",
+        "quiet_criteria_match_delivery_across_data_and_control_work",
+    )
+    passed330 = 'say "VPNFLOW_PIXEL_CORE_BATCH_330_TESTS PASS"\n'
+    gate331 = "".join(
+        f'''grep -Fx 'test channel::pixel3631::{case} ... ok' "$cargo_log"\n'''
+        for case in expected331
+    )
+    gate331 += f'''say "VPNFLOW_PIXEL_CORE_BATCH_331_SHA256 {manifest331}"
+say "VPNFLOW_PIXEL_CORE_BATCH_331_TESTS PASS"
+'''
+    replace(passed330, passed330 + gate331)
+    call331 = 'python3 "$preflight331" "$src"'
+    if s.count(call331) != 1 or not (
+        s.index(anchor331) < s.index(call331) < s.index("$cargo_ test --locked -p olc-vp8channel")
+        < s.index(passed330) < s.index('say "VPNFLOW_PIXEL_CORE_BATCH_331_TESTS PASS"')
+    ):
+        raise SystemExit("331 native overlay/test order invalid")
+
 p.write_text(s)
