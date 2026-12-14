@@ -90,6 +90,7 @@ def tick(root,healthy=None,disk=None,billing=None,external=False,today=None,send
     try: state=json.loads(p.read_text())
     except (OSError,ValueError): state={}
     if not isinstance(state,dict): state={}
+    previous=json.dumps(state,sort_keys=True)
     events=[]
     key='external' if external else 'vpn'
     ev=transition(state,key,healthy,
@@ -111,7 +112,7 @@ def tick(root,healthy=None,disk=None,billing=None,external=False,today=None,send
                 if k=='billing': state[k]=ev[0]
                 else: state[k]['alerted']=ev[0]
     # Preserve counters across restart; do not write when disabled.
-    write_private(p,state)
+    if json.dumps(state,sort_keys=True)!=previous: write_private(p,state)
     return True
 def probe(target):
     # TCP-only: does not bypass mTLS or claim the VPN tunnel is healthy.
