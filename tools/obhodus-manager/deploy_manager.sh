@@ -7,7 +7,7 @@ cd -- "$(dirname -- "$0")"
 APP=/opt/obhodus-manager
 STATE=/var/lib/obhodus-manager
 UNIT=obhodus-manager.service
-FILES=(manager.py stage_core.py activate_core.py)
+FILES=(manager.py stage_core.py activate_core.py telegram_alerts.py)
 [[ $EUID -eq 0 ]] || { echo "Run as root"; exit 1; }
 [[ -d "$APP" && ! -L "$APP" && -d "$STATE" && ! -L "$STATE" ]] || exit 1
 [[ -f "$APP/manager.py" && ! -L "$APP/manager.py" && -f "$STATE/password" ]] || exit 1
@@ -15,7 +15,7 @@ systemctl is-active --quiet "$UNIT"
 systemctl is-active --quiet ghostlane-mts.service
 CORE_ID=$(systemctl show ghostlane-mts.service -p InvocationID --value)
 [[ "$CORE_ID" =~ ^[0-9a-f]{32}$ && "$CORE_ID" != 00000000000000000000000000000000 ]] || exit 1
-python3 -m py_compile manager.py stage_core.py activate_core.py test_manager.py test_stage_core.py test_activate_core.py
+python3 -m py_compile manager.py telegram_alerts.py stage_core.py activate_core.py test_manager.py test_stage_core.py test_activate_core.py
 python3 -m unittest -v test_manager test_stage_core test_activate_core
 [[ ! -L "$STATE/core-operation.lock" ]] || exit 1
 exec 9>>"$STATE/core-operation.lock"
@@ -69,7 +69,7 @@ def fetch(path):
         return r.read()
 for attempt in range(10):
     try:
-        assert '1.0.2 · MTS Link'.encode() in fetch('')
+        assert '1.1 · MTS Link'.encode() in fetch('')
         assert json.loads(fetch('?view=manifest'))['display']=='standalone'
         assert 'values' in json.loads(fetch('?view=telemetry'))
         assert 'widths' in json.loads(fetch('?view=history'))
