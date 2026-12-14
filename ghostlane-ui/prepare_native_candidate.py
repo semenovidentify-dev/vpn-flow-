@@ -956,4 +956,42 @@ say "VPNFLOW_PIXEL_CORE_BATCH_328_TESTS PASS"
     ):
         raise SystemExit("328 native overlay/test order invalid")
 
+# 330: post-blackout idle parking, sample accounting and safe KCP append.
+if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH_330") == "1":
+    if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH_328") != "1":
+        raise SystemExit("330 requires verified 328 stack")
+    import subprocess
+    preflight330 = Path(__file__).parent / "preflight_330_native.py"
+    manifest330 = subprocess.check_output(
+        [sys.executable, str(preflight330), "--manifest"], text=True
+    ).strip().split()[-1]
+    if len(manifest330) != 64 or any(c not in "0123456789abcdef" for c in manifest330):
+        raise SystemExit("invalid 330 manifest")
+    anchor330 = 'python3 "$preflight328" "$src"\n'
+    install330 = '''preflight330="$candidate_dir/../preflight_330_native.py"
+test "$(python3 "$preflight330" --manifest | awk '$1=="OBHODUS_330_NATIVE_MANIFEST" {print $2}')" = "DIGEST330"
+python3 "$preflight330" "$src"
+git -C "$src" diff --check
+'''.replace("DIGEST330", manifest330)
+    replace(anchor330, anchor330 + install330)
+    gate330 = '''say "VPNFLOW_PIXEL_CORE_BATCH_328_TESTS PASS"
+grep -Ex 'test channel::pixel3630_meter::counts_real_admissions_refusals_peer_activity_and_session_reset [.][.][.] ok' "$cargo_log"
+grep -Ex 'test channel::pixel3630_meter::capped_idle_requires_fresh_peer_and_no_pending_verdict_or_pacing [.][.][.] ok' "$cargo_log"
+grep -Ex 'test transport::pixel3630::recovered_cap_matches_clean_idle_and_wakes_on_data [.][.][.] ok' "$cargo_log"
+grep -Ex 'test transport::pixel3630::control_phase_and_recovery_preserve_delivery [.][.][.] ok' "$cargo_log"
+grep -Ex 'test session::pixel3630::body_append_handles_full_window_fragments_reorder_and_remainders [.][.][.] ok' "$cargo_log"
+say "VPNFLOW_PIXEL_CORE_BATCH_330_SHA256 DIGEST330"
+say "VPNFLOW_PIXEL_CORE_BATCH_330_TESTS PASS"
+'''.replace("DIGEST330", manifest330)
+    replace('say "VPNFLOW_PIXEL_CORE_BATCH_328_TESTS PASS"\n', gate330)
+    command330 = 'python3 "$preflight330" "$src"'
+    if s.count(command330) != 1 or not (
+        s.index(anchor330) < s.index(command330) < s.index("$cargo_ test --locked -p olc-vp8channel")
+        < s.index('say "VPNFLOW_PIXEL_CORE_BATCH_330_TESTS PASS"')
+    ):
+        raise SystemExit("330 native overlay/test order invalid")
+
+    if s.index("$cargo_ test --locked -p olc-kcp") >= s.index('say "VPNFLOW_PIXEL_CORE_BATCH_330_TESTS PASS"'):
+        raise SystemExit("330 requires KCP suite before gate")
+
 p.write_text(s)
