@@ -149,7 +149,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('1.1 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.1.1 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -589,5 +589,19 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(len(messages),2)
         self.assertIn('85%',messages[0])
         self.assertIn('восстановлено',messages[1])
+
+    def test_compact_ui_has_single_disclosure_and_cached_brand(self):
+        with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
+            page=m.page('csrf')
+        self.assertIn('summary::-webkit-details-marker{display:none}',page)
+        self.assertIn('.create-user summary::after,.user>details>summary::after{display:none}',page)
+        self.assertIn('.quick-copy{border:0;padding:0;gap:2px}',page)
+        self.assertIn('<img class="brand" src="/?view=icon192"',page)
+        self.assertIn('class="user-chevron"',page)
+        self.assertIn('<span>Добавить пользователя</span>',page)
+        self.assertNotIn(self.owner['key'],page)
+        self.assertIs(m.app_icon(192),m.app_icon(192))
+        self.assertTrue(m.inside_polygon(.5,.5,m.CAT_SHAPE))
+        self.assertFalse(m.inside_polygon(.05,.05,m.CAT_SHAPE))
 
 if __name__=='__main__': unittest.main()
