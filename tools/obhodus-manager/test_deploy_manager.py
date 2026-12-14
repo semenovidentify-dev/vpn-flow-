@@ -17,7 +17,7 @@ class DeploymentTests(unittest.TestCase):
         (self.state/'password').write_text('test password')
         (self.state/'keys.txt').write_text('unchanged key state')
         (self.app/'manager.py').write_text('old manager')
-        for f in ('manager.py','stage_core.py','activate_core.py'):
+        for f in ('manager.py','stage_core.py','activate_core.py','telegram_alerts.py'):
             (self.source/f).write_text('new '+f)
         script=pathlib.Path(__file__).with_name('deploy_manager.sh').read_text()
         # Test fixture only: substitute isolated directories and root guard.
@@ -56,6 +56,7 @@ exit 0
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertIn('MANAGER READY',result.stdout)
         self.assertEqual((self.app/'manager.py').read_text(),'new manager.py')
+        self.assertEqual((self.app/'telegram_alerts.py').read_text(),'new telegram_alerts.py')
         self.assert_core_untouched()
     def test_failed_health_restores_previous_manager(self):
         result=self.deploy(1)
@@ -63,6 +64,7 @@ exit 0
         self.assertEqual((self.app/'manager.py').read_text(),'old manager')
         self.assertFalse((self.app/'activate_core.py').exists())
         self.assertFalse((self.app/'stage_core.py').exists())
+        self.assertFalse((self.app/'telegram_alerts.py').exists())
         self.assert_core_untouched()
     def test_pending_core_trial_refuses_deployment(self):
         (self.state/'core-trial.json').write_text('{}')
