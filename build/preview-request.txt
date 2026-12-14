@@ -1,7 +1,7 @@
-reviewed_base=e8bb5024b9f5e040e7b1c5aac1e1aaba8b67b921
-batch=35.6.328 - measured RTP duplicate reuse and ordered fast path; app 325 unchanged
-version_name=35.6.328
-app_batch=325
+reviewed_base=4dabcb29c4171dcdddc2d9579bfe2fc1d8bfd6d5
+batch=35.6.329 - passive battery and watchdog journal diagnostics; native 328 unchanged
+version_name=35.6.329
+app_batch=329
 native_batch=328
 native_candidate=vp8-mtslink-stability
 profile_lab=false
