@@ -1,0 +1,81 @@
+name: Obhodus 331 diagnostic regression
+on:
+  push:
+    branches: ['lab/obhodus-35.6.30-pixel-optimization']
+    paths:
+      - '.github/workflows/obhodus-331-observe.yml'
+      - 'ghostlane-ui/pixel3631/**'
+      - 'ghostlane-ui/preflight_331_native.py'
+      - 'tools/pixel331/watch_queue.py'
+      - 'tools/pixel331/check_app.py'
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Expand exact delivery 330
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = aarch64
+          rustup toolchain install 1.96.0 --profile minimal
+          python3 -m venv .venv
+          .venv/bin/pip install --only-binary=:all: PyYAML==6.0.2
+          .venv/bin/python tools/pixel330/expand.py 330 "$RUNNER_TEMP/base"
+          cp -a "$RUNNER_TEMP/base/core" "$RUNNER_TEMP/observed"
+          python3 ghostlane-ui/preflight_331_native.py "$RUNNER_TEMP/observed"
+      - name: Compare cadence and delivery with the original on a paused Tokio clock
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/debug-target"
+          for variant in base/core observed; do
+            log="$RUNNER_TEMP/${variant##*/}"
+            (cd "$RUNNER_TEMP/$variant" && cargo +1.96.0 test --locked -p olc-vp8channel --lib carrier_comparison -- --ignored --nocapture --test-threads=1) 2>&1 | tee "$log.log"
+            grep -o 'OBHODUS_IDLE .*' "$log.log" > "$log.results"
+            test "$(wc -l < "$log.results")" = 6
+          done
+          diff -u "$RUNNER_TEMP/core.results" "$RUNNER_TEMP/observed.results"
+      - name: Verify native counters, full KCP and carrier regression
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/observed"
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/debug-target"
+          cargo +1.96.0 test --locked -p olc-kcp -p olc-crc32c-arm -p olc-vp8channel --lib -- --test-threads=1 2>&1 | tee "$RUNNER_TEMP/native.log"
+          test "$(grep -Ec '^test channel::pixel3631::.* [.][.][.] ok$' "$RUNNER_TEMP/native.log")" = 5
+          cargo +1.96.0 test --locked -p olc-vp8channel --lib pixel3631 -- --nocapture --test-threads=1
+      - name: Observe sender only on pristine 330, no queue filter
+        if: always() && !cancelled()
+        run: |
+          set -euo pipefail
+          python3 tools/pixel331/watch_queue.py "$RUNNER_TEMP/base/core" | tee "$RUNNER_TEMP/queue.csv"
+          test "$(wc -l < "$RUNNER_TEMP/queue.csv")" = 25
+  watchdog:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify battery policy and Android API bindings
+        run: |
+          set -euo pipefail
+          python3 ghostlane-ui/pixel3631/prepare_power.py --self-test
+          jar="$ANDROID_HOME/platforms/android-35/android.jar"
+          test -s "$jar" || sdkmanager 'platforms;android-35'
+          cat ghostlane-ui/pixel3631/Power331{,Test}.kt > "$RUNNER_TEMP/Watchdog.kt"
+          kotlinc -version
+          kotlinc -cp "$jar" "$RUNNER_TEMP/Watchdog.kt" -include-runtime -d "$RUNNER_TEMP/check.jar"
+          java -cp "$RUNNER_TEMP/check.jar:$jar" WatchdogKt
+      - name: Reconstruct Android service from upstream plus all 330 application overlays
+        if: always() && !cancelled()
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          .venv/bin/pip install --only-binary=:all: PyYAML==6.0.2
+          .venv/bin/python tools/pixel331/check_app.py "$RUNNER_TEMP/app330"

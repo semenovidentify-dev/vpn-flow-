@@ -1,0 +1,347 @@
+--- a/olc/olc-vp8channel/src/channel.rs
++++ b/olc/olc-vp8channel/src/channel.rs
+@@ -166,6 +166,68 @@
+ /// Takes each datagram as it arrives (`OnDatagram`); it must not block.
+ pub type DatagramSink = Box<dyn FnMut(&[u8]) + Send>;
+
++// Ordered exactly like the 330 short-circuit predicates. Count one failure
++// per actual writer tick, independently of events between ticks.
++#[derive(Clone, Copy)]
++enum Gate { Off, Peer, Health, Stale, Data, Control, Writer, Wait }
++enum Reset {
++    State, Link, Key, Tx, TxControl, TxDgram, RxControl, Stale, RxData, RxDgram, Timer, Gate,
++}
++
++#[derive(Clone, Copy, Default)]
++pub(crate) struct IdleCounts {
++    queued: u64,
++    flight: u64,
++    wack: u64,
++    gates: [u64; 8],
++    resets: [u64; 12],
++    other: [u64; 8],
++    ack: u64,
++    repeat: u64,
++    mixed: u64,
++}
++
++// Snapshot only when an accepted data payload interrupts an actual dwell.
++// Segment deltas come from the normal decoder, including across OLKB packets.
++struct Evidence {
++    total: u64,
++    ack: u64,
++    repeat: u64,
++    invalid: [u64; 4],
++}
++impl Evidence {
++    fn from_plane(plane: &Plane) -> Option<Self> {
++        let rt = plane.rt.as_ref()?;
++        let k = rt.sess.kcp().counters();
++        let s = rt.sess.stats();
++        Some(Self { total: k.in_segs, ack: k.in_ack_segs, repeat: k.repeat_segs,
++            invalid: [rt.corrupt, s.input_errors, s.input_truncated, s.fec_ignored] })
++    }
++}
++impl IdleCounts {
++    fn classify(&mut self, a: Evidence, b: Evidence) {
++        let total = b.total.wrapping_sub(a.total);
++        if total == 0 || a.invalid != b.invalid { return; }
++        let ack = b.ack.wrapping_sub(a.ack);
++        let repeat = b.repeat.wrapping_sub(a.repeat);
++        if ack == total { self.ack += 1; }
++        else if repeat == total { self.repeat += 1; }
++        else if ack != 0 || repeat != 0 { self.mixed += 1; }
++    }
++}
++
++impl std::fmt::Display for IdleCounts {
++    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        let [off, peer, health, stale, data, ctrl, writer, wait] = self.gates;
++        let [state, link, key, tx, tc, td, rc, gap, rd, dg, timer, gate] = self.resets;
++        let [bad, foreign, echo, dst, ctl, pre, epoch, dg_bad] = self.other;
++        write!(out, "off={off} peer={peer} health={health} stale={stale} data={data} ctrl={ctrl} writer={writer} wait={wait} \
++            rstate={state} rlink={link} rkey={key} rtx={tx} rtc_tx={tc} rdg_tx={td} rtc_rx={rc} rgap={gap} rdata={rd} rdg_rx={dg} rtimer={timer} rgate={gate} \
++            queued={} flight={} wack={} ack={} rep={} mix={} bad={bad} foreign={foreign} echo={echo} dst={dst} ctl={ctl} pre={pre} epoch={epoch} dg_bad={dg_bad}",
++            self.queued, self.flight, self.wack, self.ack, self.repeat, self.mixed)
++    }
++}
++
+ // One interval on the existing data-lane health clock. Only aggregates
+ // cross the callback. These are sample admissions, not socket packets.
+ #[derive(Clone, Copy, Default)]
+@@ -183,6 +245,7 @@
+     peer_idle: u64,
+     control: u64,
+     other: u64,
++    pub(crate) idle: IdleCounts,
+ }
+
+ impl std::fmt::Display for CarrierCounts {
+@@ -401,7 +464,7 @@
+         }
+         self.data
+             .set_header(epoch_header(self.token, self.local_epoch, epoch));
+-        self.idle_quiet_since = None;
++        self.interrupt(Reset::State);
+         self.peer_epoch = epoch;
+         self.last_peer_frame = Some(now);
+         self.peer_restarting = false;
+@@ -424,7 +487,7 @@
+
+     /// `NotifyLinkHealth`.
+     pub fn notify_link_health(&mut self, unhealthy: bool) {
+-        if unhealthy { self.note_idle_lab_activity(); }
++        if unhealthy { self.interrupt(Reset::Link); }
+         self.link_unhealthy = unhealthy;
+     }
+
+@@ -432,7 +495,7 @@
+     /// this way answers.
+     pub fn request_keyframe(&mut self) {
+         if self.carrier == Carrier::Vp9 {
+-            self.note_idle_lab_activity();
++            self.interrupt(Reset::Key);
+             self.keyframe_wanted = true;
+         }
+     }
+@@ -451,7 +514,7 @@
+             return Err(SendError::Closed);
+         }
+         let ns = self.ns(now);
+-        self.note_idle_lab_activity();
++        self.interrupt(Reset::Tx);
+         self.data.send(msg, now, ns)
+     }
+
+@@ -464,7 +527,7 @@
+             return Err(SendError::Closed);
+         }
+         let ns = self.ns(now);
+-        self.note_idle_lab_activity();
++        self.interrupt(Reset::TxControl);
+         self.control.send(msg, now, ns)
+     }
+
+@@ -487,7 +550,7 @@
+         }
+         let hdr = epoch_header(self.token, self.local_epoch, self.peer_epoch);
+         let frame = datagram_frame(&hdr, data).map_err(|TooLarge| DatagramError::TooLarge)?;
+-        self.note_idle_lab_activity();
++        self.interrupt(Reset::TxDgram);
+         self.datagram.push_back(frame);
+         Ok(())
+     }
+@@ -549,23 +612,42 @@
+         }
+     }
+
+-    /// Lab only: extend ordinary empty samples, never KCP or keyframe deadlines.
++    fn interrupt(&mut self, event: Reset) {
++        if self.idle_quiet_since.take().is_some() && self.meter.is_some() {
++            self.counts.idle.resets[event as usize] += 1;
++        }
++    }
++
++    fn idle_gate(&self, now: Instant, check_writer: bool) -> Option<Gate> {
++        if !self.idle_lab_enabled || !self.constrained || self.carrier != Carrier::Vp9 {
++            return Some(Gate::Off);
++        }
++        if self.closed || !self.peer_confirmed || !self.peer_seen { return Some(Gate::Peer); }
++        if self.link_unhealthy || self.peer_restarting { return Some(Gate::Health); }
++        if !self.last_peer_frame.is_some_and(|last|
++            now.saturating_duration_since(last) <= Duration::from_secs(3)) {
++            return Some(Gate::Stale);
++        }
++        for (plane, gate) in [(&self.data, Gate::Data), (&self.control, Gate::Control)] {
++            if !plane.rt.as_ref().is_some_and(|rt|
++                !rt.sess.kcp().needs_timed_flush() && rt.sess.peek_output().is_none()) {
++                return Some(gate);
++            }
++        }
++        if check_writer && !self.writer.quiet_for_idle(&self.data, &self.control,
++            self.datagram.is_empty(), self.keyframe_wanted) {
++            return Some(Gate::Writer);
++        }
++        None
++    }
++
+     fn idle_lab_quiet_after_writer(&self, now: Instant) -> bool {
+-        self.idle_lab_enabled && self.constrained && self.carrier == Carrier::Vp9
+-            && !self.closed && self.peer_confirmed && self.peer_seen
+-            && !self.link_unhealthy && !self.peer_restarting
+-            && self.last_peer_frame.is_some_and(|last| now.saturating_duration_since(last) <= Duration::from_secs(3))
+-            && [&self.data, &self.control].into_iter().all(|plane| {
+-                plane.rt.as_ref().is_some_and(|rt| {
+-                    !rt.sess.kcp().needs_timed_flush() && rt.sess.peek_output().is_none()
+-                })
+-            })
+-    }
+-
++        self.idle_gate(now, false).is_none()
++    }
++
++    #[cfg(test)]
+     fn idle_lab_quiet(&self, now: Instant) -> bool {
+-        self.idle_lab_quiet_after_writer(now)
+-            && self.writer.quiet_for_idle(&self.data, &self.control,
+-                self.datagram.is_empty(), self.keyframe_wanted)
++        self.idle_gate(now, true).is_none()
+     }
+
+     // Default off; enabling cannot itself qualify the channel. No OS power
+@@ -573,24 +655,45 @@
+     pub(crate) fn set_idle_lab_enabled(&mut self, enabled: bool) {
+         if self.idle_lab_enabled != enabled {
+             self.idle_lab_enabled = enabled;
+-            self.idle_quiet_since = None;
+-        }
+-    }
+-
+-    // Active paths invalidate only an existing qualification; no new
+-    // clock read, queue scan, allocation, or wake is needed to record work.
++            self.interrupt(Reset::State);
++        }
++    }
++
+     pub(crate) fn note_idle_lab_activity(&mut self) {
+-        if self.idle_quiet_since.is_some() { self.idle_quiet_since = None; }
++        self.interrupt(Reset::Timer);
+     }
+
+     pub(crate) fn refresh_idle_lab(&mut self, now: Instant) -> bool {
+-        if !self.idle_lab_enabled { return false; }
+-        if !self.idle_lab_quiet(now) {
+-            self.note_idle_lab_activity();
+-            return false;
+-        }
+-        let since = *self.idle_quiet_since.get_or_insert(now);
+-        now.saturating_duration_since(since) >= Duration::from_secs(5)
++        let gate = self.idle_gate(now, true);
++        let reason = match gate {
++            Some(blocked) => {
++                if self.idle_lab_enabled { self.interrupt(Reset::Gate); }
++                blocked
++            }
++            None => {
++                let since = *self.idle_quiet_since.get_or_insert(now);
++                if now.saturating_duration_since(since) >= Duration::from_secs(5) {
++                    return true;
++                }
++                Gate::Wait
++            }
++        };
++        if self.meter.is_some() {
++            let stats = &mut self.counts.idle;
++            match reason {
++                Gate::Data => if let Some(rt) = self.data.rt.as_ref() {
++                    let (queued, flight, _, _) = rt.sess.kcp().queue_lens();
++                    stats.queued += u64::from(queued != 0);
++                    stats.flight += u64::from(flight != 0);
++                },
++                Gate::Writer => {
++                    stats.wack += u64::from(self.data.acks.as_ref().is_some_and(|q| !q.is_empty()));
++                }
++                _ => {}
++            }
++            stats.gates[reason as usize] += 1;
++        }
++        false
+     }
+
+     #[cfg(test)]
+@@ -641,7 +744,21 @@
+             Inbound::DataKeepalive => self.counts.peer_idle += 1,
+             Inbound::Control | Inbound::ControlKeepalive => self.counts.control += 1,
+             Inbound::Data | Inbound::Datagram(true) | Inbound::DatagramBatch(_) => {}
+-            _ => self.counts.other += 1,
++            other => {
++                let bucket = match other {
++                    Inbound::BadHeader => 0,
++                    Inbound::ForeignToken => 1,
++                    Inbound::Loopback => 2,
++                    Inbound::NotForUs => 3,
++                    Inbound::ControlNotOurs => 4,
++                    Inbound::DataUnconfirmed => 5,
++                    Inbound::DataOtherEpoch => 6,
++                    Inbound::Datagram(false) => 7,
++                    _ => unreachable!("handled carrier outcome"),
++                };
++                self.counts.other += 1;
++                self.counts.idle.other[bucket] += 1;
++            }
+         }
+     }
+
+@@ -784,7 +901,7 @@
+                 return Inbound::ControlNotOurs;
+             }
+             let ns = self.ns(now);
+-            self.note_idle_lab_activity();
++            self.interrupt(Reset::RxControl);
+             deliver_kcp_payload(&mut self.control, payload, now, ns);
+             return Inbound::Control;
+         }
+@@ -816,15 +933,22 @@
+         // A delayed valid keepalive must not revive an expired dwell.
+         if self.idle_quiet_since.is_some() && self.last_peer_frame.is_some_and(|last|
+             now.saturating_duration_since(last) > Duration::from_secs(3)) {
+-            self.note_idle_lab_activity();
++            self.interrupt(Reset::Stale);
+         }
+         self.last_peer_frame = Some(now);
+         if payload.is_empty() {
+             return Inbound::DataKeepalive;
+         }
+         let ns = self.ns(now);
+-        self.note_idle_lab_activity();
++        let measure = self.meter.is_some() && self.idle_quiet_since.is_some();
++        let before = if measure { Evidence::from_plane(&self.data) } else { None };
++        self.interrupt(Reset::RxData);
+         deliver_kcp_payload(&mut self.data, payload, now, ns);
++        if let Some(first) = before {
++            if let Some(last) = Evidence::from_plane(&self.data) {
++                self.counts.idle.classify(first, last);
++            }
++        }
+         Inbound::Data
+     }
+
+@@ -833,7 +957,7 @@
+         if !self.peer_confirmed || src != self.peer_epoch {
+             return false;
+         }
+-        self.note_idle_lab_activity();
++        self.interrupt(Reset::RxDgram);
+         self.last_peer_frame = Some(now);
+         if let Some(sink) = self.on_datagram.as_mut() {
+             sink(payload);
+--- a/olc/olc-vp8channel/src/transport.rs
++++ b/olc/olc-vp8channel/src/transport.rs
+@@ -492,6 +492,8 @@
+                         // Do not call into Android with the channel mutex held.
+                         drop(c);
+                         receive(&format!("carrier interval_ms={ms} {power} {kcp}"));
++                        receive(&format!("idle331 interval_ms={ms} ticks={} relaxed={} other={} {}",
++                            power.ticks, power.relaxed, power.other, power.idle));
+                     }
+                 }
+             }
+--- a/olc/olc-kcp/src/kcp.rs
++++ b/olc/olc-kcp/src/kcp.rs
+@@ -232,6 +232,8 @@
+     pub out_segs: u64,
+     /// Segments read by `input` (`InSegs`).
+     pub in_segs: u64,
++    /// ACK commands seen on input, for aggregate attribution of interrupted dwell.
++    pub in_ack_segs: u64,
+     /// PUSH segments already held or outside the window (`RepeatSegs`).
+     pub repeat_segs: u64,
+     /// RTO retransmissions (`LostSegs`).
+@@ -631,6 +633,7 @@
+             let length = length as usize;
+             match cmd {
+                 IKCP_CMD_ACK => {
++                    self.counters.in_ack_segs += 1;
+                     self.parse_ack(sn);
+                     flush_segments |= self.parse_fastack(sn, ts);
+                     update_rtt |= 1;
