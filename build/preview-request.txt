@@ -1,7 +1,7 @@
 reviewed_base=56e55e86f9681fd0e11333cf55da6de26b6c34ee
-batch=35.6.335 - owner-approved brand lime and smart settings presentation polish; native 332 and smart connection 334 unchanged; retry corrected effective-theme anchor
-version_name=35.6.335
-app_batch=335
+batch=35.6.336 - text-only replace, original bright large brand surfaces, contrast controls, aligned connection header and cloud-code icon; native 332 unchanged
+version_name=35.6.336
+app_batch=336
 native_batch=332
 native_candidate=vp8-mtslink-stability
 profile_lab=false

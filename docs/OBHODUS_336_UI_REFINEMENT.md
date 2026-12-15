@@ -1,0 +1,5 @@
+# 336 — color-role correction and settings alignment
+
+Owner approved 336 after testing 335. Verified 335 base 615033784bda920f5617276ebbc2e48d4e8d1f8a, run 49573810471 success. Restore #D7FF3E for large brand surfaces (home connect button, stamp, artwork and brand palette). Keep #C6E63A on the smart switch and shared small-control accent, preserve #879B21 light radio ring/dot contrast. Replace action is green text only with transparent container even disabled, no border, unchanged callback and touch target. Light text #61770E; dark brand lime. Move only "Подключение" header 8dp left to align with card outer edge. Keep card arrangement, row grid and LTE subtitle. Replace robot with original abstract cloud/code outline in existing teal badge, separate light/dark assets, matching dimensions. No VPN logic, settings persistence, transport, permission or signing changes.
+
+Exact seven presentation paths must change; all prior gates and tests retained. Build on same isolated branch for validated native cache reuse. Real device screenshot review still required, especially large fonts and dark theme. Temporary signing, no release publication.
