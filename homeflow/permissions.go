@@ -184,6 +184,13 @@ func permissionStepWithIdentity(ctx context.Context,kind string,a permissionActi
 }
 func permissionStep(ctx context.Context,kind string)object{
  if runtime.GOOS!="darwin"{return failure(errors.New("Требуется macOS"))}
+ // Explicit pane buttons also work after a grant. Only fixed Settings URLs are allowed.
+ if kind=="open_accessibility" || kind=="open_screen" {
+  pane:="Privacy_Accessibility"
+  if kind=="open_screen"{pane="Privacy_ScreenCapture"}
+  if err:=permissionSettings(ctx,pane);err!=nil{return failure(err)}
+  return ok(object{"status":"settings_opened","message":"Настройки macOS открыты. После изменения вернись в Home Flow."})
+ }
  return permissionStepWithIdentity(ctx,kind,permissionDependencies(),func()error{_,e:=permissionTargetBundlePath();return e})
 }
 func setupPermissions(ctx context.Context,kind string)object{

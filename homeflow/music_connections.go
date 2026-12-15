@@ -2,6 +2,8 @@ package main
 
 import (
  "context"
+ "regexp"
+ "encoding/json"
  "errors"
  "net"
  "net/http"
@@ -21,13 +23,15 @@ type musicLANAddress struct {
  network *net.IPNet
 }
 
+var physicalEthernet=regexp.MustCompile(`^en[0-9]+$`)
+
 func musicLANAddresses() []musicLANAddress {
  interfaces,err:=net.Interfaces()
  if err!=nil{return nil}
  var list []musicLANAddress
  seen:=map[string]bool{}
  for _,iface:=range interfaces{
-  if iface.Flags&net.FlagUp==0||iface.Flags&net.FlagLoopback!=0{continue}
+  if iface.Flags&net.FlagUp==0||iface.Flags&(net.FlagLoopback|net.FlagPointToPoint)!=0||!physicalEthernet.MatchString(iface.Name){continue}
   addrs,err:=iface.Addrs();if err!=nil{continue}
   for _,addr:=range addrs{
    n,ok:=addr.(*net.IPNet);if !ok{continue}
@@ -51,7 +55,7 @@ type musicConnections struct{
  addresses func()[]musicLANAddress
  listen func(string,string)(net.Listener,error)
  server *http.Server
- ip,selected,problem string
+ ip,selected,problem,device,network string
  closed bool
 }
 func newMusicConnections(service *musicflow.Service,pairing,adapter,stateDir string)*musicConnections{
@@ -78,7 +82,7 @@ func(m *musicConnections) enableLocked(ip string,persist bool)error{
  if persist{if e=m.persist(ip);e!=nil{_ = ln.Close();return e}}
  srv:=&http.Server{Handler:m.service.Handler(host,address.network),ReadHeaderTimeout:4*time.Second,ReadTimeout:8*time.Second,WriteTimeout:12*time.Second,IdleTimeout:30*time.Second,MaxHeaderBytes:16384}
  old:=m.server
- m.server=srv;m.ip=ip;m.selected=ip;m.problem=""
+ m.server=srv;m.ip=ip;m.device=address.Interface;m.network=address.network.String();m.selected=ip;m.problem=""
  go func(){
   if err:=srv.Serve(ln);err!=nil&&err!=http.ErrServerClosed{
    m.mu.Lock();defer m.mu.Unlock()
@@ -88,7 +92,22 @@ func(m *musicConnections) enableLocked(ip string,persist bool)error{
  if old!=nil{_ = old.Close()}
  return nil
 }
+func(m *musicConnections) checkLocked(){
+ if m.server==nil{return}
+ for _,a:=range m.addresses(){if a.IP==m.ip && a.network!=nil && a.network.String()==m.network && a.Interface==m.device{return}}
+ _=m.server.Close()
+ m.server=nil;m.ip="";m.problem="Домашний адрес изменился. Выбери сеть заново."
+}
 func(m *musicConnections) start(){
+ go func(){
+  ticker:=time.NewTicker(5*time.Second);defer ticker.Stop()
+  for range ticker.C{
+   m.mu.Lock()
+   if m.closed{m.mu.Unlock();return}
+   m.checkLocked()
+   m.mu.Unlock()
+  }
+ }()
  m.mu.Lock();defer m.mu.Unlock()
  b,e:=privateUIFile(m.path,64)
  if os.IsNotExist(e){return}
@@ -103,6 +122,7 @@ func(m *musicConnections) close(){
 func(m *musicConnections) command(ctx context.Context,action,ip string)object{
  m.mu.Lock();defer m.mu.Unlock()
  if m.closed||ctx.Err()!=nil{return failure(errors.New("Сеанс завершён"))}
+ m.checkLocked()
  switch action{
  case "status":
  case "enable":
@@ -121,6 +141,9 @@ func(m *musicConnections) command(ctx context.Context,action,ip string)object{
  default:return failure(errors.New("Неизвестное действие MusicFlow"))
  }
  // Report the actual listener and the actual player connection separately.
- return ok(object{"player_online":m.service.Player.Status(ctx,"").Online,"favorites_online":m.service.Favorites.Status(ctx,"").Online,
+ player:=m.service.Player.Status(ctx,"")
+ var track struct{Title,Artist string}
+ _=json.Unmarshal(player.State["track"],&track)
+ return ok(object{"title":track.Title,"artist":track.Artist,"player_online":player.Online,"favorites_online":m.service.Favorites.Status(ctx,"").Online,
   "lan_enabled":m.server!=nil,"lan_ip":m.ip,"lan_selected":m.selected,"lan_error":m.problem,"addresses":m.addresses()})
 }

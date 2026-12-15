@@ -152,7 +152,7 @@ func handlerWithCore(core *homeCore,host, token, key string, run commandRunner, 
    io.WriteString(w, html)
 			return
 		}
-		if r.Method != "POST" || r.Header.Get("Origin") != "http://"+host || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Home-Flow")), []byte(token)) != 1 {
+		if r.Method != "POST" || len(r.Header.Values("Origin"))!=1 || len(r.Header.Values("X-Home-Flow"))!=1 || r.Header.Get("Origin") != "http://"+host || subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Home-Flow")), []byte(token)) != 1 {
 			http.Error(w, "Forbidden", 403)
 			return
 		}
@@ -230,13 +230,14 @@ func handlerWithCore(core *homeCore,host, token, key string, run commandRunner, 
     json.NewEncoder(w).Encode(downloads.apply(req.ID));return
   }
   if r.URL.Path=="/lab_tcc_report"{if !labMu.TryLock(){json.NewEncoder(w).Encode(failure(fmt.Errorf("Проверка уже выполняется")));return};defer labMu.Unlock();ctx,cancel:=context.WithTimeout(r.Context(),15*time.Second);defer cancel();json.NewEncoder(w).Encode(diagnosticTCC(ctx));return}
+  if r.URL.Path=="/audio_outputs"{json.NewEncoder(w).Encode(nativeAudioOutputs());return}
   if r.URL.Path=="/music_connections"{
    peer,_,e:=net.SplitHostPort(r.RemoteAddr)
    if e!=nil||net.ParseIP(peer)==nil||!net.ParseIP(peer).IsLoopback(){http.Error(w,"Forbidden",403);return}
    if core.connections==nil{json.NewEncoder(w).Encode(failure(fmt.Errorf("Модуль MusicFlow не готов")));return}
-   var req struct{Action string `json:"action"`; IP string `json:"ip"`}
+   var req struct{Action string `json:"action"`; IP string `json:"ip"`; Confirm bool `json:"confirm"`}
    dec:=json.NewDecoder(http.MaxBytesReader(w,r.Body,1024));dec.DisallowUnknownFields()
-   if dec.Decode(&req)!=nil||dec.Decode(new(any))!=io.EOF||(req.Action!="enable"&&req.IP!=""){http.Error(w,"Invalid request",400);return}
+   if dec.Decode(&req)!=nil||dec.Decode(new(any))!=io.EOF||(req.Action=="enable" && !req.Confirm)||(req.Action!="enable"&&req.IP!=""){http.Error(w,"Invalid request",400);return}
    json.NewEncoder(w).Encode(core.connections.command(r.Context(),req.Action,req.IP));return
   }
   if r.URL.Path=="/module_capabilities"{json.NewEncoder(w).Encode(moduleCapabilities(workstationModules(workstation),page));return}

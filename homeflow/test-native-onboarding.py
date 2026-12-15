@@ -75,6 +75,12 @@ try:
     subprocess.run(["/usr/bin/open","-n",str(app),"--args","--homeflow-restart"],check=True)
     first = await_host()
     print("PASS real LaunchServices, process identity, code identity and permission target")
+    music = post("/music_connections", first[1], {"action":"status"})
+    assert music["ok"] and not music["lan_enabled"] and "url" not in music
+    assert not post("/music_connections", first[1], {"action":"reveal"})["android_url"]
+    assert post("/music_connections", first[1], {"action":"reveal"})["local_url"].startswith(base+"/music#")
+    assert post("/audio_outputs", first[1])["ok"] in (True,False)
+    print("PASS real loopback control, disabled LAN, local link and Core Audio query")
     p = post("/permission_state", first[1])
     assert p["ok"] and p["ax"] in ("granted", "denied") and p["screen"] in ("granted", "denied")
     # Open only fixed settings panes; do not grant any permission.
@@ -83,6 +89,8 @@ try:
         assert result["ok"], result.get("error")
         expected = "granted" if state_name is not None and p[state_name] == "granted" else "requested"
         assert result["status"] == expected, result.get("status")
+    for kind in ("open_screen","open_accessibility"):
+        assert post("/permissions_step", first[1], {"kind":kind})["status"] == "settings_opened"
     deadline = time.monotonic()+10
     while time.monotonic()<deadline:
         if subprocess.run(["/usr/bin/pgrep","-x","System Settings"],stdout=subprocess.DEVNULL).returncode==0:
@@ -113,3 +121,4 @@ finally:
     except Exception:
         pass
 
+subprocess.run([sys.executable,"test-sealed-host.py"],check=True)

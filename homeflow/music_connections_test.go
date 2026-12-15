@@ -84,3 +84,25 @@ func TestMusicConnectionsEndpointLocalOnly(t *testing.T){
  r:=httptest.NewRequest(http.MethodPost,"/music_connections",strings.NewReader(`{"action":"reveal"}`));r.Host="192.168.10.2:8766";r.RemoteAddr="192.168.10.3:1234";r.Header.Set("Authorization","Bearer "+testPairing)
  w=httptest.NewRecorder();lan.ServeHTTP(w,r);if w.Code!=404||strings.Contains(w.Body.String(),testAdapter){t.Fatal("LAN exposed pairing administration")}
 }
+
+func TestHomeNetworkChange(t *testing.T){
+ for _,name:=range []string{"utun5","tun0","lo0","bridge0","awdl0"}{if physicalEthernet.MatchString(name){t.Fatal(name)}}
+ if !physicalEthernet.MatchString("en0"){t.Fatal("missing interface")}
+ m:=connectionFixture(t)
+ if m.command(context.Background(),"enable","192.168.10.2")["ok"]!=true{t.Fatal("initial bind")}
+ m.addresses=func()[]musicLANAddress{return nil}
+ if m.command(context.Background(),"reveal","")["android_url"]!=""{t.Fatal("stale address")}
+}
+
+func TestMusicPlayerActions(t *testing.T) {
+	s:=musicflow.New(false)
+	for _,tc:=range [][2]string{{"play","null"},{"pause","null"},{"previous","null"},{"next","null"},{"volume","35"},{"seek","60"},{"refresh_queue","null"},{"show_lyrics","null"},{"select_track",`"125"`}}{
+		state:=musicflow.State{"connected":json.RawMessage("true")}
+		_,_ = s.Poll(state)
+		id,e:=s.Submit(tc[0],json.RawMessage(tc[1]));if e!=nil{t.Fatal(e)}
+		c,e:=s.Poll(state);if e!=nil||c==nil||c.ID!=id||c.Action!=tc[0]{t.Fatal(tc[0])}
+		if err:=s.Ack(id,true,"",state);err!=nil{t.Fatal(err)}
+		res:=s.Status(context.Background(),id)
+		if res.Result==nil||!res.Result.OK||res.Pending!=0{t.Fatal(tc[0])}
+	}
+}
