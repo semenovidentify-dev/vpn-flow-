@@ -26,5 +26,40 @@ def main():
         for removed in ('id="install-app"','value="set_billing"','Установить приложение'):
             if removed in page: raise SystemExit('Removed UI returned: '+removed)
         print('FRONTEND SYNTAX PASS')
+        controller=re.search(r'/\* THEME_CONTROLLER_START \*/(.*?)/\* THEME_CONTROLLER_END \*/',scripts[0],re.S)
+        if not controller: raise SystemExit('Missing theme controller')
+        # Execute the shipped controller with simulated browser state and events.
+        harness=r'''
+const assert=require("node:assert/strict"),vm=require("node:vm");
+const code=__CONTROLLER__;
+function browser(saved,dark,blocked=false){
+ const listeners={},storage={},media={matches:dark,addEventListener:(k,fn)=>listeners.media=fn};
+ if(saved!==null)storage["obhodus-manager-theme"]=saved;
+ function element(choice){return {dataset:{themeChoice:choice},attrs:{},setAttribute(k,v){this.attrs[k]=v},addEventListener(k,fn){this[k]=fn}}}
+ const buttons=["system","light","dark"].map(element),toggle=element(),root={dataset:{}},meta={};
+ const document={documentElement:root,querySelector:()=>meta,querySelectorAll:()=>buttons,getElementById:()=>toggle};
+ const localStorage={getItem:k=>{if(blocked)throw Error("blocked");return storage[k]??null},setItem:(k,v)=>{if(blocked)throw Error("blocked");storage[k]=v}};
+ vm.runInNewContext(code,{document,window:{matchMedia:()=>media},localStorage});
+ return {root,meta,buttons,toggle,storage,change(v){media.matches=v;listeners.media()}};
+}
+let b=browser(null,true);
+assert.equal(b.root.dataset.theme,"dark");
+assert.equal(b.buttons[0].attrs["aria-pressed"],"true");
+b.change(false);assert.equal(b.root.dataset.theme,"light");
+b.toggle.click();assert.equal(b.root.dataset.theme,"dark");
+assert.equal(b.storage["obhodus-manager-theme"],"dark");
+b.change(false);assert.equal(b.root.dataset.theme,"dark");
+b.buttons[1].click();assert.equal(b.root.dataset.theme,"light");
+assert.equal(b.meta.content,"#f3f2f5");
+assert.equal(browser("light",true).root.dataset.theme,"light");
+assert.equal(browser("dark",false).root.dataset.theme,"dark");
+b.buttons[0].click();b.change(true);assert.equal(b.root.dataset.theme,"dark");
+b=browser("invalid",false,true);assert.equal(b.root.dataset.theme,"light");b.toggle.click();assert.equal(b.root.dataset.theme,"dark");
+console.log("THEME CONTROLLER PASS");
+'''
+        import json
+        test=state/'theme-test.js'
+        test.write_text(harness.replace('__CONTROLLER__',json.dumps(controller[1])))
+        subprocess.run(['node',str(test)],check=True)
 
 if __name__=='__main__': main()
