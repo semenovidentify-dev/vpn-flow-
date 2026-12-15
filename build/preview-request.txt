@@ -1,7 +1,7 @@
 reviewed_base=56e55e86f9681fd0e11333cf55da6de26b6c34ee
-batch=35.6.336 - text-only replace, original bright large brand surfaces, contrast controls, aligned connection header and cloud-code icon; native 332 unchanged
-version_name=35.6.336
-app_batch=336
+batch=35.6.337 - owner-approved brighter text and radio indicators, centered symmetric spark; native 332 unchanged
+version_name=35.6.337
+app_batch=337
 native_batch=332
 native_candidate=vp8-mtslink-stability
 profile_lab=false
