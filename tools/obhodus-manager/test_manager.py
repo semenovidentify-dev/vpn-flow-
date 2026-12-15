@@ -149,7 +149,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('1.1.2 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.1.3 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -622,4 +622,20 @@ class ManagerTests(unittest.TestCase):
             self.assertIn('id="payment-alert"><a href="'+m.PLAY2GO_SERVICE_PREFIX+'123456"',m.billing_banner())
         self.assertIn('560 ₽ / мес.',m.billing_panel())
         self.assertNotIn('<input',m.billing_panel())
+    def test_home_payment_countdown_and_direct_link(self):
+        from datetime import date
+        d=m.parse_billing('123456','2027-01-02','560')
+        with patch.object(m,'billing_notice',return_value=m.billing_notice(d,date(2026,12,15))):
+            panel=m.home_billing_panel()
+            self.assertIn('Через 18 дн.',panel)
+            self.assertIn('Оплачен до 02.01.2027 · 560 ₽ / мес.',panel)
+            self.assertIn('href="'+m.PLAY2GO_SERVICE_PREFIX+'123456"',panel)
+            self.assertNotIn('payment-soon',panel)
+        with patch.object(m,'billing_notice',return_value=m.billing_notice(d,date(2026,12,28))):
+            self.assertIn('home-payment payment-soon',m.home_billing_panel())
+        with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
+            page=m.page('csrf')
+        self.assertIn('id="home-payment"',page)
+        self.assertIn('id="home-payment-caption"',page)
+        self.assertIn('REFRESH_MS=60000',page)
 if __name__=='__main__': unittest.main()
