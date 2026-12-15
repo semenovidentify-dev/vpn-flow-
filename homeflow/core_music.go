@@ -10,12 +10,10 @@ import (
  "fmt"
  "io/fs"
  "log"
- "net"
  "net/http"
  "os"
  "path/filepath"
  "strings"
- "time"
 
  "homeflow/internal/musicflow"
 )
@@ -28,6 +26,7 @@ type localModule interface{
 type homeCore struct{
  modules []localModule
  music *musicflow.Service
+ connections *musicConnections
  stateDir string
 }
 // An Audio Flow integration owns its realtime worker and stops it on cancellation.
@@ -96,6 +95,7 @@ func newHomeCore(stateDir string)*homeCore{
  adapter,e:=loadMusicSecret(filepath.Join(home,"Library","Application Support","MusicFlow Favorites Beta","adapter.key"),48,"")
  if e!=nil{log.Print("Music Flow: проверь файл сопряжения расширения");return c}
  c.music=musicflow.NewService(pairing,adapter,pinnedWeb{os.DirFS(filepath.Join(stateDir,"MusicUI-0.39.9"))})
+ c.connections=newMusicConnections(c.music,pairing,adapter,stateDir)
  c.modules=append(c.modules,musicModule{c.music})
  return c
 }
@@ -108,22 +108,9 @@ func(p pinnedWeb) ReadFile(name string)([]byte,error){
  return b,nil
 }
 func(c *homeCore)startMusicLAN(stateDir string)func(){
- noop:=func(){}
- path:=filepath.Join(stateDir,"music-lan-ipv4")
- b,e:=privateUIFile(path,64);if os.IsNotExist(e)||c.music==nil{return noop}
- if e!=nil{log.Print("Music Flow: настройка LAN недоступна");return noop}
- ip:=net.ParseIP(strings.TrimSpace(string(b))).To4()
- if ip==nil||!ip.IsPrivate(){log.Print("Music Flow: требуется локальный IPv4");return noop}
- addrs,e:=net.InterfaceAddrs();if e!=nil{return noop}
- for _,a:=range addrs{
-  subnet,ok:=a.(*net.IPNet);if !ok||!subnet.IP.Equal(ip){continue}
-  host:=net.JoinHostPort(ip.String(),"8766")
-  ln,e:=net.Listen("tcp4",host);if e!=nil{log.Print("Music Flow: адрес LAN занят или недоступен");return noop}
-  srv:=&http.Server{Handler:c.music.Handler(host,subnet),ReadHeaderTimeout:4*time.Second,ReadTimeout:8*time.Second,WriteTimeout:12*time.Second,IdleTimeout:30*time.Second,MaxHeaderBytes:16384}
-  go func(){if e:=srv.Serve(ln);e!=nil&&e!=http.ErrServerClosed{log.Print("Music Flow: LAN остановлен")}}()
-  return func(){_=srv.Close()}
- }
- log.Print("Music Flow: выбранный адрес отсутствует на Mac");return noop
+ if c.connections==nil{return func(){}}
+ c.connections.start()
+ return c.connections.close
 }
 
 var musicWebHashes=map[string]string{
@@ -134,3 +121,4 @@ var musicWebHashes=map[string]string{
 "remote.html":"43c95440d3a6bce00223c7ce633c2b1992ed4fbc09e7ccb73b1d92cd3ea07b87",
 "remote.js":"a84522e091f18c4ddb32854fea93c1217f55a8c5826de3d12811813b60482ae9",
 }
+

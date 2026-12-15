@@ -13,7 +13,7 @@ import (
  "time"
 )
 const homeFlowVersion="24"
-var homeFlowBuildID="24.1-audit.7"
+var homeFlowBuildID="24.1-audit.8"
 type diagnosticSession struct{
  mu sync.Mutex
  id string
@@ -195,5 +195,6 @@ func diagnosticTCC(ctx context.Context)object{
  if len(events)==0{result["tcc_status"]="Совпадающих записей за 2 минуты нет; это не подтверждает разрешение или отказ"}else{result["tcc_status"]="Найдены записи Home Flow; исходные сообщения не включены в отчёт"}
  return result
 }
+
 
 
