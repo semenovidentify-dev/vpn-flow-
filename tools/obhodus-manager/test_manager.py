@@ -149,7 +149,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('1.2.3 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.2.4 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -661,8 +661,8 @@ class ManagerTests(unittest.TestCase):
             page=m.page('csrf')
         header=page.split('<header>',1)[1].split('</header>',1)[0]
         self.assertNotIn('MTS Link',header)
-        self.assertNotIn('1.2.3',header)
-        self.assertIn('Manager 1.2.3 · MTS Link / olcRTC',page)
+        self.assertNotIn('1.2.4',header)
+        self.assertIn('Manager 1.2.4 · MTS Link / olcRTC',page)
         self.assertIn('class="today-card"',page)
         self.assertIn('data-live="hist1"',m.today_panel())
         self.assertIn('data-live="hist7"',m.today_panel())
@@ -711,7 +711,7 @@ class ManagerTests(unittest.TestCase):
     def test_final_visual_overrides(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        self.assertIn('.home-payment .payment-info small,.home-payment .payment-info strong,.home-payment .home-payment-link{color:#fff}',page)
+        self.assertIn('.home-payment .payment-info small,.home-payment .payment-info strong,.home-payment .home-payment-link{color:#202c24}',page)
         self.assertNotIn('>Об активности<',page)
         self.assertNotIn('>О сроке оплаты<',page)
         self.assertIn('Оплата уже выполнена?',page)
