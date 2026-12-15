@@ -1,8 +1,8 @@
-name: Obhodus 35.6.333 release candidate ARM64
+name: Obhodus 35.6.334 smart connection ARM64
 on:
   # Owner authorized the full build after integrating the three approved animations.
   push:
-    branches: ['draft/obhodus-333-release-polish']
+    branches: ['draft/obhodus-334-smart-connection']
     paths:
       - 'build/preview-request.txt'
   workflow_dispatch:
@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: ${{ github.ref == 'refs/heads/audit/v33-network-stability' }}
 jobs:
   build:
-    if: github.ref == 'refs/heads/draft/obhodus-333-release-polish'
+    if: github.ref == 'refs/heads/draft/obhodus-334-smart-connection'
     # Pin the host image; Android target NDK and Rust pins stay unchanged.
     runs-on: ubuntu-24.04
     timeout-minutes: 150
@@ -91,8 +91,8 @@ jobs:
           grep -Fx 'release_temporary=true' build/preview-request.txt
           grep -Fx 'native_candidate=vp8-mtslink-stability' build/preview-request.txt
           grep -Fx 'native_batch=332' build/preview-request.txt
-          grep -Fx 'app_batch=333' build/preview-request.txt
-          grep -Fx 'version_name=35.6.333' build/preview-request.txt
+          grep -Fx 'app_batch=334' build/preview-request.txt
+          grep -Fx 'version_name=35.6.334' build/preview-request.txt
           grep -Fx 'idle_keepalive_lab=true' build/preview-request.txt
           grep -Fx 'idle_keepalive_ms=250' build/preview-request.txt
       - name: Compare stock, V32 and V33 VP8 behavior before Android build
@@ -132,7 +132,7 @@ jobs:
         working-directory: upstream
         run: bash ../ghostlane-ui/native-candidates/check-mapped-udp.sh
       - name: Apply pinned V33 mapped UDP fix for V34
-        if: github.ref == 'refs/heads/draft/obhodus-333-release-polish'
+        if: github.ref == 'refs/heads/draft/obhodus-334-smart-connection'
         working-directory: upstream
         run: |
           git apply --include='androidApp/src/main/jni/hev-socks5-tunnel/src/hev-socks5-session-udp.c' ../ghostlane-ui/native-candidates/hev-mapdns-udp.patch
@@ -440,6 +440,43 @@ jobs:
           PY
           git -C upstream diff --check
           sha256sum ghostlane-ui/pixel3633/{prepare_release_polish.py,release_edits.json,prepare_settings_polish.py,prepare_initial_bypass.py,ObhodusInitialBypass.kt,ObhodusInitialBypassTest.kt} | tee 333-app-manifest.txt
+      - name: Integrate 334 smart connection and verify exact scope
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          sys.path.insert(0, "ghostlane-ui")
+          from preflight_319_app import snapshot
+          from pixel3634.prepare_smart_connection import apply
+          root = Path("upstream").resolve()
+          before = snapshot(root)
+          apply(root)
+          after = snapshot(root)
+          common = "sharedUI/src/commonMain/kotlin/org/olcbox/app/"
+          tests = "sharedUI/src/commonTest/kotlin/org/olcbox/app/"
+          android = "sharedUI/src/androidMain/kotlin/org/olcbox/app/"
+          expected = {
+              common + "vpn/SmartConnection334.kt",
+              tests + "vpn/SmartConnection334Test.kt",
+              android + "vpn/SmartNetworkObserver334.kt",
+              android + "vpn/SmartConnectionService334.kt",
+              "androidApp/src/main/AndroidManifest.xml",
+              android + "vpn/service/OlcboxVpnService.kt",
+              android + "ui/activities/AndroidAppSettingsSheets.kt",
+          }
+          changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
+          assert changed == expected, (changed - expected, expected - changed)
+          manifest = ET.parse(root / "androidApp/src/main/AndroidManifest.xml")
+          ns = "{http://schemas.android.com/apk/res/android}"
+          entries = [s for s in manifest.iter("service") if s.get(ns+"name") == "org.olcbox.app.vpn.SmartConnectionService334"]
+          assert len(entries) == 1 and entries[0].get(ns+"exported") == "false"
+          assert entries[0].get(ns+"foregroundServiceType") == "specialUse"
+          print("OBHODUS_334_EXACT_APP_SCOPE PASS")
+          PY
+          git -C upstream diff --check
+          sha256sum ghostlane-ui/pixel3634/{SmartConnection334.kt,SmartConnection334Test.kt,SmartNetworkObserver334.kt,SmartConnectionService334.kt,prepare_smart_connection.py} | tee 334-app-manifest.txt
       - name: Enable R8 for consolidated preview
         run: |
           set -euo pipefail
@@ -859,7 +896,7 @@ jobs:
           cp ../313-source-manifest.txt ../dist/
           cp ../314-native-manifest.txt ../dist/
           cp ../315-app-manifest.txt ../315-native-manifest.txt ../dist/
-          cp ../316-app-manifest.txt ../317-app-manifest.txt ../318-native-manifest.txt ../319-app-manifest.txt ../320-app-manifest.txt ../321-app-manifest.txt ../322-app-manifest.txt ../323-app-manifest.txt ../324-native-manifest.txt ../325-app-manifest.txt ../326-native-manifest.txt ../327-native-manifest.txt ../328-native-manifest.txt ../329-app-manifest.txt ../330-native-manifest.txt ../331-native-manifest.txt ../331-app-manifest.txt ../332-native-manifest.txt ../332-app-manifest.txt ../333-app-manifest.txt ../dist/
+          cp ../316-app-manifest.txt ../317-app-manifest.txt ../318-native-manifest.txt ../319-app-manifest.txt ../320-app-manifest.txt ../321-app-manifest.txt ../322-app-manifest.txt ../323-app-manifest.txt ../324-native-manifest.txt ../325-app-manifest.txt ../326-native-manifest.txt ../327-native-manifest.txt ../328-native-manifest.txt ../329-app-manifest.txt ../330-native-manifest.txt ../331-native-manifest.txt ../331-app-manifest.txt ../332-native-manifest.txt ../332-app-manifest.txt ../333-app-manifest.txt ../334-app-manifest.txt ../dist/
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
@@ -1030,6 +1067,22 @@ jobs:
                       passed.add(name)
           assert expected <= passed, (expected - passed)
           print("OBHODUS_333_REGRESSION_TESTS PASS", sorted(passed))
+          PY
+      - name: Require actual 334 smart connection policy tests
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          expected = {"wifiParksAnActiveOrConnectingTunnel", "cellularStartsOnceAndNeverStartsDuringShutdown", "manualStopAndSystemVpnAreNeverOverridden", "permissionFailureDoesNotStartOrOpenUi", "vpnVirtualNetworkDoesNotMaskPhysicalWifiOrCellular", "lossAndOtherNetworksDoNotCreateStartOrStopStorms", "duplicateEventsAreCoalescedAndUnlockRearmsOneAttempt"}
+          passed = set()
+          for f in Path("upstream/sharedUI/build/test-results/jvmTest").rglob("TEST-*SmartConnection334Test.xml"):
+              for case in ET.parse(f).getroot().iter("testcase"):
+                  name = case.attrib["name"].split("(")[0].split("[")[0]
+                  assert all(case.find(k) is None for k in ("failure", "error", "skipped")), case.attrib
+                  passed.add(name)
+          assert expected <= passed, (expected - passed)
+          print("OBHODUS_334_POLICY_TESTS PASS", sorted(passed))
           PY
       - name: Require 311 Android regression results
         run: |

@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,6 +18,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import org.olcbox.app.vpn.service.OlcboxVpnActions
 import org.olcbox.app.vpn.service.OlcboxVpnState
@@ -24,6 +26,7 @@ import org.olcbox.app.vpn.service.OlcboxVpnState
 /** Process-local arming. Deliberately never resurrect after user/system force-stop. */
 internal object SmartConnectionControl334 {
     const val ACTION_PARK = "org.olcbox.app.internal.SMART_PARK_334"
+    const val ACTION_ARM = "org.olcbox.app.internal.SMART_ARM_334"
     private val armed = MutableStateFlow(false)
     val enabled = armed.asStateFlow()
     private val parking = MutableStateFlow(false)
@@ -33,7 +36,7 @@ internal object SmartConnectionControl334 {
         if (!AutomationControl.vpnAllowed(context)) return false
         return try {
             ContextCompat.startForegroundService(context.applicationContext,
-                Intent(context, SmartConnectionService334::class.java))
+                Intent(context, SmartConnectionService334::class.java).setAction(ACTION_ARM))
             true
         } catch (_: RuntimeException) { false }
     }
@@ -72,6 +75,8 @@ class SmartConnectionService334 : Service() {
     private var lastText: String? = null
     private var parkRequested = false
     private var startAccepted = false
+    private var startAcceptedAt = 0L
+    private var observedStatus: VpnStatus = OlcboxVpnState.status.value
     private var running = false
     private var notificationManager: NotificationManager? = null
 
@@ -87,7 +92,12 @@ class SmartConnectionService334 : Service() {
             if (intent?.action == RETRY) observer?.onForeground()
             return START_NOT_STICKY
         }
-        notificationManager = getSystemService(NotificationManager::class.java)
+        // A stale notification must not silently re-arm a stopped controller.
+        if (intent?.action != SmartConnectionControl334.ACTION_ARM) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26) {
             notificationManager?.createNotificationChannel(
                 NotificationChannel(CHANNEL, "Автоподключение VPN", NotificationManager.IMPORTANCE_LOW))
@@ -108,7 +118,13 @@ class SmartConnectionService334 : Service() {
                 parkRequested = false
                 startAccepted = false
             }
-            if (unlocked && !startAccepted) gate.userPresent()
+            if (unlocked) {
+                // No retry timer: allow one new attempt on a real user event.
+                if (startAccepted && SystemClock.elapsedRealtime() - startAcceptedAt >= 15_000L)
+                    startAccepted = false
+                if (!startAccepted) gate.userPresent()
+                if (!SmartConnectionControl334.parkPending.value) parkRequested = false
+            }
             reconcile()
         }
         observer = adapter
@@ -119,8 +135,13 @@ class SmartConnectionService334 : Service() {
         scope.launch {
             combine(OlcboxVpnState.status, OlcboxVpnState.systemVpnMode,
                 SmartConnectionControl334.parkPending) { _, _, _ -> Unit }.collect {
-                if (OlcboxVpnState.status.value !is VpnStatus.Disconnected &&
-                    OlcboxVpnState.status.value !is VpnStatus.Error) startAccepted = false
+                val status = OlcboxVpnState.status.value
+                if (status != observedStatus) {
+                    observedStatus = status
+                    startAccepted = false
+                }
+                if (status is VpnStatus.Disconnected || status is VpnStatus.Error)
+                    parkRequested = false
                 reconcile()
             }
         }
@@ -151,11 +172,15 @@ class SmartConnectionService334 : Service() {
         when (step) {
             SmartDecision.Park -> if (!parkRequested) {
                 parkRequested = true
-                SmartConnectionControl334.park(this)
+                if (!SmartConnectionControl334.park(this)) {
+                    show("Не удалось остановить VPN · повторите вручную")
+                    return
+                }
             }
             SmartDecision.Start -> {
                 gate.markAttempt()
                 startAccepted = AutomationControl.startTunnel(this)
+                startAcceptedAt = SystemClock.elapsedRealtime()
                 show(if (startAccepted) "Подключение по мобильной сети" else "Нажмите для подключения")
                 return
             }
@@ -164,7 +189,7 @@ class SmartConnectionService334 : Service() {
         }
         show(when {
             network == SmartPhysicalNetwork.Wifi && state == SmartTunnelState.Down -> "Wi-Fi · VPN выключен"
-            state == SmartTunnelState.Up -> "Мобильная сеть · VPN активен"
+            state == SmartTunnelState.Up -> "VPN активен"
             state == SmartTunnelState.Starting || startAccepted -> "Подключение VPN"
             network == SmartPhysicalNetwork.Cellular -> "Нажмите для подключения"
             else -> "Ожидание сети"
@@ -174,7 +199,7 @@ class SmartConnectionService334 : Service() {
     private fun show(text: String) {
         if (lastText == text) return
         lastText = text
-        notificationManager?.notify(ID, notification(text))
+        runCatching { notificationManager?.notify(ID, notification(text)) }
     }
 
     private fun notification(text: String): Notification {
@@ -190,8 +215,8 @@ class SmartConnectionService334 : Service() {
             .setContentTitle("Обходус · Автоподключение")
             .setContentText(text).setOngoing(true).setOnlyAlertOnce(true)
             .setContentIntent(retry)
-            .addAction(Notification.Action.Builder(null, "Подключить", retry).build())
-            .addAction(Notification.Action.Builder(null, "Выключить", off).build())
+            .addAction(Notification.Action.Builder(android.R.drawable.ic_media_play, "Подключить", retry).build())
+            .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, "Выключить", off).build())
         return builder.build()
     }
 
@@ -201,7 +226,8 @@ class SmartConnectionService334 : Service() {
         observer = null
         scope.cancel()
         SmartConnectionControl334.setRunning(false)
-        stopForeground(STOP_FOREGROUND_REMOVE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE)
+        else { @Suppress("DEPRECATION") stopForeground(true) }
         super.onDestroy()
     }
 

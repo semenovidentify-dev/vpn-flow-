@@ -25,7 +25,7 @@ internal class SmartNetworkObserver334(
     private val onNetwork: (SmartNetworkSnapshot, Boolean) -> Unit
 ) : AutoCloseable {
     private val app = context.applicationContext
-    private val cm = app.getSystemService(ConnectivityManager::class.java)
+    private val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     private val handler = Handler(Looper.getMainLooper())
     private var running = false
     private var physicalRegistered = false
@@ -86,8 +86,10 @@ internal class SmartNetworkObserver334(
                 .build()
             cm.registerNetworkCallback(request, physical)
             physicalRegistered = true
-            cm.registerDefaultNetworkCallback(default)
-            defaultRegistered = true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                cm.registerDefaultNetworkCallback(default)
+                defaultRegistered = true
+            }
             val filter = IntentFilter(Intent.ACTION_USER_PRESENT)
             if (Build.VERSION.SDK_INT >= 33)
                 app.registerReceiver(unlock, filter, Context.RECEIVER_NOT_EXPORTED)
