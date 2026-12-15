@@ -53,6 +53,9 @@ func handler(host, token, key string, run commandRunner, exit func()) http.Handl
  return handlerWithAlarms(host,token,key,run,exit,nil)
 }
 func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), schedulerCtx context.Context, restart ...func() error) http.Handler {
+ return handlerWithCore(&homeCore{},host,token,key,run,exit,schedulerCtx,restart...)
+}
+func handlerWithCore(core *homeCore,host, token, key string, run commandRunner, exit func(), schedulerCtx context.Context, restart ...func() error) http.Handler {
 	// Serialize display and browser actions without leaving cancelled requests
 	// blocked behind an unrelated slow native operation.
 	gate := make(chan struct{}, 1)
@@ -77,7 +80,7 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
  if schedulerCtx!=nil{go tabs.loop(schedulerCtx,exit)}
  restartAccepted:=false
 	memory := defaultMemory()
-	music := defaultMusic()
+	music := core.voiceMusic()
  downloads:=newDownloadsManager()
  workstation:=newWorkstation()
  screen:=&screenStore{}
@@ -138,7 +141,9 @@ func handlerWithAlarms(host, token, key string, run commandRunner, exit func(), 
 			http.Error(w, "Invalid host", 403)
 			return
 		}
-		if r.Method=="GET"&&r.URL.Path=="/diagnostic"{lab.page(w,r);return}
+		if r.URL.IsAbs() && (r.URL.Host!=host || r.URL.Scheme!="http") || r.URL.EscapedPath()!=r.URL.Path || strings.Contains(r.URL.Path,"..") || strings.Contains(r.URL.Path,"//"){http.Error(w,"Invalid path",400);return}
+  if o:=r.Header.Get("Origin");r.Method=="GET" && r.URL.Path=="/" && (len(r.Header.Values("Origin"))>1 || o!="" && o!="http://"+host || r.Header.Get("Sec-Fetch-Site")=="cross-site"){http.Error(w,"Forbidden",403);return}
+  if r.Method=="GET"&&r.URL.Path=="/diagnostic"{lab.page(w,r);return}
   if r.URL.Path=="/diagnostic_event"{lab.event(w,r,host);return}
   if r.Method == "GET" && r.URL.Path == "/" {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -414,7 +419,10 @@ func main() {
   defer cancel()
   if e:=srv.Shutdown(ctx);e!=nil{_ = srv.Close()}
  })}
- srv.Handler=handlerWithAlarms(host,token,key,nativeCommand,shutdown,schedulerCtx,scheduleAppRestart)
+ core:=newHomeCore(stateDir)
+ srv.Handler=core.loopback(host,handlerWithCore(core,host,token,key,nativeCommand,shutdown,schedulerCtx,scheduleAppRestart))
+ closeMusicLAN:=core.startMusicLAN(stateDir)
+ defer closeMusicLAN()
 	// Keep the Mac awake, not the display. Automatically released when Home Flow exits.
 	keep := exec.Command("/usr/bin/caffeinate", "-i", "-w", fmt.Sprint(os.Getpid()))
 	if keep.Start() == nil {

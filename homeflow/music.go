@@ -4,13 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
-	"net/http"
+
+
+
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
+ "math"
 	"strings"
 	"sync"
 	"time"
@@ -41,53 +42,17 @@ type musicStatus struct {
 	} `json:"result"`
 	AckWait bool `json:"ack_wait"`
 }
+type musicCommands interface {
+ Status(ctx context.Context, wait string)(musicStatus,error)
+ Submit(ctx context.Context, body object)(string,error)
+ Paired(code string)bool
+}
 type musicBridge struct {
-	path, base string
-	mu         sync.Mutex
-	client     *http.Client
+ path string
+ mu sync.Mutex
+ service musicCommands
 }
-
-var pairingCode = regexp.MustCompile(`^[a-f0-9]{32}$`)
-
-func defaultMusic() *musicBridge {
-	home, _ := os.UserHomeDir()
-	return &musicBridge{path: filepath.Join(home, "Library", "Application Support", "Home Flow", "music.key"), base: "http://127.0.0.1:8765", client: &http.Client{Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, Transport: &http.Transport{Proxy: nil}}}
-}
-func (m *musicBridge) request(ctx context.Context, key, path string, body object, out any) error {
-	var rd io.Reader
-	method := "GET"
-	if body != nil {
-		b, e := json.Marshal(body)
-		if e != nil {
-			return e
-		}
-		rd = strings.NewReader(string(b))
-		method = "POST"
-	}
-	req, e := http.NewRequestWithContext(ctx, method, m.base+"/api/"+path, rd)
-	if e != nil {
-		return e
-	}
-	req.Header.Set("Authorization", "Bearer "+key)
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	res, e := m.client.Do(req)
-	if e != nil {
-		return errors.New("Music Flow недоступен. Проверь, что его Mac-приложение запущено")
-	}
-	defer res.Body.Close()
-	if res.StatusCode == 401 || res.StatusCode == 403 {
-		return errors.New("Music Flow отклонил код сопряжения")
-	}
-	if res.StatusCode != 200 {
-		return fmt.Errorf("Music Flow вернул HTTP %d", res.StatusCode)
-	}
-	if e = json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(out); e != nil {
-		return errors.New("Непонятный ответ Music Flow")
-	}
-	return nil
-}
+var pairingCode=regexp.MustCompile(`^[a-f0-9]{32}$`)
 func (m *musicBridge) pair(ctx context.Context, code string) object {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -95,8 +60,8 @@ func (m *musicBridge) pair(ctx context.Context, code string) object {
 	if !pairingCode.MatchString(code) {
 		return failure(errors.New("Нужен 32-символьный код подключения Music Flow"))
 	}
-	var s musicStatus
-	if e := m.request(ctx, code, "status", nil, &s); e != nil {
+	if m.service==nil || !m.service.Paired(code){return failure(errors.New("Music Flow отклонил код сопряжения"))}
+ s,e:=m.service.Status(ctx,"");if e!=nil{
 		return failure(e)
 	}
 	if e := os.MkdirAll(filepath.Dir(m.path), 0700); e != nil {
@@ -130,16 +95,10 @@ func (m *musicBridge) command(ctx context.Context, action, value string) object 
 	default:
 		return failure(errors.New("Недопустимая команда Music Flow"))
 	}
-	keyRaw, e := os.ReadFile(m.path)
-	if e != nil || !pairingCode.MatchString(strings.TrimSpace(string(keyRaw))) {
-		return failure(errors.New("Сначала введи код подключения Music Flow в настройках Home Flow"))
-	}
-	key := strings.TrimSpace(string(keyRaw))
-	var s musicStatus
-	if e = m.request(ctx, key, "status", nil, &s); e != nil {
-		return failure(e)
-	}
-	if !s.Online {
+	if m.service==nil {return failure(errors.New("Музыкальный модуль недоступен"))}
+ s,e:=m.service.Status(ctx,"")
+ if e!=nil{return failure(e)}
+ if !s.Online {
 		return failure(errors.New("Яндекс Музыка не подключена к Music Flow"))
 	}
 	if action == "status" {
@@ -166,7 +125,7 @@ func (m *musicBridge) command(ctx context.Context, action, value string) object 
 		if *s.State.Playing == want {
 			return ok(object{"status": "already_set", "state": musicState(s)})
 		}
-		body["action"] = "toggle"
+		body["action"] = action
 	}
 	if action == "volume" {
 		v, e := strconv.Atoi(value)
@@ -179,7 +138,7 @@ func (m *musicBridge) command(ctx context.Context, action, value string) object 
  if selected!=nil && sameMusicTrack(s.State.Track,*selected) && s.State.Playing!=nil && *s.State.Playing {
   return ok(object{"status":"already_set","state":musicState(s)})
  }
- next,e:=m.sendMusicCommand(ctx,key,s.AckWait,body)
+ next,e:=m.sendMusicCommand(ctx,s.AckWait,body)
  if e!=nil{return failure(e)}
  if selected!=nil{
   // Wait briefly for the player snapshot to catch up with the confirmed selection.
@@ -187,36 +146,39 @@ func (m *musicBridge) command(ctx context.Context, action, value string) object 
   for (!sameMusicTrack(next.State.Track,*selected)||next.State.Playing==nil) && time.Now().Before(until){
    select{case <-ctx.Done():return failure(errors.New("Выбор принят, воспроизведение не подтверждено"));case <-time.After(150*time.Millisecond):}
    var fresh musicStatus
-   if m.request(ctx,key,"status",nil,&fresh)==nil{next=fresh}
+   if x,err:=m.service.Status(ctx,"");err==nil{fresh=x;next=fresh}
   }
   if !sameMusicTrack(next.State.Track,*selected)||next.State.Playing==nil{
    return object{"ok":false,"error":"Выбор трека принят, но его состояние не подтверждено","state":musicState(next)}
   }
   if !*next.State.Playing{
-   // select_track may select without resuming. Toggle once only after the selected
-   // identity and paused state have both been observed. Never retry a mutation.
-   next,e=m.sendMusicCommand(ctx,key,next.AckWait,object{"action":"toggle"})
+   // select_track may select without resuming. Request play only after the selected
+   // identity and paused state have both been observed. Use an idempotent play.
+   next,e=m.sendMusicCommand(ctx,next.AckWait,object{"action":"play"})
    if e!=nil{return failure(e)}
   }
   if !sameMusicTrack(next.State.Track,*selected)||next.State.Playing==nil||!*next.State.Playing{
    return object{"ok":false,"error":"Выбор трека принят, но воспроизведение не подтверждено","state":musicState(next)}
   }
  }
+ if !next.Online{return failure(errors.New("Плеер отключён до подтверждения"))}
+ if action=="play" || action=="pause"{if next.State.Playing==nil || *next.State.Playing!=(action=="play"){return failure(errors.New("Воспроизведение не подтверждено"))}}
+ if action=="volume"{n,_:=strconv.Atoi(value);if next.State.Volume==nil || math.Abs(*next.State.Volume-float64(n))>2{return failure(errors.New("Громкость не подтверждена"))}}
  return ok(object{"status":"acknowledged","state":musicState(next)})
 }
 
 var musicCommandID=regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
-func (m *musicBridge) sendMusicCommand(ctx context.Context,key string,ackWait bool,body object)(musicStatus,error){
+func (m *musicBridge) sendMusicCommand(ctx context.Context,ackWait bool,body object)(musicStatus,error){
  var cmd struct{ ID string `json:"id"` }
  var zero musicStatus
- if e:=m.request(ctx,key,"command",body,&cmd);e!=nil{return zero,e}
+ id,e:=m.service.Submit(ctx,body);if e!=nil{return zero,e};cmd.ID=id
  if cmd.ID==""{return zero,errors.New("Сервер не подтвердил приём команды")}
  deadline:=time.Now().Add(5*time.Second)
  for time.Now().Before(deadline){
   var next musicStatus
-  path:="status"
-  if ackWait&&musicCommandID.MatchString(cmd.ID){path+="?wait="+cmd.ID}
-  if e:=m.request(ctx,key,path,nil,&next);e==nil&&next.Result!=nil&&next.Result.ID==cmd.ID{
+  wait:=""
+  if ackWait&&musicCommandID.MatchString(cmd.ID){wait=cmd.ID}
+  next,e=m.service.Status(ctx,wait);if e==nil&&next.Result!=nil&&next.Result.ID==cmd.ID{
    if !next.Result.OK{return zero,errors.New("Плеер не выполнил команду")}
    return next,nil
   }

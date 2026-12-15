@@ -13,6 +13,7 @@ import (
 func TestMusic(t *testing.T) {
 	key := strings.Repeat("a", 32)
 	playing := false
+ volume:=50.0
 	action := ""
 	calls := 0
 	h := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -22,7 +23,7 @@ func TestMusic(t *testing.T) {
 		}
 		switch r.URL.Path {
 		case "/api/status":
-			v := object{"online": true, "state": object{"playing": playing, "volume": 50, "track": object{"title": "Test", "artist": "Artist"}}}
+			v := object{"online": true, "state": object{"playing": playing, "volume": volume, "track": object{"title": "Test", "artist": "Artist"}}}
 			if action != "" {
 				v["result"] = object{"id": "cmd-1", "ok": true}
 			}
@@ -32,9 +33,8 @@ func TestMusic(t *testing.T) {
 			var b object
 			json.NewDecoder(r.Body).Decode(&b)
 			action = b["action"].(string)
-			if action == "toggle" {
-				playing = !playing
-			}
+			if action=="play" || action=="pause"{playing=action=="play"}
+ if action=="volume"{volume=b["value"].(float64)}
 			if action == "volume" && b["value"] != float64(35) {
 				t.Error(b)
 			}
@@ -44,15 +44,15 @@ func TestMusic(t *testing.T) {
 		}
 	}))
 	defer h.Close()
-	m := &musicBridge{path: filepath.Join(t.TempDir(), "music.key"), base: h.URL, client: h.Client()}
+	m := &musicBridge{path: filepath.Join(t.TempDir(), "music.key"), service: &fixtureMusicClient{base:h.URL,client:h.Client(),key:key}}
 	ctx := context.Background()
-	if m.command(ctx, "play", "")["ok"] != false {
+	if m.pair(ctx, strings.Repeat("b",32))["ok"] != false {
 		t.Fatal("missing auth accepted")
 	}
 	if m.pair(ctx, key)["ok"] != true {
 		t.Fatal("pair")
 	}
-	if m.command(ctx, "play", "")["ok"] != true || action != "toggle" || !playing {
+	if m.command(ctx, "play", "")["ok"] != true || action != "play" || !playing {
 		t.Fatal("play")
 	}
 	if m.command(ctx, "play", "")["ok"] != true || calls != 1 {

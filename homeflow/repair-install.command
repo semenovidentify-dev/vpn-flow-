@@ -389,7 +389,16 @@ for root in "$HOME"/Downloads/Home-Flow* "$HOME"/Downloads/Home\ Flow*; do
 done
 LSR="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 stop_host(){
- pkill -u "$(id -u)" -x HomeFlow 2>/dev/null || true
+ local pid exe owners
+ owners="$(/usr/sbin/lsof -nP -iTCP:8766 -sTCP:LISTEN -t 2>/dev/null || true)"
+ for pid in $owners $(pgrep -u "$(id -u)" -x HomeFlow 2>/dev/null || true); do
+  exe="$(/bin/ps -p "$pid" -o comm=)" || continue
+  [ "$exe" = "$APP/Contents/MacOS/HomeFlow" ] || { echo "Порт или имя процесса заняты другой программой. Закрой её вручную." >&2; return 1; }
+ done
+ for pid in $(pgrep -u "$(id -u)" -x HomeFlow 2>/dev/null || true); do
+  [ "$(/bin/ps -p "$pid" -o comm=)" = "$APP/Contents/MacOS/HomeFlow" ] || return 1
+  kill -TERM "$pid" 2>/dev/null || true
+ done
  for i in {1..40}; do pgrep -u "$(id -u)" -x HomeFlow >/dev/null || break; sleep .1; done
  if pgrep -u "$(id -u)" -x HomeFlow >/dev/null; then return 1; fi
  return 0
@@ -686,7 +695,7 @@ fi
 printf 'Старые копии перенесены в резерв: %s. Не удалось перенести: %s.\n' "$COUNT" "$SKIPPED"
 if [ "$LAUNCHER_OK" = 1 ]; then
  if mkdir -p "$HOME/Desktop" && install -m 755 "$HERE/Открыть Home Flow.command" "$LAUNCHER" && [ -x "$LAUNCHER" ]; then
-  xattr -d com.apple.quarantine "$LAUNCHER" 2>/dev/null || true
+  : # Keep the original Gatekeeper policy.
  else LAUNCHER_OK=0; printf 'Ярлык на рабочем столе создать не удалось.\n' >&2; fi
 fi
 printf '\nHome Flow V24 audit: подтверждены запуск, подпись и идентичность процесса.\n'
