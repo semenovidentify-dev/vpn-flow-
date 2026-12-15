@@ -149,7 +149,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('1.2.2 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.2.3 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -661,8 +661,8 @@ class ManagerTests(unittest.TestCase):
             page=m.page('csrf')
         header=page.split('<header>',1)[1].split('</header>',1)[0]
         self.assertNotIn('MTS Link',header)
-        self.assertNotIn('1.2.2',header)
-        self.assertIn('Manager 1.2.2 · MTS Link / olcRTC',page)
+        self.assertNotIn('1.2.3',header)
+        self.assertIn('Manager 1.2.3 · MTS Link / olcRTC',page)
         self.assertIn('class="today-card"',page)
         self.assertIn('data-live="hist1"',m.today_panel())
         self.assertIn('data-live="hist7"',m.today_panel())
@@ -746,4 +746,10 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(m.billing_settings()['due'],'2027-02-02')
         self.assertEqual(m.RING.read_bytes(),ring)
 
+    def test_payment_and_room_text_have_no_shadow(self):
+        with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
+            page=m.page('csrf')
+        import re
+        self.assertTrue(re.findall(r'text-shadow:([^;}]+)',page))
+        self.assertTrue(all(v.strip()=='none' for v in re.findall(r'text-shadow:([^;}]+)',page)))
 if __name__=='__main__': unittest.main()
