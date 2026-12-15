@@ -20,9 +20,11 @@ def main():
         path=state/'frontend.js'
         path.write_text(scripts[0])
         subprocess.run(['node','--check',str(path)],check=True)
-        for required in ('id="live-status"','id="install-app"','data-history-bar="6"','data-live="net_total"'):
+        for required in ('id="live-status"','id="payment-alert"','id="payment-alert-text"','id="billing-status"','data-history-bar="6"','data-live="net_total"'):
             if required not in page:
                 raise SystemExit('Missing frontend element: '+required)
+        for removed in ('id="install-app"','value="set_billing"','Установить приложение'):
+            if removed in page: raise SystemExit('Removed UI returned: '+removed)
         print('FRONTEND SYNTAX PASS')
 
 if __name__=='__main__': main()
