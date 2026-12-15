@@ -715,4 +715,35 @@ class ManagerTests(unittest.TestCase):
         self.assertNotIn('>Об активности<',page)
         self.assertNotIn('>О сроке оплаты<',page)
         self.assertIn('Оплата уже выполнена?',page)
+    def test_http_renewal_auth_csrf_and_replay(self):
+        import base64,http.client,threading
+        from urllib.parse import urlencode
+        m.set_billing('123456','2027-01-02','560')
+        ring=m.RING.read_bytes()
+        srv=m.ThreadingHTTPServer(('127.0.0.1',0),m.Handler)
+        srv.password='test-password'
+        srv.csrf='test-csrf'
+        threading.Thread(target=srv.serve_forever,daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        def submit(authorized,csrf):
+            conn=http.client.HTTPConnection('127.0.0.1',srv.server_port,timeout=3)
+            try:
+                headers={'Host':'127.0.0.1:8790','Content-Type':'application/x-www-form-urlencoded'}
+                if authorized: headers['Authorization']='Basic '+base64.b64encode(b'admin:test-password').decode()
+                conn.request('POST','/',urlencode({'action':'renew_billing','id':'2027-01-02','csrf':csrf}),headers)
+                res=conn.getresponse()
+                status,location=res.status,res.getheader('Location')
+                res.read()
+                return status,location
+            finally: conn.close()
+        self.assertEqual(submit(False,'test-csrf')[0],401)
+        self.assertEqual(submit(True,'wrong')[0],403)
+        self.assertEqual(m.billing_settings()['due'],'2027-01-02')
+        self.assertEqual(submit(True,'test-csrf'),(303,'/#system'))
+        self.assertEqual(m.billing_settings()['due'],'2027-02-02')
+        self.assertEqual(submit(True,'test-csrf'),(303,'/#system'))
+        self.assertEqual(m.billing_settings()['due'],'2027-02-02')
+        self.assertEqual(m.RING.read_bytes(),ring)
+
 if __name__=='__main__': unittest.main()
