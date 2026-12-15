@@ -149,7 +149,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('1.1.3 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.1.4 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -637,5 +637,18 @@ class ManagerTests(unittest.TestCase):
             page=m.page('csrf')
         self.assertIn('id="home-payment"',page)
         self.assertIn('id="home-payment-caption"',page)
+        self.assertIn('REFRESH_MS=60000',page)
+    def test_home_payment_first_lime_and_theme_controls(self):
+        with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
+            page=m.page('csrf')
+        self.assertLess(page.index('id="home-payment"'),page.index('id="home"'))
+        self.assertIn('background:#c9f36b',page)
+        self.assertIn('font-size:clamp(25px,6.6vw,32px)',page)
+        self.assertNotIn('Оплатить ↗',page)
+        self.assertIn('id="theme-toggle"',page)
+        for choice in ('system','light','dark'):
+            self.assertIn('data-theme-choice="'+choice+'"',page)
+        self.assertIn(':root[data-theme=light]',page)
+        self.assertIn('obhodus-manager-theme',page)
         self.assertIn('REFRESH_MS=60000',page)
 if __name__=='__main__': unittest.main()
