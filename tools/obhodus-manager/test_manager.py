@@ -149,7 +149,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('1.2.4 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.2.5 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -618,7 +618,7 @@ class ManagerTests(unittest.TestCase):
         d=m.parse_billing('123456','2027-01-02','560')
         self.assertFalse(m.billing_notice(d,date(2026,12,27))['visible'])
         self.assertTrue(m.billing_notice(d,date(2026,12,28))['visible'])
-        self.assertIn('5 дн.',m.billing_notice(d,date(2026,12,28))['text'])
+        self.assertIn('5 дней',m.billing_notice(d,date(2026,12,28))['text'])
         self.assertIsNone(a.billing_event(d,date(2026,12,27)))
         self.assertEqual(a.billing_event(d,date(2026,12,28))[0],a.billing_event(d,date(2027,1,2))[0])
         self.assertNotEqual(a.billing_event(d,date(2026,12,28))[0],a.billing_event(d,date(2027,1,3))[0])
@@ -632,7 +632,7 @@ class ManagerTests(unittest.TestCase):
         d=m.parse_billing('123456','2027-01-02','560')
         with patch.object(m,'billing_notice',return_value=m.billing_notice(d,date(2026,12,15))):
             panel=m.home_billing_panel()
-            self.assertIn('Через 18 дн.',panel)
+            self.assertIn('Через 18 дней',panel)
             self.assertIn('Оплачен до 02.01.2027 · 560 ₽ / мес.',panel)
             self.assertIn('href="'+m.PLAY2GO_SERVICE_PREFIX+'123456"',panel)
             self.assertNotIn('payment-soon',panel)
@@ -661,8 +661,8 @@ class ManagerTests(unittest.TestCase):
             page=m.page('csrf')
         header=page.split('<header>',1)[1].split('</header>',1)[0]
         self.assertNotIn('MTS Link',header)
-        self.assertNotIn('1.2.4',header)
-        self.assertIn('Manager 1.2.4 · MTS Link / olcRTC',page)
+        self.assertNotIn('1.2.5',header)
+        self.assertIn('Manager 1.2.5 · MTS Link / olcRTC',page)
         self.assertIn('class="today-card"',page)
         self.assertIn('data-live="hist1"',m.today_panel())
         self.assertIn('data-live="hist7"',m.today_panel())
