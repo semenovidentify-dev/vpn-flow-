@@ -1,0 +1,38 @@
+name: Obhodus 332 Android callback timing and incident parser
+on:
+  push:
+    branches: ['lab/obhodus-35.6.30-pixel-optimization']
+    paths:
+      - '.github/workflows/obhodus-332-service.yml'
+      - 'tools/pixel332/ServiceFixture.kt'
+      - 'tools/pixel332/service.py'
+      - 'tools/pixel332/incident.py'
+      - 'tools/pixel332/test_incident.py'
+      - 'ghostlane-ui/pixel3632/Recovery332*.kt'
+      - 'ghostlane-ui/pixel3632/prepare_recovery.py'
+permissions:
+  contents: read
+jobs:
+  scenarios:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate partial exports and earlier power diagnostics
+        run: |
+          set -euo pipefail
+          for version in 330 331 332; do
+            (cd "tools/pixel$version" && python3 -B -m unittest discover -v)
+          done
+      - name: Prepare services, verify input hashes and execute original callbacks on a JVM clock
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          .venv/bin/pip install --only-binary=:all: PyYAML==6.0.2
+          .venv/bin/python tools/pixel331/check_app.py "$RUNNER_TEMP/base"
+          cp -a "$RUNNER_TEMP/base/upstream" "$RUNNER_TEMP/new"
+          python3 ghostlane-ui/pixel3632/prepare_recovery.py "$RUNNER_TEMP/new"
+          python3 tools/pixel332/service.py "$RUNNER_TEMP/base/upstream" "$RUNNER_TEMP/new"
