@@ -88,7 +88,11 @@ def apply(root):
 
     p = ANDROID + "theme/Theme.android.kt"
     s = read(p)
-    s = one(s, "LocalPkPalette provides PkPalette()", "LocalPkPalette provides PkPalette(accent = ObhodusLime, accentSoft = ObhodusLime.copy(alpha = .10f))")
+    # The effective theme is produced by apply_polish + apply_rebrand:
+    # preserve the actual scheme-derived palette, overriding brand accents only.
+    assert "LocalPkPalette provides palette" in s
+    s = one(s, "val palette = remember(scheme) { flowSystemPalette(scheme) }",
+            "val palette = remember(scheme) { flowSystemPalette(scheme).copy(accent = ObhodusLime, accentSoft = ObhodusLime.copy(alpha = .10f)) }")
     pending[p] = s
 
     p = ANDROID + "activities/AndroidMainScreen.kt"

@@ -8,3 +8,5 @@ Owner approved compilation after UI polish. Base: verified 35.6.334, commit 8a0d
 - Source-only scope asserted before Gradle; seven actual 334 tests and all previous gates retained. No service, transport, permission, signing, or routing changes. Real light/dark screenshots and font-scale validation still needed after install; CI source checks do not prove pixel-perfect appearance.
 
 Temporary signing, ARM64, no release publication. Owner reports automatic exclusions already selected and initial connection working on real 334. That is not a full automation or energy validation.
+
+CI retry: run 49572907090 stopped before compilation because the effective Android theme uses `flowSystemPalette(scheme)` and provides `palette`, not the upstream default `PkPalette()`. Update the actual scheme-derived palette with `.copy` so all other semantic colors remain unchanged. Preserve exact-scope checks and all tests. No VPN changes.
