@@ -61,5 +61,54 @@ console.log("THEME CONTROLLER PASS");
         test=state/'theme-test.js'
         test.write_text(harness.replace('__CONTROLLER__',json.dumps(controller[1])))
         subprocess.run(['node',str(test)],check=True)
+        nav=re.search(r'/\* NAV_REFRESH_START \*/(.*?)/\* NAV_REFRESH_END \*/',scripts[0],re.S)
+        if not nav: raise SystemExit('Missing navigation controller')
+        harness=r'''
+const assert=require("node:assert/strict"),vm=require("node:vm");
+const code=__CONTROLLER__;
+async function scenario(){
+ const names=["home","access","traffic","system"], root={dataset:{},hidden:false};
+ const screens=names.map(screen=>({dataset:{screen},hidden:false}));
+ const listeners={},docListeners={},timers=new Map();
+ let time=100000,seq=0,calls=0,scrolls=0,fail=false,resolveFetch=null;
+ function elem(){return {textContent:"",className:"",style:{},dataset:{},attrs:{},hidden:false,classList:{toggle(){}},querySelector(){return elem()},setAttribute(k,v){this.attrs[k]=v},removeAttribute(k){delete this.attrs[k]},addEventListener(k,v){this[k]=v}}}
+ const links=names.map(n=>Object.assign(elem(),{hash:"#"+n}));
+ const nodes=Object.fromEntries(["live-status","payment-alert","payment-alert-text","billing-status","home-payment","home-payment-text","home-payment-caption"].map(k=>[k,elem()]));
+ const state=elem();state.dataset.live="state";
+ const doc={hidden:false,documentElement:root,getElementById:k=>nodes[k],addEventListener:(k,v)=>docListeners[k]=v,querySelectorAll(q){
+    if(q==="main > div[data-screen]")return screens;
+    if(q==="[data-screen]")return root.dataset.screen?[root,...screens]:screens;
+    if(q==="nav a")return links;
+    if(q==="[data-live]"||q==="[data-live=state]")return [state];
+    return [];
+ }};
+ const loc={hash:"#home"};
+ const context={document:doc,window:{addEventListener:(k,v)=>listeners[k]=v,scrollTo(){scrolls++}},location:loc,history:{pushState(a,b,hash){loc.hash=hash}},Date:{now:()=>time},AbortController:class{constructor(){this.signal={}}abort(){}},setTimeout(fn,ms){timers.set(++seq,{fn,ms});return seq},clearTimeout(k){timers.delete(k)},fetch(){calls++;return new Promise(resolve=>{resolveFetch=()=>resolve({ok:!fail,json:async()=>({live:{available:true,healthy:true,values:{state:"Комната доступна"},users:{}},history:{values:{},widths:[],activity:{}},billing:{visible:false,text:"Через 18 дн.",caption:"560 ₽",url:"https://play2go.cloud/"}})})})}};
+ function visible(n){assert.equal(root.hidden,false);assert.equal(root.dataset.activeScreen,n);assert.deepEqual(screens.filter(s=>!s.hidden).map(s=>s.dataset.screen),[n]);assert.equal(links.filter(l=>l.attrs["aria-current"]==="location").length,1)}
+ function click(n){let prevented=false;links[names.indexOf(n)].click({button:0,preventDefault(){prevented=true}});assert.ok(prevented);visible(n)}
+ async function settle(){resolveFetch();await new Promise(r=>setImmediate(r));}
+ vm.runInNewContext(code,context);
+ visible("home");assert.equal(calls,1);
+ click("access");click("traffic");click("system");assert.equal(calls,1);
+ await settle();assert.equal(state.textContent,"Комната доступна");
+ time+=5000;click("home");assert.equal(calls,1);
+ time+=5000;click("traffic");assert.equal(calls,2);
+ loc.hash="#access";listeners.popstate();visible("access");assert.equal(calls,2);
+ await settle();
+ doc.hidden=true;docListeners.visibilitychange();assert.equal(timers.size,0);
+ time+=60001;click("system");assert.equal(calls,2);
+ doc.hidden=false;docListeners.visibilitychange();assert.equal(calls,3);
+ fail=true;await settle();assert.equal(nodes["live-status"].textContent,"Нет связи · предыдущие данные");
+ time+=10001;fail=false;click("home");assert.equal(calls,4);await settle();
+ assert.equal(nodes["live-status"].textContent,"");
+ assert.equal(state.textContent,"Комната доступна");
+ assert.equal(timers.size,1);assert.ok(scrolls>=4);
+ console.log("NAVIGATION AND REFRESH PASS");
+}
+scenario().catch(e=>{console.error(e);process.exitCode=1});
+'''
+        test=state/'nav-test.js'
+        test.write_text(harness.replace('__CONTROLLER__',json.dumps(nav[1])))
+        subprocess.run(['node',str(test)],check=True)
 
 if __name__=='__main__': main()
