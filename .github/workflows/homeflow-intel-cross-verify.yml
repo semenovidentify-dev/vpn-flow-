@@ -2,7 +2,7 @@ name: Home Flow Intel to ARM64 verification
 on:
   push:
     branches: [homeflow-library25-codex-audit]
-    paths: ['.github/workflows/homeflow-intel-cross-verify.yml', 'homeflow/window_target*', 'homeflow/test-module-capabilities.cjs', 'homeflow/ui_structure*', 'homeflow/screen_scene*', 'homeflow-core-module-07/adjustment-readback-test.c']
+    paths: ['.github/workflows/homeflow-intel-cross-verify.yml', 'homeflow/window_target*', 'homeflow/test-module-capabilities.cjs', 'homeflow/ui_structure*', 'homeflow/screen_scene*', 'homeflow-core-module-07/adjustment-readback-test.c', 'homeflow/permission*', 'homeflow/diagnostics.go', 'homeflow/native_lifecycle*', 'homeflow/restart.go', 'homeflow/test-native-onboarding.py']
   workflow_dispatch:
 permissions:
   contents: read
@@ -93,6 +93,27 @@ jobs:
           node -e 'const fs=require("node:fs"),vm=require("node:vm");const s=fs.readFileSync("index.html","utf8");const blocks=[...s.matchAll(/<script>([\s\S]*?)<\/script>/g)];if(!blocks.length)throw Error("missing script");for(const b of blocks)new vm.Script(b[1]);'
           node test-voice.cjs
           node test-module-capabilities.cjs
+      - name: Execute launch/privacy/restart smoke on Intel macOS
+        env:
+          GOOS: darwin
+          GOARCH: amd64
+        run: |
+          set -euo pipefail
+          go build -trimpath -o "$RUNNER_TEMP/HomeFlow-intel-smoke" .
+          test "$(lipo -archs "$RUNNER_TEMP/HomeFlow-intel-smoke")" = x86_64
+          # Identical production smoke checks on Intel, with an explicit
+          # architecture substitution. This is NOT ARM64 runtime evidence.
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          source = Path("test-native-onboarding.py").read_text()
+          guard = 'os.uname().machine == "arm64"'
+          assert source.count(guard) == 1
+          out = Path(os.environ["RUNNER_TEMP"]) / "test-native-onboarding-intel.py"
+          out.write_text(source.replace(guard, 'os.uname().machine == "x86_64"'))
+          PY
+          python3 "$RUNNER_TEMP/test-native-onboarding-intel.py" "$RUNNER_TEMP/HomeFlow-intel-smoke"
+          printf 'Intel_launch_privacy_restart=passed\n' >> "$RUNNER_TEMP/HomeFlow-ARM64-check/BUILD.txt"
       - name: Validate verification archive locally on runner (not an installer)
         run: |
           set -euo pipefail
