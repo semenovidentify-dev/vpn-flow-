@@ -1,7 +1,7 @@
 reviewed_base=56e55e86f9681fd0e11333cf55da6de26b6c34ee
-batch=35.6.334 - opt-in mobile-only smart connection with white switch; native 332 unchanged; retry Maven Central throttling
-version_name=35.6.334
-app_batch=334
+batch=35.6.335 - owner-approved brand lime and smart settings presentation polish; native 332 and smart connection 334 unchanged
+version_name=35.6.335
+app_batch=335
 native_batch=332
 native_candidate=vp8-mtslink-stability
 profile_lab=false

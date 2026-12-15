@@ -1,4 +1,4 @@
-name: Obhodus 35.6.334 smart connection ARM64
+name: Obhodus 35.6.335 UI polish ARM64
 on:
   # Owner authorized the full build after integrating the three approved animations.
   push:
@@ -91,8 +91,8 @@ jobs:
           grep -Fx 'release_temporary=true' build/preview-request.txt
           grep -Fx 'native_candidate=vp8-mtslink-stability' build/preview-request.txt
           grep -Fx 'native_batch=332' build/preview-request.txt
-          grep -Fx 'app_batch=334' build/preview-request.txt
-          grep -Fx 'version_name=35.6.334' build/preview-request.txt
+          grep -Fx 'app_batch=335' build/preview-request.txt
+          grep -Fx 'version_name=35.6.335' build/preview-request.txt
           grep -Fx 'idle_keepalive_lab=true' build/preview-request.txt
           grep -Fx 'idle_keepalive_ms=250' build/preview-request.txt
       - name: Compare stock, V32 and V33 VP8 behavior before Android build
@@ -477,6 +477,27 @@ jobs:
           PY
           git -C upstream diff --check
           sha256sum ghostlane-ui/pixel3634/{SmartConnection334.kt,SmartConnection334Test.kt,SmartNetworkObserver334.kt,SmartConnectionService334.kt,prepare_smart_connection.py} | tee 334-app-manifest.txt
+      - name: Integrate 335 visual polish and verify presentation-only scope
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "ghostlane-ui")
+          from preflight_319_app import snapshot
+          from pixel3635.prepare_visual_polish import apply, expected_paths
+          root = Path("upstream").resolve()
+          before = snapshot(root)
+          expected = expected_paths(root)
+          apply(root)
+          after = snapshot(root)
+          changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
+          assert changed == expected, (changed - expected, expected - changed)
+          assert all("/ui/" in p or "/composeResources/drawable/obhodus_" in p for p in changed)
+          print("OBHODUS_335_PRESENTATION_ONLY PASS", sorted(changed))
+          PY
+          git -C upstream diff --check
+          sha256sum ghostlane-ui/pixel3635/prepare_visual_polish.py | tee 335-app-manifest.txt
       - name: Enable R8 for consolidated preview
         run: |
           set -euo pipefail
@@ -904,7 +925,7 @@ jobs:
           cp ../313-source-manifest.txt ../dist/
           cp ../314-native-manifest.txt ../dist/
           cp ../315-app-manifest.txt ../315-native-manifest.txt ../dist/
-          cp ../316-app-manifest.txt ../317-app-manifest.txt ../318-native-manifest.txt ../319-app-manifest.txt ../320-app-manifest.txt ../321-app-manifest.txt ../322-app-manifest.txt ../323-app-manifest.txt ../324-native-manifest.txt ../325-app-manifest.txt ../326-native-manifest.txt ../327-native-manifest.txt ../328-native-manifest.txt ../329-app-manifest.txt ../330-native-manifest.txt ../331-native-manifest.txt ../331-app-manifest.txt ../332-native-manifest.txt ../332-app-manifest.txt ../333-app-manifest.txt ../334-app-manifest.txt ../dist/
+          cp ../316-app-manifest.txt ../317-app-manifest.txt ../318-native-manifest.txt ../319-app-manifest.txt ../320-app-manifest.txt ../321-app-manifest.txt ../322-app-manifest.txt ../323-app-manifest.txt ../324-native-manifest.txt ../325-app-manifest.txt ../326-native-manifest.txt ../327-native-manifest.txt ../328-native-manifest.txt ../329-app-manifest.txt ../330-native-manifest.txt ../331-native-manifest.txt ../331-app-manifest.txt ../332-native-manifest.txt ../332-app-manifest.txt ../333-app-manifest.txt ../334-app-manifest.txt ../335-app-manifest.txt ../dist/
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
