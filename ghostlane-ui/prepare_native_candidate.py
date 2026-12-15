@@ -1035,4 +1035,44 @@ say "VPNFLOW_PIXEL_CORE_BATCH_331_TESTS PASS"
     ):
         raise SystemExit("331 native overlay/test order invalid")
 
+# 332: preserve dwell only across verified, otherwise quiescent KCP events.
+if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH_332") == "1":
+    if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH_331") != "1":
+        raise SystemExit("332 requires verified 331 stack")
+    import subprocess
+    preflight332 = Path(__file__).parent / "preflight_332_native.py"
+    manifest332 = subprocess.check_output(
+        [sys.executable, str(preflight332), "--manifest"], text=True
+    ).strip().split()[-1]
+    if len(manifest332) != 64 or any(c not in "0123456789abcdef" for c in manifest332):
+        raise SystemExit("invalid 332 manifest")
+    anchor332 = 'python3 "$preflight331" "$src"\ngit -C "$src" diff --check\n'
+    install332 = '''preflight332="$candidate_dir/../preflight_332_native.py"
+test "$(python3 "$preflight332" --manifest | awk '$1=="OBHODUS_332_NATIVE_MANIFEST" {print $2}')" = "DIGEST332"
+python3 "$preflight332" "$src"
+git -C "$src" diff --check
+'''.replace("DIGEST332", manifest332)
+    replace(anchor332, anchor332 + install332)
+    expected332 = (
+        "old_ack_keeps_dwell_only_with_unchanged_open_window",
+        "duplicate_ack_uses_original_slot_and_bytes_before_resume",
+        "refusal_work_loss_and_epoch_cancel_resume",
+        "actual_data_malformed_mixed_or_new_delivery_evidence_restart_wait",
+    )
+    passed331 = 'say "VPNFLOW_PIXEL_CORE_BATCH_331_TESTS PASS"\n'
+    gate332 = "".join(
+        f'''grep -Fx 'test channel::pixel3632::{case} ... ok' "$cargo_log"\n'''
+        for case in expected332
+    )
+    gate332 += f'''say "VPNFLOW_PIXEL_CORE_BATCH_332_SHA256 {manifest332}"
+say "VPNFLOW_PIXEL_CORE_BATCH_332_TESTS PASS"
+'''
+    replace(passed331, passed331 + gate332)
+    call332 = 'python3 "$preflight332" "$src"'
+    if s.count(call332) != 1 or not (
+        s.index(anchor332) < s.index(call332) < s.index("$cargo_ test --locked -p olc-vp8channel")
+        < s.index(passed331) < s.index('say "VPNFLOW_PIXEL_CORE_BATCH_332_TESTS PASS"')
+    ):
+        raise SystemExit("332 native overlay/test order invalid")
+
 p.write_text(s)
