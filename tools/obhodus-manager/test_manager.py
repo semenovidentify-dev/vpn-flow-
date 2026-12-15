@@ -346,7 +346,12 @@ class ManagerTests(unittest.TestCase):
         for fragment in ('/?view=manifest','crossorigin="use-credentials"','beforeinstallprompt','viewport-fit=cover','aria-current'):
             self.assertIn(fragment,page)
         self.assertNotIn('serviceWorker.register',page)
-        self.assertNotIn('localStorage',page)
+        # Only the nonsensitive appearance preference is persisted; no keys, credentials or offline page.
+        self.assertEqual(page.count('localStorage'),2)
+        self.assertIn('localStorage.getItem(themeKey)',page)
+        self.assertIn('localStorage.setItem(themeKey,choice)',page)
+        self.assertIn('themeKey="obhodus-manager-theme"',page)
+        self.assertIn('if(!themeChoices.includes(choice))return',page)
         self.assertNotIn('caches.open',page)
 
     def test_http_manifest_icons_and_telemetry_require_auth(self):
