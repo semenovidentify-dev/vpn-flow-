@@ -32,8 +32,10 @@ internal class SmartNetworkObserver334(
     private var defaultRegistered = false
     private var unlockRegistered = false
     private var unlockPending = false
+    private var deliveryPending = false
 
     private val deliver = Runnable {
+        deliveryPending = false
         if (running) {
             val unlocked = unlockPending
             unlockPending = false
@@ -46,8 +48,15 @@ internal class SmartNetworkObserver334(
         handler.post {
             if (running) {
                 unlockPending = unlockPending || unlocked
-                handler.removeCallbacks(deliver)
-                handler.postDelayed(deliver, if (unlocked) 0L else 600L)
+                // Batch callback bursts without pushing the deadline forever.
+                if (unlocked) {
+                    handler.removeCallbacks(deliver)
+                    deliveryPending = false
+                }
+                if (!deliveryPending) {
+                    deliveryPending = true
+                    handler.postDelayed(deliver, if (unlocked) 0L else 600L)
+                }
             }
         }
     }
@@ -139,6 +148,7 @@ internal class SmartNetworkObserver334(
         running = false
         unlockPending = false
         handler.removeCallbacks(deliver)
+        deliveryPending = false
         if (physicalRegistered) runCatching { cm.unregisterNetworkCallback(physical) }
         if (defaultRegistered) runCatching { cm.unregisterNetworkCallback(default) }
         if (unlockRegistered) runCatching { app.unregisterReceiver(unlock) }
