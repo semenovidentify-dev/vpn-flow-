@@ -1,8 +1,8 @@
-name: Obhodus 35.6.30 Pixel optimization ARM64
+name: Obhodus 35.6.333 release candidate ARM64
 on:
   # Owner authorized the full build after integrating the three approved animations.
   push:
-    branches: ['lab/obhodus-35.6.30-pixel-optimization']
+    branches: ['draft/obhodus-333-release-polish']
     paths:
       - 'build/preview-request.txt'
   workflow_dispatch:
@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: ${{ github.ref == 'refs/heads/audit/v33-network-stability' }}
 jobs:
   build:
-    if: github.ref == 'refs/heads/lab/obhodus-35.6.30-pixel-optimization'
+    if: github.ref == 'refs/heads/draft/obhodus-333-release-polish'
     # Pin the host image; Android target NDK and Rust pins stay unchanged.
     runs-on: ubuntu-24.04
     timeout-minutes: 150
@@ -91,8 +91,8 @@ jobs:
           grep -Fx 'release_temporary=true' build/preview-request.txt
           grep -Fx 'native_candidate=vp8-mtslink-stability' build/preview-request.txt
           grep -Fx 'native_batch=332' build/preview-request.txt
-          grep -Fx 'app_batch=332' build/preview-request.txt
-          grep -Fx 'version_name=35.6.332' build/preview-request.txt
+          grep -Fx 'app_batch=333' build/preview-request.txt
+          grep -Fx 'version_name=35.6.333' build/preview-request.txt
           grep -Fx 'idle_keepalive_lab=true' build/preview-request.txt
           grep -Fx 'idle_keepalive_ms=250' build/preview-request.txt
       - name: Compare stock, V32 and V33 VP8 behavior before Android build
@@ -132,7 +132,7 @@ jobs:
         working-directory: upstream
         run: bash ../ghostlane-ui/native-candidates/check-mapped-udp.sh
       - name: Apply pinned V33 mapped UDP fix for V34
-        if: github.ref == 'refs/heads/lab/obhodus-35.6.30-pixel-optimization'
+        if: github.ref == 'refs/heads/draft/obhodus-333-release-polish'
         working-directory: upstream
         run: |
           git apply --include='androidApp/src/main/jni/hev-socks5-tunnel/src/hev-socks5-session-udp.c' ../ghostlane-ui/native-candidates/hev-mapdns-udp.patch
@@ -397,6 +397,49 @@ jobs:
           PY
           git -C upstream diff --check
           sha256sum ghostlane-ui/pixel3632/{Recovery332.kt,Recovery332Test.kt,prepare_recovery.py} | tee 332-app-manifest.txt
+      - name: Integrate 333 source overlays and require exact change scope before compilation
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "ghostlane-ui")
+          from preflight_319_app import snapshot
+          from pixel3633.prepare_release_polish import apply as release
+          from pixel3633.prepare_settings_polish import apply as settings
+          from pixel3633.prepare_initial_bypass import apply as bypass
+          root = Path("upstream").resolve()
+          before = snapshot(root)
+          release(root)
+          settings(root)
+          bypass(root)
+          after = snapshot(root)
+          common = "sharedUI/src/commonMain/kotlin/org/olcbox/app/"
+          tests = "sharedUI/src/commonTest/kotlin/org/olcbox/app/"
+          android = "sharedUI/src/androidMain/kotlin/org/olcbox/app/"
+          expected = {
+              common + "ui/features/home/ObhodusMotion.kt",
+              common + "ui/features/home/ObhodusArtwork.kt",
+              tests + "ui/features/home/ObhodusMotionTest.kt",
+              common + "net/OlcrtcDirectRules.kt",
+              tests + "net/OlcrtcDirectRulesTest.kt",
+              android + "vpn/service/engine/RustEngineSession.kt",
+              android + "ui/activities/AndroidAppSettingsSheets.kt",
+              android + "ui/activities/AndroidMainScreen.kt",
+              common + "ui/theme/ObhodusColors.kt",
+              common + "ui/components/RoutingSettingsScreen.kt",
+              android + "vpn/data/VpnPrefDataStore.kt",
+              android + "vpn/AndroidVpnManager.kt",
+              android + "vpn/service/OlcboxVpnService.kt",
+              common + "vpn/ObhodusInitialBypass.kt",
+              tests + "vpn/ObhodusInitialBypassTest.kt",
+          }
+          changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
+          assert changed == expected, (changed - expected, expected - changed)
+          print("OBHODUS_333_EXACT_APP_SCOPE PASS")
+          PY
+          git -C upstream diff --check
+          sha256sum ghostlane-ui/pixel3633/{prepare_release_polish.py,release_edits.json,prepare_settings_polish.py,prepare_initial_bypass.py,ObhodusInitialBypass.kt,ObhodusInitialBypassTest.kt} | tee 333-app-manifest.txt
       - name: Enable R8 for consolidated preview
         run: |
           set -euo pipefail
@@ -816,7 +859,7 @@ jobs:
           cp ../313-source-manifest.txt ../dist/
           cp ../314-native-manifest.txt ../dist/
           cp ../315-app-manifest.txt ../315-native-manifest.txt ../dist/
-          cp ../316-app-manifest.txt ../317-app-manifest.txt ../318-native-manifest.txt ../319-app-manifest.txt ../320-app-manifest.txt ../321-app-manifest.txt ../322-app-manifest.txt ../323-app-manifest.txt ../324-native-manifest.txt ../325-app-manifest.txt ../326-native-manifest.txt ../327-native-manifest.txt ../328-native-manifest.txt ../329-app-manifest.txt ../330-native-manifest.txt ../331-native-manifest.txt ../331-app-manifest.txt ../332-native-manifest.txt ../332-app-manifest.txt ../dist/
+          cp ../316-app-manifest.txt ../317-app-manifest.txt ../318-native-manifest.txt ../319-app-manifest.txt ../320-app-manifest.txt ../321-app-manifest.txt ../322-app-manifest.txt ../323-app-manifest.txt ../324-native-manifest.txt ../325-app-manifest.txt ../326-native-manifest.txt ../327-native-manifest.txt ../328-native-manifest.txt ../329-app-manifest.txt ../330-native-manifest.txt ../331-native-manifest.txt ../331-app-manifest.txt ../332-native-manifest.txt ../332-app-manifest.txt ../333-app-manifest.txt ../dist/
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
@@ -955,7 +998,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
-          expected = {"noImmediateRepeatsAndAllFiveScenarios", "eachNewScenarioWaitsForSuccessAndCanBeCancelled", "fastSuccessIsConsumedOnceAndInitialConnectedIsStatic", "waitingNeverClaimsSuccessAndFailureCancels", "hiddenAndCancelledAttemptsNeverReplaySuccess", "resumeWaitingAndDisconnectAreBounded"}
+          expected = {"noImmediateRepeatsAndAllFourScenarios", "retiredScenarioOrdinalNeverReturns", "eachNewScenarioWaitsForSuccessAndCanBeCancelled", "fastSuccessIsConsumedOnceAndInitialConnectedIsStatic", "waitingNeverClaimsSuccessAndFailureCancels", "hiddenAndCancelledAttemptsNeverReplaySuccess", "resumeWaitingAndDisconnectAreBounded"}
           passed = set()
           for f in Path("upstream/sharedUI/build/test-results").rglob("TEST-*ObhodusMotionTest.xml"):
               for case in ET.parse(f).getroot().iter("testcase"):
@@ -963,6 +1006,30 @@ jobs:
                   passed.add(case.attrib["name"].split("(")[0].split("[")[0])
           assert expected <= passed, (expected, passed)
           print("OBHODUS_MOTION_TESTS PASS", sorted(passed))
+          PY
+      - name: Require 333 routing and initial app exclusion unit tests
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          expected = {
+              "regionalCompilationMatchesIndependentReference",
+              "exactCustomCarveDoesNotPretendToOverrideABroadSuffix",
+              "initialBypassOnlyExactInstalledPackages",
+              "initialBypassPreservesUpdatesAndSavedEmptyLists",
+              "initialBypassMissingAppsDoesNotCreateExclusions",
+              "initialBypassReviewedListHasTwelvePackages",
+          }
+          passed = set()
+          for f in Path("upstream/sharedUI/build/test-results/jvmTest").rglob("TEST-*.xml"):
+              for case in ET.parse(f).getroot().iter("testcase"):
+                  name = case.attrib["name"].split("(")[0].split("[")[0]
+                  if name in expected:
+                      assert all(case.find(k) is None for k in ("failure", "error", "skipped")), case.attrib
+                      passed.add(name)
+          assert expected <= passed, (expected - passed)
+          print("OBHODUS_333_REGRESSION_TESTS PASS", sorted(passed))
           PY
       - name: Require 311 Android regression results
         run: |

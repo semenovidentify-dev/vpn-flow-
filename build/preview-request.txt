@@ -1,7 +1,7 @@
 reviewed_base=56e55e86f9681fd0e11333cf55da6de26b6c34ee
-batch=35.6.332 - preserve quiet intervals across late idle ACKs and coordinate Android network loss recovery
-version_name=35.6.332
-app_batch=332
+batch=35.6.333 - release polish, inline settings and initial editable app exclusions; native 332 unchanged
+version_name=35.6.333
+app_batch=333
 native_batch=332
 native_candidate=vp8-mtslink-stability
 profile_lab=false

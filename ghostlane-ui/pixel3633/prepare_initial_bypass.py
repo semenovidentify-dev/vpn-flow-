@@ -18,34 +18,25 @@ def add_import(s, name):
 def apply(root):
     root = Path(root).resolve()
     pending = {}
+    here = Path(__file__).resolve().parent
+    for target, name in (
+        ("sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/ObhodusInitialBypass.kt", "ObhodusInitialBypass.kt"),
+        ("sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/ObhodusInitialBypassTest.kt", "ObhodusInitialBypassTest.kt"),
+    ):
+        p = root / target
+        assert not p.exists(), p
+        pending[p] = (here / name).read_text()
     p = root / (BASE + "data/VpnPrefDataStore.kt")
     s = p.read_text()
     for name in ("android.content.pm.PackageManager",
                  "androidx.datastore.preferences.core.edit",
                  "kotlinx.coroutines.flow.first",
-                 "org.olcbox.app.vpn.AndroidSplitTunnelMode"):
+                 "org.olcbox.app.vpn.AndroidSplitTunnelMode",
+                 "org.olcbox.app.vpn.ObhodusInitialBypassPackages",
+                 "org.olcbox.app.vpn.initialBypassPackages"):
         s = add_import(s, name)
     assert "readWithFreshSplitDefaults" not in s
     s += '''
-// Exact official package IDs only. Never match an application name or prefix.
-// New installs receive these as ordinary editable app exclusions, not a second
-// routing policy. The existing per-app TUN builder remains the only enforcer.
-internal val ObhodusInitialBypassPackages = setOf(
-    "ru.oneme.app",                  // MAX
-    "com.vkontakte.android",         // VK
-    "ru.yandex.taxi",                // Yandex Go
-    "ru.sberbankmobile",             // SberBank
-    "com.idamob.tinkoff.android",     // T-Bank
-    "ru.vtb24.mobilebanking.android"  // VTB
-)
-
-internal fun initialBypassPackages(
-    freshInstall: Boolean,
-    emptyPreferences: Boolean,
-    installed: Set<String>
-): Set<String> = if (freshInstall && emptyPreferences)
-    ObhodusInitialBypassPackages.intersect(installed) else emptySet()
-
 /**
  * Used before manager hydration AND by the service's existing lazy fallback
  * (Quick Settings, system start, or an early in-app start). Never reseed a
