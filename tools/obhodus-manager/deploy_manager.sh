@@ -69,7 +69,7 @@ def fetch(path):
         return r.read()
 for attempt in range(10):
     try:
-        assert 'Manager 1.2.0 · MTS Link'.encode() in fetch('')
+        assert 'Manager 1.2.1 · MTS Link'.encode() in fetch('')
         assert json.loads(fetch('?view=manifest'))['display']=='standalone'
         assert 'values' in json.loads(fetch('?view=telemetry'))
         assert 'widths' in json.loads(fetch('?view=history'))
