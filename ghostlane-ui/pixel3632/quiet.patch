@@ -1,0 +1,140 @@
+--- a/olc/olc-vp8channel/src/channel.rs
++++ b/olc/olc-vp8channel/src/channel.rs
+@@ -293,6 +293,9 @@
+     counts: CarrierCounts,
+     idle_lab_enabled: bool,
+     idle_quiet_since: Option<Instant>,
++    // Suspended until the next real writer tick admits one duplicate's ACK.
++    // Never used by idle_reservation or the KCP scheduler.
++    after_duplicate: Option<Instant>,
+     dress_buf: Vec<u8>,
+     closed: bool,
+     reconnect_wanted: Option<&'static str>,
+@@ -358,6 +361,7 @@
+             counts: CarrierCounts::default(),
+             idle_lab_enabled: false,
+             idle_quiet_since: None,
++            after_duplicate: None,
+             dress_buf: Vec::new(),
+             closed: false,
+             reconnect_wanted: None,
+@@ -447,6 +451,7 @@
+     pub fn restart_planes(&mut self, now: Instant) {
+         self.counts = CarrierCounts::default();
+         self.idle_quiet_since = None;
++        self.after_duplicate = None;
+         // A pending sample already carries the previous session's epoch header.
+         self.writer.release(&mut self.control, &mut self.data);
+         self.datagram.clear();
+@@ -620,6 +625,7 @@
+     }
+
+     fn interrupt(&mut self, event: Reset) {
++        self.after_duplicate = None;
+         if self.idle_quiet_since.is_some() {
+             self.idle_quiet_since = None;
+             if self.meter.is_some() { self.counts.idle.resets[event as usize] += 1; }
+@@ -786,6 +792,10 @@
+         let ns = self.ns(now);
+         self.data.pump(ns);
+         self.control.pump(ns);
++        let resume = self.after_duplicate.take().filter(|_| {
++            self.data.acks.as_ref().is_some_and(|q| q.len() == 1)
++                && self.idle_gate(now, false).is_none()
++        });
+         let relaxed = self.refresh_idle_lab(now);
+         let keepalive = self.epoch_header();
+         let carrier = self.carrier;
+@@ -814,6 +824,13 @@
+         self.writer.tick_with_idle_policy(&mut t, relaxed);
+         self.data.pump(ns);
+         self.control.pump(ns);
++        if let Some(since) = resume {
++            // Refusal retains ack_retry. No pending ACK, control, datagram,
++            // KCP deadline, link recovery or pacing may survive this check.
++            if self.idle_gate(now, true).is_none() {
++                self.idle_quiet_since = Some(since);
++            }
++        }
+     }
+
+     /// `Close`: both planes and every queue.
+@@ -939,7 +956,8 @@
+             return Inbound::DataOtherEpoch;
+         }
+         // A delayed valid keepalive must not revive an expired dwell.
+-        if self.idle_quiet_since.is_some() && self.last_peer_frame.is_some_and(|last|
++        if (self.idle_quiet_since.is_some() || self.after_duplicate.is_some())
++            && self.last_peer_frame.is_some_and(|last|
+             now.saturating_duration_since(last) > Duration::from_secs(3)) {
+             self.interrupt(Reset::Stale);
+         }
+@@ -948,16 +966,61 @@
+             return Inbound::DataKeepalive;
+         }
+         let ns = self.ns(now);
+-        let measure = self.meter.is_some() && self.idle_quiet_since.is_some();
+-        let before = if measure { Evidence::from_plane(&self.data) } else { None };
+-        self.interrupt(Reset::RxData);
++        // The busy path still decodes once. Consider an exception only
++        // inside a previously quiet, fully quiescent data session.
++        let Some(since) = self.idle_quiet_since else {
++            self.after_duplicate = None;
++            deliver_kcp_payload(&mut self.data, payload, now, ns);
++            return Inbound::Data;
++        };
++        let before = Evidence::from_plane(&self.data);
++        let candidate = self.quiet_packet(payload, now);
+         deliver_kcp_payload(&mut self.data, payload, now, ns);
+-        if let Some(first) = before {
+-            if let Some(last) = Evidence::from_plane(&self.data) {
+-                self.counts.idle.classify(first, last);
+-            }
++        if let (Some(a), Some(b)) = (before, Evidence::from_plane(&self.data)) {
++            let one = candidate && a.invalid == b.invalid
++                && b.total.checked_sub(a.total) == Some(1)
++                && self.data.rt.as_ref().is_some_and(|rt| !rt.delivery.verdict_pending());
++            if one && b.ack.checked_sub(a.ack) == Some(1)
++                && self.idle_gate(now, true).is_none() {
++                return Inbound::Data;
++            }
++            self.interrupt(Reset::RxData);
++            if one && b.repeat.checked_sub(a.repeat) == Some(1)
++                && self.data.acks.as_ref().is_some_and(|q| q.len() == 1)
++                && self.idle_gate(now, false).is_none() {
++                // with_channel must wake the writer normally. The ACK must
++                // leave at its original deadline before sleep can resume.
++                self.after_duplicate = Some(since);
++            }
++            if self.meter.is_some() { self.counts.idle.classify(a, b); }
++        } else {
++            self.interrupt(Reset::RxData);
+         }
+         Inbound::Data
++    }
++
++    // Only one plain segment or one exactly framed OLKB member. KCP itself
++    // remains the authority for CRC, acceptance, repeats and window changes.
++    fn quiet_packet(&self, payload: &[u8], now: Instant) -> bool {
++        use crate::segment::{read_u32_le, CMD_ACK, CMD_OFF, CMD_PUSH, LEN_OFF, OVERHEAD};
++        use crate::wire::{KCP_BATCH_MAGIC, WIRE_CRC_LEN};
++        let Some(rt) = self.data.rt.as_ref() else { return false; };
++        let kcp = rt.sess.kcp();
++        let packet = match payload.strip_prefix(&KCP_BATCH_MAGIC) {
++            None => payload,
++            Some([hi, lo, rest @ ..]) if usize::from(u16::from_be_bytes([*hi, *lo])) == rest.len() => rest,
++            _ => return false,
++        };
++        if packet.len() < OVERHEAD + WIRE_CRC_LEN
++            || u32::from(u16::from_le_bytes([packet[6], packet[7]])) != kcp.rmt_wnd()
++            || packet[5] != 0 { return false; }
++        let bytes = packet.len() - OVERHEAD - WIRE_CRC_LEN;
++        let command = packet[CMD_OFF];
++        ((command == CMD_ACK && bytes == 0) || (command == CMD_PUSH && bytes != 0))
++            && read_u32_le(packet, LEN_OFF) as usize == bytes
++            && kcp.queue_lens() == (0, 0, 0, 0)
++            && !self.data.readable() && !rt.delivery.verdict_pending()
++            && self.idle_gate(now, true).is_none()
+     }
+
+     /// `handleDatagramFrame` on the client: only the latched peer's.

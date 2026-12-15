@@ -1,0 +1,48 @@
+name: Obhodus 332 ARM64 recovery of quiet intervals and CPU
+on:
+  push:
+    branches: ['lab/obhodus-35.6.30-pixel-optimization']
+    paths:
+      - '.github/workflows/obhodus-332-energy.yml'
+      - 'ghostlane-ui/pixel3632/quiet.patch'
+      - 'ghostlane-ui/pixel3632/tests.rs'
+      - 'ghostlane-ui/preflight_332_native.py'
+      - 'tools/pixel332/idle.py'
+      - 'tools/pixel332/compare.py'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Reproduce 331 delivery and verify 332 patch scope
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = aarch64
+          rustup toolchain install 1.96.0 --profile minimal
+          python3 -m venv .venv
+          .venv/bin/pip install --only-binary=:all: PyYAML==6.0.2
+          .venv/bin/python - 331 "$RUNNER_TEMP/ref" <<'PYTHON'
+          import sys
+          sys.path.insert(0, "tools/pixel330")
+          import expand
+          expand.DELIVERIES["331"] = "c6c0e118b50c48cc7d670d6cc8b19a06a14cd2bc"
+          expand.main()
+          PYTHON
+          cp -a "$RUNNER_TEMP/ref/core" "$RUNNER_TEMP/test"
+          python3 ghostlane-ui/preflight_332_native.py "$RUNNER_TEMP/test"
+      - name: Run KCP and channel tests, then compare the same eight writer inputs
+        run: |
+          set -euo pipefail
+          (cd "$RUNNER_TEMP/test" && cargo +1.96.0 test --locked -p olc-vp8channel -p olc-kcp --lib -- --test-threads=1) | tee "$RUNNER_TEMP/suite"
+          test "$(grep -c '^test channel::pixel3632::.* ok$' "$RUNNER_TEMP/suite")" = 4
+          python3 tools/pixel332/idle.py "$RUNNER_TEMP/ref/core" "$RUNNER_TEMP/test"
+      - name: Compare release-mode transfers, CPU and virtual latency on one CPU
+        run: |
+          set -euo pipefail
+          python3 tools/pixel332/compare.py "$RUNNER_TEMP/ref/core" "$RUNNER_TEMP/test"
