@@ -85,11 +85,16 @@ func runningBundlePath()(string,error){
 // running bundle, not a copy in Downloads or AppTranslocation.
 func validatePermissionBundleIdentity(identity object,exeBundle,home string)error{
  path,valid:=identity["bundle_path"].(string)
- if identity["appkit_ready"]!=true||identity["bundle_id"]!="media.semenov.homeflow"||
-    identity["running_bundle_id"]!="media.semenov.homeflow"||!valid||path!=exeBundle||
-    !filepath.IsAbs(path)||filepath.Clean(path)!=path||strings.Contains(path,"/AppTranslocation/"){
-  return errors.New("Не подтверждена идентичность запущенного Home Flow")
+ reason:=""
+ switch {
+ case identity["appkit_ready"]!=true:reason="AppKit ещё не готов"
+ case identity["bundle_id"]!="media.semenov.homeflow":reason="не совпадает идентификатор пакета"
+ case identity["running_bundle_id"]!="media.semenov.homeflow":reason="LaunchServices не подтвердил идентификатор процесса"
+ case !valid||!filepath.IsAbs(path)||filepath.Clean(path)!=path:reason="не подтверждён путь пакета"
+ case strings.Contains(path,"/AppTranslocation/"):reason="запуск из временной копии AppTranslocation"
+ case path!=exeBundle:reason="путь пакета и путь исполняемого файла различаются"
  }
+ if reason!=""{return errors.New("Не подтверждена идентичность запущенного Home Flow: "+reason)}
  if path!=filepath.Join(home,"Applications","Home Flow.app")&&path!="/Applications/Home Flow.app"{
   return errors.New("Home Flow запущен не из постоянной папки Applications")
  }
@@ -156,14 +161,30 @@ func permissionStepWith(ctx context.Context,kind string,a permissionActions)obje
  default:return failure(errors.New("Неизвестный тип разрешения"))
  }
 }
+// Opening a fixed System Settings pane is not a permission grant.
+// Keep it available when identity is unavailable. Never copy a path or
+// send an Apple Event on behalf of an unverified process.
+func permissionStepWithIdentity(ctx context.Context,kind string,a permissionActions,validate func()error)object{
+ if ctx.Err()!=nil{return failure(ctx.Err())}
+ pane:=""
+ switch kind{
+ case "accessibility":pane="Privacy_Accessibility"
+ case "screen":pane="Privacy_ScreenCapture"
+ case "automation_settings":pane="Privacy_Automation"
+ case "system_events","chrome","chrome_js":
+ default:return failure(errors.New("Неизвестный тип разрешения"))
+ }
+ if e:=validate();e!=nil{
+  if pane==""{return failure(e)}
+  if ctx.Err()!=nil{return failure(ctx.Err())}
+  if err:=a.open(ctx,pane);err!=nil{return failure(err)}
+  return ok(object{"status":"settings_opened","message":"Настройки macOS открыты. "+e.Error()+". Не добавляй временную копию приложения; открой установленный Home Flow из Applications."})
+ }
+ return permissionStepWith(ctx,kind,a)
+}
 func permissionStep(ctx context.Context,kind string)object{
  if runtime.GOOS!="darwin"{return failure(errors.New("Требуется macOS"))}
- if ctx.Err()!=nil{return failure(ctx.Err())}
- // Do not open privacy panes for a stale or translocated instance.
- if kind=="accessibility"||kind=="screen"||kind=="automation_settings"||kind=="system_events"||kind=="chrome"||kind=="chrome_js"{
-  if _,e:=permissionTargetBundlePath();e!=nil{return failure(e)}
- }
- return permissionStepWith(ctx,kind,permissionDependencies())
+ return permissionStepWithIdentity(ctx,kind,permissionDependencies(),func()error{_,e:=permissionTargetBundlePath();return e})
 }
 func setupPermissions(ctx context.Context,kind string)object{
  if kind==""{
@@ -181,4 +202,5 @@ func permissionVerify(ctx context.Context,kind string)object{
  switch kind{case "accessibility":state=ax;case "screen":state=screen;case "chrome","chrome_js","system_events":return ok(object{"status":"unchecked","message":"Для проверки нажми отдельную кнопку приложения"});default:return failure(errors.New("Неизвестное разрешение"))}
  return ok(object{"status":state,"message":permissionWord(state)})
 }
+
 

@@ -1,0 +1,69 @@
+name: Home Flow ARM64 native onboarding gate
+on:
+  push:
+    branches: [homeflow-library25-codex-audit]
+    paths:
+      - '.github/workflows/homeflow-arm64-native-onboarding.yml'
+      - 'homeflow/permission*'
+      - 'homeflow/diagnostics.go'
+      - 'homeflow/native_lifecycle*'
+      - 'homeflow/restart.go'
+      - 'homeflow/test-native-onboarding.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: homeflow-arm64-native-onboarding
+  cancel-in-progress: false
+jobs:
+  native:
+    name: Native arm64 launch, privacy settings and restart (release gate)
+    runs-on: macos-15
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: homeflow
+    env:
+      CGO_ENABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: homeflow/go.mod
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Require actual Apple Silicon
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          go version
+          sw_vers
+      - name: Native Go regression tests
+        run: |
+          set -euo pipefail
+          go test -timeout 120s -count=1 -v ./...
+          go vet ./...
+          node test-voice.cjs
+          node test-module-capabilities.cjs
+      - name: Compile and launch real app via LaunchServices
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/HomeFlow-native-check"
+          mkdir -p "$out"
+          go build -trimpath -o "$out/HomeFlow-native" .
+          test "$(lipo -archs "$out/HomeFlow-native")" = arm64
+          python3 test-native-onboarding.py "$out/HomeFlow-native"
+          printf 'commit=%s\narchitecture=arm64\nNative_tests=passed\nLaunchServices=passed\nPermission_settings_open=passed\nRestart=passed\n' "$GITHUB_SHA" > "$out/BUILD.txt"
+          cd "$out"
+          shasum -a 256 HomeFlow-native BUILD.txt > SHA256SUMS
+      - name: Upload public-source candidate only after native gate
+        uses: actions/upload-artifact@v4
+        with:
+          name: HomeFlow-ARM64-native-verified
+          path: ${{ runner.temp }}/HomeFlow-native-check/
+          if-no-files-found: error
+          retention-days: 7

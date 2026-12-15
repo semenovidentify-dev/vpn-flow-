@@ -13,7 +13,7 @@ import (
  "time"
 )
 const homeFlowVersion="24"
-var homeFlowBuildID="24.1-audit.6"
+var homeFlowBuildID="24.1-audit.7"
 type diagnosticSession struct{
  mu sync.Mutex
  id string
@@ -54,6 +54,11 @@ func diagnosticIdentity()object{
  path:=filepath.Clean(filepath.Join(filepath.Dir(exe),"../.."))
  id:=ok(object{"version":homeFlowVersion,"app_version":"24.1","build_id":homeFlowBuildID,"host_protocol":voiceHostProtocol,"pid":os.Getpid(),"path":path,"architecture":runtime.GOARCH,"signature":"Хост AppKit · разрешения проверяются непосредственно в процессе"})
  for k,v:=range nativeApplicationIdentity(){id[k]=v}
+ // Report the exact guard used by permission requests, not a second
+ // approximation of app identity. This is read-only and has no TCC prompts.
+ _,targetErr:=permissionTargetBundlePath()
+ id["permission_target_ok"]=targetErr==nil
+ if targetErr!=nil{id["permission_target_error"]=targetErr.Error()}
  return id
 }
 const diagnosticChromeScript=`on run argv
@@ -190,4 +195,5 @@ func diagnosticTCC(ctx context.Context)object{
  if len(events)==0{result["tcc_status"]="Совпадающих записей за 2 минуты нет; это не подтверждает разрешение или отказ"}else{result["tcc_status"]="Найдены записи Home Flow; исходные сообщения не включены в отчёт"}
  return result
 }
+
 
