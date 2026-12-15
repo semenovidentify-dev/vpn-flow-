@@ -65,9 +65,9 @@ def billing_event(billing,today):
     if not due: return None
     try: delta=(datetime.strptime(due,'%Y-%m-%d').date()-today).days
     except (ValueError,TypeError): return None
-    stage=7 if 3<delta<=7 else 3 if 1<delta<=3 else 1 if delta==1 else 0 if delta==0 else -1 if delta<0 else None
+    stage=5 if 0<=delta<=5 else -1 if delta<0 else None
     if stage is None: return None
-    msg='Обходус · VPS Play2Go\n'+('Продление сегодня' if delta==0 else 'Дата продления прошла' if delta<0 else 'До продления: '+str(delta)+' дн.')+'\nУказанный срок: '+due
+    msg='Обходус · VPS Play2Go\n'+('Продление сегодня' if delta==0 else 'Проверьте продление VPS' if delta<0 else 'До продления: '+str(delta)+' дн.')+'\nУказанный срок: '+due
     if billing.get('amount'): msg+='\nСумма: '+billing['amount']+' ₽'
     service=billing.get('service','')
     if re.fullmatch('[1-9][0-9]{0,11}',service): msg+='\nhttps://play2go.cloud/me/virtual-services/'+service
