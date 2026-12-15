@@ -1,0 +1,82 @@
+{
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/ObhodusMotion.kt": [
+    [
+      ", Error451(1600, 1250)",
+      ""
+    ]
+  ],
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/ObhodusArtwork.kt": [
+    [
+      "// All five scenarios share these exact shapes. Geometry is created once.",
+      "// All four scenarios share these exact shapes. Geometry is created once."
+    ],
+    [
+      "    // Hand-kerned vector digits: optically balanced 4, 5 and narrow 1.\n    // 146-unit ink width centered at x160, no runtime text shaping.\n    private val errorDigits = path(\"M0 39 L26 0 H39 V40 H48 V51 H39 V64 H26 V51 H0 Z M13 40 H26 V20 Z M60 0 H101 V12 H73 L71 26 Q77 23 84 23 Q105 23 105 44 Q105 66 82 66 Q65 66 56 56 L64 46 Q72 54 81 54 Q92 54 92 44 Q92 34 81 34 Q74 34 68 39 L57 34 Z M116 13 L134 0 H146 V64 H132 V16 L116 26 Z\").apply {\n        fillType = androidx.compose.ui.graphics.PathFillType.EvenOdd\n    }\n    // \"КОТ НЕ НАЙДЕН\", cached outlines.\n    private val errorCaption = path(\"M0 0 V8 M6 0 L0 4 L6 8 M9 4 Q9 0 12 0 Q15 0 15 4 Q15 8 12 8 Q9 8 9 4 Z M18 0 H25 M21.5 0 V8 M32 0 V8 M38 0 V8 M32 4 H38 M41 0 V8 H47 M41 0 H47 M41 4 H46 M54 0 V8 M60 0 V8 M54 4 H60 M63 8 L66 0 L69 8 M64 5 H68 M72 0 V8 L78 0 V8 M73 -2 Q75 -0.5 77 -2 M81 8 L83 0 H87 V8 M80 8 H88 V10 M80 8 V10 M91 0 V8 H97 M91 0 H97 M91 4 H96 M100 0 V8 M106 0 V8 M100 4 H106\")\n",
+      ""
+    ],
+    [
+      "        var errorAlpha = 0f\n",
+      ""
+    ],
+    [
+      "                ObhodusScenario.Error451 -> {\n                    catY = 190f * obhodusEase(t,0,320)\n                    errorAlpha = obhodusEase(t,250,450)\n                    barrierAngle = 4f * sin(t / 180f) * errorAlpha\n                }\n",
+      ""
+    ],
+    [
+      "                ObhodusScenario.Error451 -> {\n                    val elapsed = entryWait.coerceAtLeast(0f)\n                    val initialHide = obhodusEase(elapsed,0,320)\n                    val hide = initialHide + (1f-initialHide)*obhodusEase(t,0,260)\n                    val show = obhodusEase(t,560,1010)\n                    catY = if (t < 560f) 190f*hide else -310f*(1f-show)\n                    errorAlpha = (obhodusEase(elapsed,250,450) +\n                        (1f-obhodusEase(elapsed,250,450))*obhodusEase(t,180,360)) *\n                        (1f-obhodusEase(t,420,560))\n                    barrierY = 105f*obhodusEase(t,380,690)\n                    barrierAlpha = 1f-obhodusEase(t,380,690)\n                    postAlpha = barrierAlpha\n                    mix = obhodusEase(t,560,1010)\n                    pose = obhodusEase(t,560,1010)\n                    glassesAlpha = obhodusEase(t,480,560)\n                    starScale = obhodusTrack(t,newStar)\n                }\n",
+      ""
+    ],
+    [
+      "ObhodusScenario.PixelSwipe, ObhodusScenario.Error451 -> Unit // entry already blended above",
+      "ObhodusScenario.PixelSwipe -> Unit // entry already blended above"
+    ],
+    [
+      "            if (errorAlpha > 0f) {\n                translate(87f,76f) { drawPath(errorDigits,Ink,alpha=errorAlpha) }\n                translate(107f,158f) { drawPath(errorCaption,Ink,alpha=errorAlpha,style=glyphStroke) }\n            }\n",
+      ""
+    ]
+  ],
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/ObhodusMotionTest.kt": [
+    [
+      "noImmediateRepeatsAndAllFiveScenarios",
+      "noImmediateRepeatsAndAllFourScenarios"
+    ],
+    [
+      "setOf(0,1,2,3,4)",
+      "setOf(0,1,2,3)"
+    ],
+    [
+      "listOf(\"Barrier\",\"Portal\",\"Stamp\",\"PixelSwipe\",\"Error451\")",
+      "listOf(\"Barrier\",\"Portal\",\"Stamp\",\"PixelSwipe\")"
+    ],
+    [
+      "listOf(ObhodusScenario.PixelSwipe, ObhodusScenario.Error451)",
+      "ObhodusScenario.entries"
+    ],
+    [
+      "listOf(920,1050,1100,1250,1250)",
+      "listOf(920,1050,1100,1250)"
+    ],
+    [
+      "    @Test fun fastSuccessIsConsumedOnceAndInitialConnectedIsStatic() {",
+      "    @Test fun retiredScenarioOrdinalNeverReturns() {\n        val random = Random(451)\n        repeat(300) {\n            val session = fresh()\n            val n = session.begin(4, random)\n            assertTrue(n in ObhodusScenario.entries.indices)\n            assertEquals(n, session.observe(connecting,true).scenario?.ordinal)\n        }\n    }\n\n    @Test fun fastSuccessIsConsumedOnceAndInitialConnectedIsStatic() {"
+    ]
+  ],
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/OlcrtcDirectRules.kt": [
+    [
+      "    fun text(lists: XrayGeodata.Lists): String =\n        (XrayConfig.PRIVATE_RANGES + lists.domains.filter(::engineTakes) + lists.cidrs)\n            .joinToString(\"\\n\", postfix = \"\\n\")",
+      "    fun text(lists: XrayGeodata.Lists): String = text(lists, CustomRules.NONE)"
+    ]
+  ],
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/OlcrtcDirectRulesTest.kt": [
+    [
+      "    @Test fun globalIsNoRules() {",
+      "    @Test fun regionalCompilationMatchesIndependentReference() = runTest {\n        val lists = XrayGeodata.lists()\n        val expected = (XrayConfig.PRIVATE_RANGES + lists.domains.filter {\n            it.startsWith(\"domain:\") || it.startsWith(\"full:\")\n        } + lists.cidrs).joinToString(\"\\n\", postfix = \"\\n\")\n        assertEquals(expected, OlcrtcDirectRules.text(lists))\n        assertEquals(expected, OlcrtcDirectRules.text(lists, CustomRules.NONE))\n        val rules = expected.lines()\n        for (host in listOf(\"example.ru\", \"a.example.ru\", \"example.su\", \"xn--e1afmkfd.xn--p1ai\")) {\n            assertTrue(resolvesDirect(host, rules), host)\n        }\n        for (host in listOf(\"example.ru.example.test\", \"notru.example.test\", \"example.test\")) {\n            assertTrue(!resolvesDirect(host, rules), host)\n        }\n        assertTrue(\"100.64.0.0/10\" in rules)\n    }\n\n    @Test fun exactCustomCarveDoesNotPretendToOverrideABroadSuffix() {\n        val lists = XrayGeodata.Lists(\n            listOf(\"domain:ru\", \"domain:force.example\", \"full:child.force.example\", \"full:exact.example\"),\n            listOf(\"203.0.113.0/24\")\n        )\n        val custom = CustomRules.of(listOf(\"direct.example\"), listOf(\"force.example\", \"inside.ru\", \"203.0.113.7\"))\n        val rules = OlcrtcDirectRules.text(lists, custom).lines()\n        assertTrue(\"domain:direct.example\" in rules)\n        assertTrue(!resolvesDirect(\"force.example\", rules))\n        assertTrue(!resolvesDirect(\"child.force.example\", rules))\n        assertTrue(resolvesDirect(\"exact.example\", rules))\n        // Current direct-only room protocol cannot express these overrides.\n        // This is a characterization, NOT an assertion that the policy is desirable.\n        assertTrue(resolvesDirect(\"inside.ru\", rules))\n        assertTrue(\"203.0.113.0/24\" in rules)\n    }\n\n    @Test fun globalIsNoRules() {"
+    ]
+  ],
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/RustEngineSession.kt": [
+    [
+      "        // Asked here as the service always did before it chose an engine: the rule files are written.\n        routingFor(upstream)\n        val backend = RustCore.backend\n        val isOlc = location.kind == LocationKind.Olcrtc",
+      "        val backend = RustCore.backend\n        val isOlc = location.kind == LocationKind.Olcrtc\n        // The room path prepares routing once, after binding the selected\n        // physical network. Preserve the existing early preparation for\n        // non-room lines (including their test-config path).\n        if (!isOlc) routingFor(upstream)"
+    ]
+  ]
+}
