@@ -149,7 +149,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('1.2.0 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.2.1 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -661,15 +661,27 @@ class ManagerTests(unittest.TestCase):
             page=m.page('csrf')
         header=page.split('<header>',1)[1].split('</header>',1)[0]
         self.assertNotIn('MTS Link',header)
-        self.assertNotIn('1.2.0',header)
-        self.assertIn('Manager 1.2.0 · MTS Link / olcRTC',page)
+        self.assertNotIn('1.2.1',header)
+        self.assertIn('Manager 1.2.1 · MTS Link / olcRTC',page)
         self.assertIn('class="today-card"',page)
         self.assertIn('data-live="hist1"',m.today_panel())
         self.assertIn('data-live="hist7"',m.today_panel())
         self.assertIn('class="screen-info"',page)
-        self.assertIn('#home [data-live=state].good{color:var(--lime-state)}',page)
+        self.assertIn('#home [data-live=state].good{display:inline-block;align-self:flex-start;background:#c9f36b',page)
         self.assertIn('backdrop-filter:blur(8px)',page)
         self.assertIn('prefers-reduced-transparency',page)
-        self.assertIn('.home-payment .payment-info small,.home-payment .payment-info strong,.home-payment .home-payment-link{color:#fff}',page)
+        self.assertIn('.home-payment{background:#c9f36b;color:#24320f;border:0;box-shadow:none}',page)
         self.assertIn('REFRESH_MS=60000',page)
+    def test_navigation_scoped_to_screens_and_shared_page_history(self):
+        with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None), patch.object(m,'history_summary',wraps=m.history_summary) as hist, patch.object(m,'recent_activity',wraps=m.recent_activity) as recent:
+            page=m.page('csrf')
+        self.assertEqual(hist.call_count,1)
+        self.assertEqual(recent.call_count,1)
+        self.assertIn('querySelectorAll("main > div[data-screen]")',page)
+        self.assertIn('document.documentElement.dataset.activeScreen=name',page)
+        self.assertNotIn('document.documentElement.dataset.screen=name',page)
+        self.assertIn('NAV_REFRESH_MS=10000',page)
+        self.assertIn('history.pushState(null,"",a.hash)',page)
+        self.assertIn('window.addEventListener("popstate",navState)',page)
+        self.assertIn(':root[data-active-screen=home] .payment-alert',page)
 if __name__=='__main__': unittest.main()
