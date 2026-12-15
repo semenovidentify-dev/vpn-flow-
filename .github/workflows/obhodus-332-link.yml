@@ -1,0 +1,51 @@
+name: Obhodus 332 Android core under interrupted service
+on:
+  push:
+    branches: ['lab/obhodus-35.6.30-pixel-optimization']
+    paths:
+      - '.github/workflows/obhodus-332-link.yml'
+      - 'tools/pixel332/link.py'
+      - 'tools/pixel332/mixed.py'
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Expand both Android build requests from pinned commits
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = aarch64
+          rustup toolchain install 1.96.0 --profile minimal
+          python3 -m venv .venv
+          .venv/bin/pip install --only-binary=:all: PyYAML==6.0.2
+          .venv/bin/python - "$RUNNER_TEMP" <<'PY'
+          import sys
+          sys.path.insert(0, "tools/pixel330")
+          import expand
+          path = sys.argv[1]
+          expand.DELIVERIES.update({
+              "331": "c6c0e118b50c48cc7d670d6cc8b19a06a14cd2bc",
+              "332": "55646cc5fefbbf10323f01bb913bd65cf773e4e1",
+          })
+          sys.argv = ["expand.py", "331", path + "/ref"]
+          expand.main()
+          sys.argv = ["expand.py", "332", path + "/candidate", "--app", path + "/ref/upstream", "--core", path + "/ref/core"]
+          expand.main()
+          PY
+      - name: Exercise all four opt-in release benchmarks including ARM CRC32C
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/candidate/core"
+          cargo +1.96.0 test --release --locked -p olc-kcp -p olc-vp8channel --lib -- --ignored --nocapture --test-threads=1 | tee "$RUNNER_TEMP/extra.log"
+          grep -F 'OBHODUS_CRC_BENCH size=1400 ' "$RUNNER_TEMP/extra.log"
+          test "$(grep -c 'test result: ok. 2 passed' "$RUNNER_TEMP/extra.log")" = 2
+      - name: Check both directions after outage, duplicates, control traffic and keyframe requests
+        run: python3 tools/pixel332/mixed.py "$RUNNER_TEMP/ref/core" "$RUNNER_TEMP/candidate/core"
+      - name: Compare eight delayed and lossy transfer profiles without any queue filter
+        run: python3 tools/pixel332/link.py "$RUNNER_TEMP/ref/core" "$RUNNER_TEMP/candidate/core" "$RUNNER_TEMP/link"
