@@ -149,7 +149,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('1.1.1 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.1.2 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -512,10 +512,10 @@ class ManagerTests(unittest.TestCase):
     def test_billing_dates_and_expiry(self):
         from datetime import date
         d=m.parse_billing('123','2026-12-15','560')
-        self.assertEqual(m.billing_label(d,date(2026,12,15)),('Продление сегодня','warn'))
-        self.assertEqual(m.billing_label(d,date(2026,12,16)),('Дата продления прошла','warn'))
+        self.assertEqual(m.billing_label(d,date(2026,12,15)),('Продление VPS сегодня','warn'))
+        self.assertEqual(m.billing_label(d,date(2026,12,16)),('Проверьте продление VPS','warn'))
         self.assertEqual(m.billing_label(d,date(2026,12,12))[1],'warn')
-        self.assertEqual(m.billing_label(d,date(2026,12,11))[1],'muted')
+        self.assertEqual(m.billing_label(d,date(2026,12,9))[1],'muted')
     def test_billing_link_and_manual_labels(self):
         m.set_billing('123456','2027-01-15','560')
         panel=m.billing_panel('csrf')
@@ -523,8 +523,9 @@ class ManagerTests(unittest.TestCase):
         self.assertIn('rel="noopener noreferrer"',panel)
         self.assertIn('560 ₽',panel)
         self.assertIn('15.01.2027',panel)
-        self.assertIn('вручную',panel)
-        self.assertIn('value="set_billing"',panel)
+        self.assertIn('Не проверяется автоматически',panel)
+        self.assertNotIn('<form',panel)
+        self.assertNotIn('value="set_billing"',panel)
         self.assertNotIn('type="password"',panel)
 
     def test_personal_traffic_periods_isolate_keys(self):
@@ -568,8 +569,8 @@ class ManagerTests(unittest.TestCase):
         self.assertIn('До продления: 3',messages[-1])
         self.assertIn('500 ₽',messages[-1])
         def fail(c,msg): raise RuntimeError('unavailable')
-        a.tick(m.STATE,billing=bill,today=date(2027,1,14),sender=fail)
-        a.tick(m.STATE,billing=bill,today=date(2027,1,14),sender=sender)
+        a.tick(m.STATE,billing=bill,today=date(2027,1,16),sender=fail)
+        a.tick(m.STATE,billing=bill,today=date(2027,1,16),sender=sender)
         self.assertEqual(len(messages),4)
         self.assertNotIn(config['token'],''.join(messages))
     def test_external_monitor_does_not_claim_vpn_health(self):
@@ -596,7 +597,9 @@ class ManagerTests(unittest.TestCase):
         self.assertIn('summary::-webkit-details-marker{display:none}',page)
         self.assertIn('.create-user summary::after,.user>details>summary::after{display:none}',page)
         self.assertIn('.quick-copy{border:0;padding:0;gap:2px}',page)
-        self.assertIn('<img class="brand" src="/?view=icon192"',page)
+        self.assertIn('<svg class="brand"',page)
+        self.assertNotIn('id="install-app"',page)
+        self.assertNotIn('Установить приложение',page)
         self.assertIn('class="user-chevron"',page)
         self.assertIn('<span>Добавить пользователя</span>',page)
         self.assertNotIn(self.owner['key'],page)
@@ -604,4 +607,19 @@ class ManagerTests(unittest.TestCase):
         self.assertTrue(m.inside_polygon(.5,.5,m.CAT_SHAPE))
         self.assertFalse(m.inside_polygon(.05,.05,m.CAT_SHAPE))
 
+    def test_five_day_payment_banner_and_one_reminder(self):
+        import telegram_alerts as a
+        from datetime import date
+        d=m.parse_billing('123456','2027-01-02','560')
+        self.assertFalse(m.billing_notice(d,date(2026,12,27))['visible'])
+        self.assertTrue(m.billing_notice(d,date(2026,12,28))['visible'])
+        self.assertIn('5 дн.',m.billing_notice(d,date(2026,12,28))['text'])
+        self.assertIsNone(a.billing_event(d,date(2026,12,27)))
+        self.assertEqual(a.billing_event(d,date(2026,12,28))[0],a.billing_event(d,date(2027,1,2))[0])
+        self.assertNotEqual(a.billing_event(d,date(2026,12,28))[0],a.billing_event(d,date(2027,1,3))[0])
+        m.set_billing('123456','2027-01-02','560')
+        with patch.object(m,'billing_notice',return_value=m.billing_notice(d,date(2026,12,28))):
+            self.assertIn('id="payment-alert"><a href="'+m.PLAY2GO_SERVICE_PREFIX+'123456"',m.billing_banner())
+        self.assertIn('560 ₽ / мес.',m.billing_panel())
+        self.assertNotIn('<input',m.billing_panel())
 if __name__=='__main__': unittest.main()
