@@ -73,7 +73,11 @@ def apply(root):
     for name in (
         "androidx.compose.foundation.selection.toggleable",
         "androidx.compose.runtime.collectAsState",
-        "org.olcbox.app.ui.components.kit.PkSwitch",
+        "androidx.compose.foundation.background",
+        "androidx.compose.foundation.border",
+        "androidx.compose.foundation.shape.CircleShape",
+        "androidx.compose.ui.draw.clip",
+        "org.olcbox.app.ui.theme.ObhodusLime",
         "org.olcbox.app.vpn.SmartConnectionControl334",
     ): s = imp(s, name)
     # Reuse 333's actual root card and its established 8/40/12/16 grid.
@@ -109,7 +113,28 @@ private fun SmartConnectionSettingsRow334() {
                 style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
         }
         Spacer(Modifier.width(8.dp))
-        PkSwitch(checked = checked)
+        SmartConnectionSwitch334(checked)
+    }
+}
+
+/** Same 44 x 26dp footprint; the settings row owns the toggle semantics. */
+@Composable
+private fun SmartConnectionSwitch334(checked: Boolean) {
+    val scheme = MaterialTheme.colorScheme
+    val track = if (checked) ObhodusLime else scheme.surfaceContainerHighest
+    val white = androidx.compose.ui.graphics.Color.White
+    val rim = androidx.compose.ui.graphics.Color(0x1A637229)
+    Box(
+        Modifier.size(width = 44.dp, height = 26.dp)
+            .clip(CircleShape)
+            .background(track)
+            .padding(3.dp),
+        contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart
+    ) {
+        Box(Modifier.size(20.dp)
+            .clip(CircleShape)
+            .background(white)
+            .border(0.5.dp, rim, CircleShape))
     }
 }
 '''
