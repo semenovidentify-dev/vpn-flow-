@@ -1,5 +1,5 @@
 reviewed_base=56e55e86f9681fd0e11333cf55da6de26b6c34ee
-batch=35.6.333 - release polish, inline settings and initial editable app exclusions; native 332 unchanged
+batch=35.6.333 - release polish, inline settings and initial editable app exclusions; native 332 unchanged; retry after documentation whitespace fix
 version_name=35.6.333
 app_batch=333
 native_batch=332
