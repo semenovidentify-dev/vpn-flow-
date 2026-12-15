@@ -774,6 +774,8 @@ jobs:
             upstream/out/core/ghostlane-core-android.commit
           key: ${{ steps.finished-core.outputs.cache-primary-key }}
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
       - name: Select personal signing mode
         id: personal-signing
         run: |
@@ -854,7 +856,7 @@ jobs:
             local attempt rc log
             export OBHODUS_CENTRAL_FALLBACK=0
             log="$(mktemp)"
-            for attempt in 1 2 3; do
+            for attempt in 1 2 3 4 5; do
               if ./gradlew "$@" 2>&1 | tee "$log"; then
                 rm -f "$log"
                 return 0
@@ -862,19 +864,25 @@ jobs:
                 rc=${PIPESTATUS[0]}
                 if [ "$rc" -eq 0 ]; then rc=1; fi
               fi
-              if [ "$attempt" -eq 3 ] || ! grep -Eq 'Could not (download|get resource|GET|HEAD)' "$log" ||
+              if [ "$attempt" -eq 5 ] || ! grep -Eq 'Could not (download|get resource|GET|HEAD)' "$log" ||
                  ! grep -Eq 'Received status code (429|502|503|504) from server' "$log" ||
                  grep -Eq '(^e: |Compilation error|[0-9]+ tests? completed, [1-9][0-9]* failed|There were failing tests)' "$log"; then
                 rm -f "$log"
                 return "$rc"
               fi
-              if grep -Fq 'desktop-jvm-linux-x64-1.12.0-beta03.jar' "$log" &&
+              if grep -Fq 'desktop-jvm-linux-x64' "$log" &&
                  grep -Fq 'Received status code 429 from server' "$log"; then
-                export OBHODUS_CENTRAL_FALLBACK=1
-                echo "::warning::Retrying exact throttled Compose module via official repo1.maven.org."
+                # Both official Central endpoints throttled run 49560357338.
+                # Alternate only this module instead of sticking to repo1.
+                if [ "$OBHODUS_CENTRAL_FALLBACK" = 1 ]; then
+                  export OBHODUS_CENTRAL_FALLBACK=0
+                else
+                  export OBHODUS_CENTRAL_FALLBACK=1
+                fi
+                echo "::warning::Retrying exact Compose module on alternate official Central endpoint (fallback=$OBHODUS_CENTRAL_FALLBACK)."
               fi
-              echo "::warning::Transient dependency repository error; retry $attempt of 2 after backoff."
-              sleep "$((attempt * 30))"
+              echo "::warning::Transient dependency repository error; retry $attempt of 4 after backoff."
+              sleep "$((attempt * 60))"
             done
           }
           mkdir -p ../dist
