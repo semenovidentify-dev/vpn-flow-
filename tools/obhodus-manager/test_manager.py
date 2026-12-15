@@ -149,7 +149,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('1.2.1 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.2.2 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -528,8 +528,8 @@ class ManagerTests(unittest.TestCase):
         self.assertIn('rel="noopener noreferrer"',panel)
         self.assertIn('560 ₽',panel)
         self.assertIn('15.01.2027',panel)
-        self.assertIn('Не проверяется автоматически',panel)
-        self.assertNotIn('<form',panel)
+        self.assertNotIn('Не проверяется автоматически',panel)
+        self.assertIn('value="renew_billing"',panel)
         self.assertNotIn('value="set_billing"',panel)
         self.assertNotIn('type="password"',panel)
 
@@ -626,7 +626,7 @@ class ManagerTests(unittest.TestCase):
         with patch.object(m,'billing_notice',return_value=m.billing_notice(d,date(2026,12,28))):
             self.assertIn('id="payment-alert"><a href="'+m.PLAY2GO_SERVICE_PREFIX+'123456"',m.billing_banner())
         self.assertIn('560 ₽ / мес.',m.billing_panel())
-        self.assertNotIn('<input',m.billing_panel())
+        self.assertNotIn('type="date"',m.billing_panel())
     def test_home_payment_countdown_and_direct_link(self):
         from datetime import date
         d=m.parse_billing('123456','2027-01-02','560')
@@ -661,13 +661,13 @@ class ManagerTests(unittest.TestCase):
             page=m.page('csrf')
         header=page.split('<header>',1)[1].split('</header>',1)[0]
         self.assertNotIn('MTS Link',header)
-        self.assertNotIn('1.2.1',header)
-        self.assertIn('Manager 1.2.1 · MTS Link / olcRTC',page)
+        self.assertNotIn('1.2.2',header)
+        self.assertIn('Manager 1.2.2 · MTS Link / olcRTC',page)
         self.assertIn('class="today-card"',page)
         self.assertIn('data-live="hist1"',m.today_panel())
         self.assertIn('data-live="hist7"',m.today_panel())
         self.assertIn('class="screen-info"',page)
-        self.assertIn('#home [data-live=state].good{display:inline-block;align-self:flex-start;background:#c9f36b',page)
+        self.assertIn('#home [data-live=state].good{display:block;align-self:auto;background:none;color:#b1e54b',page)
         self.assertIn('backdrop-filter:blur(8px)',page)
         self.assertIn('prefers-reduced-transparency',page)
         self.assertIn('.home-payment{background:#c9f36b;color:#24320f;border:0;box-shadow:none}',page)
@@ -684,4 +684,35 @@ class ManagerTests(unittest.TestCase):
         self.assertIn('history.pushState(null,"",a.hash)',page)
         self.assertIn('window.addEventListener("popstate",navState)',page)
         self.assertIn(':root[data-active-screen=home] .payment-alert',page)
+    def test_calendar_renewal_and_stale_form(self):
+        import telegram_alerts as alerts
+        from datetime import date
+        m.set_billing('123456','2027-01-02','560')
+        ring=m.RING.read_bytes()
+        self.assertEqual(m.next_billing_due('2026-12-31'),'2027-01-31')
+        self.assertEqual(m.next_billing_due('2027-01-31'),'2027-02-28')
+        self.assertEqual(m.next_billing_due('2028-01-31'),'2028-02-29')
+        self.assertEqual(m.billing_notice()['renew_to'],'2027-02-02')
+        self.assertTrue(m.renew_billing('2027-01-02'))
+        self.assertFalse(m.renew_billing('2027-01-02'))
+        self.assertFalse(m.renew_billing('invalid'))
+        d=m.billing_settings()
+        self.assertEqual(d,{'service':'123456','due':'2027-02-02','amount':'560'})
+        self.assertEqual(m.RING.read_bytes(),ring)
+        self.assertIsNone(alerts.billing_event(d,date(2027,1,2)))
+        self.assertIsNotNone(alerts.billing_event(d,date(2027,1,28)))
+    def test_renewal_requires_config_and_no_automatic_rollover(self):
+        self.assertFalse(m.renew_billing(''))
+        m.set_billing('123456','2027-01-02','560')
+        from datetime import date
+        self.assertTrue(m.billing_notice(today=date(2027,1,3))['visible'])
+        self.assertEqual(m.billing_settings()['due'],'2027-01-02')
+        self.assertIn('data-renew-to="2027-02-02"',m.billing_panel('csrf'))
+    def test_final_visual_overrides(self):
+        with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
+            page=m.page('csrf')
+        self.assertIn('.home-payment .payment-info small,.home-payment .payment-info strong,.home-payment .home-payment-link{color:#fff}',page)
+        self.assertNotIn('>Об активности<',page)
+        self.assertNotIn('>О сроке оплаты<',page)
+        self.assertIn('Оплата уже выполнена?',page)
 if __name__=='__main__': unittest.main()
