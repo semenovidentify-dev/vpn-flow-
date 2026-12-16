@@ -1,5 +1,6 @@
 package main
 import (
+ "context"
  "os"
  "os/exec"
  "path/filepath"
@@ -65,16 +66,19 @@ func TestV18TelegramSafety(t *testing.T){
  if strings.Contains(telegramDraftScript,"keystroke")||strings.Contains(telegramDraftScript,"key code")||!strings.Contains(telegramDraftScript,"existing_draft")||!strings.Contains(telegramDraftScript,"chat_changed"){t.Fatal("missing draft protection")}
 }
 func TestV18ScreenSafety(t *testing.T){
- app,pid,win,controls,e:=parseScreenSnapshot("ChatGPT\t123\tConversation\nAXButton\tRead aloud\nAXButton\tSend\nAXTextField\tprivate\nAXButton\tDuplicate\nAXButton\tDuplicate")
- if e!=nil||app!="ChatGPT"||pid!="123"||win!="Conversation"||len(controls)!=4{t.Fatal(app,pid,win,controls,e)}
- s:=&screenStore{snapshotID:"id",app:app,pid:pid,window:win,controls:controls,expires:time.Now().Add(time.Minute)}
- for _,v:=range []string{"2","3","4","5","-1","bad"}{if r:=s.prepare("id",v);r["ok"]!=false{t.Fatal(v,r)}}
+ s:=&screenStore{}
+ result:=s.inspectWith(context.Background(),func(context.Context)(string,string,string,[]screenControl,error){
+  return "ChatGPT","123","Conversation",[]screenControl{{1,"Read aloud","AXButton"},{2,"Send","AXButton"},{3,"Duplicate","AXButton"},{4,"Duplicate","AXButton"}},nil
+ })
+ if result["ok"]!=true||s.app!="ChatGPT"||s.pid!="123"||s.window!="Conversation"||len(s.controls)!=4{t.Fatal(result)}
+ id0:=result["id"].(string)
+ for _,v:=range []string{"2","3","4","5","-1","bad"}{if r:=s.prepare(id0,v);r["ok"]!=false{t.Fatal(v,r)}}
  if r:=s.prepare("wrong","1");r["ok"]!=false{t.Fatal(r)}
- r:=s.prepare("id","1");if r["ok"]!=true{t.Fatal(r)}
+ r:=s.prepare(id0,"1");if r["ok"]!=true{t.Fatal(r)}
  id:=r["id"].(string)
  if p:=s.proposalView(id);p["label"]!="Read aloud"||p["app"]!="ChatGPT"{t.Fatal(p)}
- s.app="System Settings";if r:=s.prepare("id","1");r["ok"]!=false{t.Fatal(r)}
- s.app=app;s.window="Home Flow";if r:=s.prepare("id","1");r["ok"]!=false{t.Fatal(r)}
+ s.app="System Settings";if r:=s.prepare(id0,"1");r["ok"]!=false{t.Fatal(r)}
+ s.app="ChatGPT";s.window="Home Flow";if r:=s.prepare(id0,"1");r["ok"]!=false{t.Fatal(r)}
  if !protectedControl("Отправить")||!protectedControl("Buy now")||protectedControl("Read aloud"){t.Fatal("control guard")}
  s.expires=time.Now().Add(-time.Second);if s.proposalView(id)["ok"]!=false{t.Fatal("expired proposal")}
 }
@@ -87,7 +91,7 @@ func TestV18ImageConsentStore(t *testing.T){
 }
 func TestV18NativeScripts(t *testing.T){
  if runtime.GOOS!="darwin"{t.Skip("requires macOS")}
- for name,s:=range map[string]string{"search":telegramSearchScript,"draft":telegramDraftScript,"focused_draft":telegramFocusedDraftScript,"inspect":screenInspectScript,"press":screenPressScript}{
+ for name,s:=range map[string]string{"search":telegramSearchScript,"draft":telegramDraftScript,"focused_draft":telegramFocusedDraftScript}{
   t.Run(name,func(t *testing.T){b,e:=exec.Command("/usr/bin/osacompile","-o",filepath.Join(t.TempDir(),"test.scpt"),"-e",s).CombinedOutput();if e!=nil{t.Fatalf("%v: %s",e,b)}})
  }
 }

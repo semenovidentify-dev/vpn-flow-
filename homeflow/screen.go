@@ -41,88 +41,6 @@ func screenID()string{b:=make([]byte,16);if _,e:=rand.Read(b);e!=nil{return ""};
 func screenClean(s string)string{
  return short(strings.TrimSpace(strings.Map(func(r rune)rune{if unicode.IsControl(r)||unicode.In(r,unicode.Cf,unicode.Zl,unicode.Zp){return ' '};return r},s)),160)
 }
-// Only named accessible controls; no values, message bodies, selected text or document contents.
-const screenInspectScript=`on tidy(v)
- try
-  set s to v as text
-  if s is "missing value" then return ""
-  set AppleScript's text item delimiters to {tab, return, linefeed}
-  set parts to text items of s
-  set AppleScript's text item delimiters to " "
-  set s to parts as text
-  set AppleScript's text item delimiters to ""
-  if length of s > 160 then set s to text 1 thru 160 of s
-  return s
- on error
-  return ""
- end try
-end tidy
-on controlLabel(el)
- tell application "System Events"
-  set s to ""
-  try
-   set s to my tidy(name of el)
-  end try
-  if s is "" then
-   try
-    set s to my tidy(description of el)
-   end try
-  end if
-  if s is "" then
-   try
-    set s to my tidy(help of el)
-   end try
-  end if
-  return s
- end tell
-end controlLabel
-tell application "System Events"
- set p to first application process whose frontmost is true
- set appName to my tidy(name of p)
- set procID to unix id of p as text
- tell p
-  if (count of windows) is 0 then return "no_window"
-  set w to front window
-  set winName to my tidy(name of w)
-  set rows to {appName & tab & procID & tab & winName & linefeed}
-  set n to 0
-  set checked to 0
-  repeat with refItem in entire contents of w
-   set checked to checked + 1
-   if checked > 1500 or n >= 50 then exit repeat
-   set el to contents of refItem
-   try
-    set r to role of el as text
-    if r is in {"AXButton", "AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXLink", "AXMenuButton"} then
-     if enabled of el is true then
-      set labelText to my controlLabel(el)
-      if labelText is not "" then
-       set n to n + 1
-       set end of rows to (r & tab & labelText & linefeed)
-      end if
-     end if
-    end if
-   end try
-  end repeat
-  return rows as text
- end tell
-end tell`
-func parseScreenSnapshot(raw string)(string,string,string,[]screenControl,error){
- lines:=strings.Split(raw,"\n");if len(lines)==0{return "","","",nil,errors.New("Нет активного окна")}
- head:=strings.SplitN(lines[0],"\t",3)
- if len(head)!=3{return "","","",nil,errors.New("Не удалось прочитать доступные элементы окна")}
- pid,e:=strconv.Atoi(head[1]);if e!=nil||pid<=0{return "","","",nil,errors.New("Не удалось определить приложение")}
- app,window:=screenClean(head[0]),screenClean(head[2])
- if app==""{return "","","",nil,errors.New("Не удалось определить приложение")}
- controls:=[]screenControl{}
- for _,line:=range lines[1:]{
-  fields:=strings.SplitN(line,"\t",2);if len(fields)!=2{continue}
-  role,label:=fields[0],screenClean(fields[1])
-  switch role{case "AXButton","AXCheckBox","AXRadioButton","AXPopUpButton","AXLink","AXMenuButton":default:continue}
-  if label==""{continue};controls=append(controls,screenControl{Index:len(controls)+1,Role:role,Label:label});if len(controls)>=50{break}
- }
- return app,head[1],window,controls,nil
-}
 // Caller holds mu. A previous observation cannot authorize a new action.
 func (s *screenStore) invalidateControlsLocked(){
  s.snapshotID="";s.app="";s.pid="";s.window="";s.controls=nil
@@ -195,79 +113,6 @@ func (s *screenStore) proposalView(id string)object{
  if id==""||id!=s.proposalID||time.Now().After(s.expires){return failure(errors.New("Действие устарело"))}
  return ok(object{"app":s.app,"window":s.window,"label":s.proposal.Label,"role":s.proposal.Role})
 }
-const screenPressScript=`on tidy(v)
- try
-  set s to v as text
-  if s is "missing value" then return ""
-  set AppleScript's text item delimiters to {tab, return, linefeed}
-  set parts to text items of s
-  set AppleScript's text item delimiters to " "
-  set s to parts as text
-  set AppleScript's text item delimiters to ""
-  if length of s > 160 then set s to text 1 thru 160 of s
-  return s
- on error
-  return ""
- end try
-end tidy
-on controlLabel(el)
- tell application "System Events"
-  set s to ""
-  try
-   set s to my tidy(name of el)
-  end try
-  if s is "" then
-   try
-    set s to my tidy(description of el)
-   end try
-  end if
-  if s is "" then
-   try
-    set s to my tidy(help of el)
-   end try
-  end if
-  return s
- end tell
-end controlLabel
-on run argv
-set expectedApp to item 1 of argv
-set expectedPID to (item 2 of argv) as integer
-set expectedWindow to item 3 of argv
-set expectedRole to item 4 of argv
-set expectedLabel to item 5 of argv
-tell application "System Events"
- set candidates to every application process whose unix id is expectedPID
- if (count of candidates) is not 1 then return "app_changed"
- set p to item 1 of candidates
- if (my tidy(name of p)) is not expectedApp then return "app_changed"
- tell p
-  if (count of windows) is 0 then return "window_changed"
-  set w to front window
-  if (my tidy(name of w)) is not expectedWindow then return "window_changed"
-  set frontmost to true
-  if frontmost is not true then return "focus_failed"
-  if (my tidy(name of front window)) is not expectedWindow then return "window_changed"
-  set hits to {}
-  set checked to 0
-  repeat with refItem in entire contents of front window
-   set checked to checked + 1
-   if checked > 1500 then return "too_many_controls"
-   set el to contents of refItem
-   try
-    if (role of el as text) is expectedRole and enabled of el is true then
-     if (my controlLabel(el)) is expectedLabel then set end of hits to el
-    end if
-   end try
-  end repeat
-  if (count of hits) is not 1 then return "ambiguous"
-  if (my tidy(name of front window)) is not expectedWindow then return "window_changed"
-  if frontmost is not true then return "focus_failed"
-  set targetControl to item 1 of hits
-  perform action "AXPress" of targetControl
-  return "press_accepted"
- end tell
-end tell
-end run`
 func (s *screenStore) press(ctx context.Context,id string)object{
  if s.isSceneProposal(id){return s.pressScene(ctx,id,s.observeAfterBoundPress)}
  return s.pressObserved(ctx,id,nativeAXPress,s.observeAfterPress)
@@ -339,6 +184,7 @@ func (s *screenStore) imagePreview(id string,consume bool)object{
 func (s *screenStore) command(ctx context.Context,a map[string]string)object{
  switch a["action"]{
  case "inspect":return s.inspect(ctx)
+ case "find":return s.findControl(ctx,a["query"])
  case "prepare_press":return s.prepare(a["id"],a["value"])
  case "capture":return s.capture(ctx)
  case "scene":return s.scene(ctx,false)
@@ -346,6 +192,6 @@ func (s *screenStore) command(ctx context.Context,a map[string]string)object{
  case "scene_select":return s.selectScene(ctx,a["id"],a["value"])
  case "scene_prepare":return s.prepareScene(ctx,a["id"],a["value"])
  case "scene_adjust":return s.prepareSceneAdjust(ctx,a["id"],a["value"],a["target"])
- default:return failure(fmt.Errorf("Доступны inspect, prepare_press, capture, scene, scene_capture, scene_select, scene_prepare, scene_adjust"))
+ default:return failure(fmt.Errorf("Доступны inspect, find, prepare_press, capture, scene, scene_capture, scene_select, scene_prepare, scene_adjust"))
  }
 }

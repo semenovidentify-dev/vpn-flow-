@@ -12,6 +12,7 @@ import (
  "github.com/ebitengine/purego"
 )
 type axDirectAPI struct{
+ equal func(uintptr,uintptr)uint8
  trusted func()uint8
  system func()uintptr
  app func(int32)uintptr
@@ -38,6 +39,7 @@ func loadAXDirect()(p axDirectAPI,e error){
  defer func(){if recover()!=nil{e=errors.New("Не удалось загрузить нативный API Accessibility")}}()
  a,e:=purego.Dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices",purego.RTLD_LAZY|purego.RTLD_GLOBAL);if e!=nil{return p,e}
  c,e:=purego.Dlopen("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation",purego.RTLD_LAZY|purego.RTLD_GLOBAL);if e!=nil{return p,e}
+ purego.RegisterLibFunc(&p.equal,c,"CFEqual")
  purego.RegisterLibFunc(&p.trusted,a,"AXIsProcessTrusted")
  purego.RegisterLibFunc(&p.system,a,"AXUIElementCreateSystemWide")
  purego.RegisterLibFunc(&p.app,a,"AXUIElementCreateApplication")
@@ -89,7 +91,7 @@ func(p axDirectAPI) appName(app uintptr,pid int32)string{
 }
 func(p axDirectAPI) label(el uintptr)string{
  first:=""
- for _,k:=range []string{"AXTitle","AXDescription","AXHelp","AXIdentifier"}{if s:=p.text(el,k);s!=""{if isReadAloudLabel(s){return s};if first==""{first=s}}}
+ for _,k:=range []string{"AXTitle","AXDescription","AXHelp","AXIdentifier"}{if s:=p.text(el,k);s!=""{if stopAloudLabel(s)||protectedControl(s){return s};if isReadAloudLabel(s)||first==""{first=s}}}
  return first
 }
 // Lab lookup uses exact matches in every supported AX naming attribute.
@@ -181,9 +183,8 @@ func nativeAXLabFind(ctx context.Context,expectedTitle string)(string,string,str
  e=p.walk(ctx,win,func(el uintptr,role string)bool{if role=="AXButton"&&p.labLabel(el){hits++};return true})
  return name,strconv.Itoa(int(pid)),title,hits,e
 }
-func nativeAXInspect(ctx context.Context)(string,string,string,[]screenControl,error){return nativeAXInspectFiltered(ctx,false)}
-func nativeAXInspectRead(ctx context.Context)(string,string,string,[]screenControl,error){return nativeAXInspectFiltered(ctx,true)}
-func nativeAXInspectFiltered(ctx context.Context,readOnly bool)(string,string,string,[]screenControl,error){
+func nativeAXInspect(ctx context.Context)(string,string,string,[]screenControl,error){return nativeAXInspectFiltered(ctx,"")}
+func nativeAXInspectFiltered(ctx context.Context,query string)(string,string,string,[]screenControl,error){
  p,e:=directAPI();if e!=nil{return "","","",nil,e}
  if p.trusted()==0{return "","","",nil,axError(-25211)}
  app,pid,e:=p.visibleApp(ctx);if e!=nil{return "","","",nil,e};defer p.release(app)
@@ -191,13 +192,15 @@ func nativeAXInspectFiltered(ctx context.Context,readOnly bool)(string,string,st
  name:=p.appName(app,pid);if name==""{return "","","",nil,errors.New("Имя активного приложения не подтверждено")}
  title:=p.text(win,"AXTitle")
  if role,code:=p.attr(win,"AXRole");role!=0{p.release(role)}else if code!=0{return "","","",nil,fmt.Errorf("AXRole окна: %w",axError(code))}
+ if protectedScreenApp(name)||protectedScreenApp(title){return "","","",nil,errors.New("Защищённое окно не читаю")}
  controls:=[]screenControl{}
  e=p.walk(ctx,win,func(el uintptr,role string)bool{
   if len(controls)>=50{return true}
-  if s:=p.label(el);s!=""&&(!readOnly||isReadAloudLabel(s)){controls=append(controls,screenControl{Index:len(controls)+1,Role:role,Label:s})}
+  if s:=p.label(el);s!=""&&controlMatches(s,query){controls=append(controls,screenControl{Index:len(controls)+1,Role:role,Label:s})}
   return true
  })
- if e!=nil&&(readOnly||len(controls)==0){return "","","",nil,e}
+ if e!=nil&&(query!=""||len(controls)==0){return "","","",nil,e}
+ if nativeFrontmostPID()!=pid||ctx.Err()!=nil{return "","","",nil,errSceneWindowChanged}
  if len(controls)==0{return name,strconv.Itoa(int(pid)),title,controls,nil}
  return name,strconv.Itoa(int(pid)),title,controls,nil
 }

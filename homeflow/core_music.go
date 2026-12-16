@@ -94,7 +94,7 @@ func newHomeCore(stateDir string)*homeCore{
  if e!=nil{log.Print("Music Flow: проверь файл сопряжения пульта");return c}
  adapter,e:=loadMusicSecret(filepath.Join(home,"Library","Application Support","MusicFlow Favorites Beta","adapter.key"),48,"")
  if e!=nil{log.Print("Music Flow: проверь файл сопряжения расширения");return c}
- c.music=musicflow.NewService(pairing,adapter,pinnedWeb{os.DirFS(filepath.Join(stateDir,"MusicUI-0.39.9"))})
+ c.music=musicflow.NewService(pairing,adapter,pinnedWeb{os.DirFS(filepath.Join(stateDir,"MusicUI-0.39.10"))})
  c.connections=newMusicConnections(c.music,pairing,adapter,stateDir)
  c.modules=append(c.modules,musicModule{c.music})
  return c
@@ -117,8 +117,8 @@ var musicWebHashes=map[string]string{
 "favorites-client.js":"6266c623567bd303feb649cb6bd1460e93346805a88f75b4575c65a725bb6e49",
 "favorites-view.js":"f6a6c16bbfd1a990997f1daed84669a43982e86431ad250e61c72bd9b96eb9bd",
 "optics-map.png":"77feab170f4da62a2c55a76c07312c2715fd1466d627ea8c20f2cc64a740d45f",
-"remote.css":"47acad2049551abbb0dcdc8923254889eeebbe2e574205f70cc215fb3a862ae3",
-"remote.html":"43c95440d3a6bce00223c7ce633c2b1992ed4fbc09e7ccb73b1d92cd3ea07b87",
-"remote.js":"a84522e091f18c4ddb32854fea93c1217f55a8c5826de3d12811813b60482ae9",
+"remote.css":"32f274e30414f546221569cacc60b7df07f2b10db6025f955b043001892e36e2",
+"remote.html":"0c50b258ee2c84bc0412cb7600772900876bdbcb93c1a8f3382262f07d7658f7",
+"remote.js":"24f485f0e050725254228273da2c499ffdac5724b954c0dc17e75ad944709d46",
 }
 

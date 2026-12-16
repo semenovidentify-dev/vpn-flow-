@@ -28,7 +28,7 @@ with tempfile.TemporaryDirectory(dir=temp) as work:
     (contents/"MacOS").mkdir()
     shutil.copy2(binary, contents/"MacOS/HomeFlow")
     info = plistlib.loads(Path("Info.plist").read_bytes())
-    info.update(CFBundleVersion="24.1.9",HomeFlowBuildID="24.1-audit.9")
+    info.update(CFBundleVersion="24.1.10",HomeFlowBuildID="24.1-audit.10")
     (contents/"Info.plist").write_bytes(plistlib.dumps(info))
     run(sys.executable,"make_icon.py",resources/"HomeFlow.icns")
     run("codesign","--force","--sign","-","--timestamp=none",src)

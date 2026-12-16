@@ -45,7 +45,7 @@ def await_host(previous=None):
                 last = "previous PID still active"
             else:
                 assert ident["ok"] and ident["host_protocol"] == "24.1"
-                assert ident["build_id"] == "24.1-audit.9"
+                assert ident["build_id"] == "24.1-audit.10"
                 assert ident["bundle_id"] == ident["running_bundle_id"] == "media.semenov.homeflow"
                 assert ident["bundle_path"] == ident["path"] == str(app)
                 assert ident["permission_target_ok"], ident.get("permission_target_error")
@@ -68,7 +68,7 @@ assert subprocess.run(["/usr/sbin/lsof", "-nP", "-iTCP:8766", "-sTCP:LISTEN"], s
 exe = app / "Contents/MacOS/HomeFlow"
 shutil.copy2(sys.argv[1], exe)
 with (app / "Contents/Info.plist").open("wb") as f:
-    plistlib.dump({"CFBundleIdentifier": "media.semenov.homeflow", "CFBundleExecutable": "HomeFlow", "CFBundleName": "Home Flow", "CFBundleDisplayName": "Home Flow", "CFBundlePackageType": "APPL", "CFBundleShortVersionString": "24.1", "CFBundleVersion": "24.1.9", "HomeFlowBuildID": "24.1-audit.9", "HomeFlowHostProtocol": "24.1", "LSUIElement": True, "NSAppleEventsUsageDescription": "Home Flow automation", "NSScreenCaptureUsageDescription": "Screen capture when requested"}, f)
+    plistlib.dump({"CFBundleIdentifier": "media.semenov.homeflow", "CFBundleExecutable": "HomeFlow", "CFBundleName": "Home Flow", "CFBundleDisplayName": "Home Flow", "CFBundlePackageType": "APPL", "CFBundleShortVersionString": "24.1", "CFBundleVersion": "24.1.10", "HomeFlowBuildID": "24.1-audit.10", "HomeFlowHostProtocol": "24.1", "LSUIElement": True, "NSAppleEventsUsageDescription": "Home Flow automation", "NSScreenCaptureUsageDescription": "Screen capture when requested"}, f)
 subprocess.run(["/usr/bin/codesign","--force","--sign","-",str(app)],check=True)
 subprocess.run(["/usr/bin/codesign","--verify","--deep","--strict",str(app)],check=True)
 try:
@@ -123,7 +123,7 @@ finally:
     try:
         token = session()
         ident = post("/lab_identity",token)
-        if ident.get("bundle_path") == str(app) and ident.get("build_id") == "24.1-audit.9":
+        if ident.get("bundle_path") == str(app) and ident.get("build_id") == "24.1-audit.10":
             post("/exit",token)
     except Exception:
         pass

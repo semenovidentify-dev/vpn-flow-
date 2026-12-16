@@ -6,7 +6,6 @@ import (
  "html"
  "os/exec"
  "runtime"
- "strconv"
  "strings"
  "time"
  "unicode/utf8"
@@ -196,26 +195,4 @@ func createAppleNote(ctx context.Context,title,text string) object {
  status,e:=macScript(ctx,notesCreateScript,title,noteHTML(title,text));if e!=nil{return failure(e)}
  if status!="created"{return failure(errors.New("Создание заметки не подтверждено; не повторяй автоматически"))}
  return ok(object{"title":title,"status":"created"})
-}
-
-func isReadAloudLabel(s string)bool{
- l:=strings.ToLower(strings.TrimSpace(s))
- l=strings.NewReplacer("-"," ","_"," ").Replace(l)
- if strings.Contains(l,"stop")||strings.Contains(l,"останов")||strings.Contains(l,"прекрат"){return false}
- return strings.Contains(l,"read aloud")||strings.Contains(l,"readaloud")||l=="read response aloud"||strings.Contains(l,"прочитать вслух")||strings.Contains(l,"читать вслух")||strings.Contains(l,"прочесть вслух")||l=="озвучить"||l=="озвучить ответ"
-}
-func chatGPTRead(ctx context.Context) object {
- // Route the actual Chrome bundle before trying to traverse its AX tree.
- // The localized app name may be "Chrome", not "Google Chrome".
- if p:=nativeFrontmostPID();p>0&&nativeAppBundleID(p)=="com.google.Chrome"{return chatGPTWebRead(ctx)}
- app,pid,window,controls,e:=nativeAXInspectRead(ctx);if e!=nil{return failure(e)}
- if p,err:=strconv.ParseInt(pid,10,32);err==nil&&nativeAppBundleID(int32(p))=="com.google.Chrome"{return chatGPTWebRead(ctx)}
- if !strings.Contains(strings.ToLower(app),"chatgpt"){return failure(errors.New("Сейчас активно не окно ChatGPT. Открой нужный ответ и повтори"))}
- matches:=[]screenControl{}
- for _,c:=range controls{if (c.Role=="AXButton"||c.Role=="AXMenuItem")&&isReadAloudLabel(c.Label){matches=append(matches,c)}}
- if len(matches)==0{return failure(errors.New("Нативный AX-доступ работает, но кнопка озвучивания не найдена среди доступных элементов ChatGPT. Это не ошибка разрешения. Попробуй открыть меню ответа или воспользоваться анализом экрана."))}
- if len(matches)!=1{return failure(errors.New("Несколько доступных кнопок озвучивания; уточни ответ через Screen Intelligence"))}
- status,e:=nativeAXPress(ctx,app,pid,window,matches[0].Role,matches[0].Label);if e!=nil{return failure(e)}
- if status!="press_accepted"{return failure(errors.New("Нажатие не подтверждено"))}
- return ok(object{"status":"button_pressed","note":"Нативный AXPress принят; звук не проверен"})
 }

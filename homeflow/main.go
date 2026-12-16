@@ -199,6 +199,11 @@ func handlerWithCore(core *homeCore,host, token, key string, run commandRunner, 
    ctx,cancel:=context.WithTimeout(r.Context(),5*time.Second);defer cancel()
    json.NewEncoder(w).Encode(workstation.files.reveal(ctx,req.ID,*req.Index));return
   }
+  if r.URL.Path=="/window_text"{
+   ctx,cancel:=context.WithTimeout(r.Context(),6*time.Second);defer cancel()
+   w.Header().Set("Cache-Control","no-store")
+   json.NewEncoder(w).Encode(screen.localWindowText(ctx));return
+  }
   if r.URL.Path=="/command_preview"{ctx,cancel:=context.WithTimeout(r.Context(),5*time.Second);defer cancel();json.NewEncoder(w).Encode(workstation.previewCommand(ctx));return}
   if r.URL.Path=="/command_paste"{var req struct{ID string `json:"id"`};dec:=json.NewDecoder(http.MaxBytesReader(w,r.Body,1024));dec.DisallowUnknownFields();if dec.Decode(&req)!=nil{json.NewEncoder(w).Encode(failure(fmt.Errorf("Неверный план")));return};ctx,cancel:=context.WithTimeout(r.Context(),10*time.Second);defer cancel();json.NewEncoder(w).Encode(workstation.pasteCommand(ctx,req.ID));return}
   if r.URL.Path == "/gemini_save" {
@@ -239,6 +244,7 @@ func handlerWithCore(core *homeCore,host, token, key string, run commandRunner, 
    var req struct{Action string `json:"action"`; IP string `json:"ip"`; Confirm bool `json:"confirm"`}
    dec:=json.NewDecoder(http.MaxBytesReader(w,r.Body,1024));dec.DisallowUnknownFields()
    if dec.Decode(&req)!=nil||dec.Decode(new(any))!=io.EOF||(req.Action=="enable" && !req.Confirm)||(req.Action!="enable"&&req.IP!=""){http.Error(w,"Invalid request",400);return}
+   if req.Action=="extension_folder"||req.Action=="extension_page"{json.NewEncoder(w).Encode(musicSetup(r.Context(),stateDir,req.Action));return}
    json.NewEncoder(w).Encode(core.connections.command(r.Context(),req.Action,req.IP));return
   }
   if r.URL.Path=="/module_capabilities"{json.NewEncoder(w).Encode(moduleCapabilities(workstationModules(workstation),page));return}
@@ -349,7 +355,7 @@ func handlerWithCore(core *homeCore,host, token, key string, run commandRunner, 
    } else if req.Name == "apple_note" {
     json.NewEncoder(w).Encode(createAppleNote(ctx,req.Args["title"],req.Args["text"]))
    } else if req.Name == "chatgpt_read" {
-    json.NewEncoder(w).Encode(chatGPTRead(ctx))
+    json.NewEncoder(w).Encode(screen.readResponse(ctx))
    } else if req.Name == "alarm" {
     if (req.Args["action"]=="timer"||req.Args["action"]=="set")&&strings.TrimSpace(req.Args["scenario"])!=""{
      r:=scenarios.command(ctx,map[string]string{"action":"list"},runStep)

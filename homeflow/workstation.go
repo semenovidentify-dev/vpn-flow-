@@ -194,18 +194,68 @@ tell application "Google Chrome"
  return execute t javascript fixedScript
 end tell
 end run`
-const chatGPTWebReadJS=`(()=>{if(location.origin!=='https://chatgpt.com')return 'not_chatgpt';
+// Fixed code only. Bind a menu follow-up to the exact last turn that opened it.
+// No message body, page code, clipboard data or arbitrary selector crosses the bridge.
+const chatGPTWebReadJS=`(()=>{
+ if(location.origin!=='https://chatgpt.com')return 'not_chatgpt';
  const messages=[...document.querySelectorAll('[data-message-author-role="assistant"]')];
  if(!messages.length)return 'missing_reply';
  const msg=messages[messages.length-1],turn=msg.closest('article,[data-testid^="conversation-turn-"]')||msg;
- const match=b=>{const label=[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('data-testid')].filter(Boolean).join(' ').toLowerCase();return /read[ _-]?aloud|прочитать вслух|читать вслух|озвучить/.test(label)&&!/stop|остановить/.test(label)};
- const candidates=[...turn.querySelectorAll('button')].filter(b=>match(b)&&!b.disabled&&b.getClientRects().length);
- if(candidates.length!==1)return candidates.length?'ambiguous':'missing_button';
- candidates[0].click();return 'press_accepted';
+ const mode='FIRST',stamp='LOCAL_MARK';
+ const norm=s=>(s||'').trim().toLowerCase().replace(/ё/g,'е').replace(/[-_…\s]+/g,' ').trim();
+ const labels=b=>[b.getAttribute('aria-label'),b.getAttribute('title'),b.getAttribute('data-testid'),b.innerText].map(norm).filter(Boolean);
+ const visible=b=>!b.disabled&&b.getAttribute('aria-disabled')!=='true'&&b.getAttribute('aria-hidden')!=='true'&&b.getClientRects().length;
+ const read=s=>/^(?:read ?aloud(?: button| response)?|read (?:response|message) aloud|про(?:читать|честь) (?:ответ )?вслух|читать вслух|озвучить(?: ответ| сообщение)?)$/.test(s);
+ const stop=s=>/^(?:stop (?:read(?:ing)?(?: aloud)?|playback)|остановить (?:чтение(?: вслух)?|воспроизведение|озвучивание|озвучку))$/.test(s);
+ const more=s=>/^(?:more(?: actions| options| response actions)?|еще|другие действия|больше действий|дополнительно)$/.test(s);
+ const row=[...turn.querySelectorAll('button,[role="button"]')].filter(b=>visible(b)&&!b.closest?.('pre,code,[contenteditable="true"],[data-message-author-role="user"]'));
+ const unique=bs=>bs.filter((b,i)=>!bs.some((a,j)=>j!==i&&b.contains?.(a)));
+ const act=bs=>{
+  if(bs.some(b=>labels(b).some(stop)))return 'already_playing';
+  const found=unique(bs.filter(b=>labels(b).some(read)&&!labels(b).some(s=>/stop|останов|отправ|удал|delete|send/.test(s))));
+  if(found.length!==1)return found.length?'ambiguous':'missing_button';
+  found[0].click();return 'press_accepted';
+ };
+ if(mode==='VERIFY'){
+  if(turn.getAttribute('data-hf-read')!==stamp)return 'changed';
+  turn.removeAttribute('data-hf-read');
+  return row.some(b=>labels(b).some(stop))?'playing_observed':'press_accepted';
+ }
+ if(mode==='FIRST'){
+  turn.setAttribute?.('data-hf-read',stamp);
+  const direct=act(row);if(direct!=='missing_button')return direct;
+ }
+ if(turn.getAttribute?.('data-hf-read')!==stamp)return mode==='FIRST'?'missing_button':'changed';
+ const toggles=unique(row.filter(b=>labels(b).some(more)&&!b.closest?.('pre,code,[contenteditable="true"]')));
+ if(toggles.length!==1)return toggles.length?'ambiguous':'missing_button';
+ const b=toggles[0];
+ if(mode==='FIRST'&&b.getAttribute('aria-expanded')!=='true'&&b.getAttribute('data-state')!=='open'){
+  b.click();return 'menu_opened';
+ }
+ const menus=[...document.querySelectorAll('[role="menu"]')].filter(visible);
+ const linked=menus.filter(m=>(m.id&&m.id===b.getAttribute('aria-controls'))||(b.id&&b.id===m.getAttribute('aria-labelledby'))||turn.contains(m));
+ const menu=linked.length===1?linked[0]:menus.length===1&&(b.getAttribute('aria-expanded')==='true'||b.getAttribute('data-state')==='open')?menus[0]:null;
+ if(!menu)return 'missing_button';
+ return act([...menu.querySelectorAll('[role="menuitem"],button')].filter(visible));
 })()`
 func chatGPTWebRead(ctx context.Context)object{
- status,e:=macScript(ctx,chatGPTWebScript,chatGPTWebReadJS)
- if e!=nil{return failure(errors.New("Кнопка в приложении ChatGPT не найдена. Проверка веб-версии: "+e.Error()))}
- if status=="press_accepted"{return ok(object{"status":"button_pressed","note":"Нажатие на последнем ответе веб-версии принято; звук не проверен"})}
- return failure(errors.New("Кнопка озвучивания не найдена в доступном интерфейсе ChatGPT ("+short(status,60)+"). Это не обязательно проблема разрешений. Открой нужный ответ; если используешь веб-версию, оставь её активной."))
+ stamp:=screenID();pid:=nativeFrontmostPID()
+ if stamp==""||pid<=0||nativeAppBundleID(pid)!="com.google.Chrome"{return failure(errSceneWindowChanged)}
+ run:=func(mode string)(string,error){
+  if ctx.Err()!=nil||nativeFrontmostPID()!=pid{return "",errSceneWindowChanged}
+  js:=strings.NewReplacer("'FIRST',stamp=","'"+mode+"',stamp=","LOCAL_MARK",stamp).Replace(chatGPTWebReadJS)
+  return macScript(ctx,chatGPTWebScript,js)
+ }
+ status,e:=run("FIRST")
+ if e==nil&&status=="menu_opened"{
+  select{case <-ctx.Done():return failure(ctx.Err());case <-time.After(300*time.Millisecond):}
+  status,e=run("MENU")
+ }
+ if e!=nil{return failure(e)}
+ if status=="press_accepted"{
+  select{case <-ctx.Done():return playbackResult(status);case <-time.After(420*time.Millisecond):}
+  // A read-only second observation can never replay a click.
+  if after,err:=run("VERIFY");err==nil&&after=="playing_observed"{status=after}
+ }
+ return playbackResult(status)
 }
