@@ -45,7 +45,7 @@ def await_host(previous=None):
                 last = "previous PID still active"
             else:
                 assert ident["ok"] and ident["host_protocol"] == "24.1"
-                assert ident["build_id"] == "24.1-audit.8"
+                assert ident["build_id"] == "24.1-audit.9"
                 assert ident["bundle_id"] == ident["running_bundle_id"] == "media.semenov.homeflow"
                 assert ident["bundle_path"] == ident["path"] == str(app)
                 assert ident["permission_target_ok"], ident.get("permission_target_error")
@@ -68,13 +68,20 @@ assert subprocess.run(["/usr/sbin/lsof", "-nP", "-iTCP:8766", "-sTCP:LISTEN"], s
 exe = app / "Contents/MacOS/HomeFlow"
 shutil.copy2(sys.argv[1], exe)
 with (app / "Contents/Info.plist").open("wb") as f:
-    plistlib.dump({"CFBundleIdentifier": "media.semenov.homeflow", "CFBundleExecutable": "HomeFlow", "CFBundleName": "Home Flow", "CFBundleDisplayName": "Home Flow", "CFBundlePackageType": "APPL", "CFBundleShortVersionString": "24.1", "CFBundleVersion": "24.1.8", "HomeFlowBuildID": "24.1-audit.8", "HomeFlowHostProtocol": "24.1", "LSUIElement": True, "NSAppleEventsUsageDescription": "Home Flow automation", "NSScreenCaptureUsageDescription": "Screen capture when requested"}, f)
+    plistlib.dump({"CFBundleIdentifier": "media.semenov.homeflow", "CFBundleExecutable": "HomeFlow", "CFBundleName": "Home Flow", "CFBundleDisplayName": "Home Flow", "CFBundlePackageType": "APPL", "CFBundleShortVersionString": "24.1", "CFBundleVersion": "24.1.9", "HomeFlowBuildID": "24.1-audit.9", "HomeFlowHostProtocol": "24.1", "LSUIElement": True, "NSAppleEventsUsageDescription": "Home Flow automation", "NSScreenCaptureUsageDescription": "Screen capture when requested"}, f)
 subprocess.run(["/usr/bin/codesign","--force","--sign","-",str(app)],check=True)
 subprocess.run(["/usr/bin/codesign","--verify","--deep","--strict",str(app)],check=True)
 try:
     subprocess.run(["/usr/bin/open","-n",str(app),"--args","--homeflow-restart"],check=True)
     first = await_host()
     print("PASS real LaunchServices, process identity, code identity and permission target")
+    library = state / "Voice-v1"
+    library.mkdir(mode=0o700)
+    catalog = library / "catalog.json"
+    catalog.write_text('{"schema_version":1,"clips":[]}')
+    catalog.chmod(0o600)
+    assert post("/voice_import",first[1],{"name":"catalog.json"})["schema_version"] == 1
+    print("PASS local authenticated import of disposable catalog")
     music = post("/music_connections", first[1], {"action":"status"})
     assert music["ok"] and not music["lan_enabled"] and "url" not in music
     assert not post("/music_connections", first[1], {"action":"reveal"})["android_url"]
@@ -116,7 +123,7 @@ finally:
     try:
         token = session()
         ident = post("/lab_identity",token)
-        if ident.get("bundle_path") == str(app) and ident.get("build_id") == "24.1-audit.8":
+        if ident.get("bundle_path") == str(app) and ident.get("build_id") == "24.1-audit.9":
             post("/exit",token)
     except Exception:
         pass

@@ -230,6 +230,7 @@ func handlerWithCore(core *homeCore,host, token, key string, run commandRunner, 
     json.NewEncoder(w).Encode(downloads.apply(req.ID));return
   }
   if r.URL.Path=="/lab_tcc_report"{if !labMu.TryLock(){json.NewEncoder(w).Encode(failure(fmt.Errorf("Проверка уже выполняется")));return};defer labMu.Unlock();ctx,cancel:=context.WithTimeout(r.Context(),15*time.Second);defer cancel();json.NewEncoder(w).Encode(diagnosticTCC(ctx));return}
+  if r.URL.Path=="/voice_import"{core.voiceImport(w,r);return}
   if r.URL.Path=="/audio_outputs"{json.NewEncoder(w).Encode(nativeAudioOutputs());return}
   if r.URL.Path=="/music_connections"{
    peer,_,e:=net.SplitHostPort(r.RemoteAddr)
