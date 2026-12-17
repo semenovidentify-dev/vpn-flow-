@@ -10,7 +10,7 @@ permissions:
   contents: read
 concurrency:
   group: vpnflow-theme-preview-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/audit/v33-network-stability' }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/feature/obhodus-338-reserve' }}
 jobs:
   build:
     if: github.ref == 'refs/heads/feature/obhodus-338-reserve'
@@ -760,13 +760,15 @@ jobs:
           grep -Fx "VPNFLOW_ABIS arm64-v8a" out/core/report.txt
           grep -F 'PIN 3c1e17bc4ce02035db23ed578fc81af73b8adbfb ' out/core/report.txt
           grep -Fx 'OBHODUS_338_CARRIERS PASS' out/core/report.txt
-          # Preserve the exact exported FFI surface from verified V12, even on a cache hit.
-          # Rebaseline only after intentional, reviewed upstream/FFI changes.
+          # Core 3c1e17bc adds exactly set_provider_base (metadata, checksum, wrapper).
+          # Strip these three entries and re-check the real 337 exports as well.
           nm="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
           test -x "$nm"
           export_digest="$("$nm" -D --defined-only out/core/jniLibs/arm64-v8a/libghostlane_core.so | awk '{print $NF}' | sed 's/@.*//' | LC_ALL=C sort -u | sha256sum | cut -d ' ' -f 1)"
-          test "$export_digest" = "4e17603a957b5a5e278969d962ea44891a7d1729745ecc4a90dcd3060e8822d2"
-          echo "ARM64 FFI exports match verified V12: $export_digest"
+          test "$export_digest" = "a113fa64a90d9f25bbd6cfc9b4684fe16a7e1669a4fd152500cf93f4503735c4"
+          base_exports="$("$nm" -D --defined-only out/core/jniLibs/arm64-v8a/libghostlane_core.so | awk '{print $NF}' | sed 's/@.*//' | LC_ALL=C sort -u | grep -vi '_set_provider_base$' | sha256sum | cut -d ' ' -f 1)"
+          test "$base_exports" = "4e17603a957b5a5e278969d962ea44891a7d1729745ecc4a90dcd3060e8822d2"
+          echo "ARM64 FFI exports match verified 337 plus set_provider_base: $export_digest"
           test "$(find out/core/jniLibs -mindepth 1 -maxdepth 1 -type d -printf '%f\n')" = "arm64-v8a"
           if [ -n "${VPNFLOW_NATIVE_PATCH_SHA256:-}" ]; then
             grep -Fx "VPNFLOW_PATCH_SHA256 $VPNFLOW_NATIVE_PATCH_SHA256" out/core/report.txt
