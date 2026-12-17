@@ -1,0 +1,50 @@
+name: Obhodus 338 isolated reserve server
+on:
+  push:
+    branches: ['feature/obhodus-338-reserve']
+    paths:
+      - '.github/workflows/reserve-338.yml'
+      - 'tools/reserve338/**'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GOTOOLCHAIN: local
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch and verify olcRTC v0.17.0
+        run: |
+          set -euo pipefail
+          git clone --quiet --branch v0.17.0 --depth 1 https://github.com/ghostlane-project/olcrtc.git engine
+          test "$(git -C engine rev-parse HEAD)" = '00189effcb03c7a3ca1f5a8d0dc46b8f64283b7e'
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.5'
+          cache-dependency-path: engine/go.sum
+      - name: Reproduce release and check checksums
+        working-directory: engine
+        run: |
+          set -euo pipefail
+          mkdir ../bin
+          go build -mod=readonly -trimpath -ldflags "-s -w" -o ../bin/olcrtc-amd64 ./cmd/olcrtc
+          ../bin/olcrtc-amd64 -version
+          sha256sum ../bin/olcrtc-amd64
+          echo '1b2010ba55de5c6b8a858e0d19cc3ba47f24c6e15f86a58a49a810b832a97cbe  ../bin/olcrtc-amd64' | sha256sum -c -
+          GOARCH=arm64 go build -mod=readonly -trimpath -ldflags "-s -w" -o ../bin/olcrtc-arm64 ./cmd/olcrtc
+          echo '26733591b7712834c7725a3b61b970baf0a157dac67ba396394b88b67a64604c  ../bin/olcrtc-arm64' | sha256sum -c -
+          go mod verify
+      - name: Check both providers and key ring behavior
+        working-directory: engine
+        run: |
+          go test -mod=readonly ./internal/auth/ktalk ./internal/auth/dion ./internal/config ./internal/server
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reserve-olcrtc-017
+          path: bin/olcrtc-*
+          if-no-files-found: error
