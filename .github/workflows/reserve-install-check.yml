@@ -1,0 +1,53 @@
+name: Obhodus 338 isolated server installation tests
+on:
+  push:
+    branches: ['feature/obhodus-338-reserve']
+    paths:
+      - '.github/workflows/reserve-install-check.yml'
+      - 'tools/obhodus-reserve/**'
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test launcher, snapshot, rollback and guest room URL checks
+        working-directory: tools/obhodus-reserve
+        run: |
+          /usr/bin/python3 -m unittest -v test_reserve
+          /usr/bin/python3 -I -c 'import yaml'
+      - name: Run a disposable unprivileged guest worker and rotate a synthetic key
+        working-directory: tools/obhodus-reserve
+        run: sudo env GITHUB_ACTIONS=true /usr/bin/python3 integration_ci.py
+      - name: Validate the public server bundle by archive and per-CPU checksums
+        working-directory: tools/obhodus-reserve
+        run: |
+          /usr/bin/python3 - <<'PY'
+          import reserve as r
+          from pathlib import Path
+          r.BINARY = Path('missing')
+          r.cpu = lambda: 'arm64'
+          r.verified(r.binary())
+          PY
+  config:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          git clone --quiet --branch v0.17.0 --depth 1 https://github.com/ghostlane-project/olcrtc.git engine
+          test "$(git -C engine rev-parse HEAD)" = '00189effcb03c7a3ca1f5a8d0dc46b8f64283b7e'
+          python3 tools/obhodus-reserve/integration_ci.py "$RUNNER_TEMP"
+          cp tools/obhodus-reserve/reserve_config_test.go engine/cmd/olcrtc/
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.5'
+          cache-dependency-path: engine/go.sum
+      - working-directory: engine
+        run: FIXTURES="$RUNNER_TEMP" CGO_ENABLED=0 go test -mod=readonly ./cmd/olcrtc -v -run '^TestReserve338$'
