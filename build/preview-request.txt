@@ -1,5 +1,5 @@
 reviewed_base=036b183e89cfadab88dc2728c9897436abe940cc
-batch=35.6.338 - KTALK and DION guest rooms; core 3c1e17bc, 332 patches, reviewed set_provider_base export
+batch=35.6.338 - KTALK and DION guest rooms; core 3c1e17bc, 332 patches, verify Kotlin JVM test names including the platform suffix
 version_name=35.6.338
 app_batch=338
 native_batch=332

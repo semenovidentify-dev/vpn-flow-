@@ -1166,12 +1166,13 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
-          for suite, expected in [('ReservePlan338Test', {'orderAndIsolation', 'invalidRooms', 'advanceOnceAndCancel'}), ('RustCarriersTest', {'ktalkIsCarriedAndRunsDatachannelAlone'})]:
+          for suite, expected in [('ReservePlan338Test', {'orderAndIsolation', 'invalidRooms', 'advanceOnceAndCancel'}), ('RustCarriersTest', {'ktalkIsCarriedAndRunsDatachannelAlone', 'dionIsCarriedAndRunsVp8Alone'})]:
               passed = set()
               for file in Path('upstream/sharedUI/build/test-results/jvmTest').rglob('TEST-*' + suite + '.xml'):
                   for c in ET.parse(file).getroot().iter('testcase'):
-                      if not list(c): passed.add(c.attrib['name'].split('(')[0])
+                      if not list(c): passed.add(c.attrib['name'].split('(')[0].removesuffix('[jvm]'))
               assert expected <= passed, expected - passed
+              print('OBHODUS_338_TESTS PASS', suite, sorted(expected))
           PY
       - name: Require 311 Android regression results
         run: |
