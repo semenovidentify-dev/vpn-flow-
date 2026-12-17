@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-PIN = "b51b37cbe3cb19332cae0e3a7e1c57b81fa19546"
+PIN = "3c1e17bc4ce02035db23ed578fc81af73b8adbfb"
 TARGET = "olc/olc-rtc/src/icetcp.rs"
 OLD = '''        if self.start > 0 {
             self.buf.copy_within(self.start..self.end, 0);

@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 BASE = Path(__file__).resolve().parent
-PIN = "b51b37cbe3cb19332cae0e3a7e1c57b81fa19546"
+PIN = "3c1e17bc4ce02035db23ed578fc81af73b8adbfb"
 PREFIX = "olc/olc-vp8channel/src/"
 CANDIDATES = {
     "3611": ("pixel3611/prepare_short_batch_stack.py", ("channel.rs", "wire.rs"), {

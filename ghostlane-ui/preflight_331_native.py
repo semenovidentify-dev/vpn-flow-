@@ -8,7 +8,7 @@ from preflight_330_native import manifest as prior_manifest
 
 BASE = Path(__file__).resolve().parent
 LAB = BASE / "pixel3631"
-PREVIOUS = "3119b156725c2b23d14a75cb4e396113ab81d8f3df057115fc66679b5c02498f"
+PREVIOUS = "6f1583d3e9172bfe6254cfa114305a79675f8d15c3d6729815827ce2341c5818"
 CHANNEL = "olc/olc-vp8channel/src/channel.rs"
 INPUTS = {
     CHANNEL: "6bf9e55455f9448edeb8cd8c193ddbf8d091d387e124c45b8bc87c52b41dc18f",
