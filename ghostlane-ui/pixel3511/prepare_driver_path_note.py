@@ -1,18 +1,10 @@
 #!/usr/bin/env python3
-"""Keep the outgoing ICE diagnostic path local to its only owner, drive."""
+"""Cache the ICE path in drive, publishing only changes for the Jitsi relay window."""
 from pathlib import Path
 import sys
 p = Path(sys.argv[1]) / "olc/olc-rtc/src/peer.rs"
 s = p.read_text()
 edits = [
-  [
-    "    /// The path media last went on ([`note_path`]), said once per change.\n    path: Mutex<Option<(&'static str, SocketAddr)>>,\n",
-    ""
-  ],
-  [
-    "            path: Mutex::new(None),\n",
-    ""
-  ],
   [
     "    events: &mut Vec<Event>,\n) -> Result<Instant, String> {\n    let mut rtc = lock(&sh.rtc);",
     "    events: &mut Vec<Event>,\n    path: &mut PathNote,\n) -> Result<Instant, String> {\n    let mut rtc = lock(&sh.rtc);"
@@ -31,7 +23,7 @@ edits = [
   ],
   [
     "    let mut events = Vec::new();\n    let mut lines = Vec::new();",
-    "    let mut events = Vec::new();\n    let mut lines = Vec::new();\n    // Only this driver observes or reports its outgoing media path.\n    let mut path = PathNote::default();"
+    "    let mut events = Vec::new();\n    let mut lines = Vec::new();\n    // Only the driver mutates the path. Peer::path_kind reads its shared snapshot.\n    let mut path = PathNote::default();"
   ],
   [
     "        let wake = match pump(&sh, &sock, &mut relays, &mut conns, &mut events) {",
@@ -47,11 +39,11 @@ edits = [
   ],
   [
     "/// The kind of path media went on last ([`note_path`]), or `none yet`.\nfn path_kind(sh: &Shared) -> &'static str {\n    lock(&sh.path).map_or(\"none yet\", |(kind, _)| kind)\n}\n",
-    "/// Diagnostic state exclusively owned by drive, never used for routing.\n#[derive(Default)]\nstruct PathNote(Option<(&'static str, SocketAddr)>);\n\nimpl PathNote {\n    fn kind(&self) -> &'static str {\n        self.0.map_or(\"none yet\", |(kind, _)| kind)\n    }\n\n    // Some(false) = first path; Some(true) = moved; None = no change.\n    fn observe(&mut self, kind: &'static str, destination: SocketAddr, contents: &[u8]) -> Option<bool> {\n        if contents.first().is_none_or(|b| *b < 2) {\n            return None;\n        }\n        let next = (kind, destination);\n        if self.0 == Some(next) {\n            return None;\n        }\n        let moved = self.0.is_some();\n        self.0 = Some(next);\n        Some(moved)\n    }\n}\n"
+    "/// Driver-local change detection. Jitsi reads the shared snapshot on changes.\n#[derive(Default)]\nstruct PathNote(Option<(&'static str, SocketAddr)>);\n\nimpl PathNote {\n    fn kind(&self) -> &'static str {\n        self.0.map_or(\"none yet\", |(kind, _)| kind)\n    }\n\n    // Some(false) = first path; Some(true) = moved; None = no change.\n    fn observe(&mut self, kind: &'static str, destination: SocketAddr, contents: &[u8]) -> Option<bool> {\n        if contents.first().is_none_or(|b| *b < 2) {\n            return None;\n        }\n        let next = (kind, destination);\n        if self.0 == Some(next) {\n            return None;\n        }\n        let moved = self.0.is_some();\n        self.0 = Some(next);\n        Some(moved)\n    }\n}\n"
   ],
   [
     "fn note_path(sh: &Shared, kind: &'static str, destination: SocketAddr, contents: &[u8]) {\n    if contents.first().is_none_or(|b| *b < 2) {\n        return;\n    }\n    let mut path = lock(&sh.path);\n    if path.is_some_and(|(k, d)| k == kind && d == destination) {\n        return;\n    }\n    let moved = path.is_some();\n    *path = Some((kind, destination));\n    drop(path);\n",
-    "fn note_path(sh: &Shared, path: &mut PathNote, kind: &'static str, destination: SocketAddr, contents: &[u8]) {\n    let Some(moved) = path.observe(kind, destination, contents) else {\n        return;\n    };\n"
+    "fn note_path(sh: &Shared, path: &mut PathNote, kind: &'static str, destination: SocketAddr, contents: &[u8]) {\n    let Some(moved) = path.observe(kind, destination, contents) else {\n        return;\n    };\n    // Core 521 sizes the Jitsi relay window from Peer::path_kind().\n    *lock(&sh.path) = path.0;\n"
   ],
   [
     "    /// A relayed candidate ranks by its path to the TURN server, as\n",

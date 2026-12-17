@@ -47,6 +47,11 @@ internal fun ReserveCard338(base: LocationConfig, enabled: Boolean) {
     var expanded by remember(store) { mutableStateOf(false) }
     val titles = mapOf("auto" to "Авто", "mtslink" to "МТС Линк", "ktalk" to "Контур.Толк", "dion" to "DION")
     val scheme = MaterialTheme.colorScheme
+    val status by org.olcbox.app.vpn.service.OlcboxVpnState.status.collectAsState()
+    val active = if (status is org.olcbox.app.vpn.VpnStatus.Connected)
+        org.olcbox.app.vpn.service.OlcboxVpnState.activeLocation
+            ?.takeIf { it.key == profile.key }?.bypassProvider?.let { titles[it] }
+    else null
     fun note(message: String) = Toast.makeText(context, message, Toast.LENGTH_LONG).show()
     Spacer(Modifier.height(8.dp))
     Surface(modifier = Modifier.fillMaxWidth(), shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
@@ -55,7 +60,8 @@ internal fun ReserveCard338(base: LocationConfig, enabled: Boolean) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Резервные комнаты", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
-                    Text(if (rooms.isEmpty()) "Только МТС Линк" else titles[mode] ?: "Авто",
+                    Text(if (active != null) "Подключено · $active"
+                        else if (rooms.isEmpty()) "Только МТС Линк" else titles[mode] ?: "Авто",
                         style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
                 }
                 TextButton(onClick = { expanded = !expanded }, enabled = enabled) {
