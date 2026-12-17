@@ -26,7 +26,7 @@ kept() {
 ''')
 replace('test "$(git -C "$src" rev-parse HEAD)" = "$GHOSTLANE_CORE_COMMIT"\n',
 '''test "$(git -C "$src" rev-parse HEAD)" = "$GHOSTLANE_CORE_COMMIT"
-test "$GHOSTLANE_CORE_COMMIT" = "b51b37cbe3cb19332cae0e3a7e1c57b81fa19546"
+test "$GHOSTLANE_CORE_COMMIT" = "3c1e17bc4ce02035db23ed578fc81af73b8adbfb"
 git -C "$src" diff --quiet
 git -C "$src" apply --check "$VPNFLOW_NATIVE_PATCH"
 git -C "$src" apply "$VPNFLOW_NATIVE_PATCH"
@@ -48,6 +48,11 @@ git -C "$src" diff --check
 replace('say "PIN $GHOSTLANE_CORE_COMMIT ($profile, Rust $GHOSTLANE_CORE_TOOLCHAIN, NDK $ANDROID_NDK_VERSION, API $api, features: boring)"\n',
 '''say "PIN $GHOSTLANE_CORE_COMMIT ($profile, Rust $GHOSTLANE_CORE_TOOLCHAIN, NDK $ANDROID_NDK_VERSION, API $api, features: boring)"
 say "VPNFLOW_PATCH_SHA256 $patch_sha"
+(cd "$src" && $cargo_ test --locked -p olc-ktalk -p olc-dion --lib) 2>&1 | tee -a "$cargo_log"
+(cd "$src" && $cargo_ test --locked -p olc-ffi --lib set_provider_takes_) 2>&1 | tee -a "$cargo_log"
+grep -F "set_provider_takes_ktalk ... ok" "$cargo_log"
+grep -F "set_provider_takes_dion ... ok" "$cargo_log"
+say "OBHODUS_338_CARRIERS PASS"
 # Fail closed: the candidate cannot be compiled for Android if its crate tests fail.
 (cd "$src" && $cargo_ test --locked -p olc-vp8channel) 2>&1 | tee -a "$cargo_log"
 say "VPNFLOW_VP8_TESTS PASS"

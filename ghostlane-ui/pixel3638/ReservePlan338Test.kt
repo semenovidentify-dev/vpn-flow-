@@ -1,0 +1,43 @@
+package org.olcbox.app.vpn
+
+import org.olcbox.app.data.model.LocationConfig
+import kotlinx.coroutines.test.runTest
+import kotlin.test.*
+
+class ReservePlan338Test {
+    private val base = LocationConfig("test", "primary", "a".repeat(64), "mtslink", "vp8channel",
+        failoverRoomIds = listOf("same-provider"))
+    private val rooms = mapOf("ktalk" to "https://example.ktalk.ru/abc-12", "dion" to "https://dion.vc/event/test_room")
+    @Test fun orderAndIsolation() {
+        val plan = ReservePlan338.order(base, rooms, "auto", true)
+        assertEquals(listOf("ktalk", "dion", "mtslink"), plan.map { it.bypassProvider })
+        assertEquals(listOf("datachannel", "vp8channel", "vp8channel"), plan.map { it.transport })
+        assertTrue(plan.all { it.key == base.key })
+        assertTrue(plan.take(2).all { it.failoverRoomIds.isEmpty() })
+        assertSame(base, ReservePlan338.order(base, rooms, "auto", false).first())
+        assertEquals(listOf(base), ReservePlan338.order(base, emptyMap(), "auto", true))
+        assertEquals("dion", ReservePlan338.order(base, rooms, "dion", false).single().bypassProvider)
+        assertEquals(listOf(base), ReservePlan338.order(base, rooms, "mtslink", true))
+        val other = base.copy(bypassProvider = "jitsi")
+        assertEquals(listOf(other), ReservePlan338.order(other, rooms, "auto", true))
+    }
+    @Test fun invalidRooms() {
+        for (invalid in listOf("https://a.ktalk.ru.evil/abc", "https://u@a.ktalk.ru/abc", "http://dion.vc/event/abc",
+            "https://x.ktalk.ru/ab", "https://dion.vc/event/abc?token=x", "https://dion.vc/event/a/b", "olcrtc://bad")) {
+            assertNull(ReservePlan338.provider(invalid))
+        }
+        assertEquals(listOf(base), ReservePlan338.order(base, mapOf("dion" to rooms.getValue("ktalk")), "auto", true))
+    }
+    @Test fun advanceOnceAndCancel() = runTest {
+        val plan = ReservePlan338.order(base, rooms, "auto", true)
+        val calls = mutableListOf<Boolean>()
+        assertTrue(ReservePlan338.start(plan, { true }) { p, last -> calls += last; p.bypassProvider == "dion" })
+        assertEquals(listOf(false, false), calls)
+        calls.clear()
+        assertFalse(ReservePlan338.start(plan, { true }) { _, last -> calls += last; false })
+        assertEquals(listOf(false, false, true), calls)
+        calls.clear()
+        assertFalse(ReservePlan338.start(plan, { calls.isEmpty() }) { _, last -> calls += last; false })
+        assertEquals(1, calls.size)
+    }
+}
