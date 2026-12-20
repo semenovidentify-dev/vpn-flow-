@@ -204,6 +204,116 @@ class Suite(unittest.IsolatedAsyncioTestCase):
             await self.c.bot.check(self.token)
         self.assertEqual([x.args[0] for x in self.c.bot.call.await_args_list],['getMe','getWebhookInfo'])
 
+    async def test_catch_up_after_more_than_100_posts(self):
+        reader=self.c.reader
+        self.c.engine.running=True
+        reader.state='online'
+        self.c.db.set_progress(-100, 8)
+        now=time.time()
+        rows=[SimpleNamespace(id=i,date=SimpleNamespace(timestamp=lambda:now),message='order',post=True)
+              for i in range(165,8,-1)]
+        rows[1].message=''
+        async def history(chat_id, min_id, limit):
+            self.assertEqual((chat_id,min_id),(-100,8))
+            for m in rows[:limit]:
+                yield m
+        seen=[]
+        reader.client=SimpleNamespace(iter_messages=history)
+        async def convert(msg, src, received):
+            return msg.id if msg.id!=12 else None
+        async def accept(msg):
+            seen.append(msg)
+            self.c.db.set_progress(-100,msg)
+        reader._to_incoming=convert
+        reader.on_message=accept
+        await reader.catch_up()
+        self.assertEqual(seen,[i for i in range(9,166) if i not in (12,164)])
+        self.assertEqual(self.c.db.get_progress(-100),165)
+        self.assertFalse(reader.problems)
+
+    async def test_paused_or_interrupted_catch_up(self):
+        reader=self.c.reader
+        reader.state='online'
+        self.c.db.set_progress(-100, 8)
+        async def broken(*args,**kwargs):
+            raise OSError()
+            yield
+        reader.client=SimpleNamespace(iter_messages=broken)
+        await reader.catch_up()
+        self.assertFalse(reader.problems)
+        self.c.engine.running=True
+        await reader.catch_up()
+        self.assertEqual(self.c.db.get_progress(-100),8)
+        self.assertTrue(self.c.state(True)['sources'][0]['warning'])
+
+    async def test_delivery_check_scoped_to_desktop_group(self):
+        self.c.bot.online=True
+        desktop=await self.headers(self.local,ticket(self.key))
+        h=await self.headers(self.mini,payload(self.token,89))
+        request=dict(action='test',chat_id=-999)
+        self.assertEqual((await self.mini.post('/api/setup',json=request,headers=h)).status,404)
+        self.c.bot.call.assert_not_awaited()
+        self.assertEqual((await self.local.post('/api/setup',json=request,headers=desktop)).status,200)
+        self.assertEqual(self.c.bot.call.await_args.args[1]['chat_id'],-50)
+        self.assertEqual(self.c.state(False)['total'],0)
+        self.assertEqual((await self.local.post('/api/setup',json=request,headers=desktop)).status,400)
+        self.c.bot.call.assert_awaited_once()
+
+    async def test_show_failed_delivery_and_previous_timestamp(self):
+        self.c.set_running(True)
+        now=time.time()
+        for idx,name in enumerate(['Парус','Север']):
+            if idx:
+                self.c.bot.call.side_effect=TimeoutError()
+            inc=Incoming('a','Тест',-100,idx+1,'Ищу дизайнера. Нужен логотип для компании '+name+
+                         '. Бюджет 15000 рублей.',now,now)
+            self.assertEqual(await self.c.accept(inc),'notified_only')
+        state=self.c.state(False)
+        self.assertIsNotNone(state['last'])
+        self.assertEqual(state['failed'],1)
+        self.assertTrue(state['issue'])
+        self.c.bot.call.side_effect=None
+        await self.c.engine.flush_notifications()
+        self.assertFalse(self.c.state(False)['failed'])
+
+    async def test_bad_pair_does_not_break_service(self):
+        self.c.vault.set('pair','[bad')
+        self.assertEqual(self.c.new_reader().state,'no_api')
+
+    async def test_second_port_conflict_keeps_desktop_running(self):
+        from server import serve, MINI
+        from unittest.mock import patch
+        import server
+        dummy=await asyncio.start_server(lambda r,w:w.close(),'127.0.0.1',0)
+        occupied=dummy.sockets[0].getsockname()[1]
+        free=await asyncio.start_server(lambda r,w:w.close(),'127.0.0.1',0)
+        port=free.sockets[0].getsockname()[1]
+        free.close()
+        await free.wait_closed()
+        import aiohttp
+        stop=asyncio.Event()
+        with TemporaryDirectory() as home, patch.object(server,'LOCAL',port), patch.object(server,'MINI',occupied):
+            task=asyncio.create_task(serve(Path(home),self.key,stop))
+            try:
+                async with aiohttp.ClientSession() as session:
+                    for _ in range(40):
+                        await asyncio.sleep(.025)
+                        if task.done():
+                            await task
+                        try:
+                            async with session.get('http://127.0.0.1:'+str(port)+'/') as r:
+                                self.assertEqual(r.status,200)
+                            break
+                        except aiohttp.ClientConnectionError:
+                            pass
+                    else:
+                        self.fail('Desktop failed to start')
+            finally:
+                stop.set()
+                await task
+                dummy.close()
+                await dummy.wait_closed()
+
     async def test_fresh_setup(self):
         freshdir=TemporaryDirectory()
         fresh=Core(Path(freshdir.name),self.key)

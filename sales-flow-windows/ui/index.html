@@ -11,7 +11,13 @@
 <script defer src="/app.js"></script>
 </head>
 <body>
-<header><div class="brand"><svg width="35" height="35" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="11" fill="#fc573e"/><path d="M9 24l5-8 5 4 8-11m-7 0h7v7" fill="none" stroke="#fff" stroke-width="3.3" stroke-linecap="round" stroke-linejoin="round"/></svg>Sales Flow</div><span id="place"></span></header>
-<main><div id="notice" role="alert" hidden></div><div id="content"><p>Подключаемся к серверу…</p></div></main>
-<dialog id="picker"><div class="row"><h2>Мои чаты</h2><button class="light" id="close" aria-label="Закрыть">Закрыть</button></div><input type="search" id="query" placeholder="Поиск по названию" aria-label="Поиск по названию"><div id="list"></div></dialog>
+<header><div class="brand"><img width="35" height="35" src="/icon.svg" alt="">Sales Flow</div><span id="place"></span></header>
+<main>
+<div id="notice" role="status" hidden></div>
+<div id="content"><p>Подключаемся к серверу…</p></div>
+</main>
+<dialog id="picker" aria-labelledby="picker-title">
+<div class="row"><h2 id="picker-title">Мои чаты</h2><button class="light" id="close" aria-label="Закрыть">Готово</button></div>
+<input type="search" id="query" placeholder="Поиск по названию" aria-label="Поиск по названию" autocomplete="off">
+<div id="list"></div></dialog>
 </body></html>

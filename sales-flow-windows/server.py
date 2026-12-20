@@ -31,10 +31,66 @@ class Problem(Exception):
 class Reader(TelegramService):
     device_name, platform = 'Sales Flow PC', 'Windows'
 
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,**kwargs)
+        self.sync_lock = asyncio.Lock()
+        self.locks = {}
+        self.problems = set()
+        self.truncated = set()
+        self.active = lambda: True
+
+    def lock_for(self, src):
+        return self.locks.setdefault(src.id, asyncio.Lock())
+
+    async def _safe_handle(self, m, src, received):
+        # Do not let a new live update advance the cursor during a reconnect.
+        async with self.lock_for(src):
+            if self.active() and self._sources().get(src.chat_id) is src:
+                await super()._safe_handle(m, src, received)
+
+    async def _restore(self, src, last):
+        async with self.lock_for(src):
+            if not self.active() or self._sources().get(src.chat_id) is not src:
+                return
+            if last is None:
+                rows = await self.client.get_messages(src.chat_id, limit=1)
+                self.set_progress(src.chat_id, rows[0].id if rows else 0)
+                return
+            # Read newest-first to avoid losing the newest jobs after a long outage.
+            # Persist oldest-first. An interruption can then be resumed from the cursor.
+            messages = []
+            cutoff = time.time() - 12 * 3600
+            async for msg in self.client.iter_messages(src.chat_id, min_id=last, limit=1001):
+                if not self.active():
+                    return
+                if msg.date and msg.date.timestamp() < cutoff:
+                    break
+                if len(messages) == 1000:
+                    self.truncated.add(src.id)
+                    break
+                messages.append(msg)
+            for msg in reversed(messages):
+                if not self.active() or self._sources().get(src.chat_id) is not src:
+                    return
+                if (msg.message or '').strip() and (msg.post or not msg.out):
+                    incoming = await self._to_incoming(msg, src, time.time())
+                    if incoming is not None:
+                        if await self.on_message(incoming) == 'not_running':
+                            return
+                        continue
+                self.set_progress(src.chat_id, msg.id)
+
     async def catch_up(self):
         async with self.sync_lock:
-            if self.state == 'online':
-                await super().catch_up()
+            if self.state != 'online' or not self.active():
+                return
+            snapshot = [(s,self.get_progress(s.chat_id)) for s in self._sources().values()]
+            for src,last in snapshot:
+                try:
+                    await self._restore(src, last)
+                    self.problems.discard(src.id)
+                except Exception:
+                    self.problems.add(src.id)
 
 
 class Notifications(BotService):
@@ -62,7 +118,7 @@ class Notifications(BotService):
                 continue
             try:
                 self.username = await self.check(token)
-                self.since = int(time.time()) - 3
+                self.since = int(time.time()) - 30
                 self.online, self.issue = True, ''
                 while token == self.get_token():
                     offset = int(self.core.db.get_kv('bot_offset','0'))
@@ -152,6 +208,10 @@ class Core:
         self.engine.running = self.s.running = bool(self.s.running and self.ready)
         self.jobs, self.setup_lock = set(), asyncio.Lock()
         self.reader = self.new_reader()
+        self.mini_available = True
+        self.last_test = 0.0
+        self.db.db.execute('CREATE INDEX IF NOT EXISTS notification_time ON leads(notified_at)')
+        self.db.db.execute('CREATE INDEX IF NOT EXISTS created_time ON leads(created_at)')
 
     @property
     def ready(self):
@@ -159,11 +219,17 @@ class Core:
                     and any(s.enabled for s in self.s.sources))
 
     def new_reader(self):
-        pair = json.loads(self.vault.get('pair','null'))
+        try:
+            pair = json.loads(self.vault.get('pair','null'))
+            if not (isinstance(pair, list) and len(pair)==2 and type(pair[0]) is int and
+                    0<pair[0]<2**31 and re.fullmatch('[a-fA-F0-9]{32}',pair[1])):
+                pair = None
+        except (ValueError,TypeError):
+            pair = None
         r = Reader(self.home, pair, self.accept,
                    lambda: [s for s in self.s.sources if s.chat_id != self.s.bot_chat_id],
                    self.db.get_progress, self.db.set_progress, on_login=self.logged_in)
-        r.sync_lock = asyncio.Lock()
+        r.active = lambda: self.engine.running
         return r
 
     def logged_in(self, me):
@@ -186,15 +252,36 @@ class Core:
                  'Поиск на паузе' if not s.running else
                  'Восстанавливаем связь' if not self.bot.online or self.reader.state != 'online'
                  else 'Поиск работает')
-        rows = self.db.latency_rows(limit=1)
+        last = self.db.db.execute("SELECT MAX(notified_at) FROM leads").fetchone()[0]
+        failed = self.db.db.execute(
+            "SELECT COUNT(*) FROM leads WHERE notified_at IS NULL AND status='notified' AND notify_tries>0"
+        ).fetchone()[0]
+        hints = []
+        if self.bot.issue:
+            hints.append(self.bot.issue)
+        if self.reader.error in ('ApiIdInvalidError','ApiIdPublishedFloodError'):
+            hints.append('Telegram отклонил данные приложения. Проверьте API ID и API Hash.')
+        elif self.reader.error == 'Problem':
+            hints.append('Выбран другой аккаунт. Завершите этот сеанс Sales Flow PC в Telegram и войдите под исходным аккаунтом.')
+        elif self.reader.state=='offline':
+            hints.append('Нет связи с Telegram. Проверьте интернет на ПК. Сервер повторит подключение сам.')
+        if failed:
+            hints.append('Есть недоставленные карточки ('+str(failed)+'). Проверьте связь и права бота в группе.')
+        if not mini and not self.mini_available:
+            hints.append('Порт 47825 занят. Управление через Mini App временно недоступно.')
+        if mini and self.reader.state in ('need_login','need_password','qr_wait','no_api'):
+            hints.append('Завершите вход в Telegram на компьютере.')
         data = dict(label=label, running=s.running, ready=self.ready,
                     today=self.db.counts(today)['found'], total=self.db.counts()['found'],
-                    last=rows[0]['notified_at'] if rows else None,
-                    sources=[dict(id=x.id,title=x.title,enabled=x.enabled) for x in s.sources],
+                    last=last, failed=failed,
+                    sources=[dict(id=x.id,title=x.title,enabled=x.enabled,
+                              warning=('Проверьте доступ к чату' if x.id in self.reader.problems else
+                                       'Восстановлены последние 1000 сообщений' if x.id in self.reader.truncated else ''))
+                             for x in s.sources],
                     online=self.bot.online and self.reader.state=='online',
-                    issue=self.bot.issue)
+                    issue=' '.join(hints))
         if not mini:
-            data.update(telegram=self.reader.state, username=s.owner_username, owner=bool(s.owner_user_id),
+            data.update(botOnline=self.bot.online,miniAvailable=self.mini_available,telegram=self.reader.state, username=s.owner_username, owner=bool(s.owner_user_id),
                         qr=self.reader.qr_rev if self.reader.qr_url else 0,
                         passwordError=self.reader.error.startswith('Неверный пароль'),
                         bot=self.bot.username, botSaved=bool(self.vault.get('bot')),
@@ -229,6 +316,8 @@ class Core:
             raise Problem('Источник недоступен. Обновите список.')
         if remove:
             self.s.sources.remove(source)
+            self.reader.problems.discard(source.id)
+            self.reader.truncated.discard(source.id)
         else:
             source.enabled = data['enabled']
         if not self.ready:
@@ -261,14 +350,14 @@ class Core:
     async def setup(self, d):
         action = d.get('action')
         s, r = self.s, self.reader
-        if action == 'pair' and not s.owner_user_id:
+        if action == 'pair' and (not s.owner_user_id or not r.api):
             ident, secret = str(d.get('id','')).strip(), str(d.get('hash','')).strip()
             if not (re.fullmatch(r'[0-9]{1,10}',ident) and 0 < int(ident) < 2**31
                     and re.fullmatch(r'[0-9a-fA-F]{32}',secret)):
                 raise Problem('Нужны числовой API ID и API Hash из 32 символов с my.telegram.org.')
             self.reader_job.cancel()
             await asyncio.gather(self.reader_job,return_exceptions=True)
-            if s.owner_user_id:
+            if s.owner_user_id and r.api:
                 self.reader_job = self.spawn(r.run())
                 raise Problem('Вход уже выполнен.')
             self.vault.set('pair',json.dumps([int(ident),secret]))
@@ -287,7 +376,12 @@ class Core:
                 raise Problem('Для замены нужен токен того же бота.')
             self.bot_job.cancel()
             await asyncio.gather(self.bot_job,return_exceptions=True)
-            self.vault.set('bot',token)
+            try:
+                self.vault.set('bot',token)
+            except Exception:
+                self.vault.reload()
+                self.bot_job = self.spawn(self.bot.run())
+                raise
             self.access.sessions = {k:v for k,v in self.access.sessions.items() if not v[0]}
             self.bot.username = name
             self.bot_job = self.spawn(self.bot.run())
@@ -299,6 +393,14 @@ class Core:
                                 text='Sales Flow для Windows подключён. Сюда будут приходить заказы.'))
             s.bot_chat_id,s.bot_chat_title = chat['id'],chat['title']
             self.cfg.save()
+        elif action == 'test' and s.bot_chat_id:
+            if not self.bot.online:
+                raise Problem('Бот ещё не подключился. Повторите проверку, когда появится связь.')
+            if self.last_test and time.monotonic() - self.last_test < 10:
+                raise Problem('Подождите 10 секунд перед повторной проверкой.')
+            self.last_test=time.monotonic()
+            await self.bot.call('sendMessage',dict(chat_id=s.bot_chat_id,
+                text='Sales Flow · Проверка связи. Бот может отправлять уведомления в эту группу.'))
         elif action == 'list' and s.bot_chat_id:
             return {'dialogs':[x for x in await r.list_source_dialogs() if x['chat_id'] != s.bot_chat_id]}
         elif action == 'add' and s.bot_chat_id:
@@ -312,6 +414,8 @@ class Core:
             s.sources.append(Source(id=uuid.uuid4().hex,title=info['title'],chat_id=ident))
             self.cfg.save()
         elif action=='menu' and s.bot_chat_id and isinstance(d.get('url'),str):
+            if d['url'] and not self.mini_available:
+                raise Problem('Нет доступа к порту Mini App на сервере.')
             await self.configure_menu(d['url'].strip())
         elif action == 'remove':
             self.switch(d,remove=True)
@@ -358,8 +462,13 @@ def panel(core, mini=False, port=LOCAL):
             return web.Response(status=e.status)
         except Problem as e:
             resp = web.json_response({'error':str(e)},status=400)
-        except BotApiError:
-            resp = web.json_response({'error':'Проверьте доступ к Telegram, токен и права бота.'},status=502)
+        except BotApiError as e:
+            error=str(e).lower()
+            reason=('Telegram отклонил токен. Скопируйте его ещё раз в BotFather.' if 'unauthorized' in error
+                    or 'not found' == error else 'Бот не может писать в группу. Проверьте его права.'
+                    if any(w in error for w in ('forbidden','not enough rights','chat not found'))
+                    else 'Не удалось связаться с ботом. Проверьте доступ к Telegram с компьютера.')
+            resp = web.json_response({'error':reason},status=502)
         except Exception:
             resp = web.json_response({'error':'Не удалось выполнить действие. Проверьте подключение.'},status=503)
         extra = ' https://telegram.org' if mini else ''
@@ -431,10 +540,15 @@ async def serve(home, key, stop):
     runners=[]
     try:
         for port in (LOCAL,MINI):
-            runner=web.AppRunner(panel(core,port==MINI),access_log=None,shutdown_timeout=3)
+            runner=web.AppRunner(panel(core,port==MINI,port),access_log=None,shutdown_timeout=3)
             await runner.setup()
             runners.append(runner)
-            await web.TCPSite(runner,'127.0.0.1',port).start()
+            try:
+                await web.TCPSite(runner,'127.0.0.1',port).start()
+            except OSError:
+                if port == LOCAL:
+                    raise
+                core.mini_available = False
         core.start()
         while not stop.is_set():
             await asyncio.sleep(.25)
