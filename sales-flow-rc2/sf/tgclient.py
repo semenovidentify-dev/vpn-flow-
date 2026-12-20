@@ -207,17 +207,25 @@ class TelegramService:
 
     async def _safe_handle(self, m, src, received: float) -> None:
         try:
-            await self.on_message(await self._to_incoming(m, src, received))
+            incoming = await self._to_incoming(m, src, received)
+            if incoming is not None:
+                await self.on_message(incoming)
         except Exception:
             log.exception("handling message failed")
 
-    async def _to_incoming(self, m, src, received: float) -> Incoming:
+    async def _to_incoming(self, m, src, received: float) -> Incoming | None:
         from telethon import types
 
-        sender = m.sender or await m.get_sender()
         chat = m.chat or await m.get_chat()
+        # Never reproduce messages whose forwarding/copying is restricted.
+        if chat is None or getattr(chat, "noforwards", False) or getattr(m, "noforwards", False):
+            return None
+        sender = m.sender or await m.get_sender()
         is_user = isinstance(sender, types.User) and not sender.bot
         uname = getattr(chat, "username", "") or ""
+        link = f"https://t.me/{uname}/{m.id}" if uname else ""
+        if not link and isinstance(chat, types.Channel):
+            link = f"https://t.me/c/{chat.id}/{m.id}"  # accessible to members only
         links = [e.url for e in (m.entities or []) if isinstance(e, types.MessageEntityTextUrl) and e.url]
         return Incoming(
             source_id=src.id, source_title=src.title, chat_id=src.chat_id, msg_id=m.id, text=m.message or "",
@@ -225,7 +233,7 @@ class TelegramService:
             author_user_id=sender.id if is_user else 0,
             author_access_hash=(sender.access_hash or 0) if is_user else 0,
             author_username=(sender.username or "") if is_user else "",
-            channel_username=uname, link=f"https://t.me/{uname}/{m.id}" if uname else "")
+            channel_username=uname, link=link)
 
     async def catch_up(self) -> None:
         """Fetch what arrived while we were offline/stopped (no content polling:
@@ -240,7 +248,9 @@ class TelegramService:
                 async for m in self.client.iter_messages(src.chat_id, min_id=last, reverse=True,
                                                          limit=CATCHUP_LIMIT):
                     if (m.message or "").strip() and (m.post or not m.out):
-                        await self.on_message(await self._to_incoming(m, src, time.time()))
+                        incoming = await self._to_incoming(m, src, time.time())
+                        if incoming is not None:
+                            await self.on_message(incoming)
             except Exception as e:
                 log.warning("catch-up failed for %s: %s", src.title, type(e).__name__)
 
@@ -267,41 +277,111 @@ class TelegramService:
                 await self.catch_up()
 
     # ------------------------------------------------------------------ sources
+    @staticmethod
+    def _eligible_chat(entity) -> bool:
+        from telethon import types
+        return (isinstance(entity, (types.Chat, types.Channel))
+                and not any(getattr(entity, flag, False) for flag in
+                            ("left", "kicked", "deactivated", "migrated_to", "noforwards")))
+
+    def _require_online(self) -> None:
+        if self.state != "online" or self.client is None:
+            raise NotSent("Telegram не подключён")
+
+    async def list_source_dialogs(self) -> list[dict]:
+        """Only groups/channels this account has joined. No private DMs or access hashes."""
+        from telethon import errors, types, utils
+
+        self._require_online()
+        added = {s.chat_id for s in self.get_sources()}
+        chats = []
+        try:
+            async for dialog in self.client.iter_dialogs(ignore_migrated=True):
+                entity = dialog.entity
+                if not self._eligible_chat(entity):
+                    continue
+                chat_id = utils.get_peer_id(entity)
+                if chat_id in added:
+                    continue
+                chats.append({"chat_id": chat_id, "title": entity.title,
+                              "kind": "channel" if isinstance(entity, types.Channel)
+                              and entity.broadcast else "group"})
+        except errors.FloodWaitError as e:
+            raise ValueError(f"Telegram просит подождать {e.seconds} с и повторить")
+        return chats
+
+    async def _register_entity(self, entity) -> dict:
+        from telethon import utils
+
+        if not self._eligible_chat(entity):
+            raise ValueError("Группа недоступна или ограничивает копирование сообщений")
+        chat_id = utils.get_peer_id(entity)
+        if any(s.chat_id == chat_id for s in self.get_sources()):
+            raise ValueError("Этот источник уже добавлен")
+        msgs = await self.client.get_messages(entity, limit=1)
+        self.set_progress(chat_id, msgs[0].id if msgs else 0)
+        return {"chat_id": chat_id, "title": entity.title,
+                "username": getattr(entity, "username", "") or ""}
+
+    async def add_dialog_source(self, chat_id: int) -> dict:
+        """Revalidate membership at selection time; never join another chat by ID."""
+        from telethon import errors, utils
+
+        self._require_online()
+        try:
+            async for dialog in self.client.iter_dialogs(ignore_migrated=True):
+                if utils.get_peer_id(dialog.entity) == chat_id:
+                    return await self._register_entity(dialog.entity)
+        except errors.FloodWaitError as e:
+            raise ValueError(f"Telegram просит подождать {e.seconds} с и повторить")
+        raise ValueError("Группа отсутствует в ваших чатах. Вступите в неё в Telegram.")
+
     async def add_source(self, link: str) -> dict:
         """Resolve a channel/group link, join if needed, return source fields."""
-        from telethon import errors, functions, types, utils
+        from telethon import errors, functions, types
 
-        if self.state != "online":
-            raise NotSent("Telegram не подключён")
+        self._require_online()
         link = link.strip()
-        inv = re.match(r"(?:https?://)?(?:t|telegram)\.me/(?:\+|joinchat/)([\w-]+)", link)
+        inv = re.fullmatch(r"(?:https?://)?(?:t|telegram)\.me/(?:\+|joinchat/)([\w-]+)/?", link)
         try:
             if inv:
-                upd = await self.client(functions.messages.ImportChatInviteRequest(inv.group(1)))
-                entity = upd.chats[0]
+                invite_hash = inv.group(1)
+                invite = await self.client(functions.messages.CheckChatInviteRequest(invite_hash))
+                if isinstance(invite, types.ChatInviteAlready):
+                    entity = invite.chat
+                else:
+                    try:
+                        upd = await self.client(functions.messages.ImportChatInviteRequest(invite_hash))
+                        entity = upd.chats[0]
+                    except errors.UserAlreadyParticipantError:
+                        invite = await self.client(functions.messages.CheckChatInviteRequest(invite_hash))
+                        if not isinstance(invite, types.ChatInviteAlready):
+                            raise ValueError("Выберите группу из списка своих чатов")
+                        entity = invite.chat
             else:
-                m = re.match(r"(?:https?://)?(?:(?:t|telegram)\.me/)?@?([A-Za-z][A-Za-z0-9_]{4,31})(?:/\d+)?/?$", link)
+                m = re.fullmatch(r"(?:https?://)?(?:(?:t|telegram)\.me/)?@?([A-Za-z][A-Za-z0-9_]{4,31})(?:/\d+)?/?", link)
                 if not m:
-                    raise ValueError("Не похоже на ссылку на канал. Пример: https://t.me/название")
+                    raise ValueError("Вставьте ссылку на группу или выберите её из своих чатов")
                 entity = await self.client.get_entity(m.group(1))
                 if isinstance(entity, types.User):
                     raise ValueError("Это личный профиль. Нужен канал или группа.")
-                if isinstance(entity, types.Channel):
+                if getattr(entity, "noforwards", False):
+                    raise ValueError("Группа ограничивает копирование сообщений")
+                if isinstance(entity, types.Channel) and getattr(entity, "left", True):
                     try:
                         await self.client(functions.channels.JoinChannelRequest(entity))
                     except errors.UserAlreadyParticipantError:
                         pass
-        except errors.UserAlreadyParticipantError:
-            raise ValueError("Вы уже состоите в этой группе — вставьте обычную ссылку t.me/название")
+                    entity = await self.client.get_entity(entity)
+            return await self._register_entity(entity)
+        except errors.InviteRequestSentError:
+            raise ValueError("Запрос на вступление отправлен. После одобрения выберите группу из своих чатов.")
         except (errors.UsernameNotOccupiedError, errors.InviteHashInvalidError, errors.InviteHashExpiredError):
-            raise ValueError("Канал не найден или ссылка недействительна")
+            raise ValueError("Группа не найдена или ссылка недействительна")
+        except errors.ChannelPrivateError:
+            raise ValueError("Нет доступа к группе. Вступите в неё по приглашению.")
         except errors.FloodWaitError as e:
             raise ValueError(f"Telegram просит подождать {e.seconds} с и повторить")
-        chat_id = utils.get_peer_id(entity)
-        msgs = await self.client.get_messages(chat_id, limit=1)
-        self.set_progress(chat_id, msgs[0].id if msgs else 0)  # never backfill old posts
-        return {"chat_id": chat_id, "title": getattr(entity, "title", "") or link,
-                "username": getattr(entity, "username", "") or ""}
 
     # ------------------------------------------------------------------ sending
     async def send(self, contact: Contact, text: str) -> int:

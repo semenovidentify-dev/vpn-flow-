@@ -112,7 +112,7 @@ function wizard() {
     h("p", { class: "muted", style: "margin-bottom:12px" }, "Три шага — и менеджер начнёт работать сам."),
     step(tgOk, 1, tgOk ? `Вы вошли: ${t.user}` : "Войти в Telegram", tgOk ? null : telegramLogin()),
     step(S.setup.bot && S.setup.chat, 2, "Бот для уведомлений", botSetup()),
-    step(S.setup.sources, 3, "Источники заказов", h("p", { class: "muted small" }, "Вставьте ссылку на канал или группу с заказами."),
+    step(S.setup.sources, 3, "Источники заказов", h("p", { class: "muted small" }, "Вставьте ссылку на канал или выберите группу из своих чатов."),
       addSource(), S.sources.map(s => h("p", { class: "small" }, "✓ " + s.title))));
 }
 function telegramLogin() {
@@ -153,8 +153,58 @@ async function loadChats() {
     : [h("p", { class: "muted small" }, "Пока ничего не нашёл.")]));
 }
 function addSource() {
-  return h("div", { class: "row" }, h("input", { type: "text", id: "src-link", placeholder: "https://t.me/название", autocomplete: "off" }),
-    h("button", { class: "btn primary", onclick: () => act(async () => { const r = await api("/api/sources", "POST", { link: el("src-link").value }); toast("Подключено: " + r.title); }) }, "Добавить"));
+  return h("div", { class: "stack" },
+    h("div", { class: "row" }, h("input", { type: "text", id: "src-link", placeholder: "https://t.me/название", autocomplete: "off" }),
+      h("button", { class: "btn primary", onclick: () => act(async () => { const r = await api("/api/sources", "POST", { link: el("src-link").value }); toast("Подключено: " + r.title); }) }, "Добавить")),
+    h("button", { class: "btn", onclick: openSourceDialogs }, "Выбрать из моих групп и каналов"));
+}
+async function openSourceDialogs() {
+  if (el("source-dialog")) return;
+  const list = h("div", { class: "stack", style: "max-height:48vh;overflow-y:auto;" }, h("p", { class: "muted" }, "Загрузка…"));
+  const search = h("input", { type: "search", placeholder: "Поиск по названию", autocomplete: "off", "aria-label": "Поиск по названию" });
+  let available = [], loaded = false, adding = false;
+  const dlg = h("dialog", { id: "source-dialog", style: "width:min(92vw,480px);max-height:85vh;" },
+    h("div", { class: "stack" },
+      h("h2", {}, "Мои группы и каналы"),
+      h("p", { class: "muted small" }, "Выбирайте только источники, правила которых разрешают перенос заявок. Чаты с запретом пересылки не показываются."),
+      search, list,
+      h("button", { class: "btn", onclick: () => dlg.close() }, "Закрыть")));
+  dlg.addEventListener("close", () => dlg.remove(), { once: true });
+  function show() {
+    if (!loaded || adding) return;
+    const q = search.value.trim().toLocaleLowerCase("ru");
+    const rows = available.filter(c => c.title.toLocaleLowerCase("ru").includes(q));
+    list.replaceChildren(...(rows.length ? rows.map(c => h("button", { class: "btn", onclick: async () => {
+      if (adding) return;
+      adding = true;
+      for (const button of list.querySelectorAll("button")) button.disabled = true;
+      try {
+        const r = await api("/api/sources", "POST", { chat_id: c.chat_id });
+        if (dlg.open) dlg.close();
+        toast("Подключено: " + r.title);
+        await refresh(true);
+      } catch (e) {
+        if (dlg.open) {
+          adding = false;
+          show();
+          list.prepend(h("p", { class: "err small" }, e.message));
+        }
+      }
+    } }, c.title + (c.kind === "channel" ? " · канал" : " · группа")))
+      : [h("p", { class: "muted small" }, q ? "Нет совпадений" : "Нет доступных источников. Вступите в нужную группу в Telegram.")]));
+  }
+  search.addEventListener("input", show);
+  document.body.append(dlg);
+  dlg.showModal();
+  try {
+    const { chats } = await api("/api/source-dialogs");
+    if (!dlg.open) return;
+    available = chats;
+    loaded = true;
+    show();
+  } catch (e) {
+    if (dlg.open) list.replaceChildren(h("p", { class: "err small" }, e.message));
+  }
 }
 
 /* ---------- sources ---------- */

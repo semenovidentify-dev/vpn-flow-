@@ -239,20 +239,41 @@ def make_app(ctx) -> web.Application:
         return web.json_response({"providers": CATALOG, "sources": [
             {"id": x.id, "title": x.title, "enabled": x.enabled, "status": source_status(x)} for x in S().sources]})
 
-    @r.post("/api/sources")
-    async def add_source(request):
-        link = str((await body(request)).get("link", "")).strip()
-        if not link:
-            raise ValueError("Вставьте ссылку на канал")
+    @r.get("/api/source-dialogs")
+    async def source_dialogs(_):
         from .models import NotSent
         try:
-            info = await ctx.tg.add_source(link)
+            chats = await ctx.tg.list_source_dialogs()
+        except NotSent as e:
+            raise ValueError(e.reason)
+        return web.json_response({"chats": [
+            c for c in chats if c["chat_id"] != S().bot_chat_id]}, headers={"Cache-Control": "no-store"})
+
+    @r.post("/api/sources")
+    async def add_source(request):
+        d = await body(request)
+        link = str(d.get("link", "")).strip()
+        chat_id = d.get("chat_id")
+        if chat_id is not None and (type(chat_id) is not int or chat_id >= 0 or link):
+            raise ValueError("Выберите одну группу из списка")
+        if chat_id is None and not link:
+            raise ValueError("Вставьте ссылку или выберите группу")
+        if chat_id is not None and chat_id == S().bot_chat_id:
+            raise ValueError("Группа уведомлений не может быть источником")
+        from .models import NotSent
+        try:
+            info = await (ctx.tg.add_dialog_source(chat_id) if chat_id is not None
+                          else ctx.tg.add_source(link))
         except NotSent as e:
             raise ValueError(e.reason)
         from .config import Source
+        if info["chat_id"] == S().bot_chat_id:
+            raise ValueError("Группа уведомлений не может быть источником")
         if any(x.chat_id == info["chat_id"] for x in S().sources):
-            raise ValueError("Этот канал уже добавлен")
-        S().sources.append(Source(id=uuid.uuid4().hex[:8], link=link, title=info["title"], chat_id=info["chat_id"]))
+            raise ValueError("Этот источник уже добавлен")
+        # A resolved peer ID is sufficient; do not persist a private invitation.
+        stable_link = "https://t.me/" + info["username"] if info["username"] else ""
+        S().sources.append(Source(id=uuid.uuid4().hex[:8], link=stable_link, title=info["title"], chat_id=info["chat_id"]))
         ctx.settings.save()
         return web.json_response({"title": info["title"]})
 
