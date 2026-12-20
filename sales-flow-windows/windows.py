@@ -159,6 +159,10 @@ def check_runtime():
     from telethon import TelegramClient, events
     from telethon.sessions import MemorySession
     import segno
+    import ssl
+    context = ssl.create_default_context()
+    if not context.check_hostname or context.verify_mode != ssl.CERT_REQUIRED:
+        raise RuntimeError('tls')
     import io
     async def offline():
         client = TelegramClient(MemorySession(),1,'0'*32)

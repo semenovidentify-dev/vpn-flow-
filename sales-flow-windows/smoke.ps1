@@ -8,6 +8,22 @@ function Invoke-VerifiedProcess($file, $opts) {
   if (!$p.WaitForExit(90000)) { throw "Timeout $file" }
   if ($p.ExitCode -ne 0) {throw "$file exited $($p.ExitCode)"}
 }
+function Uninstall-TestInstance {
+  $key = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\SalesFlowSearchPC_is1'
+  $cmd = (Get-ItemProperty -LiteralPath $key -Name UninstallString).UninstallString
+  $uninstaller = $cmd.Trim().Trim('"')
+  if ((Split-Path -Parent $uninstaller) -ne $root -or (Split-Path -Leaf $uninstaller) -notmatch '^unins[0-9]+\.exe$') {
+    throw 'Unexpected uninstaller path'
+  }
+  Write-Host "Checking registered Windows uninstaller $uninstaller"
+  Invoke-VerifiedProcess $uninstaller '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+  for ($i=0; $i -lt 50; $i++) {
+    if (!(Test-Path $key) -and !(Test-Path $exe) -and !(Test-Path $uninstaller)) { break }
+    Start-Sleep -Milliseconds 200
+  }
+  if ((Test-Path $key) -or (Test-Path $exe)) { throw 'Application still installed' }
+  if (Get-Service SalesFlowSearch -ErrorAction SilentlyContinue) {throw 'Service still registered'}
+}
 function Test-Server {
   Invoke-VerifiedProcess $exe '--probe'
   $service = Get-CimInstance Win32_Service -Filter "Name='SalesFlowSearch'"
@@ -31,8 +47,7 @@ try {
   Test-Server
   Invoke-VerifiedProcess $installer '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=upgrade.log'
   Test-Server
-  Invoke-VerifiedProcess "$root\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
-  if (Get-Service SalesFlowSearch -ErrorAction SilentlyContinue) {throw 'Service still registered'}
+  Uninstall-TestInstance
   Write-Host 'Install, restart, upgrade and removal verified.'
   $previous = "$PSScriptRoot\previous\SalesFlow-Setup-x64.exe"
   if (Test-Path $previous) {
@@ -51,11 +66,11 @@ try {
     if ((Get-Content $settings -Raw | ConvertFrom-Json).sources[0].id -ne 'fixture') { throw 'Lost old settings' }
     python installed_check.py
     if ($LASTEXITCODE) {throw 'Upgrade failed browser test'}
-    Invoke-VerifiedProcess "$root\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+    Uninstall-TestInstance
     Write-Host 'Verified 0.1.1 -> 0.1.2 upgrade with preserved settings.'
   }
 } catch {
-  Get-Content "$root\setup-error.log",install.log,upgrade.log -ErrorAction SilentlyContinue -Tail 18
+  Get-Content "$root\setup-error.log",install.log,upgrade.log,old.log,fromold.log -ErrorAction SilentlyContinue -Tail 18
   Get-WinEvent -FilterHashtable @{LogName='Application';StartTime=(Get-Date).AddMinutes(-4)} -MaxEvents 10 -ErrorAction SilentlyContinue | Where-Object {$_.Message -match 'SalesFlow|Sales Flow'} | Format-List Message
   throw
 }
