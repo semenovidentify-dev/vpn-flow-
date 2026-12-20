@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 const mini = document.documentElement.dataset.mode === 'mini';
 const bridge = mini && window.Telegram?.WebApp;
-const launch = mini ? bridge?.initData : location.hash.slice(1);
+let launch = mini ? bridge?.initData : location.hash.slice(1);
 if (!mini) history.replaceState(null,'','/');
 if (bridge) bridge.ready();
 $('place').textContent = mini ? 'Управление' : 'Windows · Сервер';
@@ -52,6 +52,11 @@ function start(s){
   if(!s.sources.length) return three+'<h1>Где искать заказы?</h1><p>Выберите канал или группу, в которой уже состоите. Закрытые группы тоже доступны, если разрешено копирование.</p><button class="wide group" data-act="list">Выбрать из моих чатов</button></section>';
   return '';
 }
+function miniMenu(s){
+  const help='<details><summary>Панель в Telegram</summary><p>Этот шаг можно пропустить. После настройки HTTPS отправьте боту /start в личном чате. Используйте только свой адрес, подключённый к порту 47825 через защищённый туннель. Кнопка появится только у вас.</p>';
+  const main=s.menu?'<p>Подключено · '+esc(s.menu)+'</p><button class="link" data-act="clearMenu">Вернуть стандартное меню</button>':form('menu',field('Адрес Mini App','url','url'),'Добавить кнопку в мой чат');
+  return help+main+'</details>';
+}
 function dashboard(s){
   const count=s.sources.filter(a=>a.enabled).length;
   const last=s.last?new Date(s.last*1000).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
@@ -60,7 +65,7 @@ function dashboard(s){
   '<section><div class="row"><h2>Источники</h2>'+(!mini?'<button class="light" data-act="list">+ Добавить</button>':'')+'</div><div>'+
   s.sources.map(a=>'<div class="row chat"><div class="title">'+esc(a.title)+'</div><div class="tools"><button class="switch" role="switch" aria-label="'+esc(a.title)+'" aria-checked="'+a.enabled+'" data-act="switch" data-id="'+esc(a.id)+'"></button>'+(!mini?'<button aria-label="Удалить источник" data-act="remove" data-id="'+esc(a.id)+'">×</button>':'')+'</div></div>').join('')+
   '</div>'+(!count?'<p>Включите источник на компьютере или в списке выше.</p>':'')+'</section>'+
-  (mini?'<p>Можно закрыть панель. Поиск выполняет домашний сервер.</p>':'<section><h2>Уведомления</h2><p>'+esc(s.group)+' · '+esc(s.bot?'@'+s.bot:'Бот подключается')+'</p><p>В личном чате с ботом доступны /status, /pause и /resume. После запуска эту вкладку можно закрыть.</p><details><summary>Обновить токен бота</summary>'+botForm()+'</details></section>');
+  (mini?'<p>Можно закрыть панель. Поиск выполняет домашний сервер.</p>':'<section><h2>Уведомления</h2><p>'+esc(s.group)+' · '+esc(s.bot?'@'+s.bot:'Бот подключается')+'</p><p>В личном чате с ботом доступны /status, /pause и /resume. После запуска эту вкладку можно закрыть.</p>'+miniMenu(s)+'<details><summary>Обновить токен бота</summary>'+botForm()+'</details></section>');
 }
 async function paint(s){
   state=s;
@@ -102,6 +107,10 @@ async function act(action, data){
       const a=state.sources.find(s=>s.id===data.id);
       await paint(await request('source',{id:a.id,enabled:!a.enabled}));
     } else {
+      if(action==='clearMenu'){
+        if(!confirm('Вернуть стандартное меню бота в вашем личном чате?')) return;
+        action='menu';data={url:''};
+      }else if(action==='menu'&&!confirm('Заменить кнопку меню в вашем личном чате с ботом? Убедитесь, что адрес принадлежит вам.')) return;
       if(action==='remove'&&!confirm('Удалить источник из Sales Flow? Подписка в Telegram сохранится.')) return;
       if(['group','add'].includes(action)) data.id=Number(data.id);
       const result=await request('setup',{action,...data});
@@ -110,7 +119,10 @@ async function act(action, data){
         $('query').value='';
         filter();
         $('picker').showModal();
-      } else await paint(result);
+      } else {
+        await paint(result);
+        if(action==='menu') notice(result.menu?'Кнопка добавлена. Откройте личный чат с ботом.':'Стандартное меню восстановлено.');
+      }
     }
   } catch(e){notice(e.message);}
   finally{waiting=false;document.body.classList.remove('wait');}
@@ -142,6 +154,7 @@ async function refresh(){
 (async()=>{
   try{
     token=(await request('auth',{value:launch||''})).token;
+    launch='';
     await refresh();
     document.addEventListener('visibilitychange',refresh);
     function tick(){

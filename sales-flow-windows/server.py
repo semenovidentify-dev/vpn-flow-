@@ -8,6 +8,7 @@ import re
 import sys
 import time
 import uuid
+from urllib.parse import urlsplit
 from aiohttp import web
 from control import Access, sign
 
@@ -197,7 +198,7 @@ class Core:
                         qr=self.reader.qr_rev if self.reader.qr_url else 0,
                         passwordError=self.reader.error.startswith('Неверный пароль'),
                         bot=self.bot.username, botSaved=bool(self.vault.get('bot')),
-                        group=s.bot_chat_title, groups=list(self.bot.chats.values()) if not s.bot_chat_id else [])
+                        menu=self.db.get_kv('menu_url'), group=s.bot_chat_title, groups=list(self.bot.chats.values()) if not s.bot_chat_id else [])
         return data
 
     def spawn(self, coro):
@@ -237,6 +238,26 @@ class Core:
             if self.s.running and source.enabled and not remove:
                 self.spawn(self.reader.catch_up())
 
+    async def configure_menu(self, url):
+        if not self.bot.online or not self.s.owner_user_id:
+            raise Problem('Подключите бота и отправьте ему /start в личном чате.')
+        if url:
+            try:
+                parsed=urlsplit(url)
+                valid=(parsed.scheme=='https' and parsed.path in ('','/') and not parsed.query
+                       and not parsed.fragment and re.fullmatch(r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}',
+                                                               parsed.netloc.lower()))
+            except ValueError:
+                valid=False
+            if not valid:
+                raise Problem('Нужен собственный HTTPS-адрес панели без пути, параметров и порта.')
+            url='https://'+parsed.netloc.lower()+'/'
+            button={'type':'web_app','text':'Sales Flow','web_app':{'url':url}}
+        else:
+            button={'type':'default'}
+        await self.bot.call('setChatMenuButton',{'chat_id':self.s.owner_user_id,'menu_button':button})
+        self.db.set_kv('menu_url',url)
+
     async def setup(self, d):
         action = d.get('action')
         s, r = self.s, self.reader
@@ -245,15 +266,13 @@ class Core:
             if not (re.fullmatch(r'[0-9]{1,10}',ident) and 0 < int(ident) < 2**31
                     and re.fullmatch(r'[0-9a-fA-F]{32}',secret)):
                 raise Problem('Нужны числовой API ID и API Hash из 32 символов с my.telegram.org.')
-            if r.api:
-                self.reader_job.cancel()
-                await asyncio.gather(self.reader_job,return_exceptions=True)
-                if s.owner_user_id:
-                    raise Problem('Вход уже выполнен.')
+            self.reader_job.cancel()
+            await asyncio.gather(self.reader_job,return_exceptions=True)
+            if s.owner_user_id:
+                self.reader_job = self.spawn(r.run())
+                raise Problem('Вход уже выполнен.')
             self.vault.set('pair',json.dumps([int(ident),secret]))
             self.reader = self.new_reader()
-            if r.api is None:
-                self.reader_job.cancel()
             self.reader_job = self.spawn(self.reader.run())
             self.reader.start_login()
         elif action == 'qr' and r.state == 'need_login':
@@ -266,11 +285,11 @@ class Core:
             old = self.vault.get('bot')
             if old and old.split(':')[0] != token.split(':')[0]:
                 raise Problem('Для замены нужен токен того же бота.')
+            self.bot_job.cancel()
+            await asyncio.gather(self.bot_job,return_exceptions=True)
             self.vault.set('bot',token)
             self.access.sessions = {k:v for k,v in self.access.sessions.items() if not v[0]}
             self.bot.username = name
-            self.bot_job.cancel()
-            await asyncio.gather(self.bot_job,return_exceptions=True)
             self.bot_job = self.spawn(self.bot.run())
         elif action == 'group' and not s.bot_chat_id and self.bot.online:
             chat = self.bot.chats.get(d.get('id'))
@@ -292,6 +311,8 @@ class Core:
                 raise Problem('Группа недоступна, уже добавлена или защищена от копирования.')
             s.sources.append(Source(id=uuid.uuid4().hex,title=info['title'],chat_id=ident))
             self.cfg.save()
+        elif action=='menu' and s.bot_chat_id and isinstance(d.get('url'),str):
+            await self.configure_menu(d['url'].strip())
         elif action == 'remove':
             self.switch(d,remove=True)
         else:

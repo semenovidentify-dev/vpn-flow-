@@ -174,6 +174,20 @@ class Suite(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(Problem):
             await self.c.setup({'action':'add','id':-51})
 
+    async def test_menu_private_only(self):
+        self.c.bot.online=True
+        for bad in ['http://example.org','https://example.org/path','https://127.0.0.1:47824',
+                    'https://x@other.org','https://other.org?foo','https://bad-.org']:
+            with self.assertRaises(Problem):
+                await self.c.setup(dict(action='menu',url=bad))
+        self.c.bot.call.assert_not_awaited()
+        await self.c.setup(dict(action='menu',url='https://sales.example.org'))
+        self.c.bot.call.assert_awaited_once_with('setChatMenuButton',{'chat_id':89,'menu_button':{
+            'type':'web_app','text':'Sales Flow','web_app':{'url':'https://sales.example.org/'}}})
+        self.assertNotIn('menu',self.c.state(True))
+        await self.c.configure_menu('')
+        self.assertEqual(self.c.bot.call.await_args.args[1],{'chat_id':89,'menu_button':{'type':'default'}})
+
     async def test_no_webhook_deletion(self):
         self.c.bot.call.side_effect=[{'username':'mock'},{'url':'https://webhook.invalid'}]
         with self.assertRaises(Problem):

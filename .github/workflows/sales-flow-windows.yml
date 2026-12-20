@@ -20,6 +20,10 @@ jobs:
         working-directory: sales-flow-rc2
       - run: node --check sales-flow-windows/ui/app.js
       - run: python sales-flow-windows/test_server.py -v
+      - name: Browser controls with synthetic Telegram data
+        run: |
+          python -m pip install playwright
+          python sales-flow-windows/browser_check.py
   windows:
     needs: verify
     runs-on: windows-2022
