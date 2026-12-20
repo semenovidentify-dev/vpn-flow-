@@ -72,6 +72,21 @@ def status():
         raise
 
 
+def stopped():
+    try:
+        manager=svc.OpenSCManager(None,None,svc.SC_MANAGER_CONNECT)
+        try:
+            handle=svc.OpenService(manager,SERVICE,svc.SERVICE_QUERY_STATUS)
+            try:
+                return svc.QueryServiceStatus(handle)[1] == svc.SERVICE_STOPPED
+            finally:
+                svc.CloseServiceHandle(handle)
+        finally:
+            svc.CloseServiceHandle(manager)
+    except win32api.error:
+        return False
+
+
 def stop():
     if status() not in (None,svc.SERVICE_STOPPED,svc.SERVICE_STOP_PENDING):
         sc('stop',SERVICE)
@@ -139,6 +154,24 @@ def get(method,path,data=None,token=None):
         con.close()
 
 
+def check_runtime():
+    # Offline probe of the packaged dependencies. No Telegram requests.
+    from telethon import TelegramClient, events
+    from telethon.sessions import MemorySession
+    import segno
+    import io
+    async def offline():
+        client = TelegramClient(MemorySession(),1,'0'*32)
+        assert not client.is_connected()
+        events.NewMessage()
+        await client.disconnect()
+    asyncio.run(offline())
+    buf=io.BytesIO()
+    segno.make('sales-flow-offline-check',error='m').save(buf,kind='svg')
+    if b'<svg' not in buf.getvalue():
+        raise RuntimeError('qr')
+
+
 def launch(probe):
     key=secret()
     for _ in range(60):
@@ -156,8 +189,13 @@ def launch(probe):
         data=json.loads(get('GET','/api/state',token=token))
         if 'telegram' not in data or 'sources' not in data:
             raise RuntimeError('probe')
-    elif not webbrowser.open('http://127.0.0.1:'+str(LOCAL)+'/#'+ticket(key)):
-        raise RuntimeError('browser')
+        for path,marker in (('/',b'Sales Flow'),('/app.js',b'function dashboard('),
+                            ('/style.css',b'.hero'),('/icon.svg',b'<svg')):
+            if marker not in get('GET',path):
+                raise RuntimeError('ui')
+        check_runtime()
+    else:
+        os.startfile('http://127.0.0.1:'+str(LOCAL)+'/#'+ticket(key))
 
 
 def main(op):
@@ -172,6 +210,15 @@ def main(op):
         if op=='remove' and status() is not None:
             sc('delete',SERVICE)
     elif op in ('open','--probe'):
+        if op=='open' and stopped():
+            # A stopped service may be intentional. Never restart it silently.
+            if ctypes.windll.user32.MessageBoxW(None,
+                    'Служба Sales Flow остановлена. Запустить её сейчас?', 'Sales Flow', 36) != 6:
+                return
+            result = ctypes.windll.shell32.ShellExecuteW(None, 'runas', SC,
+                         'start '+SERVICE, str(ROOT), 0)
+            if result <= 32:
+                return
         launch(op=='--probe')
     else:
         raise ValueError('unknown action')

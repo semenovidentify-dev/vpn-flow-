@@ -21,6 +21,12 @@ function Test-Server {
 try {
   Invoke-VerifiedProcess $installer '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=install.log'
   Test-Server
+  $short = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'Sales Flow.lnk'
+  if (!(Test-Path $short)) { throw 'Desktop shortcut missing' }
+  $target = (New-Object -ComObject WScript.Shell).CreateShortcut($short).TargetPath
+  if ($target -ne $exe) { throw 'Invalid desktop shortcut' }
+  python installed_check.py
+  if ($LASTEXITCODE) {throw 'Installed panel failed browser test'}
   Restart-Service SalesFlowSearch
   Test-Server
   Invoke-VerifiedProcess $installer '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=upgrade.log'
@@ -28,6 +34,26 @@ try {
   Invoke-VerifiedProcess "$root\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
   if (Get-Service SalesFlowSearch -ErrorAction SilentlyContinue) {throw 'Service still registered'}
   Write-Host 'Install, restart, upgrade and removal verified.'
+  $previous = "$PSScriptRoot\previous\SalesFlow-Setup-x64.exe"
+  if (Test-Path $previous) {
+    $oldHash=(Get-FileHash -Algorithm SHA256 $previous).Hash.ToLowerInvariant()
+    if ($oldHash -ne '32643ed08d82ad353be300baa7bf341750b647d32ad21667da893e60a645aaea') {
+      throw 'Unexpected previous installer hash'
+    }
+    Invoke-VerifiedProcess $previous '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=old.log'
+    Invoke-VerifiedProcess $exe '--probe'
+    Stop-Service SalesFlowSearch
+    # Synthetic source only. No account, external network traffic or credentials.
+    $settings = "$root\State\settings.json"
+    '{"mode":"search","sources":[{"title":"CI mock","id":"fixture","chat_id":-100001,"enabled":false}]}' | Set-Content $settings -Encoding ascii
+    Invoke-VerifiedProcess $installer '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=fromold.log'
+    Test-Server
+    if ((Get-Content $settings -Raw | ConvertFrom-Json).sources[0].id -ne 'fixture') { throw 'Lost old settings' }
+    python installed_check.py
+    if ($LASTEXITCODE) {throw 'Upgrade failed browser test'}
+    Invoke-VerifiedProcess "$root\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'
+    Write-Host 'Verified 0.1.1 -> 0.1.2 upgrade with preserved settings.'
+  }
 } catch {
   Get-Content "$root\setup-error.log",install.log,upgrade.log -ErrorAction SilentlyContinue -Tail 18
   Get-WinEvent -FilterHashtable @{LogName='Application';StartTime=(Get-Date).AddMinutes(-4)} -MaxEvents 10 -ErrorAction SilentlyContinue | Where-Object {$_.Message -match 'SalesFlow|Sales Flow'} | Format-List Message

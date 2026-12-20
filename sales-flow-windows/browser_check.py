@@ -26,6 +26,21 @@ async def fake_poll(bot):
                            'from':{'id':89},'text':'/start','date':time.time()})
     await asyncio.Future()
 
+async def check_contrast(page):
+    # Buttons have opaque foregrounds and backgrounds.
+    ratios=await page.locator('.hero button,.sources button.soft,.destination button').evaluate_all("""
+    elements=>elements.map(el=>{
+        const luminance = rgb => {
+            const linear = rgb.match(/[0-9]+/g).slice(0,3).map(n=>n/255)
+               .map(n=>n<=0.04045?n/12.92:((n+0.055)/1.055)**2.4);
+            return 0.2126*linear[0]+0.7152*linear[1]+0.0722*linear[2];
+        };
+        const css = getComputedStyle(el);
+        const a=luminance(css.color), b=luminance(css.backgroundColor);
+        return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
+    })""")
+    assert len(ratios)==3 and min(ratios)>=4.5,ratios
+
 async def check():
     Path('previews').mkdir(exist_ok=True)
     Reader.run=fake_login
@@ -61,6 +76,11 @@ async def check():
                 await desktop.reload()
                 await desktop.wait_for_selector('input[name=id]')
                 await desktop.fill('[name=id]','12345')
+                await desktop.fill('[name=hash]','0'*31)
+                await desktop.click('form[data-act=pair] button')
+                await desktop.wait_for_selector('#notice')
+                assert await desktop.input_value('[name=id]')=='12345'
+                assert await desktop.input_value('[name=hash]')=='0'*31
                 await desktop.fill('[name=hash]','0'*32)
                 await desktop.click('form[data-act=pair] button')
                 await desktop.wait_for_selector('#code')
@@ -98,8 +118,11 @@ async def check():
                 await desktop.goto(url+ticket(key))
                 await desktop.wait_for_selector('.live')
                 assert await desktop.locator(".switch").count()==3
+                await check_contrast(desktop)
                 await desktop.screenshot(path='previews/dashboard.png',full_page=True)
                 await desktop.emulate_media(color_scheme='dark')
+                await desktop.wait_for_timeout(250)
+                await check_contrast(desktop)
                 await desktop.screenshot(path='previews/dark.png',full_page=True)
                 mob=await browser.new_page(viewport=dict(width=360,height=740),is_mobile=True,has_touch=True,locale='ru-RU')
                 mob.on('pageerror',lambda exc:issues.append(str(exc)))

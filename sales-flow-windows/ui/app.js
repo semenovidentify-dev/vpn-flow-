@@ -68,16 +68,16 @@ function wizard(step,title,copy,contents){
   const stages=['Аккаунт Telegram','Бот и группа','Источники заказов'];
   return '<section class="setup"><aside><span class="over">Первый запуск</span><ol>'+
     stages.map((s,i)=>'<li class="'+(i+1===step?'current':i+1<step?'done':'')+'"><i>'+(i+1<step?icon('check'):i+1)+'</i>'+s+'</li>').join('')+
-    '</ol><div class="hint">'+icon('shield')+'<span>Данные входа хранятся на этом компьютере.</span></div></aside>'+
+    '</ol><div class="hint">'+icon('shield')+'<span>Ключи Telegram хранятся на этом компьютере.</span></div></aside>'+
     '<article><span class="step">Шаг '+step+' из 3</span><h1>'+title+'</h1><p>'+copy+'</p>'+contents+'</article></section>';
 }
 function start(s){
-  if(s.telegram==='no_api') return wizard(1,'Подключите Telegram','Откройте <a href="https://my.telegram.org/apps" target="_blank" rel="noreferrer">моё приложение Telegram</a> и скопируйте данные из раздела Credentials. Подойдёт приложение, которое вы создали для Android.',keyForm());
+  if(s.telegram==='no_api') return wizard(1,'Подключите Telegram','Откройте <a href="https://my.telegram.org/apps" target="_blank" rel="noreferrer">my.telegram.org</a> и скопируйте API ID и API Hash из раздела Credentials. Подойдут те же ключи, что и на Android.',keyForm());
   if(s.telegram==='need_password') return wizard(1,'Облачный пароль',s.passwordError?'Проверьте пароль и попробуйте ещё раз.':'Telegram запрашивает второй фактор. Пароль не сохраняется.',form('password',field('Пароль Telegram','password'),'Войти'));
   if(s.telegram==='qr_wait' && s.qr) return wizard(1,'Войдите по QR-коду','На телефоне откройте Telegram → Настройки → Устройства → Подключить устройство.','<img id="code" alt="QR-код входа в Telegram"><small>Код обновляется автоматически. Никому его не отправляйте.</small>');
   if(s.telegram==='need_login') return wizard(1,'Вход в Telegram',s.owner?'Для продолжения войдите под тем же аккаунтом.':'Подтвердите вход в своём аккаунте с телефона.',form('qr','','Получить QR-код')+(!s.owner?'<details><summary>Изменить API ID и Hash</summary>'+keyForm()+'</details>':''));
   if(!s.owner) return wizard(1,'Подключаемся…','Проверьте доступ к Telegram с этого компьютера. Если QR-код не появляется, сверьте API ID и Hash.','<details><summary>Изменить данные приложения</summary>'+keyForm()+'</details>');
-  if(!s.botSaved) return wizard(2,'Подключите бота','Сначала откройте Sales Flow на Android → Настройки → Дополнительно → Остановить службу. Оставьте приложение на телефоне закрытым.',botForm());
+  if(!s.botSaved) return wizard(2,'Подключите бота','Если бот работает на Android, откройте Sales Flow → Настройки → Дополнительно → Остановить службу. Затем закройте приложение на телефоне.',botForm());
   if(!s.group) return wizard(2,'Выберите группу','Добавьте '+(s.bot?'@'+esc(s.bot):'бота')+' в группу для уведомлений. Отправьте <b>/start</b> в самой группе от своего имени. Список обновится автоматически.',
     s.groups.map(g=>'<button class="wide gap" data-act="group" data-id="'+g.id+'">'+esc(g.title)+'</button>').join('')+
     (!s.groups.length?'<div class="hint gap">'+icon('clock')+'Ждём команду в группе</div>':'')+'<details><summary>Обновить токен бота</summary>'+botForm()+'</details>');
@@ -148,6 +148,10 @@ $('query').oninput=filter;
 $('close').onclick=()=>$('picker').close();
 async function act(action, data, formNode){
   if(waiting||expired) return;
+  if(action==='pair' && (!/^[0-9]{1,10}$/.test(data.id.trim()) || !/^[a-f0-9]{32}$/i.test(data.hash.trim()))){
+    notice('Проверьте API ID и API Hash. В первом поле должны быть цифры, во втором — 32 символа.');
+    return;
+  }
   generation++;
   waiting=true;
   notice();

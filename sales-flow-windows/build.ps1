@@ -5,7 +5,8 @@ if (!(Test-Path $compiler)) {
     choco install innosetup -y --no-progress
     if ($LASTEXITCODE) {throw 'Inno Setup installation failed'}
 }
-python -m PyInstaller --noconfirm --clean --onedir --windowed --name SalesFlow --paths ..\sales-flow-rc2 --add-data "ui;ui" --collect-all telethon --collect-all segno --hidden-import win32timezone --hidden-import servicemanager --hidden-import win32serviceutil --hidden-import win32security windows.py
+& "$PSScriptRoot\make-icon.ps1"
+python -m PyInstaller --icon SalesFlow.ico --noconfirm --clean --onedir --windowed --name SalesFlow --paths ..\sales-flow-rc2 --add-data "ui;ui" --collect-all telethon --collect-all segno --hidden-import win32timezone --hidden-import servicemanager --hidden-import win32serviceutil --hidden-import win32security windows.py
 if ($LASTEXITCODE) { throw 'PyInstaller failed' }
 & $compiler /Qp setup.iss
 if ($LASTEXITCODE) { throw 'Installer build failed' }
