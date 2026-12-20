@@ -52,7 +52,7 @@ class BotService:
             raise BotApiError("Токен бота не задан")
         try:
             s = await self._http()
-            async with s.post(f"https://api.telegram.org/bot{token}/{method}", json=params or {},
+            async with s.post(f"https://api.telegram.org/bot{token}/{method}", json=params or {}, allow_redirects=False,
                               timeout=aiohttp.ClientTimeout(total=timeout)) as r:
                 data = await r.json(content_type=None)
         except asyncio.CancelledError:

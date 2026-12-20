@@ -74,7 +74,7 @@ class TelegramService:
         import segno
 
         buf = io.BytesIO()
-        segno.make(self.qr_url, error="m").save(buf, kind="svg", scale=6, border=2,
+        segno.make(self.qr_url, error="m").save(buf, kind="svg", scale=6, border=4,
                                                  dark="#1d1d1f", light="#ffffff")
         return buf.getvalue()
 
@@ -92,6 +92,9 @@ class TelegramService:
                 await self._drop_client()
                 raise
             except Exception as e:
+                self.qr_url = ""
+                self._pw_future = None
+                self.state = "offline"
                 self.error = type(e).__name__
                 log.warning("telegram session ended: %s", self.error)
             self._set_offline()
@@ -106,7 +109,7 @@ class TelegramService:
         api_id, api_hash = self.api
         session = str(self.home / "telegram")
         self.client = TelegramClient(
-            session, api_id, api_hash, device_model="Mac mini", system_version="macOS",
+            session, api_id, api_hash, device_model=getattr(self, "device_name", "Mac mini"), system_version=getattr(self, "platform", "macOS"),
             app_version="Sales Flow", lang_code="ru", system_lang_code="ru",
             connection_retries=-1, retry_delay=3, auto_reconnect=True)
         self.state = "connecting"
@@ -142,7 +145,7 @@ class TelegramService:
     def _notify_problem(self) -> None:
         if self._was_ok and self.on_problem:
             self._was_ok = False
-            self._spawn(self.on_problem("Нет связи с Telegram. Продолжу автоматически, заявки не потеряются."))
+            self._spawn(self.on_problem("Нет связи с Telegram. После восстановления связи проверю пропущенные сообщения."))
 
     # ------------------------------------------------------------------ login
     async def _login_flow(self) -> None:

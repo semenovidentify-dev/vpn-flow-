@@ -1,0 +1,420 @@
+"""One local service, separate desktop and Telegram surfaces. No outreach client."""
+from __future__ import annotations
+import asyncio
+import datetime
+import json
+from pathlib import Path
+import re
+import sys
+import time
+import uuid
+from aiohttp import web
+from control import Access, sign
+
+if not getattr(sys, 'frozen', False):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'sales-flow-rc2'))
+from sf.botapi import BotService, BotApiError
+from sf.config import Secrets, SettingsManager, Source
+from sf.engine import Engine
+from sf.store import Store
+from sf.tgclient import TelegramService
+
+LOCAL, MINI = 47824, 47825
+UI = Path(__file__).resolve().parent / "ui"
+
+
+class Problem(Exception):
+    pass
+
+
+class Reader(TelegramService):
+    device_name, platform = 'Sales Flow PC', 'Windows'
+
+    async def catch_up(self):
+        async with self.sync_lock:
+            if self.state == 'online':
+                await super().catch_up()
+
+
+class Notifications(BotService):
+    def __init__(self, core):
+        self.core = core
+        super().__init__(lambda: core.vault.get('bot'), lambda: core.s, lambda: core.s.owner_user_id, None)
+        self.issue = ''
+        self.since = 0
+
+    async def check(self, token):
+        if not re.fullmatch(r'[0-9]{5,15}:[A-Za-z0-9_-]{25,100}', token):
+            raise Problem('Проверьте токен из BotFather.')
+        name = await self.validate(token)
+        if (await self.call('getWebhookInfo', token=token)).get('url'):
+            raise Problem('Этот бот уже подключён к другому сервису через webhook. Выберите отдельного бота.')
+        return name
+
+    async def run(self):
+        wait = 3
+        while True:
+            self._wake.clear()
+            token = self.get_token()
+            if not token:
+                await self._wake.wait()
+                continue
+            try:
+                self.username = await self.check(token)
+                self.since = int(time.time()) - 3
+                self.online, self.issue = True, ''
+                while token == self.get_token():
+                    offset = int(self.core.db.get_kv('bot_offset','0'))
+                    batch = await self.call('getUpdates', dict(offset=offset, timeout=30,
+                                             allowed_updates=['message']), timeout=45)
+                    wait = 3
+                    for update in batch:
+                        if update['update_id'] < offset:
+                            continue
+                        await self.process(update.get('message') or {})
+                        offset = update['update_id'] + 1
+                        self.core.db.set_kv('bot_offset', str(offset))
+            except Problem as e:
+                self.issue = str(e)
+            except BotApiError as e:
+                if 'conflict' in str(e).lower() or 'other getupdates' in str(e).lower():
+                    self.issue = 'Бот занят. Остановите службу Sales Flow на Android.'
+                    wait = 60
+                else:
+                    self.issue = 'Нет связи с ботом. Проверьте сеть и токен.'
+            except Exception:
+                self.issue = 'Переподключаю бота.'
+            finally:
+                self.online = False
+            try:
+                await asyncio.wait_for(self._wake.wait(), wait)
+            except TimeoutError:
+                wait = min(wait * 2, 60)
+
+    async def process(self, msg):
+        owner = self.get_owner_id()
+        if (not owner or (msg.get('from') or {}).get('id') != owner or msg.get('sender_chat')
+                or msg.get('forward_origin') or msg.get('via_bot')
+                or not max(self.since, time.time()-120) <= msg.get('date', 0) <= time.time()+15):
+            return
+        chat = msg.get('chat') or {}
+        cmd, _, target = (msg.get('text') or '').strip().lower().partition('@')
+        if target and target != self.username.lower():
+            return
+        if chat.get('type') in ('group', 'supergroup') and cmd == '/start':
+            if self.core.s.bot_chat_id:
+                return
+            self.chats[chat['id']] = dict(id=chat['id'], title=chat.get('title','Группа'))
+            reply = 'Группа найдена. Выберите её в Sales Flow на компьютере.'
+        elif chat.get('type') == 'private' and chat.get('id') == owner and cmd in (
+                '/start','/status','/pause','/resume'):
+            try:
+                if cmd in ('/pause','/resume'):
+                    self.core.set_running(cmd == '/resume')
+                state = self.core.state(True)
+                reply = (state['label'] + '\nСегодня найдено заказов — ' + str(state['today']) +
+                         '\n/status — состояние\n/pause — пауза\n/resume — запустить')
+            except Problem as e:
+                reply = str(e)
+        else:
+            return
+        try:
+            await self.call('sendMessage', {'chat_id':chat['id'], 'text':reply})
+        except BotApiError:
+            self.issue = 'Бот не смог отправить ответ. Проверьте его права.'
+
+
+class Search(Engine):
+    """Serialize a card with retries of that same card, including over minute boundaries."""
+    async def _card(self, lead_id, buttons, note=''):
+        if not self.running or lead_id in self.inflight:
+            return
+        self.inflight.add(lead_id)
+        try:
+            if not self.store.get_lead(lead_id).get('notified_at'):
+                await super()._card(lead_id, False, note)
+        finally:
+            self.inflight.discard(lead_id)
+
+
+class Core:
+    def __init__(self, home, key):
+        self.home = home
+        self.cfg, self.vault = SettingsManager(home), Secrets(home)
+        self.s = self.cfg.settings
+        self.s.mode, self.s.ai.enabled = 'search', False
+        self.db = Store(str(home / 'server.db'))
+        self.access = Access(home / 'tickets.db', key)
+        self.bot = Notifications(self)
+        self.engine = Search(self.db, lambda:self.s, self.bot, None)
+        self.engine.inflight = set()
+        self.engine.running = self.s.running = bool(self.s.running and self.ready)
+        self.jobs, self.setup_lock = set(), asyncio.Lock()
+        self.reader = self.new_reader()
+
+    @property
+    def ready(self):
+        return bool(self.s.owner_user_id and self.vault.get('bot') and self.s.bot_chat_id
+                    and any(s.enabled for s in self.s.sources))
+
+    def new_reader(self):
+        pair = json.loads(self.vault.get('pair','null'))
+        r = Reader(self.home, pair, self.accept,
+                   lambda: [s for s in self.s.sources if s.chat_id != self.s.bot_chat_id],
+                   self.db.get_progress, self.db.set_progress, on_login=self.logged_in)
+        r.sync_lock = asyncio.Lock()
+        return r
+
+    def logged_in(self, me):
+        if self.s.owner_user_id and me.id != self.s.owner_user_id:
+            raise Problem('Другой аккаунт')
+        self.s.owner_user_id, self.s.owner_username = me.id, me.username or ''
+        self.cfg.save()
+
+    async def accept(self, message):
+        if any(s.enabled and s.id == message.source_id and s.chat_id == message.chat_id
+               and s.chat_id != self.s.bot_chat_id for s in self.s.sources):
+            return await self.engine.handle(message)
+
+    def state(self, mini):
+        now = datetime.datetime.now()
+        today = now.replace(hour=0,minute=0,second=0,microsecond=0).timestamp()
+        s = self.s
+        label = ('Завершите настройку' if not s.bot_chat_id else
+                 'Добавьте источник' if not s.sources else
+                 'Поиск на паузе' if not s.running else
+                 'Восстанавливаем связь' if not self.bot.online or self.reader.state != 'online'
+                 else 'Поиск работает')
+        rows = self.db.latency_rows(limit=1)
+        data = dict(label=label, running=s.running, ready=self.ready,
+                    today=self.db.counts(today)['found'], total=self.db.counts()['found'],
+                    last=rows[0]['notified_at'] if rows else None,
+                    sources=[dict(id=x.id,title=x.title,enabled=x.enabled) for x in s.sources],
+                    online=self.bot.online and self.reader.state=='online',
+                    issue=self.bot.issue)
+        if not mini:
+            data.update(telegram=self.reader.state, username=s.owner_username, owner=bool(s.owner_user_id),
+                        qr=self.reader.qr_rev if self.reader.qr_url else 0,
+                        passwordError=self.reader.error.startswith('Неверный пароль'),
+                        bot=self.bot.username, botSaved=bool(self.vault.get('bot')),
+                        group=s.bot_chat_title, groups=list(self.bot.chats.values()) if not s.bot_chat_id else [])
+        return data
+
+    def spawn(self, coro):
+        job = asyncio.create_task(coro)
+        self.jobs.add(job)
+        job.add_done_callback(self.jobs.discard)
+        return job
+
+    def set_running(self, value):
+        if type(value) is not bool:
+            raise Problem('Выберите действие.')
+        if value and not self.ready:
+            raise Problem('Сначала подключите группу и включите хотя бы один источник.')
+        old = self.s.running
+        self.s.running = value
+        try:
+            self.cfg.save()
+        except Exception:
+            self.s.running = old
+            raise
+        self.engine.running = value
+        if value and not old:
+            self.spawn(self.reader.catch_up())
+
+    def switch(self, data, remove=False):
+        source = next((s for s in self.s.sources if s.id == data.get('id')), None)
+        if not source or (not remove and type(data.get('enabled')) is not bool):
+            raise Problem('Источник недоступен. Обновите список.')
+        if remove:
+            self.s.sources.remove(source)
+        else:
+            source.enabled = data['enabled']
+        if not self.ready:
+            self.set_running(False)
+        else:
+            self.cfg.save()
+            if self.s.running and source.enabled and not remove:
+                self.spawn(self.reader.catch_up())
+
+    async def setup(self, d):
+        action = d.get('action')
+        s, r = self.s, self.reader
+        if action == 'pair' and not s.owner_user_id:
+            ident, secret = str(d.get('id','')).strip(), str(d.get('hash','')).strip()
+            if not (re.fullmatch(r'[0-9]{1,10}',ident) and 0 < int(ident) < 2**31
+                    and re.fullmatch(r'[0-9a-fA-F]{32}',secret)):
+                raise Problem('Нужны числовой API ID и API Hash из 32 символов с my.telegram.org.')
+            if r.api:
+                self.reader_job.cancel()
+                await asyncio.gather(self.reader_job,return_exceptions=True)
+                if s.owner_user_id:
+                    raise Problem('Вход уже выполнен.')
+            self.vault.set('pair',json.dumps([int(ident),secret]))
+            self.reader = self.new_reader()
+            if r.api is None:
+                self.reader_job.cancel()
+            self.reader_job = self.spawn(self.reader.run())
+            self.reader.start_login()
+        elif action == 'qr' and r.state == 'need_login':
+            r.start_login()
+        elif action == 'password' and r.state == 'need_password' and d.get('password'):
+            r.submit_password(str(d['password']))
+        elif action == 'bot' and r.state == 'online':
+            token = str(d.get('token','')).strip()
+            name = await self.bot.check(token)
+            old = self.vault.get('bot')
+            if old and old.split(':')[0] != token.split(':')[0]:
+                raise Problem('Для замены нужен токен того же бота.')
+            self.vault.set('bot',token)
+            self.access.sessions = {k:v for k,v in self.access.sessions.items() if not v[0]}
+            self.bot.username = name
+            self.bot_job.cancel()
+            await asyncio.gather(self.bot_job,return_exceptions=True)
+            self.bot_job = self.spawn(self.bot.run())
+        elif action == 'group' and not s.bot_chat_id and self.bot.online:
+            chat = self.bot.chats.get(d.get('id'))
+            if not chat or any(x.chat_id == chat['id'] for x in s.sources):
+                raise Problem('Отправьте /start в группе уведомлений от своего имени.')
+            await self.bot.call('sendMessage',dict(chat_id=chat['id'],
+                                text='Sales Flow для Windows подключён. Сюда будут приходить заказы.'))
+            s.bot_chat_id,s.bot_chat_title = chat['id'],chat['title']
+            self.cfg.save()
+        elif action == 'list' and s.bot_chat_id:
+            return {'dialogs':[x for x in await r.list_source_dialogs() if x['chat_id'] != s.bot_chat_id]}
+        elif action == 'add' and s.bot_chat_id:
+            ident=d.get('id')
+            if type(ident) is not int or ident >= 0 or ident == s.bot_chat_id:
+                raise Problem('Выберите группу или канал из списка.')
+            try:
+                info=await r.add_dialog_source(ident)
+            except ValueError:
+                raise Problem('Группа недоступна, уже добавлена или защищена от копирования.')
+            s.sources.append(Source(id=uuid.uuid4().hex,title=info['title'],chat_id=ident))
+            self.cfg.save()
+        elif action == 'remove':
+            self.switch(d,remove=True)
+        else:
+            raise Problem('Проверьте подключение и повторите действие.')
+        return self.state(False)
+
+    async def maintenance(self):
+        await self.engine.recover()
+        while True:
+            await asyncio.sleep(60)
+            if self.engine.running and self.bot.online:
+                await self.engine.flush_notifications()
+
+    def start(self):
+        self.reader_job = self.spawn(self.reader.run())
+        self.bot_job = self.spawn(self.bot.run())
+        self.spawn(self.maintenance())
+
+    async def close(self):
+        jobs = list(self.jobs | self.reader._tasks)
+        for job in jobs:
+            job.cancel()
+        await asyncio.gather(*jobs,return_exceptions=True)
+        if self.bot._session:
+            await self.bot._session.close()
+        self.access.db.close()
+        self.db.close()
+
+
+def panel(core, mini=False, port=LOCAL):
+    @web.middleware
+    async def guard(req, handler):
+        authority = '127.0.0.1:' + str(port)
+        if not mini and (req.host != authority or req.headers.get('Origin', 'http://'+authority) != 'http://'+authority
+                         or req.headers.get('Sec-Fetch-Site') not in (None, 'none','same-origin')):
+            return web.Response(status=403)
+        if req.path.startswith('/api/') and req.path != '/api/auth':
+            if not core.access.valid(req.headers.get('Authorization',''),mini,core.s.owner_user_id):
+                return web.json_response({'error':'Сеанс завершён. Откройте панель заново.'},status=401)
+        try:
+            resp = await handler(req)
+        except web.HTTPException as e:
+            return web.Response(status=e.status)
+        except Problem as e:
+            resp = web.json_response({'error':str(e)},status=400)
+        except BotApiError:
+            resp = web.json_response({'error':'Проверьте доступ к Telegram, токен и права бота.'},status=502)
+        except Exception:
+            resp = web.json_response({'error':'Не удалось выполнить действие. Проверьте подключение.'},status=503)
+        extra = ' https://telegram.org' if mini else ''
+        frames = 'https://web.telegram.org https://*.telegram.org' if mini else "'none'"
+        resp.headers.update({'Cache-Control':'no-store', 'Referrer-Policy':'no-referrer',
+            'X-Content-Type-Options':'nosniff',
+            'Content-Security-Policy':"default-src 'none'; script-src 'self'"+extra+
+                  "; style-src 'self'; connect-src 'self'; img-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors "+frames})
+        return resp
+
+    async def static(req):
+        name=req.path.strip('/') or 'index.html'
+        if name == 'index.html':
+            content=(UI/name).read_text('utf-8')
+            script='<script src="https://telegram.org/js/telegram-web-app.js"></script>' if mini else ''
+            return web.Response(text=content.replace('<!--bridge-->',script).replace('PANEL_KIND','mini' if mini else 'pc'),
+                                content_type='text/html')
+        return web.Response(body=(UI/name).read_bytes(), content_type='text/css' if name.endswith('.css') else 'application/javascript')
+
+    async def proof(req):
+        return web.Response(text=sign(core.access.key,'server:'+req.match_info['nonce']))
+
+    async def api(req):
+        name=req.path[5:]
+        if name=='qr':
+            return web.Response(body=core.reader.qr_svg() or b'', content_type='image/svg+xml')
+        if req.method=='POST':
+            if req.content_type!='application/json':
+                raise web.HTTPUnsupportedMediaType()
+            try:
+                d=await req.json()
+            except (ValueError,RecursionError):
+                raise web.HTTPBadRequest()
+            if not isinstance(d,dict):
+                raise web.HTTPBadRequest()
+            if name=='auth':
+                token=core.access.begin(d.get('value'),mini,core.vault.get('bot'),core.s.owner_user_id)
+                if not token:
+                    return web.json_response({'error':'Откройте панель заново из меню бота.' if mini
+                                            else 'Откройте Sales Flow ярлыком на рабочем столе.'},status=401)
+                return web.json_response({'token':token})
+            if name=='setup':
+                async with core.setup_lock:
+                    return web.json_response(await core.setup(d))
+            if name=='run':
+                core.set_running(d.get('running'))
+            if name=='source':
+                core.switch(d)
+        return web.json_response(core.state(mini))
+
+    app=web.Application(client_max_size=16*1024,middlewares=[guard])
+    for route in ['/', '/app.js', '/style.css']:
+        app.router.add_get(route,static)
+    app.router.add_get('/api/state',api)
+    for endpoint in ['auth','run','source']:
+        app.router.add_post('/api/'+endpoint,api)
+    if not mini:
+        app.router.add_post('/api/setup',api)
+        app.router.add_get('/api/qr',api)
+        app.router.add_get('/proof/{nonce:[0-9a-f]{48}}',proof)
+    return app
+
+
+async def serve(home, key, stop):
+    core=Core(home,key)
+    runners=[]
+    try:
+        for port in (LOCAL,MINI):
+            runner=web.AppRunner(panel(core,port==MINI),access_log=None,shutdown_timeout=3)
+            await runner.setup()
+            runners.append(runner)
+            await web.TCPSite(runner,'127.0.0.1',port).start()
+        core.start()
+        while not stop.is_set():
+            await asyncio.sleep(.25)
+    finally:
+        for runner in runners:
+            await runner.cleanup()
+        await core.close()

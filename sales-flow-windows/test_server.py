@@ -1,0 +1,199 @@
+import asyncio
+import hashlib
+import hmac
+import json
+import secrets
+from tempfile import TemporaryDirectory
+from pathlib import Path
+import time
+from types import SimpleNamespace
+import unittest
+from unittest.mock import AsyncMock
+from urllib.parse import urlencode
+
+from aiohttp.test_utils import TestClient, TestServer
+from control import ticket, sign, mini_identity
+from server import Core, panel, LOCAL, Problem, Source
+from sf.models import Incoming
+
+
+def payload(bot, uid, age=0):
+    data={'user':json.dumps({'id':uid,'first_name':'Тест'}),'auth_date':str(int(time.time())-age),
+          'query_id':secrets.token_urlsafe(16),'signature':'test-value'}
+    signed='\n'.join(k+'='+v for k,v in sorted(data.items()))
+    key=hmac.new(b'WebAppData',bot.encode(),hashlib.sha256).digest()
+    data['hash']=hmac.new(key,signed.encode(),hashlib.sha256).hexdigest()
+    return urlencode(data)
+
+
+class Suite(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.dir=TemporaryDirectory()
+        self.key=secrets.token_bytes(32)
+        self.token='12345678:'+secrets.token_urlsafe(28)
+        self.c=Core(Path(self.dir.name),self.key)
+        self.c.logged_in(SimpleNamespace(id=89,username='sample'))
+        self.c.vault.set('bot',self.token)
+        self.c.s.bot_chat_id=-50
+        self.c.s.bot_chat_title='test'
+        self.c.s.sources=[Source(id='a',title='test source',chat_id=-100)]
+        self.c.cfg.save()
+        self.c.bot.call=AsyncMock(return_value={'message_id':7})
+        self.local=TestClient(TestServer(panel(self.c)),headers={'Host':'127.0.0.1:'+str(LOCAL)})
+        self.mini=TestClient(TestServer(panel(self.c,True)))
+        await self.local.start_server()
+        await self.mini.start_server()
+
+    async def asyncTearDown(self):
+        await self.mini.close()
+        await self.local.close()
+        await self.c.close()
+        self.dir.cleanup()
+
+    async def headers(self, app, value):
+        res=await app.post('/api/auth',json={'value':value})
+        self.assertEqual(res.status,200)
+        return {'Authorization':'Bearer '+(await res.json())['token']}
+
+    async def test_host_origin_and_proof(self):
+        r=await self.local.get('/',headers={'Host':'wrong.local'})
+        self.assertEqual(r.status,403)
+        self.assertEqual((await self.local.post('/api/auth',json={},headers={'Origin':'https://other.invalid'})).status,403)
+        nonce=secrets.token_hex(24)
+        self.assertEqual(await (await self.local.get('/proof/'+nonce)).text(),sign(self.key,'server:'+nonce))
+        self.assertEqual((await self.mini.get('/proof/'+nonce)).status,404)
+        self.assertEqual((await self.local.get('/api/state')).status,401)
+        self.assertNotIn('telegram.org',await (await self.local.get('/')).text())
+        self.assertIn('telegram-web-app.js',await (await self.mini.get('/')).text())
+
+    async def test_sessions_do_not_cross(self):
+        local=ticket(self.key)
+        auth=payload(self.token,89)
+        for app,good,bad,other in [(self.local,local,auth,self.mini),(self.mini,auth,local,self.local)]:
+            self.assertEqual((await app.post('/api/auth',json={'value':bad})).status,401)
+            headers=await self.headers(app,good)
+            self.assertEqual((await app.post('/api/auth',json={'value':good})).status,401)
+            self.assertEqual((await other.get('/api/state',headers=headers)).status,401)
+
+    async def test_mini_authorization(self):
+        for val in [payload(self.token,90),payload(self.token,89,320),payload(self.token,89,-40),
+                    payload('different',89),payload(self.token,89)+'&user=bad',None]:
+            self.assertIsNone(mini_identity(val,self.token,89))
+        headers=await self.headers(self.mini,payload(self.token,89))
+        data=await (await self.mini.get('/api/state',headers=headers)).json()
+        self.assertNotIn('username',data)
+        self.assertNotIn(self.token,str(data))
+        self.assertNotIn('groups',data)
+        self.assertEqual((await self.mini.post('/api/setup',json={'action':'list'},headers=headers)).status,404)
+        self.assertEqual((await self.mini.get('/api/qr',headers=headers)).status,404)
+        self.c.s.owner_user_id=90
+        self.assertEqual((await self.mini.get('/api/state',headers=headers)).status,401)
+
+    async def test_toggle(self):
+        h=await self.headers(self.mini,payload(self.token,89))
+        async def post(path,**data):
+            return await self.mini.post('/api/'+path,json=data,headers=h)
+        self.assertEqual((await post('run',running='false')).status,400)
+        self.assertTrue((await (await post('run',running=True,mode='auto')).json())['running'])
+        self.assertEqual(self.c.s.mode,'search')
+        self.assertIsNone(self.c.engine.sender)
+        self.assertFalse((await (await post('source',id='a',enabled=False)).json())['running'])
+        self.assertEqual((await post('run',running=True)).status,400)
+
+    async def test_restart(self):
+        value=ticket(self.key)
+        await self.headers(self.local,value)
+        self.c.set_running(True)
+        other=Core(Path(self.dir.name),self.key)
+        try:
+            self.assertTrue(other.engine.running)
+            self.assertFalse(other.access.begin(value,False,None,None))
+            self.assertEqual(other.s.mode,'search')
+        finally:
+            await other.close()
+
+    async def test_no_outreach_duplicate_or_disabled(self):
+        now=time.time()
+        inc=Incoming('a','Тест',-100,1,'Ищу графического дизайнера. Нужно разработать логотип для компании. Бюджет 15 000 рублей. @sampleuser',now,now)
+        self.assertEqual(await self.c.accept(inc),'not_running')
+        self.c.set_running(True)
+        self.assertEqual(await self.c.accept(inc),'notified_only')
+        self.assertEqual(await self.c.accept(inc),'duplicate')
+        self.c.s.sources.append(Source(id='b',title='test 2',chat_id=-101))
+        inc.source_id,inc.chat_id,inc.msg_id='b',-101,2
+        self.assertEqual(await self.c.accept(inc),'duplicate')
+        self.c.switch({'id':'b','enabled':False})
+        self.assertIsNone(await self.c.accept(inc))
+        self.c.bot.call.assert_awaited_once()
+        params=self.c.bot.call.await_args.args[1]
+        self.assertNotIn('reply_markup',params)
+        self.assertEqual(params['chat_id'],-50)
+        self.assertEqual(self.c.state(True)['today'],1)
+
+    async def test_overlapping_retry(self):
+        now=time.time()
+        inc=Incoming('a','Test',-100,4,'Ищу дизайнера, нужен логотип компании. Бюджет 15000 рублей.',now,now)
+        self.c.set_running(True)
+        waiting=asyncio.Event()
+        async def slow(*args):
+            await waiting.wait()
+            return {'message_id':1}
+        self.c.bot.call.side_effect=slow
+        task=asyncio.create_task(self.c.accept(inc))
+        await asyncio.sleep(.01)
+        await asyncio.wait_for(self.c.engine.flush_notifications(),1)
+        waiting.set()
+        await task
+        self.c.bot.call.assert_awaited_once()
+
+    async def test_commands(self):
+        msg={'chat':{'id':89,'type':'private'},'from':{'id':89},'text':'/resume','date':time.time()}
+        for fields in [{'from':{'id':90}},{'chat':{'id':-1,'type':'group'}},{'date':0},
+                       {'sender_chat':{'id':-5}},{'text':'/resume@otherbot'},{'forward_origin':{'type':'user'}}]:
+            await self.c.bot.process(msg|fields)
+            self.assertFalse(self.c.engine.running)
+        self.c.bot.call.assert_not_awaited()
+        await self.c.bot.process(msg)
+        self.assertTrue(self.c.engine.running)
+        await self.c.bot.process(msg|{'text':'/pause'})
+        self.assertFalse(self.c.engine.running)
+
+    async def test_group_discovery(self):
+        self.c.s.bot_chat_id=0
+        self.c.bot.username='MyBot'
+        self.c.bot.online=True
+        msg={'chat':{'id':-51,'type':'supergroup','title':'Notes'},'from':{'id':89},
+             'text':'/start@MyBot','date':time.time()}
+        await self.c.bot.process(msg|{'from':{'id':88}})
+        self.assertFalse(self.c.bot.chats)
+        await self.c.bot.process(msg)
+        await self.c.setup({'action':'group','id':-51})
+        self.assertEqual(self.c.s.bot_chat_id,-51)
+        self.c.reader.list_source_dialogs=AsyncMock(return_value=[{'chat_id':-51},{'chat_id':-52}])
+        self.assertEqual((await self.c.setup({'action':'list'}))['dialogs'],[{'chat_id':-52}])
+        with self.assertRaises(Problem):
+            await self.c.setup({'action':'add','id':-51})
+
+    async def test_no_webhook_deletion(self):
+        self.c.bot.call.side_effect=[{'username':'mock'},{'url':'https://webhook.invalid'}]
+        with self.assertRaises(Problem):
+            await self.c.bot.check(self.token)
+        self.assertEqual([x.args[0] for x in self.c.bot.call.await_args_list],['getMe','getWebhookInfo'])
+
+    async def test_fresh_setup(self):
+        freshdir=TemporaryDirectory()
+        fresh=Core(Path(freshdir.name),self.key)
+        try:
+            fresh.start()
+            await asyncio.sleep(.02)
+            self.assertFalse(fresh.engine.running)
+            self.assertEqual(fresh.state(False)['telegram'],'no_api')
+            with self.assertRaises(Problem):
+                await fresh.setup(dict(action='pair',id='x',hash='bad'))
+        finally:
+            await fresh.close()
+            freshdir.cleanup()
+
+
+if __name__=='__main__':
+    unittest.main()

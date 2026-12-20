@@ -1,0 +1,193 @@
+"""Install into a protected Program Files directory. No passwords in the service command line."""
+import asyncio
+import ctypes
+import hmac
+import http.client
+import json
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import sys
+import threading
+import time
+import webbrowser
+
+import servicemanager
+import win32api
+import win32con
+import win32security
+import win32service as svc
+import win32serviceutil
+
+from control import sign, ticket
+from server import LOCAL, serve
+
+SERVICE = 'SalesFlowSearch'
+ROOT = Path(sys.executable).resolve().parent
+DATA = ROOT / 'State'
+KEY = ROOT / 'Control' / 'entry.key'
+SC = str(Path(win32api.GetSystemDirectory()) / 'sc.exe')
+
+
+def secret():
+    key = KEY.read_bytes()
+    if len(key) != 32:
+        raise ValueError('key')
+    return key
+
+
+class Service(win32serviceutil.ServiceFramework):
+    _svc_name_ = SERVICE
+    _svc_display_name_ = 'Sales Flow Search'
+
+    def __init__(self, args):
+        super().__init__(args)
+        self.stop_event = threading.Event()
+
+    def SvcStop(self):
+        self.ReportServiceStatus(svc.SERVICE_STOP_PENDING, waitHint=15000)
+        self.stop_event.set()
+
+    SvcShutdown = SvcStop
+
+    def SvcDoRun(self):
+        try:
+            asyncio.run(serve(DATA, secret(), self.stop_event))
+        except Exception as exc:
+            servicemanager.LogErrorMsg('Sales Flow: failed to start ('+type(exc).__name__+')')
+            os._exit(1)
+
+
+def sc(*args):
+    subprocess.run([SC,*args],check=True,capture_output=True,creationflags=subprocess.CREATE_NO_WINDOW)
+
+
+def status():
+    try:
+        return win32serviceutil.QueryServiceStatus(SERVICE)[1]
+    except win32api.error as exc:
+        if exc.winerror == 1060:
+            return None
+        raise
+
+
+def stop():
+    if status() not in (None,svc.SERVICE_STOPPED,svc.SERVICE_STOP_PENDING):
+        sc('stop',SERVICE)
+    for _ in range(120):
+        if status() in (None,svc.SERVICE_STOPPED):
+            return
+        time.sleep(.25)
+    raise RuntimeError('stop')
+
+
+def permissions(path, grants):
+    if path.is_symlink() or path.is_junction():
+        raise ValueError('reparse')
+    path.mkdir(exist_ok=True)
+    acl = win32security.ACL()
+    for principal, mask in grants:
+        acl.AddAccessAllowedAceEx(win32security.ACL_REVISION,3,mask,principal)
+    # DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION.
+    win32security.SetNamedSecurityInfo(str(path),win32security.SE_FILE_OBJECT,
+        win32security.DACL_SECURITY_INFORMATION | win32security.PROTECTED_DACL_SECURITY_INFORMATION,
+        None,None,acl,None)
+
+
+def install():
+    stop()
+    if status() is None:
+        manager=svc.OpenSCManager(None,None,svc.SC_MANAGER_CREATE_SERVICE)
+        try:
+            handle=svc.CreateService(manager,SERVICE,Service._svc_display_name_,svc.SERVICE_ALL_ACCESS,
+                svc.SERVICE_WIN32_OWN_PROCESS,svc.SERVICE_AUTO_START,svc.SERVICE_ERROR_NORMAL,
+                '"'+sys.executable+'" service',None,0,None,r'NT AUTHORITY\LocalService',None)
+            svc.CloseServiceHandle(handle)
+        finally:
+            svc.CloseServiceHandle(manager)
+    else:
+        sc('config',SERVICE,'binPath=','"'+sys.executable+'" service','start=','auto',
+           'obj=',r'NT AUTHORITY\LocalService')
+    sc('sidtype',SERVICE,'unrestricted')
+    sc('failure',SERVICE,'reset=','86400','actions=','restart/10000/restart/30000/restart/60000')
+    sid=win32security.LookupAccountName(None,'NT SERVICE\\'+SERVICE)[0]
+    tok=win32security.OpenProcessToken(win32api.GetCurrentProcess(),win32con.TOKEN_QUERY)
+    user=win32security.GetTokenInformation(tok,win32security.TokenUser)[0]
+    base=[(win32security.ConvertStringSidToSid(s),0x1f01ff) for s in ('S-1-5-18','S-1-5-32-544')]
+    permissions(DATA,base+[(sid,0x1301bf)])
+    permissions(KEY.parent,base+[(sid,0x1200a9),(user,0x1200a9)])
+    KEY.unlink(missing_ok=True)
+    with KEY.open('xb') as f:
+        f.write(secrets.token_bytes(32))
+    sc('start',SERVICE)
+    launch(True)
+
+
+def get(method,path,data=None,token=None):
+    con=http.client.HTTPConnection('127.0.0.1',LOCAL,timeout=2)
+    try:
+        headers={'Content-Type':'application/json'}
+        if token:
+            headers['Authorization']='Bearer '+token
+        con.request(method,path,body=json.dumps(data).encode() if data else None,headers=headers)
+        response=con.getresponse()
+        if response.status!=200:
+            raise ConnectionError('http')
+        return response.read(65536)
+    finally:
+        con.close()
+
+
+def launch(probe):
+    key=secret()
+    for _ in range(60):
+        nonce=secrets.token_hex(24)
+        try:
+            if not hmac.compare_digest(get('GET','/proof/'+nonce),sign(key,'server:'+nonce).encode()):
+                raise ValueError('proof')
+            break
+        except (OSError,http.client.HTTPException):
+            time.sleep(.35)
+    else:
+        raise TimeoutError('service')
+    if probe:
+        token=json.loads(get('POST','/api/auth',{'value':ticket(key)}))['token']
+        data=json.loads(get('GET','/api/state',token=token))
+        if 'telegram' not in data or 'sources' not in data:
+            raise RuntimeError('probe')
+    elif not webbrowser.open('http://127.0.0.1:'+str(LOCAL)+'/#'+ticket(key)):
+        raise RuntimeError('browser')
+
+
+def main(op):
+    if op=='service':
+        servicemanager.Initialize()
+        servicemanager.PrepareToHostSingle(Service)
+        servicemanager.StartServiceCtrlDispatcher()
+    elif op=='install':
+        install()
+    elif op in ('stop','remove'):
+        stop()
+        if op=='remove' and status() is not None:
+            sc('delete',SERVICE)
+    elif op in ('open','--probe'):
+        launch(op=='--probe')
+    else:
+        raise ValueError('unknown action')
+
+
+if __name__=='__main__':
+    op=sys.argv[1] if len(sys.argv)>1 else 'open'
+    try:
+        main(op)
+    except Exception as e:
+        if op=='open':
+            ctypes.windll.user32.MessageBoxW(None,
+              'Не удалось открыть сервер Sales Flow. Проверьте службу Sales Flow Search и запустите ярлык из учётной записи, установившей программу.',
+              'Sales Flow',16)
+        elif op in ('install','stop','remove') and ctypes.windll.shell32.IsUserAnAdmin():
+            import traceback
+            lines=[Path(x.filename).name+':'+str(x.lineno) for x in traceback.extract_tb(e.__traceback__)]
+            (ROOT/'setup-error.log').write_text(op+' '+type(e).__name__+' '+str(getattr(e,'winerror',''))+' '+','.join(lines),encoding='utf-8')
+        sys.exit(1)

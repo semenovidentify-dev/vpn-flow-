@@ -21,6 +21,7 @@ jobs:
       - run: node --check sales-flow-windows/ui/app.js
       - run: python sales-flow-windows/test_server.py -v
   windows:
+    needs: verify
     runs-on: windows-2022
     timeout-minutes: 20
     defaults:
@@ -43,19 +44,3 @@ jobs:
             sales-flow-windows/output/*.exe
             sales-flow-windows/output/*.sha256
           if-no-files-found: error
-  preview:
-    needs: [verify,windows]
-    if: github.ref == 'refs/heads/sales-flow-windows-preview'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: SalesFlow-Windows-x64
-      - name: Verify and publish clean preview only
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          sha256sum -c SalesFlow-Setup-x64.exe.sha256
-          gh release create "salesflow-win-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" SalesFlow-Setup-x64.exe SalesFlow-Setup-x64.exe.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Sales Flow · Windows x64 · preview" --notes "Unsigned Windows preview for personal testing. Local server and private Telegram controls. Installation tested in CI without a Telegram account. Mini App requires separate HTTPS routing. Do not run Android polling in parallel."
