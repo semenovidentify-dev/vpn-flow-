@@ -45,7 +45,10 @@ async def check():
                 c.reader.state='qr_wait'
                 await desktop.goto('about:blank')
                 await desktop.goto(url+ticket(key))
-                await desktop.wait_for_function('document.querySelector("#code")?.naturalWidth > 100')
+                qr=desktop.locator('#code[src^="blob:"]')
+                await qr.wait_for(state='visible')
+                await qr.evaluate('(img) => img.decode()')
+                assert await qr.evaluate('(img) => img.naturalWidth')>100
                 c.reader.qr_url=''
                 c.reader.state='online'
                 c.reader.list_source_dialogs=AsyncMock(return_value=[dict(title='Мир креаторов',chat_id=-1,kind='group'),dict(title='Тест',chat_id=-2,kind='channel')])
