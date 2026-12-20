@@ -1,0 +1,61 @@
+name: Sales Flow Windows x64
+on:
+  push:
+    branches: [sales-flow-windows-preview]
+    paths: ['sales-flow-windows/**','sales-flow-rc2/sf/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r sales-flow-windows/requirements.txt
+      - run: python -m unittest discover -v
+        working-directory: sales-flow-rc2
+      - run: node --check sales-flow-windows/ui/app.js
+      - run: python sales-flow-windows/test_server.py -v
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: sales-flow-windows
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt
+      - run: python test_server.py -v
+      - run: ./build.ps1
+      - name: Install, start without a user, authenticate, restart and uninstall
+        run: ./smoke.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SalesFlow-Windows-x64
+          path: |
+            sales-flow-windows/output/*.exe
+            sales-flow-windows/output/*.sha256
+          if-no-files-found: error
+  preview:
+    needs: [verify,windows]
+    if: github.ref == 'refs/heads/sales-flow-windows-preview'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SalesFlow-Windows-x64
+      - name: Verify and publish clean preview only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c SalesFlow-Setup-x64.exe.sha256
+          gh release create "salesflow-win-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" SalesFlow-Setup-x64.exe SalesFlow-Setup-x64.exe.sha256 --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Sales Flow · Windows x64 · preview" --notes "Unsigned Windows preview for personal testing. Local server and private Telegram controls. Installation tested in CI without a Telegram account. Mini App requires separate HTTPS routing. Do not run Android polling in parallel."
