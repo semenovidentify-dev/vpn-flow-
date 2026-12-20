@@ -1,5 +1,6 @@
 import asyncio,secrets,json
 import shutil
+from urllib.parse import urlsplit
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -25,7 +26,8 @@ async def check():
                 desktop=await browser.new_page(viewport=dict(width=1080,height=780),locale='ru-RU')
                 desktop.set_default_timeout(5000)
                 desktop.on('pageerror',lambda exc:issues.append(str(exc)))
-                desktop.on('console',lambda msg:print('Browser:',msg.text[:130]) if msg.type=='error' else None)
+                desktop.on('response', lambda res: issues.append((res.status,urlsplit(res.url).path)) if res.status >= 400 else None)
+                desktop.on('console',lambda msg: issues.append(msg.text[:130]) if msg.type=='error' else None)
                 url='http://127.0.0.1:'+str(LOCAL)+'/#'
                 await desktop.goto('about:blank')
                 await desktop.goto(url+ticket(key))
@@ -70,7 +72,8 @@ async def check():
                 assert await desktop.locator(".switch").count()==3
                 mob=await browser.new_page(viewport=dict(width=360,height=740),is_mobile=True,has_touch=True,locale='ru-RU')
                 mob.on('pageerror',lambda exc:issues.append(str(exc)))
-                mob.on('console',lambda msg:print('Browser:',msg.text[:130]) if msg.type=='error' else None)
+                mob.on('response', lambda res: issues.append((res.status,urlsplit(res.url).path)) if res.status >= 400 else None)
+                mob.on('console',lambda msg: issues.append(msg.text[:130]) if msg.type=='error' else None)
                 mob.set_default_timeout(5000)
                 init=json.dumps(payload(c.vault.get('bot'),89))
                 await mob.route('https://telegram.org/js/telegram-web-app.js',lambda route:route.fulfill(body='window.Telegram={WebApp:{ready(){},initData:'+init+'}};',content_type='application/javascript'))

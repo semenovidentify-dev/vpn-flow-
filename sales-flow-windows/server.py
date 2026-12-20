@@ -377,7 +377,10 @@ def panel(core, mini=False, port=LOCAL):
             script='<script src="https://telegram.org/js/telegram-web-app.js"></script>' if mini else ''
             return web.Response(text=content.replace('<!--bridge-->',script).replace('PANEL_KIND','mini' if mini else 'pc'),
                                 content_type='text/html')
-        return web.Response(body=(UI/name).read_bytes(), content_type='text/css' if name.endswith('.css') else 'application/javascript')
+        kind={'app.js':'application/javascript','style.css':'text/css','icon.svg':'image/svg+xml'}
+        if name=='favicon.ico':
+            name='icon.svg'
+        return web.Response(body=(UI/name).read_bytes(), content_type=kind[name])
 
     async def proof(req):
         return web.Response(text=sign(core.access.key,'server:'+req.match_info['nonce']))
@@ -411,7 +414,7 @@ def panel(core, mini=False, port=LOCAL):
         return web.json_response(core.state(mini))
 
     app=web.Application(client_max_size=16*1024,middlewares=[guard])
-    for route in ['/', '/app.js', '/style.css']:
+    for route in ['/', '/app.js', '/style.css','/icon.svg','/favicon.ico']:
         app.router.add_get(route,static)
     app.router.add_get('/api/state',api)
     for endpoint in ['auth','run','source']:

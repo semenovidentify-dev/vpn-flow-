@@ -66,6 +66,16 @@ class Suite(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('telegram.org',await (await self.local.get('/')).text())
         self.assertIn('telegram-web-app.js',await (await self.mini.get('/')).text())
 
+    async def test_static_assets(self):
+        for app in [self.local,self.mini]:
+            for path,mime in [('/app.js','application/javascript'),('/style.css','text/css'),
+                              ('/icon.svg','image/svg+xml'),('/favicon.ico','image/svg+xml')]:
+                resp=await app.get(path)
+                self.assertEqual(resp.status,200)
+                self.assertEqual(resp.content_type,mime)
+                self.assertGreater(len(await resp.read()),120)
+            self.assertEqual((await app.get('/secrets.json')).status,404)
+
     async def test_sessions_do_not_cross(self):
         local=ticket(self.key)
         auth=payload(self.token,89)
