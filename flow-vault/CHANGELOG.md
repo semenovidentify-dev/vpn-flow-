@@ -1,3 +1,9 @@
+# 0.3.4-alpha
+- Quiet list and grouped details without row separators; consistent whitespace. Compact search icon opens focused search; only All/API/password filters visible, automatically order dated entries by expiry and undated by title. Existing categories remain intact.
+- Small neutral glass-style management access next to search and orange glass-style add control without drop shadow.
+- Compact detail header with native back and edit; show explicit login/username fields only, secrets remain masked and tap-to-copy. Removed persistent help caption.
+- Test-only retry-flow fixture and tap coordinates updated to capture clean actual screens and verify clipboard.
+
 # 0.3.3-alpha
 - Automatically prompt for the device's system biometric/PIN auth on launch and after background timeout, with a manual retry on cancel. Manual lock stays locked until requested.
 - Clean main list: search and softly color-coded category icons, no header or duplicated controls; single add control. Removed tabs and favorites UI, retained stored metadata and all backup/lock/management features. Orbit status is in management only. Added Yandex OAuth template and offline Я glyph.

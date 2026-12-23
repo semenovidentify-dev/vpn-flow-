@@ -94,6 +94,10 @@ jobs:
                           val inFlight = activity.javaClass.getDeclaredField("promptInFlight").apply { isAccessible = true }
                           assertTrue((fallback.get(activity) as MutableState<*>).value == true)
                           assertFalse(inFlight.getBoolean(activity))
+                          // Capture the normal cancelled-auth retry layout, not the emulator's missing-credential warning.
+                          val error = activity.javaClass.getDeclaredField("error\$delegate").apply { isAccessible = true }
+                          @Suppress("UNCHECKED_CAST")
+                          (error.get(activity) as MutableState<String>).value = ""
                       }
                       snap("vault-lock.png")
                       scenario.onActivity { activity ->
@@ -109,10 +113,10 @@ jobs:
                               Item("test5", "Gemini", "dummy-test-only-ge", "AI", "API-ключи", false, "Gemini"))
                       }
                       snap("vault-home.png")
-                      tapText("GitHub", 0.45f, 0.49f)
+                      tapText("GitHub", 0.45f, 0.44f)
                       snap("vault-detail.png")
                       // On the real detail UI the masked field itself is the only copy/reveal action.
-                      tapText("Секрет", 0.45f, 0.28f)
+                      tapText("Секрет", 0.45f, 0.21f)
                       scenario.onActivity { activity ->
                           val clipboard = activity.getSystemService(ClipboardManager::class.java)
                           assertEquals("dummy-test-only-gh", clipboard.primaryClip?.getItemAt(0)?.coerceToText(activity)?.toString())
