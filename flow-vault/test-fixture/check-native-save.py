@@ -173,20 +173,26 @@ def backup_ui_test(pin):
     print("BACKUP_DOCUMENT_PICKER_OBSERVED")
     tap(save)
     # On this clean emulator, the user-selected default Downloads folder is the test target.
-    end = time.monotonic()+25
+    end = time.monotonic()+45
     exported = None
+    data = b""
     while time.monotonic()<end:
         try:
             paths = shell("find","/sdcard/Download","-maxdepth","2","-name","flow-vault.fvb").splitlines()
             if paths:
                 exported = paths[0]
-                break
+                data = sp.check_output(["adb","exec-out","cat",exported])
+                # DocumentsUI creates the document before the app's async write completes.
+                # Do not inspect an empty or still-initializing file as a finished export.
+                if len(data)>48 and data.startswith(b"FVB1"):
+                    break
         except sp.CalledProcessError:
             pass
         time.sleep(1)
     if not exported:
         raise RuntimeError("Backup export file not observed in emulator Downloads")
-    data = sp.check_output(["adb","exec-out","cat",exported])
+    if len(data)<=48 or not data.startswith(b"FVB1"):
+        raise RuntimeError("Backup export exists but FVB1 bytes were not written before timeout")
     if not data.startswith(b"FVB1") or any(x in data for x in
         (b"dummy-fixture-user",b"dummy-fixture-pass",b"AQVNTESTONLY",b"ghp_TESTONLY")):
         raise RuntimeError("Backup ciphertext inspection failed")
@@ -322,8 +328,10 @@ try:
     print("DUMMY_DELETE_PERSISTED_AFTER_REAUTH")
     try:
         backup_ui_test(pin)
-    except (RuntimeError, sp.CalledProcessError):
-        print("BACKUP_UI_DIAGNOSTIC_INCOMPLETE")
+    except RuntimeError as e:
+        print("BACKUP_UI_DIAGNOSTIC_INCOMPLETE",str(e))
+    except sp.CalledProcessError:
+        print("BACKUP_UI_DIAGNOSTIC_INCOMPLETE adb command failed")
 finally:
     if previous in ("null",""):
         shell("settings","delete","secure","autofill_service")
