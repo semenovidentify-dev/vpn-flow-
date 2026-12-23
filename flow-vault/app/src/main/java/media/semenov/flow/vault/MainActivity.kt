@@ -3,6 +3,12 @@ package media.semenov.flow.vault
 import android.content.*
 import android.os.*
 import android.view.WindowManager
+import android.view.View
+import android.net.Uri
+import android.provider.Settings as AndroidSettings
+import android.view.autofill.AutofillManager
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.biometric.BiometricManager.Authenticators.*
@@ -38,6 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
@@ -51,8 +58,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.activity.compose.BackHandler
 import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import kotlinx.coroutines.delay
@@ -67,7 +72,7 @@ private val categories = listOf("API-ключи", "Пароли", "Telegram", "S
 
 private val templates = mapOf(
     "OpenAI" to ("API-ключи" to listOf("Organization ID")), "Claude" to ("API-ключи" to emptyList()),
-    "Gemini" to ("API-ключи" to listOf("Project ID")), "GitHub" to ("API-ключи" to listOf("Логин")),
+    "Gemini" to ("API-ключи" to listOf("Project ID")), "Google API" to ("API-ключи" to emptyList()), "GitHub" to ("API-ключи" to listOf("Логин")),
     "Яндекс" to ("API-ключи" to listOf("OAuth Client ID", "OAuth Client Secret")),
     "Telegram" to ("Telegram" to listOf("API ID")), "VPS" to ("Пароли" to listOf("Хост", "Логин")),
     "SSH" to ("SSH" to listOf("Хост", "Пассфраза")), "VPN" to ("VPN" to listOf("Сервер")),
@@ -92,10 +97,49 @@ class MainActivity : FragmentActivity() {
     private var promptInFlight = false
     private var pendingAuthenticationAt = 0L
     private lateinit var biometricPrompt: BiometricPrompt
+    private var pendingReview by mutableStateOf<ImportDraft?>(null)
+    private var reviewGeneration = 0L
+    private var importReviewActive = false
+
+    private fun takeReview(intent: Intent?): ImportDraft? {
+        if (intent?.action != PendingImportReview.ACTION) return null
+        val nonce = runCatching { intent.getStringExtra(PendingImportReview.TOKEN) }.getOrNull()
+        runCatching { intent.removeExtra(PendingImportReview.TOKEN) }
+        setIntent(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN))
+        return PendingImportReview.take(nonce, SystemClock.elapsedRealtime())
+    }
+
+    private fun retainReview(draft: ImportDraft) {
+        pendingReview = draft
+        val generation = ++reviewGeneration
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (reviewGeneration == generation) pendingReview = null
+        }, (draft.expiresAt - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val draft = takeReview(intent) ?: return
+        // Never reuse another in-flight prompt to confirm a newly offered credential.
+        if (promptInFlight) return
+        pendingAuthenticationAt = 0L
+        lock(automatic = true)
+        tab = 0
+        retainReview(draft)
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) unlock()
+    }
+
+    override fun onDestroy() {
+        pendingReview = null
+        importReviewActive = false
+        super.onDestroy()
+    }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        // Never expose Vault fields to another configured autofill provider.
+        window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
         enableEdgeToEdge()
         // Register once per Activity so AndroidX can deliver retained biometric callbacks.
@@ -111,16 +155,20 @@ class MainActivity : FragmentActivity() {
                 autoPromptOnResume = false
                 items = null
                 showLockedFallback = true
+                pendingReview = null
+                importReviewActive = false
                 error = if (code == BiometricPrompt.ERROR_USER_CANCELED || code == BiometricPrompt.ERROR_CANCELED || code == BiometricPrompt.ERROR_NEGATIVE_BUTTON) "" else message.toString()
             }
         })
         // A fresh launch prompts automatically. A recreated/cancelled Activity has an explicit retry.
         autoPromptOnResume = state == null
         showLockedFallback = state != null
+        if (state == null) takeReview(intent)?.let { retainReview(it) }
+        else if (intent?.action == PendingImportReview.ACTION) { takeReview(intent) /* discard any stale review on recreation */ }
         setContent {
             FlowTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    Column(Modifier.safeDrawingPadding().padding(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.safeDrawingPadding().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (items == null && showLockedFallback) VaultHeader()
                         if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
                         items?.let { Home(it) } ?: if (showLockedFallback) LockedCard(::unlock) else Unit
@@ -163,6 +211,8 @@ class MainActivity : FragmentActivity() {
 
     private fun timeout() = prefs.getInt("timeout", 0)
     private fun lock(automatic: Boolean) {
+        pendingReview = null
+        importReviewActive = false
         items = null
         autoPromptOnResume = automatic
         showLockedFallback = !automatic
@@ -172,10 +222,9 @@ class MainActivity : FragmentActivity() {
         super.onStop()
         // An Android credential/biometric Activity may temporarily obscure this Activity.
         // Do not schedule another automatic prompt while that authentication is in flight.
-        if (promptInFlight || items == null) {
-            stoppedAt = 0L
-            return
-        }
+        if (promptInFlight) { stoppedAt = 0L; return }
+        if (items == null) { pendingReview = null; stoppedAt = 0L; return }
+        if (importReviewActive) { lock(automatic = true); return }
         stoppedAt = SystemClock.elapsedRealtime()
         if (timeout() == 0) lock(automatic = true)
         else Handler(Looper.getMainLooper()).postDelayed({
@@ -197,7 +246,7 @@ class MainActivity : FragmentActivity() {
             val age = SystemClock.elapsedRealtime() - pendingAuthenticationAt
             pendingAuthenticationAt = 0L
             if (age <= 10_000L) finishUnlock()
-            else showLockedFallback = true
+            else { pendingReview = null; showLockedFallback = true }
             return
         }
         if (autoPromptOnResume && items == null && !promptInFlight) {
@@ -211,7 +260,7 @@ class MainActivity : FragmentActivity() {
         pendingAuthenticationAt = 0L
         runCatching { vault.load() }
             .onSuccess { items = it; error = ""; showLockedFallback = false }
-            .onFailure { items = null; showLockedFallback = true; error = "Не удалось открыть хранилище. Файл не изменён." }
+            .onFailure { pendingReview = null; importReviewActive = false; items = null; showLockedFallback = true; error = "Не удалось открыть хранилище. Файл не изменён." }
     }
 
     private fun unlock() {
@@ -227,6 +276,8 @@ class MainActivity : FragmentActivity() {
         runCatching { biometricPrompt.authenticate(info) }
             .onFailure {
                 promptInFlight = false
+                pendingReview = null
+                importReviewActive = false
                 showLockedFallback = true
                 error = "Не удалось запустить разблокировку. Повторите попытку."
             }
@@ -254,13 +305,39 @@ class MainActivity : FragmentActivity() {
     @Composable
     private fun ColumnScope.Home(all: List<Item>) {
         var query by remember { mutableStateOf("") }
-        var searchExpanded by remember { mutableStateOf(false) }
-        val searchFocus = remember { FocusRequester() }
         val focusManager = LocalFocusManager.current
         val keyboard = LocalSoftwareKeyboardController.current
-        fun collapseSearch() { query = ""; searchExpanded = false; focusManager.clearFocus(); keyboard?.hide() }
-        fun openManagement() { collapseSearch(); tab = 2 }
+        fun clearSearch() { query = ""; focusManager.clearFocus(); keyboard?.hide() }
+        fun openManagement() { clearSearch(); tab = 2 }
         var edit by remember { mutableStateOf<Item?>(null) }
+        var reviewId by remember { mutableStateOf<String?>(null) }
+        var reviewExpiry by remember { mutableLongStateOf(0L) }
+        var reviewSource by remember { mutableStateOf<String?>(null) }
+        var reviewViaPaste by remember { mutableStateOf(false) }
+        fun dismissEditor() {
+            edit = null; reviewId = null; reviewExpiry = 0L; reviewSource = null; reviewViaPaste = false
+            importReviewActive = false
+        }
+        LaunchedEffect(pendingReview) {
+            val draft = pendingReview ?: return@LaunchedEffect
+            pendingReview = null
+            if (draft.expiresAt <= SystemClock.elapsedRealtime()) return@LaunchedEffect
+            val id = UUID.randomUUID().toString()
+            val suggestion = draft.suggestion
+            val origin = draft.sourcePackage
+            val extra = if (draft.login != null) mapOf("Логин" to draft.login) else emptyMap()
+            edit = Item(id, suggestion?.service ?: origin.orEmpty(), draft.secret,
+                origin?.let { "Приложение: $it" }.orEmpty(),
+                category = suggestion?.category ?: if (origin != null) "Пароли" else "Прочее",
+                type = suggestion?.service ?: "Своя", extra = extra)
+            reviewId = id; reviewExpiry = draft.expiresAt; reviewSource = origin; reviewViaPaste = false
+            importReviewActive = true
+        }
+        LaunchedEffect(reviewId, reviewExpiry) {
+            val id = reviewId ?: return@LaunchedEffect
+            delay((reviewExpiry - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+            if (reviewId == id) { dismissEditor(); error = "Время подтверждения истекло. Добавьте запись заново." }
+        }
         var remove by remember { mutableStateOf<Item?>(null) }
         var detailId by remember { mutableStateOf<String?>(null) }
         var category by remember { mutableStateOf("Все") }
@@ -275,13 +352,7 @@ class MainActivity : FragmentActivity() {
             )
             return
         }
-        BackHandler(enabled = tab != 2 && searchExpanded) { collapseSearch() }
-        LaunchedEffect(searchExpanded, tab) {
-            if (searchExpanded && tab != 2) {
-                searchFocus.requestFocus()
-                keyboard?.show()
-            }
-        }
+        BackHandler(enabled = tab != 2 && query.isNotEmpty()) { clearSearch() }
         val filtered = all.filter { (it.title.contains(query, true) || it.tags.contains(query, true)) && (category == "Все" || it.category == category) }
             .sortedWith(compareBy<Item> { if (it.expires.isNotEmpty() && validDate(it.expires)) LocalDate.parse(it.expires) else LocalDate.MAX }.thenBy { it.title.lowercase() })
         if (tab == 2) {
@@ -290,23 +361,9 @@ class MainActivity : FragmentActivity() {
         } else {
             val soon = all.count { it.expires.isNotEmpty() && validDate(it.expires) && LocalDate.parse(it.expires) <= LocalDate.now().plusDays(14) }
             if (soon > 0) Text("Истекают или истекли: $soon", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
-            if (searchExpanded) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    VaultSearch(query, modifier = Modifier.weight(1f).focusRequester(searchFocus)) { query = it }
-                    VaultGlassAction("close", "Закрыть и очистить поиск", accent = false) { collapseSearch() }
-                    VaultGlassAction("dots", "Управление хранилищем", accent = false) { openManagement() }
-                }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(listOf("Все", "API-ключи", "Пароли")) { name -> VaultChip(name, category == name) { category = name } }
-                }
-            } else {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    VaultGlassAction("search", "Поиск", accent = false) { searchExpanded = true }
-                    LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        items(listOf("Все", "API-ключи", "Пароли")) { name -> VaultChip(name, category == name) { category = name } }
-                    }
-                    VaultGlassAction("dots", "Управление хранилищем", accent = false) { openManagement() }
-                }
+            VaultSearch(query) { query = it }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(listOf("Все", "API-ключи", "Пароли")) { name -> VaultChip(name, category == name) { category = name } }
             }
         }
         if (tab != 2) LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(0.dp)) {
@@ -329,12 +386,12 @@ class MainActivity : FragmentActivity() {
                     color = MaterialTheme.colorScheme.surface
                 ) {
                     Column {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             VaultServiceGlyph(item, size = 40)
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(item.title, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(item.category, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                if (item.expires.isNotEmpty()) Text("До ${item.expires}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            val secondary = if (item.expires.isNotEmpty()) "${item.category} · до ${item.expires}" else item.category
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(item.title, fontSize = 16.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(secondary, fontSize = 14.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -342,29 +399,53 @@ class MainActivity : FragmentActivity() {
             }
         }
         if (tab != 2) {
-            Row(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End)) {
+                IconButton(onClick = ::openManagement,
+                    modifier = Modifier.size(48.dp).semantics { contentDescription = "Управление хранилищем" }) {
+                    VaultIcon("dots", tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 22)
+                }
                 VaultGlassAction("plus", "Добавить запись", accent = true) { edit = Item(UUID.randomUUID().toString(), "", "", "") }
             }
         }
         edit?.let { start ->
             var item by remember(start.id) { mutableStateOf(start) }
+            var pasteError by remember(start.id) { mutableStateOf(false) }
+            val newRecord = all.none { it.id == start.id }
+            val suggestion = if (newRecord && reviewSource == null) QuickImport.suggest(item.secret) else null
             AlertDialog(
-                onDismissRequest = { edit = null },
-                title = { Text(if (all.any { it.id == start.id }) "Изменить запись" else "Новая запись", fontSize = 18.sp, fontWeight = FontWeight.SemiBold) },
+                properties = androidx.compose.ui.window.DialogProperties(securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn),
+                onDismissRequest = { dismissEditor() },
+                title = { Text(if (newRecord) "Новая запись" else "Изменить запись", fontSize = 18.sp, fontWeight = FontWeight.SemiBold) },
                 confirmButton = {
                     TextButton({
                         val before = all.firstOrNull { it.id == item.id }
                         val updated = item.copy(website = item.website.trim()).withSaveMetadata(before)
-                        if (updated == before) edit = null
+                        if (reviewId == item.id && reviewExpiry <= SystemClock.elapsedRealtime()) {
+                            dismissEditor(); error = "Время подтверждения истекло. Добавьте запись заново."
+                            return@TextButton
+                        }
+                        if (updated == before) dismissEditor()
                         else {
                             val next = if (before == null) all + updated else all.map { if (it.id == updated.id) updated else it }
-                            if (commit(next)) edit = null
+                            if (commit(next)) dismissEditor()
                         }
                     }, enabled = item.title.isNotBlank() && item.secret.isNotEmpty() && validDate(item.expires) && validWebsite(item.website)) { Text("Сохранить") }
                 },
                 dismissButton = { TextButton({ item = item.copy(secret = password()) }) { Text("Сгенерировать") } },
                 text = {
+                    val dialogView = androidx.compose.ui.platform.LocalView.current
+                    SideEffect {
+                        dialogView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+                        (dialogView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.decorView?.importantForAutofill =
+                            View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+                    }
                     Column(Modifier.verticalScroll(rememberScrollState())) {
+                        if (reviewId == start.id) {
+                            Text(if (reviewViaPaste) "Вставка из буфера обмена" else reviewSource?.let { "От приложения: $it" } ?: "Импорт из меню «Поделиться»",
+                                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Проверьте запись и сохраните её только при необходимости.",
+                                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(categories) { FilterChip(item.category == it, { item = item.copy(category = it) }, { Text(it) }) }
                         }
@@ -378,11 +459,35 @@ class MainActivity : FragmentActivity() {
                             }
                         }
                         OutlinedTextField(item.title, { item = item.copy(title = it) }, label = { Text("Название") })
-                        OutlinedTextField(item.secret, { item = item.copy(secret = it) }, label = { Text("Секрет") }, visualTransformation = PasswordVisualTransformation())
+                        OutlinedTextField(item.secret, { item = item.copy(secret = it); pasteError = false }, label = { Text("Секрет") },
+                            visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+                        TextButton({
+                            // Explicit user gesture only: never poll or coerce a URI to text.
+                            val text = readPlainClipboard()
+                            pasteError = text == null
+                            if (text != null) {
+                                item = item.copy(secret = text)
+                                // Explicit paste is a transient review too; do not extend an existing Share/OS save deadline.
+                                if (reviewId != start.id || reviewViaPaste) {
+                                    reviewId = start.id
+                                    reviewExpiry = SystemClock.elapsedRealtime() + QuickImport.TTL_MS
+                                    reviewSource = null
+                                    reviewViaPaste = true
+                                }
+                                importReviewActive = true
+                            }
+                        }) { Text("Вставить ключ") }
+                        if (pasteError) Text("Нет подходящего текста в буфере.", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                        suggestion?.takeIf { it.category != item.category || it.service != item.type }?.let { guess ->
+                            AssistChip(onClick = {
+                                item = item.copy(title = item.title.ifBlank { guess.service }, category = guess.category, type = guess.service)
+                            }, label = { Text("Похоже на ключ ${guess.service}") })
+                        }
                         OutlinedTextField(item.tags, { item = item.copy(tags = it) }, label = { Text("Теги") })
                         OutlinedTextField(item.website, { item = item.copy(website = it) }, label = { Text("Сайт (необязательно)") }, placeholder = { Text("https://example.com") }, singleLine = true, isError = !validWebsite(item.website))
                         item.extra.forEach { (name, value) ->
-                            OutlinedTextField(value, { item = item.copy(extra = item.extra + (name to it)) }, label = { Text(name) }, visualTransformation = PasswordVisualTransformation())
+                            OutlinedTextField(value, { item = item.copy(extra = item.extra + (name to it)) }, label = { Text(name) },
+                                visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
                         }
                         var field by remember { mutableStateOf("") }
                         OutlinedTextField(field, { field = it }, label = { Text("Название нового поля") })
@@ -391,7 +496,7 @@ class MainActivity : FragmentActivity() {
                         OutlinedTextField(item.expires, { item = item.copy(expires = it.trim()) }, label = { Text("Срок: ГГГГ-ММ-ДД") }, isError = !validDate(item.expires))
                         if (all.any { it.id == start.id }) {
                             Spacer(Modifier.height(8.dp))
-                            TextButton({ edit = null; remove = start }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                            TextButton({ dismissEditor(); remove = start }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
                                 VaultIcon("trash", tint = MaterialTheme.colorScheme.error, size = 18)
                                 Spacer(Modifier.width(6.dp))
                                 Text("Удалить запись")
@@ -450,10 +555,28 @@ class MainActivity : FragmentActivity() {
             Text("История действий", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             Text(prefs.getString("history", "")!!.ifEmpty { "Пока пусто" }, fontSize = 12.sp)
             Spacer(Modifier.height(6.dp))
+            Text("Добавление из Android", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text("Экспериментально: Android может предложить сохранить пароль из явно размеченной нативной формы. Автоматическая подстановка и веб-формы пока не поддерживаются. Для API-ключа используйте меню «Поделиться» или вставку.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (getSystemService(AutofillManager::class.java)?.isAutofillSupported == true) {
+                Text("Только для теста: выбор Flow Vault может отключить автоподстановку Google. Чтобы вернуть обычное заполнение, выберите прежний сервис в Android.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton({
+                    runCatching { startActivity(Intent(AndroidSettings.ACTION_REQUEST_SET_AUTOFILL_SERVICE, Uri.parse("package:$packageName"))) }
+                        .onFailure { error = "Не удалось открыть настройки автозаполнения Android." }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Выбрать сервис в Android") }
+            }
             Text("Синхронизация", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             Text("Orbit · домашний сервер не подключён", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
         }
     }
+
+    private fun readPlainClipboard(): String? = runCatching {
+        val board = getSystemService(ClipboardManager::class.java)
+        val clip = board.primaryClip ?: return@runCatching null
+        if (clip.itemCount != 1 || !clip.description.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN)) return@runCatching null
+        val item = clip.getItemAt(0)
+        if (item.uri != null || item.intent != null) return@runCatching null
+        QuickImport.plainText(item.text)
+    }.getOrNull()
 
     private fun password(): String {
         val chars = ('a'..'z') + ('A'..'Z') + ('0'..'9') + "!@#%^&*-_".toList()
@@ -503,14 +626,13 @@ private fun LockedCard(unlock: () -> Unit) {
 private fun VaultGlassAction(icon: String, label: String, accent: Boolean, onClick: () -> Unit) {
     val dark = isSystemInDarkTheme()
     val tones = when {
-        accent && dark -> listOf(Color(0xFF6A4435).copy(alpha = .94f), Color(0xFF453026).copy(alpha = .92f))
-        accent -> listOf(Color(0xFFFFF1E7).copy(alpha = .96f), Color(0xFFFFC9A6).copy(alpha = .88f))
+        accent && dark -> listOf(Color(0xFFFF8B43).copy(alpha = .98f), Color(0xFFE7600A).copy(alpha = .98f))
+        accent -> listOf(Color(0xFFFF9B55).copy(alpha = .98f), Color(0xFFF97316).copy(alpha = .98f))
         dark -> listOf(Color(0xFF353535).copy(alpha = .94f), Color(0xFF252525).copy(alpha = .90f))
         else -> listOf(Color.White.copy(alpha = .96f), Color(0xFFEAEAEA).copy(alpha = .85f))
     }
     val tint = when {
-        accent && dark -> Color(0xFFFFC49A)
-        accent -> Color(0xFFA44208)
+        accent -> Color(0xFF512000)
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     Surface(onClick = onClick, modifier = Modifier.size(48.dp).semantics { contentDescription = label },
@@ -527,16 +649,20 @@ private fun VaultSearch(query: String, modifier: Modifier = Modifier, onChange: 
     BasicTextField(
         value = query, onValueChange = onChange, singleLine = true,
         modifier = modifier.fillMaxWidth().semantics { contentDescription = "Поиск" },
-        textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp),
+        textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, lineHeight = 20.sp),
         cursorBrush = SolidColor(FlowOrange),
         decorationBox = { inner ->
             Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(26.dp)) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     VaultIcon("search", tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 19)
                     Box(Modifier.weight(1f)) {
-                        if (query.isEmpty()) Text("Поиск", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
+                        if (query.isEmpty()) Text("Поиск", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp, lineHeight = 20.sp)
                         inner()
                     }
+                    if (query.isNotEmpty()) IconButton(
+                        onClick = { onChange("") },
+                        modifier = Modifier.size(48.dp).semantics { contentDescription = "Очистить поиск" }
+                    ) { VaultIcon("close", tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 18) }
                 }
             }
         })
@@ -568,9 +694,11 @@ private fun VaultChip(label: String, selected: Boolean, onClick: () -> Unit) {
     Surface(onClick = onClick, modifier = Modifier.semantics { this.selected = selected }, shape = RoundedCornerShape(24.dp),
         color = if (selected) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent,
         border = if (selected) BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant) else null) {
-        Row(Modifier.heightIn(min = 44.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            VaultIcon(icon, tint = tint, size = 16)
-            Text(label, fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Surface(shape = RoundedCornerShape(6.dp), color = if (label == "Все") MaterialTheme.colorScheme.surfaceVariant else tint.copy(alpha = .13f), modifier = Modifier.size(24.dp)) {
+                Box(contentAlignment = Alignment.Center) { VaultIcon(icon, tint = tint, size = 16) }
+            }
+            Text(label, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
     }
@@ -629,22 +757,27 @@ private fun ColumnScope.VaultDetailsScreen(item: Item, onClose: () -> Unit, onCo
             revealed = emptySet()
         }
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        IconButton(onClose, modifier = Modifier.size(48.dp).semantics { contentDescription = "Назад" }) {
-            VaultIcon("back", tint = MaterialTheme.colorScheme.onSurface, size = 22)
-        }
-        VaultServiceGlyph(item, size = 42)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(item.title, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(item.category, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+    // Navigation and content share the same 16dp inner inset as the grouped detail cards.
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Surface(onClick = onClose, modifier = Modifier.size(48.dp).semantics { contentDescription = "Назад" },
+            color = Color.Transparent, shape = CircleShape) {
+            Box(contentAlignment = Alignment.CenterStart) {
+                VaultIcon("back", tint = MaterialTheme.colorScheme.onSurface, size = 22)
+            }
         }
         TextButton(onEdit, modifier = Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
             Text("Изменить", color = FlowOrange, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
     }
     Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        if (item.tags.isNotBlank()) Text(item.tags, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (item.expires.isNotEmpty()) Text("Действует до ${item.expires}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            VaultServiceGlyph(item, size = 48)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(item.title, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold)
+                Text(item.category, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, lineHeight = 18.sp)
+            }
+        }
+        if (item.expires.isNotEmpty()) Text("Действует до ${item.expires}", modifier = Modifier.padding(horizontal = 16.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -660,7 +793,7 @@ private fun ColumnScope.VaultDetailsScreen(item: Item, onClose: () -> Unit, onCo
                 }
             }
         }
-        if (copied) Text("Скопировано", fontSize = 12.sp, color = FlowOrange, modifier = Modifier.padding(horizontal = 4.dp))
+        if (copied) Text("Скопировано", fontSize = 12.sp, color = FlowOrange, modifier = Modifier.padding(horizontal = 16.dp))
         Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -673,18 +806,18 @@ private fun ColumnScope.VaultDetailsScreen(item: Item, onClose: () -> Unit, onCo
 
 @Composable
 private fun VaultMetaRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, modifier = Modifier.weight(1f), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(label, modifier = Modifier.weight(1f), fontSize = 14.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, modifier = Modifier.weight(1f), fontSize = 14.sp, lineHeight = 18.sp, textAlign = TextAlign.End, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 
 @Composable
 private fun VaultSecretField(label: String, value: String, revealed: Boolean, onActivate: () -> Unit) {
     Surface(onClick = onActivate, modifier = Modifier.fillMaxWidth().semantics { contentDescription = if (revealed) "Копировать: $label" else "Раскрыть и скопировать: $label" }, color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 14.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(if (revealed) value else "••••••••", fontSize = 16.sp, letterSpacing = if (revealed) 0.sp else 1.sp)
+        Column(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label, fontSize = 14.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if (revealed) value else "••••••••", fontSize = 16.sp, lineHeight = 22.sp, letterSpacing = if (revealed) 0.sp else 1.sp)
         }
     }
 }

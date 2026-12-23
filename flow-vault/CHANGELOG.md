@@ -1,3 +1,12 @@
+## 0.4.0-alpha
+
+- Refined accessible visual grid: standalone search and three softly tinted category chips, aligned service icons and scalable type (16/14 sp by default), compact management glyph, saturated glass-style add; no row dividers, trailing arrows or visible tags.
+- Authenticated detail navigation and cards share a single inset/spacing scale. Explicit login fields visible; sensitive fields remain masked and tap to reveal/copy.
+- Hardened editor dialog autofill exclusion and secure window; explicit paste/Share/save review expires in two minutes and locks/discards on background. Google API recognition avoids guessing Gemini. Native save-only provider does not replace full autofill.
+- Quick import using Android Share (text/plain) or explicit Paste; local high-confidence API key suggestions are optional and editable.
+- Optional experimental Android Autofill provider: save prompts for supported, clearly hinted native app password forms only. Android confirmation, vault authentication and explicit local Save required; no automatic fill, browser/web credential capture, network transmission, or background clipboard monitoring. Selecting this service changes Android's active AutoFill provider.
+- Pending imports are in-memory and expire after two minutes; no credential text is included in launch intents. Existing storage/backup remains unchanged.
+
 # 0.3.4-alpha
 - Quiet list and grouped details without row separators; consistent whitespace. Compact search icon opens focused search; only All/API/password filters visible, automatically order dated entries by expiry and undated by title. Existing categories remain intact.
 - Small neutral glass-style management access next to search and orange glass-style add control without drop shadow.

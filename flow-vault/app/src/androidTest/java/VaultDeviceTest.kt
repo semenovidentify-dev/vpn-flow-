@@ -1,4 +1,9 @@
 import android.content.pm.PackageManager
+import android.content.ComponentName
+import android.content.Intent
+import android.view.View
+import media.semenov.flow.vault.VaultAutofillService
+import media.semenov.flow.vault.ShareImportActivity
 import android.view.WindowManager
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -35,7 +40,10 @@ class VaultDeviceTest {
     }
     @Test fun screenIsSecure() {
         ActivityScenario.launch(MainActivity::class.java).use { s ->
-            s.onActivity { assertNotEquals(0, it.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) }
+            s.onActivity {
+                assertNotEquals(0, it.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE)
+                assertEquals(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS, it.window.decorView.importantForAutofill)
+            }
         }
     }
     @Test fun launchConsumesAutomaticPromptAndDoesNotExposeItems() {
@@ -48,6 +56,16 @@ class VaultDeviceTest {
                 assertNull((items.get(activity) as androidx.compose.runtime.MutableState<*>).value)
             }
         }
+    }
+
+    @Suppress("DEPRECATION")
+    @Test fun saveOnlyServiceRequiresSystemBindingAndShareIsExplicit() {
+        val service = context.packageManager.getServiceInfo(ComponentName(context, VaultAutofillService::class.java), 0)
+        assertTrue(service.exported)
+        assertEquals("android.permission.BIND_AUTOFILL_SERVICE", service.permission)
+        val targets = context.packageManager.queryIntentActivities(Intent(Intent.ACTION_SEND).setType("text/plain").setPackage(context.packageName), 0)
+        assertTrue(targets.any { it.activityInfo.name == ShareImportActivity::class.java.name })
+        assertFalse(targets.any { it.activityInfo.name == MainActivity::class.java.name })
     }
 
     @Test fun noInternetPermission() = assertEquals(
