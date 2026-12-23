@@ -11,7 +11,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: 17 }
       - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.13' }
+        with: { gradle-version: '8.13', cache-read-only: false }
       - name: Verify Android SDK 36
         run: |
           SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
@@ -23,24 +23,6 @@ jobs:
       - run: gradle -p flow-vault assembleDebug
       - uses: actions/upload-artifact@v4
         with: { name: flow-vault-debug, path: flow-vault/app/build/outputs/apk/debug/*.apk }
-  emulator:
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: 17 }
-      - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.13' }
-      - run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
-          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - name: Verify Android SDK 36 and CLI
-        run: |
-          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          SDKMANAGER=$(find "$SDK/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)
-          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
-          if [ ! -f "$SDK/platforms/android-36/android.jar" ]; then "$SDKMANAGER" "platforms;android-36"; fi
       - name: Add temporary emulator-only screenshot test
         run: |
           cat > flow-vault/app/src/androidTest/java/VaultScreenshotTest.kt <<'KOTLIN'
@@ -93,6 +75,28 @@ jobs:
               }
           }
           KOTLIN
+      - name: Compile instrumentation test APK in same Gradle environment
+        run: gradle -p flow-vault :app:assembleDebugAndroidTest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flow-vault-test
+          path: flow-vault/app/build/outputs/apk/androidTest/debug/*.apk
+  emulator:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: flow-vault-debug, path: apks/app }
+      - uses: actions/download-artifact@v4
+        with: { name: flow-vault-test, path: apks/test }
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Locate Android SDK CLI
+        run: |
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SDKMANAGER=$(find "$SDK/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -100,13 +104,22 @@ jobs:
           profile: pixel_6
           disable-animations: true
           script: |
-            gradle -p flow-vault connectedDebugAndroidTest
+            adb install -t apks/app/app-debug.apk
+            adb install -t apks/test/app-debug-androidTest.apk
+            adb shell am instrument -w -r media.semenov.flow.vault.test/androidx.test.runner.AndroidJUnitRunner | tee vault-test-results.txt
             mkdir -p vault-screenshots
             adb pull /sdcard/Android/data/media.semenov.flow.vault/files/vault-lock.png vault-screenshots/vault-lock.png
             adb pull /sdcard/Android/data/media.semenov.flow.vault/files/vault-home.png vault-screenshots/vault-home.png
+            grep -E 'OK \([0-9]+ tests?\)' vault-test-results.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: flow-vault-emulator-screenshots
           path: vault-screenshots/*.png
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: flow-vault-emulator-test-results
+          path: vault-test-results.txt
           if-no-files-found: warn
