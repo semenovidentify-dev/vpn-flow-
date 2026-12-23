@@ -48,6 +48,19 @@ jobs:
           @RunWith(AndroidJUnit4::class)
           class VaultScreenshotTest {
               @Test fun captureRealUi() = capture(false)
+              @Test fun coldStartThemeUsesWhiteAndApprovedIcon() {
+                  val context = InstrumentationRegistry.getInstrumentation().targetContext
+                  val activityInfo = context.packageManager.getActivityInfo(android.content.ComponentName(context, MainActivity::class.java), 0)
+                  assertEquals(media.semenov.flow.vault.R.style.VaultLaunchTheme, activityInfo.themeResource)
+                  if (android.os.Build.VERSION.SDK_INT >= 31) {
+                      val themed = android.view.ContextThemeWrapper(context, activityInfo.themeResource)
+                      val attrs = themed.obtainStyledAttributes(intArrayOf(android.R.attr.windowSplashScreenBackground, android.R.attr.windowSplashScreenAnimatedIcon))
+                      try {
+                          assertEquals(android.graphics.Color.WHITE, attrs.getColor(0, android.graphics.Color.BLACK))
+                          assertEquals(media.semenov.flow.vault.R.drawable.vault_icon_foreground, attrs.getResourceId(1, 0))
+                      } finally { attrs.recycle() }
+                  }
+              }
               @Test fun captureLargeFontUi() {
                   val scale = InstrumentationRegistry.getInstrumentation().targetContext.resources.configuration.fontScale
                   org.junit.Assume.assumeTrue("Run after setting a larger font scale", scale >= 1.15f)
@@ -93,7 +106,7 @@ jobs:
                       val image = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
                       // Verified against the real 1080x2400 home frame: All icon x106,
                       // API icon x330, both y382. Tap visible icon, not the label.
-                      val x = image.width * (if (text == "Все") .098f else .306f)
+                      val x = image.width * when (text) { "Все" -> .098f; "Пароли" -> .72f; else -> .306f }
                       val y = image.height * .159f
                       image.recycle()
                       tapCoordinates(x, y)
@@ -183,10 +196,50 @@ jobs:
                           assertFalse("Telegram must be filtered by icon-area tap", telegramGlyphVisible())
                           tapChipEdge("Все")
                           assertTrue("All icon-area tap restores Telegram glyph", telegramGlyphVisible())
+                          tapChipEdge("Пароли")
+                          assertFalse("Password-only empty filter hides Telegram", telegramGlyphVisible())
+                          snap("vault-empty-filter.png")
+                          tapChipEdge("Все")
+                          assertTrue("All restores original records after empty filter", telegramGlyphVisible())
                       }
                       tapText("GitHub", 0.45f, if (large) 0.49f else 0.45f)
                       snap(if (large) "vault-detail-$suffix.png" else "vault-detail.png")
                       if (!large) {
+                      // Locate the red delete text within the actual detail screenshot rather than
+                      // guessing the position. Cancellation must leave the original record open.
+                      val detailImage = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
+                      var count = 0; var sumX = 0L; var sumY = 0L
+                      for (y in (detailImage.height * .55f).toInt() until (detailImage.height * .90f).toInt()) {
+                          for (x in (detailImage.width * .10f).toInt() until (detailImage.width * .90f).toInt()) {
+                              val c = detailImage.getPixel(x,y)
+                              val r = android.graphics.Color.red(c); val g = android.graphics.Color.green(c); val b = android.graphics.Color.blue(c)
+                              if (r > 100 && r > g + 55 && r > b + 45) { count++; sumX += x; sumY += y }
+                          }
+                      }
+                      detailImage.recycle()
+                      assertTrue("Visible red delete action in detail", count > 50)
+                      tapCoordinates(sumX.toFloat()/count, sumY.toFloat()/count)
+                      var confirmationWindow: android.view.Window? = null
+                      scenario.onActivity {
+                          fun findConfirmation(view: android.view.View): android.view.Window? {
+                              if (view is androidx.compose.ui.window.DialogWindowProvider) return view.window
+                              if (view is android.view.ViewGroup) for (i in 0 until view.childCount) {
+                                  val found = findConfirmation(view.getChildAt(i))
+                                  if (found != null) return found
+                              }
+                              return null
+                          }
+                          confirmationWindow = android.view.inspector.WindowInspector.getGlobalWindowViews()
+                              .firstNotNullOfOrNull { findConfirmation(it) }
+                          val dialog = requireNotNull(confirmationWindow)
+                          assertNotEquals(0, dialog.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE)
+                          dialog.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                      }
+                      try { snap("vault-delete-confirm.png") }
+                      finally { scenario.onActivity { confirmationWindow?.addFlags(WindowManager.LayoutParams.FLAG_SECURE) } }
+                      instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
+                      instrumentation.waitForIdleSync()
+                      Thread.sleep(600)
                       // On the real detail UI the masked field itself is the only copy/reveal action.
                       tapText("Секрет", 0.45f, 0.34f)
                       scenario.onActivity { activity ->
@@ -282,7 +335,10 @@ jobs:
             adb shell am instrument -w -r media.semenov.flow.vault.test/androidx.test.runner.AndroidJUnitRunner | tee vault-test-results.txt
             mkdir -p vault-screenshots
             adb pull /sdcard/Android/data/media.semenov.flow.vault/files/vault-lock.png vault-screenshots/vault-lock.png
+            adb pull /sdcard/Android/data/media/semenov.flow.vault/files/vault-empty-filter.png vault-screenshots/vault-empty-filter.png || adb exec-out run-as media.semenov.flow.vault cat files/vault-empty-filter.png > vault-screenshots/vault-empty-filter.png
             adb pull /sdcard/Android/data/media/semenov.flow.vault/files/vault-empty.png vault-screenshots/vault-empty.png || adb exec-out run-as media.semenov.flow.vault cat files/vault-empty.png > vault-screenshots/vault-empty.png
+            adb pull /sdcard/Android/data/media/semenov.flow.vault/files/vault-delete-confirm.png vault-screenshots/vault-delete-confirm.png || adb exec-out run-as media.semenov.flow.vault cat files/vault-delete-confirm.png > vault-screenshots/vault-delete-confirm.png
+            adb pull /sdcard/Android/data/media/semenov.flow.vault/files/vault-add-empty.png vault-screenshots/vault-add-empty.png || adb exec-out run-as media.semenov.flow.vault cat files/vault-add-empty.png > vault-screenshots/vault-add-empty.png
             adb pull /sdcard/Android/data/media/semenov.flow.vault/files/vault-settings.png vault-screenshots/vault-settings.png || adb exec-out run-as media.semenov.flow.vault cat files/vault-settings.png > vault-screenshots/vault-settings.png
             adb pull /sdcard/Android/data/media.semenov.flow.vault/files/vault-home.png vault-screenshots/vault-home.png
             adb pull /sdcard/Android/data/media.semenov.flow.vault/files/vault-detail.png vault-screenshots/vault-detail.png

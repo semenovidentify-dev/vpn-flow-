@@ -1,3 +1,11 @@
+## 0.8.2-alpha (live UI refinements)
+
+- White system cold-start splash with the approved adaptive icon; system light/dark theme restored before normal activity content.
+- Unified centered empty-state artwork for empty storage, empty category and absent search results.
+- Detail-level deletion with a secure, explicit confirmation; larger Back touch area without changing the approved glyph. Visible category/template selection in the secure full-screen editor; rare metadata stays collapsible.
+- Shared neutral surface token across search, option capsules and soft fields, stable filter/search outer rails at normal and enlarged text, one short color-only selection motion, no Material ripple/outline on option capsules. Removed inactive sync placeholder, clipped history indication; cached stable sorting/filtering without changing stored format.
+- Exact GitHub classic token and whitespace regression tests; independent dummy-only cold-start selected-text diagnostic tests both API shapes. No network, autofill output, auth bypass, or cryptographic schema changes.
+
 ## 0.8.1-alpha (display name and diagnostics)
 
 - User-facing app name «Ключи»; package ID, data and encryption identifiers unchanged.

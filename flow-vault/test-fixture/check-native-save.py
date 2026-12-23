@@ -98,8 +98,12 @@ def long_press(node):
 def menu_action(ns):
     return next((n for n in ns if n.get("text","").strip()=="В Ключи"),None)
 
-def selected_api_test(pin):
-    shell("am","start","-W","-n",FIXTURE+"/.FixtureActivity")
+def selected_api_test(pin, case, expected_service):
+    # A clean independent launch must prompt normally; no reuse of the password-save
+    # scenario auth state. This tests cold-start selection, not a warm in-flight prompt.
+    shell("am","force-stop",VAULT)
+    shell("am","force-stop",FIXTURE)
+    shell("am","start","-W","-n",FIXTURE+"/.FixtureActivity","--es","fixture_case",case)
     field = wait_for(by_id("fixture_api"))
     try:
         long_press(field)
@@ -107,7 +111,9 @@ def selected_api_test(pin):
             all_text = wait_for(lambda ns: next((n for n in ns if n.get("text","").lower()=="select all"),None),6)
             tap(all_text)
         except RuntimeError:
-            pass
+            # Without an observed select-all the toolbar might pass a partial
+            # token. Use the independent fixture's explicit full-text intent.
+            raise RuntimeError("Exact selected text not established")
         try:
             action = wait_for(menu_action,6)
         except RuntimeError:
@@ -115,22 +121,27 @@ def selected_api_test(pin):
             tap(more)
             action = wait_for(menu_action,6)
         tap(action)
-        print("SYSTEM_SELECTION_ACTION_OBSERVED")
+        print("SYSTEM_SELECTION_ACTION_OBSERVED",case)
     except RuntimeError:
         # Exercise the same explicit ACTION_PROCESS_TEXT entry from the independent app
         # if this OS hides the third-party action in its context toolbar.
         shell("input","keyevent","KEYCODE_BACK")
         tap(wait_for(by_id("fixture_api_launch"),10))
-        print("EXTERNAL_PROCESS_TEXT_INTENT_OBSERVED")
-    enter_device_pin(pin)
+        print("EXTERNAL_PROCESS_TEXT_INTENT_OBSERVED",case)
+    try:
+        enter_device_pin(pin)
+    except RuntimeError:
+        # Only package identity and state, no field text, credential or token.
+        print("SELECTED_AUTH_NOT_OBSERVED",case,"vault_resumed="+str(resumed(VAULT)),"fixture_resumed="+str(resumed(FIXTURE)))
+        raise
     wait_for(by_text("Новая запись"),30)
-    wait_for(lambda ns: any(n.get("text","")=="Яндекс" and
+    wait_for(lambda ns: any(n.get("text","")==expected_service and
         (n.get("class")=="android.widget.EditText" or n.get("editable")=="true") for n in ns),15)
-    print("SELECTED_API_REVIEW_AND_YANDEX_SUGGESTION_OBSERVED")
+    print("SELECTED_API_REVIEW_AND_" + case.upper() + "_SUGGESTION_OBSERVED")
     tap(wait_for(by_text("Сохранить"),15))
-    wait_for(lambda ns: any(n.get("text","")=="Яндекс" and
+    wait_for(lambda ns: any(n.get("text","")==expected_service and
         n.get("class")!="android.widget.EditText" for n in ns),15)
-    print("SELECTED_API_EXPLICIT_SAVE_VISIBLE")
+    print("SELECTED_API_EXPLICIT_SAVE_VISIBLE",case)
 
 # Deliberately refuse to run outside a job-owned Android emulator.
 if os.environ.get("CI") != "true":
@@ -191,7 +202,8 @@ try:
         print("IMPORTED_RECORD_VISIBLE")
     except RuntimeError:
         print("IMPORTED_RECORD_VISIBILITY_NOT_OBSERVED")
-    selected_api_test(pin)
+    selected_api_test(pin,"yandex","Яндекс")
+    selected_api_test(pin,"github","GitHub")
 finally:
     if previous in ("null",""):
         shell("settings","delete","secure","autofill_service")

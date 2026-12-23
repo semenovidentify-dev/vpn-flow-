@@ -50,7 +50,9 @@ public final class FixtureActivity extends Activity {
         api.setId(R.id.fixture_api);
         api.setSingleLine(true);
         api.setInputType(InputType.TYPE_CLASS_TEXT);
-        api.setText(" " + "AQVNTESTONLY" + "0".repeat(28) + " ");
+        String dummy = "github".equals(getIntent().getStringExtra("fixture_case"))
+            ? "ghp_TESTONLY" + "0".repeat(28) : "AQVNTESTONLY" + "0".repeat(28);
+        api.setText(" " + dummy + " ");
         api.setSelectAllOnFocus(true);
         api.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         form.addView(api);

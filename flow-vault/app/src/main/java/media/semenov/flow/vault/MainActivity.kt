@@ -17,6 +17,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -151,6 +156,9 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onCreate(state: Bundle?) {
+        // The cold-start system window uses VaultLaunchTheme (white). Restore the
+        // ordinary device theme first; Compose and authentication follow system dark mode.
+        setTheme(android.R.style.Theme_DeviceDefault_NoActionBar)
         super.onCreate(state)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         // Never expose Vault fields to another configured autofill provider.
@@ -426,22 +434,47 @@ class MainActivity : FragmentActivity() {
                 item = selectedItem,
                 onClose = { detailId = null },
                 onCopy = ::copy,
-                onEdit = { detailId = null; edit = selectedItem }
+                onEdit = { detailId = null; edit = selectedItem },
+                onDelete = { remove = selectedItem }
             )
+            remove?.let { item ->
+                VaultDeleteConfirmation(item,
+                    onConfirm = { if (commit(all - item)) { detailId = null; remove = null } },
+                    onDismiss = { remove = null })
+            }
             return
         }
         BackHandler(enabled = tab != 2 && query.isNotEmpty()) { clearSearch() }
-        val filtered = all.filter { (it.title.contains(query, true) || it.tags.contains(query, true)) && (category == "Все" || it.category == category) }
-            .sortedWith(compareBy<Item> { if (it.expires.isNotEmpty() && validDate(it.expires)) LocalDate.parse(it.expires) else LocalDate.MAX }.thenBy { it.title.lowercase() })
+        // Stable ordering depends on records only; a query or chip tap does not sort again.
+        val sorted = remember(all) {
+            all.sortedWith(compareBy<Item> {
+                if (it.expires.isNotEmpty() && validDate(it.expires)) LocalDate.parse(it.expires) else LocalDate.MAX
+            }.thenBy { it.title.lowercase() })
+        }
+        val filtered = remember(sorted, query, category) {
+            sorted.filter { (it.title.contains(query, true) || it.tags.contains(query, true)) && (category == "Все" || it.category == category) }
+        }
         if (tab == 2) {
             BackHandler { tab = 0 }
             Settings(all)
         } else {
-            val soon = all.count { it.expires.isNotEmpty() && validDate(it.expires) && LocalDate.parse(it.expires) <= LocalDate.now().plusDays(14) }
+            val today = LocalDate.now()
+            val soon = remember(all, today) { all.count { it.expires.isNotEmpty() && validDate(it.expires) && LocalDate.parse(it.expires) <= today.plusDays(14) } }
             if (soon > 0) Text("Истекают или истекли: $soon", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
             VaultSearch(query) { query = it }
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(listOf("Все", "API-ключи", "Пароли")) { name -> VaultChip(name, category == name) { category = name } }
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val scale = LocalDensity.current.fontScale
+                // Common search/filter outer rails at ordinary and enlarged Pixel font scales.
+                // Very large accessibility text falls back to horizontal scroll without truncation.
+                if (maxWidth >= 350.dp && scale <= 1.25f) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        VaultChip("Все", category == "Все", Modifier.weight(.23f), compact = true) { category = "Все" }
+                        VaultChip("API-ключи", category == "API-ключи", Modifier.weight(.42f), compact = true) { category = "API-ключи" }
+                        VaultChip("Пароли", category == "Пароли", Modifier.weight(.35f), compact = true) { category = "Пароли" }
+                    }
+                } else LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(listOf("Все", "API-ключи", "Пароли")) { name -> VaultChip(name, category == name) { category = name } }
+                }
             }
         }
         if (tab != 2 && filtered.isEmpty()) {
@@ -449,9 +482,14 @@ class MainActivity : FragmentActivity() {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    if (all.isEmpty()) VaultKeyringMark(size = 76, description = null)
-                    else VaultIcon("key", tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 28)
-                    Text(if (all.isEmpty()) "Пока нет записей" else "Ничего не найдено",
+                    VaultKeyringMark(size = 76, description = null)
+                    val emptyLabel = when {
+                        query.isNotBlank() -> "Ничего не найдено"
+                        category == "Пароли" -> "Пока нет паролей"
+                        category == "API-ключи" -> "Пока нет API-ключей"
+                        else -> "Пока нет записей"
+                    }
+                    Text(emptyLabel,
                         fontSize = 14.sp, lineHeight = 18.sp, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -498,7 +536,7 @@ class MainActivity : FragmentActivity() {
             var showAdvanced by remember(start.id) { mutableStateOf(!validDate(start.expires) || !validWebsite(start.website)) }
             val nameFocus = remember(start.id) { FocusRequester() }
             val newRecord = all.none { it.id == start.id }
-            val suggestion = if (newRecord && reviewSource == null) QuickImport.suggest(item.secret) else null
+            val suggestion = remember(newRecord, reviewSource, item.secret) { if (newRecord && reviewSource == null) QuickImport.suggest(item.secret) else null }
             val canSave = item.title.isNotBlank() && item.secret.isNotEmpty() && validDate(item.expires) && validWebsite(item.website)
             val editorAccent = MaterialTheme.colorScheme.primary
             fun saveEntry() {
@@ -553,7 +591,7 @@ class MainActivity : FragmentActivity() {
                             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             IconButton(onClick = { dismissEditor() },
-                                modifier = Modifier.size(48.dp).semantics { contentDescription = "Назад" }) {
+                                modifier = Modifier.size(56.dp).semantics { contentDescription = "Назад" }) {
                                 VaultIcon("back", size = 22)
                             }
                             Text(if (newRecord) "Новая запись" else "Изменить запись",
@@ -569,7 +607,35 @@ class MainActivity : FragmentActivity() {
                                 .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 24.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            // The common workflow starts directly with two fields.
+                            // Category and service/template are immediately accessible.
+                            // Existing values stay editable; unknown input is never guessed.
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Категория", fontSize = 14.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(categories) { name ->
+                                        VaultChip(name, item.category == name) {
+                                            item = item.copy(category = name,
+                                                type = item.type.takeIf { templates[it]?.first == name } ?: "Своя")
+                                        }
+                                    }
+                                }
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("Шаблон", fontSize = 14.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                val availableTemplates = (listOf("Своя") + templates.keys.filter { it != "Своя" && templates[it]?.first == item.category } + item.type).distinct()
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(availableTemplates) { name ->
+                                        VaultTextPill(name, item.type == name) {
+                                            if (name == "Своя") item = item.copy(type = name)
+                                            else templates[name]?.let { (cat, names) ->
+                                                item = item.copy(type = name, category = cat,
+                                                    title = if (newRecord && item.title.isBlank()) name else item.title,
+                                                    extra = names.associateWith { item.extra[it] ?: "" } + item.extra)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             VaultEditorField("Название", item.title, { item = item.copy(title = it) }, focusRequester = nameFocus)
                             VaultEditorField("Секрет", item.secret,
                                 { item = item.copy(secret = it, sourceApp = item.sourceApp?.takeIf { _ -> it == item.secret }); pasteError = false },
@@ -580,15 +646,6 @@ class MainActivity : FragmentActivity() {
                                 } ?: "Логин"
                                 VaultEditorField("Логин (необязательно)", item.extra[loginName].orEmpty(),
                                     { item = item.copy(extra = item.extra + (loginName to it)) }, singleLine = true)
-                            }
-                            // Only unresolved/manual records need a visible category choice. Known API
-                            // keys already have a category and editable service title.
-                            if (newRecord && suggestion == null) {
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items((listOf("API-ключи", "Пароли") + item.category).distinct()) { name ->
-                                        VaultChip(name, item.category == name) { item = item.copy(category = name) }
-                                    }
-                                }
                             }
                             if (reviewId != start.id || item.secret.isBlank()) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -645,24 +702,6 @@ class MainActivity : FragmentActivity() {
                             if (showAdvanced) {
                                 if (reviewId == start.id) Text(if (reviewViaPaste) "Вставка из буфера обмена" else reviewSource?.let { "От приложения: $it" } ?: "Импорт выбранного текста",
                                     fontSize = 14.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text("Категория", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        items(categories) { FilterChip(item.category == it, { item = item.copy(category = it) }, { Text(it) }) }
-                                    }
-                                }
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text("Шаблон", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        items(templates.keys.toList()) { name ->
-                                            FilterChip(item.type == name, {
-                                                val (cat, names) = templates.getValue(name)
-                                                item = item.copy(type = name, category = cat,
-                                                    extra = names.associateWith { item.extra[it] ?: "" } + item.extra.filterValues { it.isNotEmpty() })
-                                            }, { Text(name) })
-                                        }
-                                    }
-                                }
                                 VaultEditorField("Теги", item.tags, { item = item.copy(tags = it) })
                                 VaultEditorField("Сайт (необязательно)", item.website, { item = item.copy(website = it) },
                                     placeholder = "https://example.com", singleLine = true, isError = !validWebsite(item.website),
@@ -686,28 +725,12 @@ class MainActivity : FragmentActivity() {
                                     Text("Сгенерировать")
                                 }
                             }
-                            if (!newRecord) {
-                                TextButton({ dismissEditor(); remove = start },
-                                    modifier = Modifier.heightIn(min = 48.dp),
-                                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-                                    VaultIcon("trash", tint = MaterialTheme.colorScheme.error, size = 18)
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Удалить запись")
-                                }
-                            }
                         }
                     }
                 }
             }
         }
-        remove?.let { item ->
-            AlertDialog(
-                onDismissRequest = { remove = null },
-                title = { Text("Удалить «${item.title}»?") },
-                confirmButton = { TextButton({ if (commit(all - item)) remove = null }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Удалить") } },
-                dismissButton = { TextButton({ remove = null }) { Text("Отмена") } },
-                properties = androidx.compose.ui.window.DialogProperties(securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn))
-        }
+
     }
 
     @Composable
@@ -730,12 +753,12 @@ class MainActivity : FragmentActivity() {
         Column(Modifier.weight(1f).fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                IconButton(onClick = { tab = 0 }, modifier = Modifier.size(48.dp).semantics { contentDescription = "Назад" }) {
+                IconButton(onClick = { tab = 0 }, modifier = Modifier.size(56.dp).semantics { contentDescription = "Назад" }) {
                     VaultIcon("back", size = 22)
                 }
                 Text("Настройки", modifier = Modifier.weight(1f), textAlign = TextAlign.Center,
                     fontSize = 18.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.width(48.dp))
+                Spacer(Modifier.width(56.dp))
             }
             Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp),
@@ -750,8 +773,9 @@ class MainActivity : FragmentActivity() {
                     Text("Блокировка после ухода в фон", fontSize = 14.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(listOf(0 to "Сразу", 30 to "30 с", 60 to "1 мин")) { (value, name) ->
-                            FilterChip(seconds == value, { seconds = value; prefs.edit().putInt("timeout", value).apply() },
-                                { Text(name) }, modifier = Modifier.heightIn(min = 48.dp))
+                            VaultTextPill(name, seconds == value) {
+                                seconds = value; prefs.edit().putInt("timeout", value).apply()
+                            }
                         }
                     }
                 }
@@ -779,9 +803,13 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton({ showHistory = !showHistory }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                        contentPadding = PaddingValues(0.dp), colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    // Surface owns both its rounded clip and the click indication;
+                    // no nested clickable or overflowing pill ripple on this full-width row.
+                    Surface(onClick = { showHistory = !showHistory },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.background) {
+                        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("История действий", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                             VaultIcon(if (showHistory) "chevron-up" else "chevron-down", size = 16)
@@ -813,10 +841,7 @@ class MainActivity : FragmentActivity() {
                         }
                     } else Text("Недоступно на этом устройстве", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Синхронизация", fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Orbit · домашний сервер не подключён", fontSize = 14.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                // No inactive sync placeholder in settings; future sync interfaces are unchanged.
             }
         }
     }
@@ -1009,7 +1034,7 @@ private fun VaultEditorField(
         // Permanent label: no floating-label measurement or animation on focus.
         Text(label, fontSize = 14.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant, border = BorderStroke(0.75.dp, outline)) {
+            color = vaultNeutralSurface(), border = BorderStroke(0.75.dp, outline)) {
             BasicTextField(
                 value = value, onValueChange = onChange, singleLine = singleLine, maxLines = if (singleLine) 1 else 4,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -1041,7 +1066,7 @@ private fun VaultSearch(query: String, modifier: Modifier = Modifier, onChange: 
         textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 16.sp, lineHeight = 20.sp),
         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
         decorationBox = { inner ->
-            Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(26.dp)) {
+            Surface(color = vaultNeutralSurface(), shape = RoundedCornerShape(26.dp)) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     VaultIcon("search", tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 19)
@@ -1065,8 +1090,33 @@ private fun VaultSearch(query: String, modifier: Modifier = Modifier, onChange: 
 @Composable
 private fun vaultGlyphScale(): Float = LocalDensity.current.fontScale.coerceIn(0.9f, 1.6f)
 
+// Search, editor fields, service tiles and selected option capsules share this palette token.
 @Composable
-private fun VaultChip(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun vaultNeutralSurface(): Color = MaterialTheme.colorScheme.surfaceVariant
+
+@Composable
+private fun VaultTextPill(label: String, selected: Boolean, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val fill = vaultNeutralSurface()
+    val animatedFill by animateColorAsState(
+        when { selected -> fill; pressed -> fill.copy(alpha = .48f); else -> fill.copy(alpha = 0f) },
+        animationSpec = tween<Color>(durationMillis = 120, easing = LinearOutSlowInEasing),
+        label = "option capsule"
+    )
+    Box(
+        Modifier.clip(RoundedCornerShape(24.dp)).background(animatedFill)
+            .clickable(interactionSource = interaction, indication = null, role = Role.RadioButton, onClick = onClick)
+            .semantics { this.selected = selected }.heightIn(min = 48.dp).padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
+    }
+}
+
+@Composable
+private fun VaultChip(label: String, selected: Boolean, modifier: Modifier = Modifier, compact: Boolean = false, onClick: () -> Unit) {
     val dark = isSystemInDarkTheme()
     val glyphScale = vaultGlyphScale()
     val icon = when (label) {
@@ -1089,29 +1139,30 @@ private fun VaultChip(label: String, selected: Boolean, onClick: () -> Unit) {
         "Заметки" -> if (dark) Color(0xFFEAC780) else Color(0xFF8F6316)
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
-    // Color-only transitions keep chip bounds, text width and adjacent chips stable.
-    // Compose tween respects the platform animator duration scale (including disabled motion).
-    val fill = MaterialTheme.colorScheme.surfaceContainerHighest
-    val outline = MaterialTheme.colorScheme.outlineVariant
-    val transition = tween<Color>(durationMillis = 150, easing = LinearOutSlowInEasing)
-    val animatedFill by animateColorAsState(if (selected) fill else fill.copy(alpha = 0f),
-        animationSpec = transition, label = "category fill")
-    val animatedBorder by animateColorAsState(if (selected) outline else outline.copy(alpha = 0f),
-        animationSpec = transition, label = "category outline")
-    val tileColor = if (label == "Все") MaterialTheme.colorScheme.surfaceVariant
-        else tint.copy(alpha = if (selected) .19f else .13f)
-    val animatedTile by animateColorAsState(tileColor, animationSpec = transition, label = "category glyph tile")
-    Surface(onClick = onClick, modifier = Modifier.semantics { this.selected = selected }, shape = RoundedCornerShape(24.dp),
-        color = animatedFill,
-        border = BorderStroke(0.75.dp, animatedBorder)) {
-        Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            // A decorative Box has no pointer interceptor of its own; icon, text
-            // and padding all belong to the same outer clickable Surface.
-            Box(Modifier.size((24 * glyphScale).dp).background(animatedTile, RoundedCornerShape((6 * glyphScale).dp)),
-                contentAlignment = Alignment.Center) { VaultIcon(icon, tint = tint, size = 16) }
-            Text(label, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
-        }
+    // One clipped color transition only: no Material ripple, border/tile flicker,
+    // text metrics or layout animation. Compose duration scale remains respected.
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val fill = vaultNeutralSurface()
+    val capsule = RoundedCornerShape(24.dp)
+    val animatedFill by animateColorAsState(
+        when { selected -> fill; pressed -> fill.copy(alpha = .48f); else -> fill.copy(alpha = 0f) },
+        animationSpec = tween<Color>(durationMillis = 120, easing = LinearOutSlowInEasing),
+        label = "category capsule"
+    )
+    val tileColor = if (label == "Все") vaultNeutralSurface() else tint.copy(alpha = .15f)
+    Row(
+        modifier.clip(capsule).background(animatedFill)
+            .clickable(interactionSource = interaction, indication = null, role = Role.Tab, onClick = onClick)
+            .semantics { this.selected = selected }
+            .heightIn(min = 48.dp).padding(horizontal = if (compact) 8.dp else 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
+    ) {
+        Box(Modifier.size((24 * glyphScale).dp).background(tileColor, RoundedCornerShape((6 * glyphScale).dp)),
+            contentAlignment = Alignment.Center) { VaultIcon(icon, tint = tint, size = 16) }
+        Text(label, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurface, maxLines = 1)
     }
 }
 
@@ -1154,7 +1205,7 @@ private fun VaultServiceGlyph(item: Item, size: Int) {
     }
     val words = item.title.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
     val initials = (if (words.size >= 2) words.take(2).map { it.first() }.joinToString("") else words.firstOrNull()?.take(2).orEmpty()).uppercase().ifBlank { "•" }
-    Surface(shape = RoundedCornerShape((size * .275f * glyphScale).dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.size(boxSize.dp)) {
+    Surface(shape = RoundedCornerShape((size * .275f * glyphScale).dp), color = vaultNeutralSurface(), modifier = Modifier.size(boxSize.dp)) {
         Box(contentAlignment = Alignment.Center) {
             if (nativeIcon != null) Image(bitmap = nativeIcon, contentDescription = null, modifier = Modifier.size((boxSize * .76f).dp))
             else if (resource != null) Icon(painterResource(resource), contentDescription = null, modifier = Modifier.size((boxSize * .60f).dp), tint = tint)
@@ -1167,7 +1218,7 @@ private fun VaultServiceGlyph(item: Item, size: Int) {
 }
 
 @Composable
-private fun ColumnScope.VaultDetailsScreen(item: Item, onClose: () -> Unit, onCopy: (String) -> Unit, onEdit: () -> Unit) {
+private fun ColumnScope.VaultDetailsScreen(item: Item, onClose: () -> Unit, onCopy: (String) -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
     var revealed by remember(item.id) { mutableStateOf(setOf<String>()) }
     var copyTick by remember(item.id) { mutableLongStateOf(0L) }
     var copied by remember(item.id) { mutableStateOf(false) }
@@ -1189,10 +1240,10 @@ private fun ColumnScope.VaultDetailsScreen(item: Item, onClose: () -> Unit, onCo
     val detailInset = 16.dp
     val glyphScale = vaultGlyphScale()
     Row(Modifier.fillMaxWidth().padding(horizontal = detailInset), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        Surface(onClick = onClose, modifier = Modifier.size(48.dp).semantics { contentDescription = "Назад" },
+        Surface(onClick = onClose, modifier = Modifier.size(56.dp).semantics { contentDescription = "Назад" },
             color = Color.Transparent, shape = CircleShape) {
+            // Keep the approved glyph's visual position; only expand the hit region.
             Box(contentAlignment = Alignment.CenterStart) {
-                // Vector path starts 6dp inside its box; optically align the visible chevron.
                 VaultIcon("back", tint = MaterialTheme.colorScheme.onSurface, size = 22, modifier = Modifier.offset(x = (-6 * glyphScale).dp))
             }
         }
@@ -1230,7 +1281,36 @@ private fun ColumnScope.VaultDetailsScreen(item: Item, onClose: () -> Unit, onCo
             VaultMetaRow("Создано", dateLabel(item.createdAt))
             VaultMetaRow("Изменено", dateLabel(item.modifiedAt))
         }
+        TextButton(onClick = onDelete,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            contentPadding = PaddingValues(0.dp)) {
+            Text("Удалить запись", fontSize = 16.sp)
+        }
+        Spacer(Modifier.height(8.dp))
     }
+}
+
+@Composable
+private fun VaultDeleteConfirmation(item: Item, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    val dialogSurface = if (isSystemInDarkTheme()) Color(0xFF202020) else Color.White
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(24.dp),
+        containerColor = dialogSurface,
+        tonalElevation = 0.dp,
+        title = { Text("Удалить «${item.title}»?", fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold) },
+        text = { Text("Запись будет удалена из хранилища.", fontSize = 15.sp, lineHeight = 21.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+        confirmButton = {
+            TextButton(onConfirm, modifier = Modifier.heightIn(min = 48.dp),
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Удалить", fontSize = 15.sp) }
+        },
+        dismissButton = {
+            TextButton(onDismiss, modifier = Modifier.heightIn(min = 48.dp),
+                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface)) { Text("Отмена", fontSize = 15.sp) }
+        },
+        properties = androidx.compose.ui.window.DialogProperties(securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn)
+    )
 }
 
 @Composable
@@ -1286,7 +1366,6 @@ private fun VaultIcon(name: String, tint: Color = MaterialTheme.colorScheme.onSu
                     }
                     "edit" -> { moveTo(4f,20f); lineTo(8f,19f); lineTo(20f,7f); lineTo(16f,3f); lineTo(4f,15f); close(); moveTo(13.5f,5.5f); lineTo(18.5f,10.5f) }
                     "trash" -> { moveTo(4f,6f); lineTo(20f,6f); moveTo(9f,6f); lineTo(9f,3f); lineTo(15f,3f); lineTo(15f,6f); moveTo(6f,6f); lineTo(7.5f,21f); lineTo(16.5f,21f); lineTo(18f,6f); moveTo(10f,10f); lineTo(10.5f,17f); moveTo(14f,10f); lineTo(13.5f,17f) }
-                    "key" -> { moveTo(14.5f,10.5f); curveTo(17.5f,7f,14.5f,2.7f,10f,3.8f); curveTo(6f,4.7f,5.3f,9.3f,8f,12f); lineTo(2.5f,17.5f); lineTo(2.5f,21f); lineTo(6f,21f); lineTo(6f,18f); lineTo(9f,18f); lineTo(12.5f,14.5f); curveTo(15.5f,14.5f,17f,12f,14.5f,10.5f); close(); moveTo(12f,6.6f); lineTo(12.2f,6.6f) }
                     "lock" -> { moveTo(6f,10f); lineTo(18f,10f); curveTo(19.5f,10f,20f,11f,20f,12f); lineTo(20f,19f); curveTo(20f,20.5f,19f,21f,18f,21f); lineTo(6f,21f); curveTo(4.5f,21f,4f,20.5f,4f,19f); lineTo(4f,12f); curveTo(4f,10.5f,5f,10f,6f,10f); close(); moveTo(8f,10f); lineTo(8f,7f); curveTo(8f,1.7f,16f,1.7f,16f,7f); lineTo(16f,10f); moveTo(12f,14f); lineTo(12f,17f) }
                     "shield" -> { moveTo(12f,3f); lineTo(20f,6f); lineTo(20f,11f); curveTo(20f,16f,17f,19f,12f,22f); curveTo(7f,19f,4f,16f,4f,11f); lineTo(4f,6f); close(); moveTo(8.5f,12f); lineTo(11f,14.5f); lineTo(16f,9.5f) }
                     "search" -> { moveTo(17f,10f); curveTo(17f,19f,3f,19f,3f,10f); curveTo(3f,1f,17f,1f,17f,10f); close(); moveTo(15.2f,15.2f); lineTo(21f,21f) }

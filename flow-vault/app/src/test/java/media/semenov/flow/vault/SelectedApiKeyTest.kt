@@ -26,6 +26,19 @@ class SelectedApiKeyTest {
         assertNull(QuickImport.selectedText(fake + "\u0000"))
         assertNull(QuickImport.selectedText(" ".repeat(4096) + fake))
     }
+    @Test fun githubClassicExactAndPartialSelections() {
+        val fake = "ghp_" + "TESTONLY" + "0".repeat(28)
+        assertEquals(40, fake.length)
+        assertEquals("GitHub", QuickImport.suggest(fake)?.service)
+        assertEquals("API-ключи", QuickImport.suggest(fake)?.category)
+        assertEquals(fake, QuickImport.selectedText(" " + fake + "\n"))
+        assertNull(QuickImport.suggest(fake.dropLast(1)))
+        assertNull(QuickImport.suggest(fake + "x"))
+        assertNull(QuickImport.suggest("ghp_"))
+        assertNull(QuickImport.suggest("github_pat_"))
+        assertEquals("ghp_123", QuickImport.selectedText("ghp_123"))
+        assertNull(QuickImport.suggest(QuickImport.selectedText("token: " + fake)!!))
+    }
     @Test fun unknownAndGoogleDoNotClaimServiceIdentity() {
         assertNull(QuickImport.suggest("opaque-fake-test"))
         assertEquals("Google API", QuickImport.suggest("AIza"+"D".repeat(35))?.service)
