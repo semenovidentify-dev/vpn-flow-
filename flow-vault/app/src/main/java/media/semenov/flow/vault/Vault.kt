@@ -1,0 +1,66 @@
+package media.semenov.flow.vault
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.AtomicFile
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.security.KeyStore
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+
+data class Item(val id: String, val title: String, val secret: String, val tags: String, val category: String = "Прочее", val favorite: Boolean = false,
+    val type: String = "Своя", val extra: Map<String, String> = emptyMap(), val expires: String = "")
+
+class Vault(context: Context) {
+    private val file = AtomicFile(File(context.noBackupFilesDir, "vault.bin"))
+
+    private fun key(create: Boolean): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey(ALIAS, null) as SecretKey?)?.let { return it }
+        check(create) { "Ключ хранилища утрачен" }
+        val spec = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .setUserAuthenticationRequired(true)
+            .setUserAuthenticationParameters(300, KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL)
+            .build()
+        return KeyGenerator.getInstance("AES", "AndroidKeyStore").apply { init(spec) }.generateKey()
+    }
+
+    /** Бросает исключение при повреждении: пустой список вместо ошибки привёл бы к потере данных. */
+    fun load(): List<Item> {
+        if (!file.baseFile.exists() && !File(file.baseFile.path + ".bak").exists()) return emptyList()
+        return decode(Box.open(key(false), file.readFully()))
+    }
+
+    fun save(items: List<Item>) {
+        val data = Box.seal(key(!file.baseFile.exists() && !File(file.baseFile.path + ".bak").exists()), encode(items))
+        val out = file.startWrite()
+        try { out.write(data); file.finishWrite(out) } catch (e: Exception) { file.failWrite(out); throw e }
+    }
+
+    fun encode(items: List<Item>): ByteArray = JSONArray(items.map {
+        JSONObject().put("id", it.id).put("title", it.title).put("secret", it.secret).put("tags", it.tags)
+            .put("category", it.category).put("favorite", it.favorite)
+            .put("type", it.type).put("expires", it.expires).put("extra", JSONObject(it.extra))
+    }).toString().toByteArray()
+
+    fun decode(bytes: ByteArray): List<Item> {
+        val json = JSONArray(String(bytes))
+        return List(json.length()) { i ->
+            json.getJSONObject(i).run {
+                Item(getString("id"), getString("title"), getString("secret"), getString("tags"),
+                    optString("category", "Прочее"), optBoolean("favorite"),
+                    optString("type", "Своя"),
+                    optJSONObject("extra")?.let { o -> o.keys().asSequence().associateWith { o.getString(it) } } ?: emptyMap(),
+                    optString("expires"))
+            }
+        }
+    }
+
+    private companion object { const val ALIAS = "flow_vault_v1" }
+}
