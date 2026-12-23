@@ -18,11 +18,20 @@ class VaultDeviceTest {
         val item = Vault(context).decode(old.toByteArray()).single()
         assertEquals("s", item.secret)
         assertTrue(item.extra.isEmpty())
+        assertEquals("", item.website)
+        assertEquals("", item.createdAt)
+        assertEquals("", item.modifiedAt)
     }
     @Test fun keepsExtraFields() {
         val vault = Vault(context)
         val item = vault.decode("""[{"id":"1","title":"t","secret":"s","tags":"","extra":{"a":"b"}}]""".toByteArray())
         assertEquals(item, vault.decode(vault.encode(item)))
+    }
+    @Test fun keepsWebsiteAndRealMetadata() {
+        val vault = Vault(context)
+        val v = media.semenov.flow.vault.Item("m1", "Example", "dummy", "", website = "https://example.com",
+            createdAt = "2026-01-01T10:00:00Z", modifiedAt = "2026-01-02T10:00:00Z")
+        assertEquals(v, vault.decode(vault.encode(listOf(v))).single())
     }
     @Test fun screenIsSecure() {
         ActivityScenario.launch(MainActivity::class.java).use { s ->

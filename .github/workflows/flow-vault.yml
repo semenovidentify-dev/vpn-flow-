@@ -27,6 +27,11 @@ jobs:
         run: |
           cat > flow-vault/app/src/androidTest/java/VaultScreenshotTest.kt <<'KOTLIN'
           import android.graphics.Bitmap
+          import android.content.ClipboardManager
+          import android.os.SystemClock
+          import android.graphics.Rect
+          import android.view.MotionEvent
+          import android.view.InputDevice
           import android.view.WindowManager
           import androidx.compose.runtime.MutableState
           import androidx.test.core.app.ActivityScenario
@@ -52,6 +57,23 @@ jobs:
                       File(out, name).outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
                       bitmap.recycle()
                   }
+                  fun tapText(text: String) {
+                      instrumentation.waitForIdleSync()
+                      val root = requireNotNull(instrumentation.uiAutomation.rootInActiveWindow)
+                      val node = root.findAccessibilityNodeInfosByText(text).firstOrNull()
+                          ?: error("UI text not found: $text")
+                      val bounds = Rect().also { node.getBoundsInScreen(it) }
+                      assertTrue("Clickable bounds: $text", !bounds.isEmpty)
+                      val time = SystemClock.uptimeMillis()
+                      for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                          val event = MotionEvent.obtain(time, SystemClock.uptimeMillis(), action, bounds.exactCenterX(), bounds.exactCenterY(), 0)
+                          event.source = InputDevice.SOURCE_TOUCHSCREEN
+                          assertTrue(instrumentation.uiAutomation.injectInputEvent(event, true))
+                          event.recycle()
+                      }
+                      instrumentation.waitForIdleSync()
+                      Thread.sleep(800)
+                  }
                   ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                       scenario.onActivity { activity ->
                           // Fresh test emulator only. Verify production flag is enabled; temporarily clear it in this test process for capture.
@@ -65,11 +87,22 @@ jobs:
                           @Suppress("UNCHECKED_CAST")
                           val state = field.get(activity) as MutableState<List<Item>?>
                           state.value = listOf(
-                              Item("test1", "OpenAI", "dummy-test-only", "AI", "API-ключи", true, "OpenAI"),
-                              Item("test2", "GitHub", "dummy-test-only", "dev", "API-ключи", false, "GitHub"),
-                              Item("test3", "Telegram", "dummy-test-only", "work", "Telegram", false, "Telegram"))
+                              Item("test1", "ChatGPT", "dummy-test-only-ai", "AI", "API-ключи", true, "OpenAI", website = "https://platform.openai.com", createdAt = "2026-12-20T12:00:00Z", modifiedAt = "2026-12-22T13:00:00Z"),
+                              Item("test2", "GitHub", "dummy-test-only-gh", "dev", "API-ключи", false, "GitHub", extra = mapOf("Логин" to "test-user"), website = "https://github.com", createdAt = "2026-12-20T10:00:00Z", modifiedAt = "2026-12-23T12:00:00Z"),
+                              Item("test3", "Telegram", "dummy-test-only-tg", "work", "Telegram", false, "Telegram"),
+                              Item("test4", "Claude", "dummy-test-only-cl", "AI", "API-ключи", false, "Claude"),
+                              Item("test5", "Gemini", "dummy-test-only-ge", "AI", "API-ключи", false, "Gemini"))
                       }
                       snap("vault-home.png")
+                      tapText("GitHub")
+                      snap("vault-detail.png")
+                      // On the real detail UI the masked field itself is the only copy/reveal action.
+                      tapText("Секрет")
+                      scenario.onActivity { activity ->
+                          val clipboard = activity.getSystemService(ClipboardManager::class.java)
+                          assertEquals("dummy-test-only-gh", clipboard.primaryClip?.getItemAt(0)?.coerceToText(activity)?.toString())
+                          clipboard.clearPrimaryClip()
+                      }
                       scenario.onActivity { it.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) }
                   }
               }
@@ -110,6 +143,7 @@ jobs:
             mkdir -p vault-screenshots
             adb pull /sdcard/Android/data/media.semenov.flow.vault/files/vault-lock.png vault-screenshots/vault-lock.png
             adb pull /sdcard/Android/data/media.semenov.flow.vault/files/vault-home.png vault-screenshots/vault-home.png
+            adb pull /sdcard/Android/data/media.semenov.flow.vault/files/vault-detail.png vault-screenshots/vault-detail.png
             grep -E 'OK \([0-9]+ tests?\)' vault-test-results.txt
       - uses: actions/upload-artifact@v4
         if: always()

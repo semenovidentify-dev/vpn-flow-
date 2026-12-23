@@ -12,7 +12,15 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 
 data class Item(val id: String, val title: String, val secret: String, val tags: String, val category: String = "Прочее", val favorite: Boolean = false,
-    val type: String = "Своя", val extra: Map<String, String> = emptyMap(), val expires: String = "")
+    val type: String = "Своя", val extra: Map<String, String> = emptyMap(), val expires: String = "",
+    val website: String = "", val createdAt: String = "", val modifiedAt: String = "")
+
+/** Only genuine record edits change modifiedAt; legacy creation dates remain unknown. */
+fun Item.withSaveMetadata(previous: Item?, timestamp: String = java.time.Instant.now().toString()): Item {
+    if (previous == null) return copy(createdAt = timestamp, modifiedAt = timestamp)
+    val candidate = copy(createdAt = previous.createdAt, modifiedAt = previous.modifiedAt)
+    return if (candidate == previous) previous else candidate.copy(modifiedAt = timestamp)
+}
 
 class Vault(context: Context) {
     private val file = AtomicFile(File(context.noBackupFilesDir, "vault.bin"))
@@ -47,6 +55,7 @@ class Vault(context: Context) {
         JSONObject().put("id", it.id).put("title", it.title).put("secret", it.secret).put("tags", it.tags)
             .put("category", it.category).put("favorite", it.favorite)
             .put("type", it.type).put("expires", it.expires).put("extra", JSONObject(it.extra))
+            .put("website", it.website).put("createdAt", it.createdAt).put("modifiedAt", it.modifiedAt)
     }).toString().toByteArray()
 
     fun decode(bytes: ByteArray): List<Item> {
@@ -57,7 +66,7 @@ class Vault(context: Context) {
                     optString("category", "Прочее"), optBoolean("favorite"),
                     optString("type", "Своя"),
                     optJSONObject("extra")?.let { o -> o.keys().asSequence().associateWith { o.getString(it) } } ?: emptyMap(),
-                    optString("expires"))
+                    optString("expires"), optString("website"), optString("createdAt"), optString("modifiedAt"))
             }
         }
     }

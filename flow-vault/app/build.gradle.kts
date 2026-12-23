@@ -2,7 +2,7 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id(
 android {
     namespace = "media.semenov.flow.vault"
     compileSdk = 36
-    defaultConfig { minSdk = 30; applicationId = "media.semenov.flow.vault"; targetSdk = 36; versionCode = 4; versionName = "0.3.1-alpha"; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
+    defaultConfig { minSdk = 30; applicationId = "media.semenov.flow.vault"; targetSdk = 36; versionCode = 5; versionName = "0.3.2-alpha"; testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner" }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 }

@@ -43,6 +43,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.res.painterResource
+import kotlinx.coroutines.delay
+import java.net.URI
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import androidx.compose.foundation.lazy.itemsIndexed
 import media.semenov.flow.kit.FlowOrange
 
 private val categories = listOf("API-ключи", "Пароли", "Telegram", "SSH", "VPN", "Заметки", "Прочее")
@@ -55,6 +63,14 @@ private val templates = mapOf(
     "Своя" to ("Прочее" to emptyList<String>()))
 
 private fun validDate(s: String) = s.isEmpty() || runCatching { LocalDate.parse(s) }.isSuccess
+private fun validWebsite(s: String) = s.isBlank() || runCatching {
+    val uri = URI(s.trim())
+    uri.scheme?.lowercase() in listOf("https", "http") && !uri.host.isNullOrBlank() && uri.userInfo == null
+}.getOrDefault(false)
+
+private fun dateLabel(s: String): String = if (s.isBlank()) "Не указано" else runCatching {
+    Instant.parse(s).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM.yyyy, HH:mm"))
+}.getOrDefault("Не указано")
 
 class MainActivity : FragmentActivity() {
     private val vault by lazy { Vault(applicationContext) }
@@ -162,9 +178,21 @@ class MainActivity : FragmentActivity() {
         var query by remember { mutableStateOf("") }
         var edit by remember { mutableStateOf<Item?>(null) }
         var remove by remember { mutableStateOf<Item?>(null) }
-        var shown by remember { mutableStateOf("") }
+        var detailId by remember { mutableStateOf<String?>(null) }
         var category by remember { mutableStateOf("Все") }
         var byDate by remember { mutableStateOf(false) }
+        val selectedItem = detailId?.let { id -> all.firstOrNull { it.id == id } }
+        if (selectedItem != null) {
+            BackHandler { detailId = null }
+            VaultDetailsScreen(
+                item = selectedItem,
+                onClose = { detailId = null },
+                onCopy = ::copy,
+                onFavorite = { commit(all.map { if (it.id == selectedItem.id) it.copy(favorite = !it.favorite) else it }) },
+                onEdit = { detailId = null; edit = selectedItem }
+            )
+            return
+        }
         if (tab == 2) Settings(all) else {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 VaultMetric("Секретов", all.size, "key", Modifier.weight(1f))
@@ -182,7 +210,7 @@ class MainActivity : FragmentActivity() {
                 items(listOf("Все") + categories) { name -> VaultChip(name, category == name) { category = name } }
             }
         }
-        if (tab != 2) LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (tab != 2) LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(0.dp)) {
             val filtered = all.filter { (it.title.contains(query, true) || it.tags.contains(query, true)) && (tab != 1 || it.favorite) && (category == "Все" || it.category == category) }.sortedBy { if (byDate) it.expires.ifEmpty { "9999" } else it.title.lowercase() }
             if (filtered.isEmpty()) item {
                 Column(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -190,39 +218,32 @@ class MainActivity : FragmentActivity() {
                     Text(if (all.isEmpty()) "Пока нет записей" else "Ничего не найдено", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            items(filtered, key = { it.id }) { item ->
+            itemsIndexed(filtered, key = { _, item -> item.id }) { index, item ->
+                val first = index == 0
+                val last = index == filtered.lastIndex
                 Surface(
+                    onClick = { detailId = item.id },
                     modifier = Modifier.fillMaxWidth().animateContentSize(),
-                    shape = RoundedCornerShape(22.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
+                    shape = RoundedCornerShape(
+                        topStart = if (first) 22.dp else 0.dp, topEnd = if (first) 22.dp else 0.dp,
+                        bottomStart = if (last) 22.dp else 0.dp, bottomEnd = if (last) 22.dp else 0.dp
+                    ),
+                    color = MaterialTheme.colorScheme.surface
                 ) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Surface(shape = RoundedCornerShape(11.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.size(38.dp)) {
-                                Box(contentAlignment = Alignment.Center) { VaultIcon(if (item.category == "Пароли") "lock" else "key", size = 21) }
-                            }
+                    Column {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            VaultServiceGlyph(item, size = 40)
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(item.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(item.title, modifier = Modifier.weight(1f, fill = false), fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    if (item.favorite) VaultIcon("star-filled", tint = FlowOrange, size = 14)
+                                }
                                 Text(item.category, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (item.expires.isNotEmpty()) Text("До ${item.expires}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            IconButton({ commit(all.map { if (it.id == item.id) it.copy(favorite = !it.favorite) else it }) }, modifier = Modifier.size(44.dp).semantics { contentDescription = if (item.favorite) "Убрать из избранного" else "Добавить в избранное" }) {
-                                VaultIcon(if (item.favorite) "star-filled" else "star", tint = if (item.favorite) FlowOrange else MaterialTheme.colorScheme.onSurfaceVariant, size = 22)
-                            }
+                            VaultIcon("chevron", tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 17)
                         }
-                        Text(if (shown == item.id) item.secret else "••••••••", fontSize = 15.sp, letterSpacing = if (shown == item.id) 0.sp else 1.sp)
-                        if (item.expires.isNotEmpty()) Text("Действует до ${item.expires}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        if (shown == item.id) item.extra.filterValues { it.isNotEmpty() }.forEach { (name, value) ->
-                            Text("$name: $value", fontSize = 14.sp)
-                            TextButton({ copy(value) }) { Text("Копировать: $name", fontSize = 13.sp) }
-                        }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                            VaultAction("copy", "Копия", Modifier.weight(1f)) { copy(item.secret) }
-                            VaultAction(if (shown == item.id) "eye-off" else "eye", if (shown == item.id) "Скрыть" else "Показ", Modifier.weight(1f)) { shown = if (shown == item.id) "" else item.id }
-                            VaultAction("edit", "Изменить", Modifier.weight(1f)) { edit = item }
-                            VaultAction("trash", "Удалить", Modifier.weight(1f), tint = MaterialTheme.colorScheme.error) { remove = item }
-                        }
+                        if (!last) HorizontalDivider(modifier = Modifier.padding(start = 64.dp, end = 12.dp), color = MaterialTheme.colorScheme.outlineVariant)
                     }
                 }
             }
@@ -250,9 +271,14 @@ class MainActivity : FragmentActivity() {
                 title = { Text(if (all.any { it.id == start.id }) "Изменить запись" else "Новая запись", fontSize = 18.sp, fontWeight = FontWeight.SemiBold) },
                 confirmButton = {
                     TextButton({
-                        val next = if (all.any { it.id == item.id }) all.map { if (it.id == item.id) item else it } else all + item
-                        if (commit(next)) edit = null
-                    }, enabled = item.title.isNotBlank() && item.secret.isNotEmpty() && validDate(item.expires)) { Text("Сохранить") }
+                        val before = all.firstOrNull { it.id == item.id }
+                        val updated = item.copy(website = item.website.trim()).withSaveMetadata(before)
+                        if (updated == before) edit = null
+                        else {
+                            val next = if (before == null) all + updated else all.map { if (it.id == updated.id) updated else it }
+                            if (commit(next)) edit = null
+                        }
+                    }, enabled = item.title.isNotBlank() && item.secret.isNotEmpty() && validDate(item.expires) && validWebsite(item.website)) { Text("Сохранить") }
                 },
                 dismissButton = { TextButton({ item = item.copy(secret = password()) }) { Text("Сгенерировать") } },
                 text = {
@@ -272,6 +298,7 @@ class MainActivity : FragmentActivity() {
                         OutlinedTextField(item.title, { item = item.copy(title = it) }, label = { Text("Название") })
                         OutlinedTextField(item.secret, { item = item.copy(secret = it) }, label = { Text("Секрет") }, visualTransformation = PasswordVisualTransformation())
                         OutlinedTextField(item.tags, { item = item.copy(tags = it) }, label = { Text("Теги") })
+                        OutlinedTextField(item.website, { item = item.copy(website = it) }, label = { Text("Сайт (необязательно)") }, placeholder = { Text("https://example.com") }, singleLine = true, isError = !validWebsite(item.website))
                         item.extra.forEach { (name, value) ->
                             OutlinedTextField(value, { item = item.copy(extra = item.extra + (name to it)) }, label = { Text(name) }, visualTransformation = PasswordVisualTransformation())
                         }
@@ -280,6 +307,14 @@ class MainActivity : FragmentActivity() {
                         TextButton({ item = item.copy(extra = item.extra + (field.trim() to "")); field = "" },
                             enabled = field.isNotBlank() && field.trim() !in item.extra) { Text("Добавить поле") }
                         OutlinedTextField(item.expires, { item = item.copy(expires = it.trim()) }, label = { Text("Срок: ГГГГ-ММ-ДД") }, isError = !validDate(item.expires))
+                        if (all.any { it.id == start.id }) {
+                            Spacer(Modifier.height(8.dp))
+                            TextButton({ edit = null; remove = start }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+                                VaultIcon("trash", tint = MaterialTheme.colorScheme.error, size = 18)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Удалить запись")
+                            }
+                        }
                     }
                 })
         }
@@ -366,22 +401,15 @@ private fun VaultHeader() {
 private fun LockedCard(unlock: () -> Unit) {
     Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.size(48.dp)) {
-                    Box(contentAlignment = Alignment.Center) { VaultIcon("lock", tint = FlowOrange, size = 25) }
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Хранилище закрыто", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Секреты остаются секретами", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
+                VaultIcon("lock", tint = FlowOrange, size = 48)
             }
-            Button(unlock, Modifier.fillMaxWidth().heightIn(min = 46.dp), shape = RoundedCornerShape(24.dp)) {
-                VaultIcon("lock", size = 18, tint = MaterialTheme.colorScheme.onPrimary)
-                Spacer(Modifier.width(8.dp))
+            Text("Секреты остаются секретами", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button(unlock, Modifier.fillMaxWidth().heightIn(min = 46.dp), shape = RoundedCornerShape(24.dp),
+                colors = ButtonDefaults.buttonColors(contentColor = Color.White)) {
                 Text("Разблокировать", fontSize = 15.sp, fontWeight = FontWeight.Medium)
             }
-            Text("Хранение на устройстве", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -442,6 +470,123 @@ private fun VaultAction(icon: String, label: String, modifier: Modifier, tint: C
 }
 
 @Composable
+private fun VaultServiceGlyph(item: Item, size: Int) {
+    val service = (item.type + " " + item.title + " " + item.website).lowercase()
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val resource = when {
+        "openai" in service || "chatgpt" in service -> R.drawable.svc_openai
+        "github" in service -> R.drawable.svc_github
+        "telegram" in service -> R.drawable.svc_telegram
+        "gemini" in service -> R.drawable.svc_googlegemini
+        "claude" in service -> R.drawable.svc_claude
+        "anthropic" in service -> R.drawable.svc_anthropic
+        else -> null
+    }
+    val tint = when (resource) {
+        R.drawable.svc_telegram -> Color(0xFF229ED9)
+        R.drawable.svc_googlegemini -> Color(0xFF4E83FD)
+        R.drawable.svc_claude -> Color(0xFFCE785C)
+        else -> onSurface
+    }
+    val words = item.title.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+    val initials = (if (words.size >= 2) words.take(2).map { it.first() }.joinToString("") else words.firstOrNull()?.take(2).orEmpty()).uppercase().ifBlank { "•" }
+    Surface(shape = RoundedCornerShape(11.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.size(size.dp)) {
+        Box(contentAlignment = Alignment.Center) {
+            if (resource != null) Icon(painterResource(resource), contentDescription = null, modifier = Modifier.size((size * .60).dp), tint = tint)
+            else Text(initials, fontSize = (size * .36).sp, fontWeight = FontWeight.SemiBold, color = onSurface)
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.VaultDetailsScreen(item: Item, onClose: () -> Unit, onCopy: (String) -> Unit, onFavorite: () -> Unit, onEdit: () -> Unit) {
+    var revealed by remember(item.id) { mutableStateOf(setOf<String>()) }
+    var copyTick by remember(item.id) { mutableLongStateOf(0L) }
+    var copied by remember(item.id) { mutableStateOf(false) }
+    fun activate(key: String, value: String, isSecret: Boolean = true) {
+        if (isSecret) revealed = revealed + key
+        onCopy(value)
+        copied = true
+        copyTick++
+    }
+    LaunchedEffect(copyTick) {
+        if (copyTick > 0) {
+            delay(1800)
+            copied = false
+            delay(28200)
+            revealed = emptySet()
+        }
+    }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        TextButton(onClose, modifier = Modifier.heightIn(min = 48.dp)) {
+            VaultIcon("back", tint = MaterialTheme.colorScheme.onSurface, size = 20)
+            Spacer(Modifier.width(4.dp))
+            Text("Назад", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp)
+        }
+        TextButton(onEdit, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text("Изменить", color = FlowOrange, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            VaultServiceGlyph(item, size = 58)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(item.title, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+                Text(item.category, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+            }
+            IconButton(onFavorite, modifier = Modifier.size(48.dp).semantics { contentDescription = if (item.favorite) "Убрать из избранного" else "Добавить в избранное" }) {
+                VaultIcon(if (item.favorite) "star-filled" else "star", tint = if (item.favorite) FlowOrange else MaterialTheme.colorScheme.onSurfaceVariant, size = 23)
+            }
+        }
+        if (item.tags.isNotBlank()) Text(item.tags, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (item.expires.isNotEmpty()) Text("Действует до ${item.expires}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)) {
+            Column {
+                VaultSecretField(if (item.category == "Пароли") "Пароль" else "Секрет", item.secret, "main" in revealed) { activate("main", item.secret) }
+                item.extra.filterValues { it.isNotEmpty() }.forEach { (name, value) ->
+                    val id = "field:$name"
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    VaultSecretField(name, value, id in revealed) { activate(id, value) }
+                }
+                if (item.website.isNotBlank()) {
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    VaultSecretField("Сайт", item.website, true) { activate("site", item.website, false) }
+                }
+            }
+        }
+        Text(if (copied) "Скопировано" else "Нажмите на поле, чтобы раскрыть и скопировать", fontSize = 12.sp,
+            color = if (copied) FlowOrange else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp))
+        Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)) {
+            Column {
+                VaultMetaRow("Создано", dateLabel(item.createdAt))
+                HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                VaultMetaRow("Изменено", dateLabel(item.modifiedAt))
+            }
+        }
+    }
+}
+
+@Composable
+private fun VaultMetaRow(label: String, value: String) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+@Composable
+private fun VaultSecretField(label: String, value: String, revealed: Boolean, onActivate: () -> Unit) {
+    Surface(onClick = onActivate, modifier = Modifier.fillMaxWidth().semantics { contentDescription = if (revealed) "Копировать: $label" else "Раскрыть и скопировать: $label" }, color = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 14.dp, vertical = 11.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(if (revealed) value else "••••••••", fontSize = 16.sp, letterSpacing = if (revealed) 0.sp else 1.sp)
+        }
+    }
+}
+
+@Composable
 private fun VaultNav(icon: String, label: String, selected: Boolean, modifier: Modifier, accent: Boolean = false, onClick: () -> Unit) {
     Surface(onClick = onClick, modifier = modifier.height(44.dp).semantics { contentDescription = label },
         shape = RoundedCornerShape(26.dp), color = when { accent -> FlowOrange.copy(alpha = 0.14f); selected -> MaterialTheme.colorScheme.surfaceContainerHighest; else -> Color.Transparent }) {
@@ -461,6 +606,10 @@ private fun VaultIcon(name: String, tint: Color = MaterialTheme.colorScheme.onSu
                     "home" -> { moveTo(3f, 10.5f); lineTo(12f, 3f); lineTo(21f, 10.5f); moveTo(5f, 9.5f); lineTo(5f, 21f); lineTo(10f, 21f); lineTo(10f, 15f); lineTo(14f, 15f); lineTo(14f, 21f); lineTo(19f, 21f); lineTo(19f, 9.5f) }
                     "star", "star-filled" -> { moveTo(12f, 3f); lineTo(14.8f, 8.7f); lineTo(21.3f, 9.7f); lineTo(16.7f, 14.3f); lineTo(17.8f, 20.7f); lineTo(12f, 17.7f); lineTo(6.2f, 20.7f); lineTo(7.3f, 14.3f); lineTo(2.7f, 9.7f); lineTo(9.2f, 8.7f); close() }
                     "plus" -> { moveTo(12f, 5f); lineTo(12f, 19f); moveTo(5f, 12f); lineTo(19f, 12f) }
+                    "chevron" -> { moveTo(9f, 5f); lineTo(16f, 12f); lineTo(9f, 19f) }
+                    "back" -> { moveTo(15f, 5f); lineTo(8f, 12f); lineTo(15f, 19f) }
+                    "plane" -> { moveTo(3f, 10.5f); lineTo(21f, 3f); lineTo(17f, 21f); lineTo(10f, 15.5f); close(); moveTo(10f, 15.5f); lineTo(16.5f, 8f) }
+                    "sparkle" -> { moveTo(12f, 2.5f); curveTo(13.5f, 8f, 16f, 10.5f, 21.5f, 12f); curveTo(16f, 13.5f, 13.5f, 16f, 12f, 21.5f); curveTo(10.5f, 16f, 8f, 13.5f, 2.5f, 12f); curveTo(8f, 10.5f, 10.5f, 8f, 12f, 2.5f); close() }
                     "settings" -> {
                         moveTo(10f, 3f); lineTo(14f, 3f); lineTo(14.7f, 5.6f); lineTo(17f, 6.9f); lineTo(19.6f, 6.2f); lineTo(21.6f, 9.7f); lineTo(19.7f, 11.6f); lineTo(19.7f, 12.4f); lineTo(21.6f, 14.3f); lineTo(19.6f, 17.8f); lineTo(17f, 17.1f); lineTo(14.7f, 18.4f); lineTo(14f, 21f); lineTo(10f, 21f); lineTo(9.3f, 18.4f); lineTo(7f, 17.1f); lineTo(4.4f, 17.8f); lineTo(2.4f, 14.3f); lineTo(4.3f, 12.4f); lineTo(4.3f, 11.6f); lineTo(2.4f, 9.7f); lineTo(4.4f, 6.2f); lineTo(7f, 6.9f); lineTo(9.3f, 5.6f); close()
                         moveTo(15f, 12f); curveTo(15f, 16f, 9f, 16f, 9f, 12f); curveTo(9f, 8f, 15f, 8f, 15f, 12f); close()
