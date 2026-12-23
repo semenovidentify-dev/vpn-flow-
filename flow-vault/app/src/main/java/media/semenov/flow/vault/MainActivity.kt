@@ -58,6 +58,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.activity.compose.BackHandler
 import androidx.lifecycle.Lifecycle
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import kotlinx.coroutines.delay
@@ -632,7 +633,7 @@ private fun VaultGlassAction(icon: String, label: String, accent: Boolean, onCli
         else -> listOf(Color.White.copy(alpha = .96f), Color(0xFFEAEAEA).copy(alpha = .85f))
     }
     val tint = when {
-        accent -> Color(0xFF512000)
+        accent -> Color.White
         else -> MaterialTheme.colorScheme.onSurfaceVariant
     }
     Surface(onClick = onClick, modifier = Modifier.size(48.dp).semantics { contentDescription = label },
@@ -669,8 +670,12 @@ private fun VaultSearch(query: String, modifier: Modifier = Modifier, onChange: 
 }
 
 @Composable
+private fun vaultGlyphScale(): Float = LocalDensity.current.fontScale.coerceIn(0.9f, 1.6f)
+
+@Composable
 private fun VaultChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val dark = isSystemInDarkTheme()
+    val glyphScale = vaultGlyphScale()
     val icon = when (label) {
         "Все" -> "grid"
         "По сроку" -> "clock"
@@ -695,7 +700,7 @@ private fun VaultChip(label: String, selected: Boolean, onClick: () -> Unit) {
         color = if (selected) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent,
         border = if (selected) BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant) else null) {
         Row(Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Surface(shape = RoundedCornerShape(6.dp), color = if (label == "Все") MaterialTheme.colorScheme.surfaceVariant else tint.copy(alpha = .13f), modifier = Modifier.size(24.dp)) {
+            Surface(shape = RoundedCornerShape((6 * glyphScale).dp), color = if (label == "Все") MaterialTheme.colorScheme.surfaceVariant else tint.copy(alpha = .13f), modifier = Modifier.size((24 * glyphScale).dp)) {
                 Box(contentAlignment = Alignment.Center) { VaultIcon(icon, tint = tint, size = 16) }
             }
             Text(label, fontSize = 14.sp, lineHeight = 18.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
@@ -706,6 +711,8 @@ private fun VaultChip(label: String, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun VaultServiceGlyph(item: Item, size: Int) {
+    val glyphScale = vaultGlyphScale()
+    val boxSize = size * glyphScale
     val service = (item.type + " " + item.title + " " + item.website).lowercase()
     val onSurface = MaterialTheme.colorScheme.onSurface
     val isYandex = "yandex" in service || "яндекс" in service || "ya.ru" in service ||
@@ -727,10 +734,10 @@ private fun VaultServiceGlyph(item: Item, size: Int) {
     }
     val words = item.title.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
     val initials = (if (words.size >= 2) words.take(2).map { it.first() }.joinToString("") else words.firstOrNull()?.take(2).orEmpty()).uppercase().ifBlank { "•" }
-    Surface(shape = RoundedCornerShape(11.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.size(size.dp)) {
+    Surface(shape = RoundedCornerShape((size * .275f * glyphScale).dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.size(boxSize.dp)) {
         Box(contentAlignment = Alignment.Center) {
-            if (resource != null) Icon(painterResource(resource), contentDescription = null, modifier = Modifier.size((size * .60).dp), tint = tint)
-            else if (isYandex) Surface(shape = CircleShape, color = Color(0xFFFC3F1D), modifier = Modifier.size((size * .64).dp)) {
+            if (resource != null) Icon(painterResource(resource), contentDescription = null, modifier = Modifier.size((boxSize * .60f).dp), tint = tint)
+            else if (isYandex) Surface(shape = CircleShape, color = Color(0xFFFC3F1D), modifier = Modifier.size((boxSize * .64f).dp)) {
                 Box(contentAlignment = Alignment.Center) { Text("Я", color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size * .42).sp) }
             }
             else Text(initials, fontSize = (size * .36).sp, fontWeight = FontWeight.SemiBold, color = onSurface)
@@ -757,56 +764,55 @@ private fun ColumnScope.VaultDetailsScreen(item: Item, onClose: () -> Unit, onCo
             revealed = emptySet()
         }
     }
-    // Navigation and content share the same 16dp inner inset as the grouped detail cards.
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+    // One grid for the plain detail page: 16dp outside the screen plus this 16dp inset.
+    val detailInset = 16.dp
+    val glyphScale = vaultGlyphScale()
+    Row(Modifier.fillMaxWidth().padding(horizontal = detailInset), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
         Surface(onClick = onClose, modifier = Modifier.size(48.dp).semantics { contentDescription = "Назад" },
             color = Color.Transparent, shape = CircleShape) {
             Box(contentAlignment = Alignment.CenterStart) {
-                VaultIcon("back", tint = MaterialTheme.colorScheme.onSurface, size = 22)
+                // Vector path starts 6dp inside its box; optically align the visible chevron.
+                VaultIcon("back", tint = MaterialTheme.colorScheme.onSurface, size = 22, modifier = Modifier.offset(x = (-6 * glyphScale).dp))
             }
         }
-        TextButton(onEdit, modifier = Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 8.dp)) {
-            Text("Изменить", color = FlowOrange, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        TextButton(onEdit, modifier = Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(0.dp)) {
+            Text("Изменить", color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         }
     }
-    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            VaultServiceGlyph(item, size = 48)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(item.title, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold)
-                Text(item.category, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, lineHeight = 18.sp)
+    Column(
+        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = detailInset),
+        verticalArrangement = Arrangement.spacedBy(24.dp)
+    ) {
+        Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            VaultServiceGlyph(item, size = 64)
+            Text(item.title, fontSize = 24.sp, lineHeight = 30.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+            Text(item.category, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
+        }
+        if (item.expires.isNotEmpty()) Text("Действует до ${item.expires}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            VaultSecretField(if (item.category == "Пароли") "Пароль" else "Секрет", item.secret, "main" in revealed) { activate("main", item.secret) }
+            item.extra.filterValues { it.isNotEmpty() }.forEach { (name, value) ->
+                val id = "field:$name"
+                // Only explicitly named login/username fields are plain on the authenticated detail screen.
+                val isLogin = name.trim().equals("Логин", ignoreCase = true) || name.trim().equals("Username", ignoreCase = true)
+                VaultSecretField(name, value, isLogin || id in revealed) { activate(id, value, isSecret = !isLogin) }
+            }
+            if (item.website.isNotBlank()) {
+                VaultSecretField("Сайт", item.website, true) { activate("site", item.website, false) }
             }
         }
-        if (item.expires.isNotEmpty()) Text("Действует до ${item.expires}", modifier = Modifier.padding(horizontal = 16.dp), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                VaultSecretField(if (item.category == "Пароли") "Пароль" else "Секрет", item.secret, "main" in revealed) { activate("main", item.secret) }
-                item.extra.filterValues { it.isNotEmpty() }.forEach { (name, value) ->
-                    val id = "field:$name"
-                    // Only explicitly named login/username fields are plain on the authenticated detail screen.
-                    val isLogin = name.trim().equals("Логин", ignoreCase = true) || name.trim().equals("Username", ignoreCase = true)
-                    VaultSecretField(name, value, isLogin || id in revealed) { activate(id, value, isSecret = !isLogin) }
-                }
-                if (item.website.isNotBlank()) {
-                    VaultSecretField("Сайт", item.website, true) { activate("site", item.website, false) }
-                }
-            }
-        }
-        if (copied) Text("Скопировано", fontSize = 12.sp, color = FlowOrange, modifier = Modifier.padding(horizontal = 16.dp))
-        Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                VaultMetaRow("Создано", dateLabel(item.createdAt))
-                VaultMetaRow("Изменено", dateLabel(item.modifiedAt))
-            }
+        if (copied) Text("Скопировано", fontSize = 12.sp, color = FlowOrange)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            VaultMetaRow("Создано", dateLabel(item.createdAt))
+            VaultMetaRow("Изменено", dateLabel(item.modifiedAt))
         }
     }
 }
 
 @Composable
 private fun VaultMetaRow(label: String, value: String) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(label, modifier = Modifier.weight(1f), fontSize = 14.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(value, modifier = Modifier.weight(1f), fontSize = 14.sp, lineHeight = 18.sp, textAlign = TextAlign.End, color = MaterialTheme.colorScheme.onSurface)
     }
@@ -814,8 +820,8 @@ private fun VaultMetaRow(label: String, value: String) {
 
 @Composable
 private fun VaultSecretField(label: String, value: String, revealed: Boolean, onActivate: () -> Unit) {
-    Surface(onClick = onActivate, modifier = Modifier.fillMaxWidth().semantics { contentDescription = if (revealed) "Копировать: $label" else "Раскрыть и скопировать: $label" }, color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Surface(onClick = onActivate, modifier = Modifier.fillMaxWidth().semantics { contentDescription = if (revealed) "Копировать: $label" else "Раскрыть и скопировать: $label" }, color = Color.Transparent) {
+        Column(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(label, fontSize = 14.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(if (revealed) value else "••••••••", fontSize = 16.sp, lineHeight = 22.sp, letterSpacing = if (revealed) 0.sp else 1.sp)
         }
@@ -864,5 +870,5 @@ private fun VaultIcon(name: String, tint: Color = MaterialTheme.colorScheme.onSu
             }
         }.build()
     }
-    Icon(vector, contentDescription = null, modifier = modifier.size(size.dp), tint = tint)
+    Icon(vector, contentDescription = null, modifier = modifier.size((size * vaultGlyphScale()).dp), tint = tint)
 }

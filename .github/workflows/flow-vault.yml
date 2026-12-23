@@ -120,11 +120,11 @@ jobs:
                               Item("test5", "Gemini", "dummy-test-only-ge", "AI", "API-ключи", false, "Gemini"))
                       }
                       snap(if (large) "vault-home-large.png" else "vault-home.png")
+                      tapText("GitHub", 0.45f, if (large) 0.49f else 0.45f)
+                      snap(if (large) "vault-detail-large.png" else "vault-detail.png")
                       if (!large) {
-                      tapText("GitHub", 0.45f, 0.45f)
-                      snap("vault-detail.png")
                       // On the real detail UI the masked field itself is the only copy/reveal action.
-                      tapText("Секрет", 0.45f, 0.24f)
+                      tapText("Секрет", 0.45f, 0.34f)
                       scenario.onActivity { activity ->
                           val clipboard = activity.getSystemService(ClipboardManager::class.java)
                           assertEquals("dummy-test-only-gh", clipboard.primaryClip?.getItemAt(0)?.coerceToText(activity)?.toString())
@@ -176,7 +176,9 @@ jobs:
             adb shell settings put system font_scale 1.2
             sleep 2
             adb shell am instrument -w -r -e class VaultScreenshotTest#captureLargeFontUi media.semenov.flow.vault.test/androidx.test.runner.AndroidJUnitRunner | tee vault-large-test-results.txt
-            if adb shell test -f /sdcard/Android/data/media.semenov.flow.vault/files/vault-home-large.png; then adb pull /sdcard/Android/data/media.semenov.flow.vault/files/vault-home-large.png vault-screenshots/vault-home-large.png; fi
+            adb pull /sdcard/Android/data/media/semenov.flow.vault/files/vault-home-large.png vault-screenshots/vault-home-large.png
+            adb pull /sdcard/Android/data/media/semenov.flow.vault/files/vault-detail-large.png vault-screenshots/vault-detail-large.png
+            grep -E 'OK \([0-9]+ tests?\)' vault-large-test-results.txt
             adb shell settings put system font_scale 1.0
       - uses: actions/upload-artifact@v4
         if: always()
