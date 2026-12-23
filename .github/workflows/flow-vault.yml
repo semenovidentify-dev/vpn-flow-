@@ -50,7 +50,7 @@ jobs:
               @Test fun captureRealUi() = capture(false)
               @Test fun providerUsesFlatServiceIconAndUserFacingLabel() {
                   val context = InstrumentationRegistry.getInstrumentation().targetContext
-                  val service = context.packageManager.getServiceInfo(android.content.ComponentName(context, VaultAutofillService::class.java), 0)
+                  val service = context.packageManager.getServiceInfo(android.content.ComponentName(context, media.semenov.flow.vault.VaultAutofillService::class.java), 0)
                   assertEquals("Ключи", service.loadLabel(context.packageManager).toString())
                   assertEquals(media.semenov.flow.vault.R.drawable.vault_service_icon, service.icon)
               }
