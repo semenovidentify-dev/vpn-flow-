@@ -8,6 +8,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.biometric.BiometricManager.Authenticators.*
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -30,6 +33,16 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import media.semenov.flow.kit.FlowOrange
 
 private val categories = listOf("API-ключи", "Пароли", "Telegram", "SSH", "VPN", "Заметки", "Прочее")
@@ -56,11 +69,10 @@ class MainActivity : FragmentActivity() {
         setContent {
             FlowTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    Column(Modifier.safeDrawingPadding().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Flow Vault", fontSize = 32.sp)
-                        Text("Секреты остаются секретами")
-                        if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
-                        items?.let { Home(it) } ?: Button(::unlock, Modifier.fillMaxWidth()) { Text("Разблокировать") }
+                    Column(Modifier.safeDrawingPadding().padding(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        VaultHeader()
+                        if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+                        items?.let { Home(it) } ?: LockedCard(::unlock)
                     }
                 }
             }
@@ -155,58 +167,87 @@ class MainActivity : FragmentActivity() {
         var byDate by remember { mutableStateOf(false) }
         if (tab == 2) Settings(all) else {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                listOf("Секретов" to all.size, "Избранное" to all.count { it.favorite }).forEach { (name, count) ->
-                    Card(Modifier.weight(1f), shape = RoundedCornerShape(24.dp)) {
-                        Column(Modifier.padding(20.dp)) { Text("$count", fontSize = 34.sp, color = FlowOrange); Text(name) }
-                    }
-                }
+                VaultMetric("Секретов", all.size, "key", Modifier.weight(1f))
+                VaultMetric("Избранное", all.count { it.favorite }, "star", Modifier.weight(1f))
             }
             val soon = all.count { it.expires.isNotEmpty() && validDate(it.expires) && LocalDate.parse(it.expires) <= LocalDate.now().plusDays(14) }
-            if (soon > 0) Text("Истекают или истекли: $soon", color = MaterialTheme.colorScheme.error)
-            Text("Orbit: домашний сервер не подключён", fontSize = 13.sp)
-            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), label = { Text("Поиск") }, singleLine = true, shape = RoundedCornerShape(20.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                item { FilterChip(byDate, { byDate = !byDate }, { Text("По сроку") }) }
-                items(listOf("Все") + categories) { FilterChip(category == it, { category = it }, { Text(it) }) }
+            if (soon > 0) Text("Истекают или истекли: $soon", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                VaultIcon("link", tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 16)
+                Text("Orbit: домашний сервер не подключён", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            VaultSearch(query) { query = it }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                item { VaultChip("По сроку", byDate) { byDate = !byDate } }
+                items(listOf("Все") + categories) { name -> VaultChip(name, category == name) { category = name } }
             }
         }
-        if (tab != 2) LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(all.filter { (it.title.contains(query, true) || it.tags.contains(query, true)) && (tab != 1 || it.favorite) && (category == "Все" || it.category == category) }.sortedBy { if (byDate) it.expires.ifEmpty { "9999" } else it.title.lowercase() }, key = { it.id }) { item ->
-                Card(Modifier.fillMaxWidth().animateContentSize(), shape = RoundedCornerShape(24.dp)) {
-                    Column(Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(item.title, Modifier.weight(1f), fontSize = 18.sp)
-                            TextButton({ commit(all.map { if (it.id == item.id) it.copy(favorite = !it.favorite) else it }) }) { Text(if (item.favorite) "★" else "☆", fontSize = 22.sp) }
+        if (tab != 2) LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val filtered = all.filter { (it.title.contains(query, true) || it.tags.contains(query, true)) && (tab != 1 || it.favorite) && (category == "Все" || it.category == category) }.sortedBy { if (byDate) it.expires.ifEmpty { "9999" } else it.title.lowercase() }
+            if (filtered.isEmpty()) item {
+                Column(Modifier.fillMaxWidth().padding(vertical = 32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    VaultIcon("key", tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 28)
+                    Text(if (all.isEmpty()) "Пока нет записей" else "Ничего не найдено", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            items(filtered, key = { it.id }) { item ->
+                Surface(
+                    modifier = Modifier.fillMaxWidth().animateContentSize(),
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Surface(shape = RoundedCornerShape(11.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.size(38.dp)) {
+                                Box(contentAlignment = Alignment.Center) { VaultIcon(if (item.category == "Пароли") "lock" else "key", size = 21) }
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(item.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(item.category, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            IconButton({ commit(all.map { if (it.id == item.id) it.copy(favorite = !it.favorite) else it }) }, modifier = Modifier.size(44.dp).semantics { contentDescription = if (item.favorite) "Убрать из избранного" else "Добавить в избранное" }) {
+                                VaultIcon(if (item.favorite) "star-filled" else "star", tint = if (item.favorite) FlowOrange else MaterialTheme.colorScheme.onSurfaceVariant, size = 22)
+                            }
                         }
-                        Text(item.category, fontSize = 12.sp, color = FlowOrange)
-                        Text(if (shown == item.id) item.secret else "••••••••")
-                        if (item.expires.isNotEmpty()) Text("Действует до ${item.expires}", fontSize = 12.sp)
+                        Text(if (shown == item.id) item.secret else "••••••••", fontSize = 15.sp, letterSpacing = if (shown == item.id) 0.sp else 1.sp)
+                        if (item.expires.isNotEmpty()) Text("Действует до ${item.expires}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (shown == item.id) item.extra.filterValues { it.isNotEmpty() }.forEach { (name, value) ->
-                            Text("$name: $value")
-                            TextButton({ copy(value) }) { Text("Копировать: $name") }
+                            Text("$name: $value", fontSize = 14.sp)
+                            TextButton({ copy(value) }) { Text("Копировать: $name", fontSize = 13.sp) }
                         }
-                        Row {
-                            TextButton({ copy(item.secret) }) { Text("Копия") }
-                            TextButton({ shown = if (shown == item.id) "" else item.id }) { Text("Показ") }
-                            TextButton({ edit = item }) { Text("Изменить") }
-                            TextButton({ remove = item }) { Text("Удалить") }
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            VaultAction("copy", "Копия", Modifier.weight(1f)) { copy(item.secret) }
+                            VaultAction(if (shown == item.id) "eye-off" else "eye", if (shown == item.id) "Скрыть" else "Показ", Modifier.weight(1f)) { shown = if (shown == item.id) "" else item.id }
+                            VaultAction("edit", "Изменить", Modifier.weight(1f)) { edit = item }
+                            VaultAction("trash", "Удалить", Modifier.weight(1f), tint = MaterialTheme.colorScheme.error) { remove = item }
                         }
                     }
                 }
             }
         }
-        Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(32.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f), shadowElevation = 8.dp) {
-            Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-                TextButton({ tab = 0 }) { Text("Главная", fontWeight = if (tab == 0) FontWeight.Bold else null) }
-                TextButton({ tab = 1 }) { Text("Избранное", fontWeight = if (tab == 1) FontWeight.Bold else null) }
-                FloatingActionButton({ edit = Item(UUID.randomUUID().toString(), "", "", "") }, containerColor = FlowOrange) { Text("+", fontSize = 28.sp) }
-                TextButton({ tab = 2 }) { Text("Настройки", fontWeight = if (tab == 2) FontWeight.Bold else null) }
+        Box(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
+            Surface(
+                modifier = Modifier.widthIn(max = 264.dp).fillMaxWidth(),
+                shape = RoundedCornerShape(32.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+                shadowElevation = 4.dp
+            ) {
+                Row(Modifier.padding(horizontal = 6.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    VaultNav("home", "Главная", tab == 0, Modifier.weight(1f)) { tab = 0 }
+                    VaultNav("star", "Избранное", tab == 1, Modifier.weight(1f)) { tab = 1 }
+                    VaultNav("plus", "Добавить запись", false, Modifier.weight(1f), accent = true) { edit = Item(UUID.randomUUID().toString(), "", "", "") }
+                    VaultNav("settings", "Настройки", tab == 2, Modifier.weight(1f)) { tab = 2 }
+                }
             }
         }
         edit?.let { start ->
             var item by remember(start.id) { mutableStateOf(start) }
             AlertDialog(
                 onDismissRequest = { edit = null },
+                title = { Text(if (all.any { it.id == start.id }) "Изменить запись" else "Новая запись", fontSize = 18.sp, fontWeight = FontWeight.SemiBold) },
                 confirmButton = {
                     TextButton({
                         val next = if (all.any { it.id == item.id }) all.map { if (it.id == item.id) item else it } else all + item
@@ -255,15 +296,17 @@ class MainActivity : FragmentActivity() {
     private fun ColumnScope.Settings(all: List<Item>) {
         var pass by remember { mutableStateOf("") }
         var seconds by remember { mutableStateOf(timeout()) }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button({ items = null }) { Text("Заблокировать сейчас") }
-            Text("Блокировка после ухода в фон")
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Настройки", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            OutlinedButton({ items = null }, modifier = Modifier.fillMaxWidth()) { VaultIcon("lock", size = 18); Spacer(Modifier.width(8.dp)); Text("Заблокировать сейчас") }
+            Text("Блокировка после ухода в фон", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(0 to "Сразу", 30 to "30 с", 60 to "1 мин").forEach { (value, name) ->
                     FilterChip(seconds == value, { seconds = value; prefs.edit().putInt("timeout", value).apply() }, { Text(name) })
                 }
             }
-            Text("Резервная копия")
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Text("Резервная копия", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             OutlinedTextField(pass, { pass = it }, label = { Text("Пароль копии, от 10 символов") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
             Button({
                 pending = Backup.seal(pass.toCharArray(), vault.encode(all))
@@ -281,7 +324,8 @@ class MainActivity : FragmentActivity() {
                         .onFailure { error = "Неверный пароль или повреждённая копия" }
                 }, enabled = pass.isNotEmpty()) { Text("Восстановить из выбранной") }
             }
-            Text("История действий")
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Text("История действий", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
             Text(prefs.getString("history", "")!!.ifEmpty { "Пока пусто" }, fontSize = 12.sp)
         }
     }
@@ -304,4 +348,139 @@ class MainActivity : FragmentActivity() {
             if (board.primaryClipDescription?.label == label) board.clearPrimaryClip()
         }, 30_000)
     }
+}
+
+@Composable
+private fun VaultHeader() {
+    Box(Modifier.fillMaxWidth().height(44.dp), contentAlignment = Alignment.Center) {
+        Surface(modifier = Modifier.align(Alignment.CenterStart).size(40.dp), shape = CircleShape,
+            color = MaterialTheme.colorScheme.surface, border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)) {
+            Box(contentAlignment = Alignment.Center) { VaultIcon("lock", tint = FlowOrange, size = 21) }
+        }
+        Text("Flow Vault", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp)
+        VaultIcon("shield", tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 21, modifier = Modifier.align(Alignment.CenterEnd))
+    }
+}
+
+@Composable
+private fun LockedCard(unlock: () -> Unit) {
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)) {
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.size(48.dp)) {
+                    Box(contentAlignment = Alignment.Center) { VaultIcon("lock", tint = FlowOrange, size = 25) }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Хранилище закрыто", fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Секреты остаются секретами", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+            Button(unlock, Modifier.fillMaxWidth().heightIn(min = 46.dp), shape = RoundedCornerShape(24.dp)) {
+                VaultIcon("lock", size = 18, tint = MaterialTheme.colorScheme.onPrimary)
+                Spacer(Modifier.width(8.dp))
+                Text("Разблокировать", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            }
+            Text("Хранение на устройстве", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun VaultMetric(label: String, count: Int, icon: String, modifier: Modifier = Modifier) {
+    Surface(modifier, shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("$count", fontSize = 29.sp, fontWeight = FontWeight.Medium, color = FlowOrange, letterSpacing = (-0.8).sp)
+                VaultIcon(icon, tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 23)
+            }
+            Text(label, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+@Composable
+private fun VaultSearch(query: String, onChange: (String) -> Unit) {
+    BasicTextField(
+        value = query, onValueChange = onChange, singleLine = true,
+        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Поиск" },
+        textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 15.sp),
+        cursorBrush = SolidColor(FlowOrange),
+        decorationBox = { inner ->
+            Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(26.dp)) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    VaultIcon("search", tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 19)
+                    Box(Modifier.weight(1f)) {
+                        if (query.isEmpty()) Text("Поиск", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
+                        inner()
+                    }
+                }
+            }
+        })
+}
+
+@Composable
+private fun VaultChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Surface(onClick = onClick, shape = RoundedCornerShape(24.dp),
+        color = if (selected) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent) {
+        Box(Modifier.heightIn(min = 44.dp).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+            Text(label, fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun VaultAction(icon: String, label: String, modifier: Modifier, tint: Color = MaterialTheme.colorScheme.onSurfaceVariant, onClick: () -> Unit) {
+    Surface(onClick = onClick, modifier = modifier.heightIn(min = 48.dp), shape = RoundedCornerShape(13.dp), color = Color.Transparent) {
+        Column(Modifier.padding(horizontal = 2.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            VaultIcon(icon, tint, 19)
+            Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 11.sp, color = tint, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+@Composable
+private fun VaultNav(icon: String, label: String, selected: Boolean, modifier: Modifier, accent: Boolean = false, onClick: () -> Unit) {
+    Surface(onClick = onClick, modifier = modifier.height(44.dp).semantics { contentDescription = label },
+        shape = RoundedCornerShape(26.dp), color = when { accent -> FlowOrange.copy(alpha = 0.14f); selected -> MaterialTheme.colorScheme.surfaceContainerHighest; else -> Color.Transparent }) {
+        Box(contentAlignment = Alignment.Center) {
+            VaultIcon(icon, tint = when { accent -> FlowOrange; selected -> MaterialTheme.colorScheme.onSurface; else -> MaterialTheme.colorScheme.onSurfaceVariant }, size = 22)
+        }
+    }
+}
+
+@Composable
+private fun VaultIcon(name: String, tint: Color = MaterialTheme.colorScheme.onSurface, size: Int = 22, modifier: Modifier = Modifier) {
+    val vector = remember(name) {
+        ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f).apply {
+            path(fill = if (name == "star-filled") SolidColor(Color.Black) else null, stroke = SolidColor(Color.Black),
+                strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                when (name) {
+                    "home" -> { moveTo(3f, 10.5f); lineTo(12f, 3f); lineTo(21f, 10.5f); moveTo(5f, 9.5f); lineTo(5f, 21f); lineTo(10f, 21f); lineTo(10f, 15f); lineTo(14f, 15f); lineTo(14f, 21f); lineTo(19f, 21f); lineTo(19f, 9.5f) }
+                    "star", "star-filled" -> { moveTo(12f, 3f); lineTo(14.8f, 8.7f); lineTo(21.3f, 9.7f); lineTo(16.7f, 14.3f); lineTo(17.8f, 20.7f); lineTo(12f, 17.7f); lineTo(6.2f, 20.7f); lineTo(7.3f, 14.3f); lineTo(2.7f, 9.7f); lineTo(9.2f, 8.7f); close() }
+                    "plus" -> { moveTo(12f, 5f); lineTo(12f, 19f); moveTo(5f, 12f); lineTo(19f, 12f) }
+                    "settings" -> {
+                        moveTo(10f, 3f); lineTo(14f, 3f); lineTo(14.7f, 5.6f); lineTo(17f, 6.9f); lineTo(19.6f, 6.2f); lineTo(21.6f, 9.7f); lineTo(19.7f, 11.6f); lineTo(19.7f, 12.4f); lineTo(21.6f, 14.3f); lineTo(19.6f, 17.8f); lineTo(17f, 17.1f); lineTo(14.7f, 18.4f); lineTo(14f, 21f); lineTo(10f, 21f); lineTo(9.3f, 18.4f); lineTo(7f, 17.1f); lineTo(4.4f, 17.8f); lineTo(2.4f, 14.3f); lineTo(4.3f, 12.4f); lineTo(4.3f, 11.6f); lineTo(2.4f, 9.7f); lineTo(4.4f, 6.2f); lineTo(7f, 6.9f); lineTo(9.3f, 5.6f); close()
+                        moveTo(15f, 12f); curveTo(15f, 16f, 9f, 16f, 9f, 12f); curveTo(9f, 8f, 15f, 8f, 15f, 12f); close()
+                    }
+                    "copy" -> { moveTo(8f, 7f); lineTo(20f, 7f); lineTo(20f, 21f); lineTo(8f, 21f); close(); moveTo(16f, 7f); lineTo(16f, 3f); lineTo(4f, 3f); lineTo(4f, 17f); lineTo(8f, 17f) }
+                    "eye", "eye-off" -> {
+                        moveTo(2f, 12f); curveTo(7f, 4f,17f,4f,22f,12f); curveTo(17f,20f,7f,20f,2f,12f); close()
+                        moveTo(15f,12f); curveTo(15f,16f,9f,16f,9f,12f); curveTo(9f,8f,15f,8f,15f,12f); close()
+                        if (name == "eye-off") { moveTo(3f,3f); lineTo(21f,21f) }
+                    }
+                    "edit" -> { moveTo(4f,20f); lineTo(8f,19f); lineTo(20f,7f); lineTo(16f,3f); lineTo(4f,15f); close(); moveTo(13.5f,5.5f); lineTo(18.5f,10.5f) }
+                    "trash" -> { moveTo(4f,6f); lineTo(20f,6f); moveTo(9f,6f); lineTo(9f,3f); lineTo(15f,3f); lineTo(15f,6f); moveTo(6f,6f); lineTo(7.5f,21f); lineTo(16.5f,21f); lineTo(18f,6f); moveTo(10f,10f); lineTo(10.5f,17f); moveTo(14f,10f); lineTo(13.5f,17f) }
+                    "key" -> { moveTo(14.5f,10.5f); curveTo(17.5f,7f,14.5f,2.7f,10f,3.8f); curveTo(6f,4.7f,5.3f,9.3f,8f,12f); lineTo(2.5f,17.5f); lineTo(2.5f,21f); lineTo(6f,21f); lineTo(6f,18f); lineTo(9f,18f); lineTo(12.5f,14.5f); curveTo(15.5f,14.5f,17f,12f,14.5f,10.5f); close(); moveTo(12f,6.6f); lineTo(12.2f,6.6f) }
+                    "lock" -> { moveTo(6f,10f); lineTo(18f,10f); curveTo(19.5f,10f,20f,11f,20f,12f); lineTo(20f,19f); curveTo(20f,20.5f,19f,21f,18f,21f); lineTo(6f,21f); curveTo(4.5f,21f,4f,20.5f,4f,19f); lineTo(4f,12f); curveTo(4f,10.5f,5f,10f,6f,10f); close(); moveTo(8f,10f); lineTo(8f,7f); curveTo(8f,1.7f,16f,1.7f,16f,7f); lineTo(16f,10f); moveTo(12f,14f); lineTo(12f,17f) }
+                    "shield" -> { moveTo(12f,3f); lineTo(20f,6f); lineTo(20f,11f); curveTo(20f,16f,17f,19f,12f,22f); curveTo(7f,19f,4f,16f,4f,11f); lineTo(4f,6f); close(); moveTo(8.5f,12f); lineTo(11f,14.5f); lineTo(16f,9.5f) }
+                    "search" -> { moveTo(17f,10f); curveTo(17f,19f,3f,19f,3f,10f); curveTo(3f,1f,17f,1f,17f,10f); close(); moveTo(15.2f,15.2f); lineTo(21f,21f) }
+                    "link" -> { moveTo(9f,15f); lineTo(15f,9f); moveTo(7.5f,13.5f); lineTo(5.5f,15.5f); curveTo(2f,19f,5f,22f,8.5f,18.5f); lineTo(12f,15f); moveTo(12f,9f); lineTo(15.5f,5.5f); curveTo(19f,2f,22f,5f,18.5f,8.5f); lineTo(16.5f,10.5f) }
+                }
+            }
+        }.build()
+    }
+    Icon(vector, contentDescription = null, modifier = modifier.size(size.dp), tint = tint)
 }
