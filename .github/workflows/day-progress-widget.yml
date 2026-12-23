@@ -38,7 +38,15 @@ jobs:
           export PATH="$SDK_BIN:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
           yes | "$SDK_BIN/sdkmanager" --licenses > /dev/null
           "$SDK_BIN/sdkmanager" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
-          echo no | "$SDK_BIN/avdmanager" create avd --force -n widget_test -k "system-images;android-35;google_apis;x86_64"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/widget-avds"
+          mkdir -p "$ANDROID_USER_HOME" "$ANDROID_AVD_HOME"
+          printf "no\n" | "$SDK_BIN/avdmanager" create avd --force -n widget_test -k "system-images;android-35;google_apis;x86_64" -p "$ANDROID_AVD_HOME/widget_test.avd"
+          "$SDK_BIN/avdmanager" list avd
+          ls -la "$ANDROID_AVD_HOME"
+          if [ ! -f "$ANDROID_AVD_HOME/widget_test.ini" ] && [ -f "$ANDROID_USER_HOME/avd/widget_test.ini" ]; then cp "$ANDROID_USER_HOME/avd/widget_test.ini" "$ANDROID_AVD_HOME/widget_test.ini"; fi
+          test -f "$ANDROID_AVD_HOME/widget_test.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx widget_test
           "$ANDROID_HOME/emulator/emulator" -avd widget_test -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > /tmp/emulator.log 2>&1 &
           timeout 300 adb wait-for-device || { cat /tmp/emulator.log; exit 1; }
           for i in $(seq 1 90); do
