@@ -1,0 +1,2 @@
+# Day Progress Widget
+A small Android home-screen widget. Build with Gradle 8.9 and Android SDK 35. Enter the HTTPS origin and service access token in the app on the device; there are no credentials or deployment addresses in this repository. Requests only GET /api/progress, expects days and savings numbers. No automatic marking. A private endpoint must be configured by its owner first. Tap the refresh label to update; tap the card to open settings. Widget refresh frequency is subject to Android scheduling.
