@@ -13,7 +13,10 @@ import javax.crypto.SecretKey
 
 data class Item(val id: String, val title: String, val secret: String, val tags: String, val category: String = "Прочее", val favorite: Boolean = false,
     val type: String = "Своя", val extra: Map<String, String> = emptyMap(), val expires: String = "",
-    val website: String = "", val createdAt: String = "", val modifiedAt: String = "")
+    val website: String = "", val createdAt: String = "", val modifiedAt: String = "",
+    val sourceApp: TrustedAppIdentity? = null) {
+    override fun toString(): String = "Item(redacted)"
+}
 
 /** Only genuine record edits change modifiedAt; legacy creation dates remain unknown. */
 fun Item.withSaveMetadata(previous: Item?, timestamp: String = java.time.Instant.now().toString()): Item {
@@ -56,6 +59,8 @@ class Vault(context: Context) {
             .put("category", it.category).put("favorite", it.favorite)
             .put("type", it.type).put("expires", it.expires).put("extra", JSONObject(it.extra))
             .put("website", it.website).put("createdAt", it.createdAt).put("modifiedAt", it.modifiedAt)
+            .put("sourceApp", it.sourceApp?.let { app -> JSONObject().put("package", app.packageName)
+                .put("certificates", JSONArray(app.certificates)) } ?: JSONObject.NULL)
     }).toString().toByteArray()
 
     fun decode(bytes: ByteArray): List<Item> {
@@ -66,7 +71,14 @@ class Vault(context: Context) {
                     optString("category", "Прочее"), optBoolean("favorite"),
                     optString("type", "Своя"),
                     optJSONObject("extra")?.let { o -> o.keys().asSequence().associateWith { o.getString(it) } } ?: emptyMap(),
-                    optString("expires"), optString("website"), optString("createdAt"), optString("modifiedAt"))
+                    optString("expires"), optString("website"), optString("createdAt"), optString("modifiedAt"),
+                    (optJSONObject("sourceApp") ?: optJSONObject("trustedApp"))?.let { app ->
+                        runCatching {
+                            val certs = app.getJSONArray("certificates")
+                            if (certs.length() !in 1..16) null else TrustedAppIdentity.create(
+                                app.getString("package"), List(certs.length()) { certs.getString(it) })
+                        }.getOrNull()
+                    })
             }
         }
     }

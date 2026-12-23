@@ -8,7 +8,8 @@ internal class ImportDraft(
     val suggestion: SecretSuggestion? = null,
     val login: String? = null,
     val sourcePackage: String? = null,
-    val expiresAt: Long
+    val expiresAt: Long,
+    val sourceIdentity: TrustedAppIdentity? = null
 ) {
     override fun toString(): String = "ImportDraft(redacted)"
 }

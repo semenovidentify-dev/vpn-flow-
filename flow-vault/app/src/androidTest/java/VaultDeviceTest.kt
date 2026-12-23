@@ -26,6 +26,7 @@ class VaultDeviceTest {
         assertEquals("", item.website)
         assertEquals("", item.createdAt)
         assertEquals("", item.modifiedAt)
+        assertNull(item.sourceApp)
     }
     @Test fun keepsExtraFields() {
         val vault = Vault(context)
@@ -37,6 +38,14 @@ class VaultDeviceTest {
         val v = media.semenov.flow.vault.Item("m1", "Example", "dummy", "", website = "https://example.com",
             createdAt = "2026-01-01T10:00:00Z", modifiedAt = "2026-01-02T10:00:00Z")
         assertEquals(v, vault.decode(vault.encode(listOf(v))).single())
+    }
+    @Test fun roundTripsSourceIdentityAndRejectsMalformedProvenance() {
+        val vault = Vault(context)
+        val app = media.semenov.flow.vault.TrustedAppIdentity.create("com.example.fixture", listOf("a".repeat(64)))!!
+        val record = media.semenov.flow.vault.Item("m2", "Fake", "test-only", "", category = "Пароли", sourceApp = app)
+        assertEquals(record, vault.decode(vault.encode(listOf(record))).single())
+        val bad = """[{"id":"m3","title":"Fake","secret":"test-only","tags":"","sourceApp":{"package":"com.example.fixture","certificates":["invalid"]}}]"""
+        assertNull(vault.decode(bad.toByteArray()).single().sourceApp)
     }
     @Test fun screenIsSecure() {
         ActivityScenario.launch(MainActivity::class.java).use { s ->

@@ -89,6 +89,9 @@ class VaultAutofillService : AutofillService() {
             form.username?.let { save.setOptionalIds(arrayOf(it.id)) }
             val state = Bundle().apply {
                 putString("origin", form.origin)
+                installedIdentity(this@VaultAutofillService, form.packageName)?.let { identity ->
+                    putStringArrayList("certificates", ArrayList(identity.certificates))
+                }
                 putParcelable("passwordId", form.password.id)
                 putParcelable("usernameId", form.username?.id)
             }
@@ -121,10 +124,17 @@ class VaultAutofillService : AutofillService() {
             val form = form(current) ?: return@runCatching null
             if (!QuickImport.matchesBinding(origin, form.origin, passwordId, form.password.id, usernameId, form.username?.id))
                 return@runCatching null
+            val initialIdentity = state.getStringArrayList("certificates")?.let { TrustedAppIdentity.create(form.packageName, it) }
+            if (state.containsKey("certificates") && initialIdentity == null) return@runCatching null
+            val actualIdentity = installedIdentity(this, form.packageName)
+            // Validate a known source identity before extracting any field contents.
+            // If package visibility blocks identity lookup from the start, this stays save-only without provenance.
+            if (initialIdentity != null && !initialIdentity.matches(actualIdentity)) return@runCatching null
             val password = value(form.password, QuickImport.MAX_SECRET) ?: return@runCatching null
             val login = value(form.username, QuickImport.MAX_LOGIN)
             val deadline = SystemClock.elapsedRealtime() + QuickImport.TTL_MS
-            val draft = ImportDraft(password, null, login, form.packageName, deadline)
+            val draft = ImportDraft(password, null, login, form.packageName, deadline,
+                sourceIdentity = initialIdentity)
             val nonce = PendingImportReview.offer(draft)
             Handler(Looper.getMainLooper()).postDelayed({ PendingImportReview.expire(nonce) }, QuickImport.TTL_MS)
             // OS confirmation is not enough to unlock the vault. Carry only a one-use opaque

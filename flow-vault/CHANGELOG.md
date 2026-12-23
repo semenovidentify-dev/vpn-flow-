@@ -1,3 +1,10 @@
+## 0.5.0-alpha (native save and visual refinement)
+
+- Save-only Android provider checks the source package's exact current signing-certificate set across system-confirmed native save when available; rejects changed signatures. Missing identity remains compatible with manual authenticated review.
+- Source-app identity is encrypted provenance metadata only; no permission, future autofill consent, automatic fill, datasets, or web capture. An edited secret clears old provenance. Ordinary encrypted records and backups remain compatible.
+- Refined centered service hero, consistent title/category rhythm, plain aligned detail fields, responsive service/category glyphs, graphite Edit control, white plus and a minimal glass-styled retry screen.
+- Redacted Item string representation; tests cover source identity, malformed identity, legacy records, safe service binding and actual Android UI.
+
 ## 0.4.0-alpha
 
 - Refined accessible visual grid: standalone search and three softly tinted category chips, aligned service icons and scalable type (16/14 sp by default), compact management glyph, saturated glass-style add; no row dividers, trailing arrows or visible tags.

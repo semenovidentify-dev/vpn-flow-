@@ -62,7 +62,13 @@ jobs:
                       instrumentation.waitForIdleSync()
                       Thread.sleep(1800)
                       val bitmap = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
-                      File(out, name).outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                      val exported = File(out, name)
+                      exported.outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                      // Test-only duplicate in the debug APK's private files; run-as provides a reliable fallback.
+                      val privateCopy = File(context.filesDir, name)
+                      exported.copyTo(privateCopy, overwrite = true)
+                      assertTrue(exported.length() > 0 && privateCopy.length() == exported.length())
+                      android.util.Log.i("VaultScreenshotTest", "Saved $name: ${exported.length()} bytes")
                       bitmap.recycle()
                   }
                   fun tapText(text: String, fallbackX: Float, fallbackY: Float) {
@@ -142,14 +148,29 @@ jobs:
         with:
           name: flow-vault-test
           path: flow-vault/app/build/outputs/apk/androidTest/debug/*.apk
+      - name: Build separate native dummy fixture (never bundled with vault)
+        continue-on-error: true
+        run: |
+          printf '\ninclude(":test-fixture")\n' >> flow-vault/settings.gradle.kts
+          gradle -p flow-vault :test-fixture:assembleDebug
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: flow-vault-native-save-fixture
+          path: flow-vault/test-fixture/build/outputs/apk/debug/*.apk
+          if-no-files-found: warn
   emulator:
     needs: build
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: flow-vault-debug, path: apks/app }
       - uses: actions/download-artifact@v4
         with: { name: flow-vault-test, path: apks/test }
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with: { name: flow-vault-native-save-fixture, path: apks/fixture }
       - run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
@@ -176,10 +197,12 @@ jobs:
             adb shell settings put system font_scale 1.2
             sleep 2
             adb shell am instrument -w -r -e class VaultScreenshotTest#captureLargeFontUi media.semenov.flow.vault.test/androidx.test.runner.AndroidJUnitRunner | tee vault-large-test-results.txt
-            adb pull /sdcard/Android/data/media/semenov.flow.vault/files/vault-home-large.png vault-screenshots/vault-home-large.png
-            adb pull /sdcard/Android/data/media/semenov.flow.vault/files/vault-detail-large.png vault-screenshots/vault-detail-large.png
+            adb pull /sdcard/Android/data/media/semenov.flow.vault/files/vault-home-large.png vault-screenshots/vault-home-large.png || adb exec-out run-as media.semenov.flow.vault cat files/vault-home-large.png > vault-screenshots/vault-home-large.png
+            adb pull /sdcard/Android/data/media/semenov.flow.vault/files/vault-detail-large.png vault-screenshots/vault-detail-large.png || adb exec-out run-as media.semenov.flow.vault cat files/vault-detail-large.png > vault-screenshots/vault-detail-large.png
+            python -c "from pathlib import Path; files=[Path('vault-screenshots/vault-home-large.png'),Path('vault-screenshots/vault-detail-large.png')]; assert all(p.read_bytes().startswith(bytes.fromhex('89504e470d0a1a0a')) for p in files)"
             grep -E 'OK \([0-9]+ tests?\)' vault-large-test-results.txt
             adb shell settings put system font_scale 1.0
+            if test -f apks/fixture/test-fixture-debug.apk; then adb install -t apks/fixture/test-fixture-debug.apk && python3 flow-vault/test-fixture/check-native-save.py > vault-native-save-results.txt 2>&1 || echo NATIVE_SAVE_DIAGNOSTIC_INCOMPLETE >> vault-native-save-results.txt; else echo NATIVE_SAVE_FIXTURE_NOT_BUILT > vault-native-save-results.txt; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -193,4 +216,5 @@ jobs:
           path: |
             vault-test-results.txt
             vault-large-test-results.txt
+            vault-native-save-results.txt
           if-no-files-found: warn
