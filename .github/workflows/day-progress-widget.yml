@@ -28,6 +28,7 @@ jobs:
           path: progress-widget/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Capture actual Android layout
+        if: github.event_name == 'workflow_dispatch'
         timeout-minutes: 10
         run: |
           set -e
@@ -61,6 +62,7 @@ jobs:
           adb exec-out screencap -p > widget-preview.png
           test -s widget-preview.png
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: Day-Progress-Preview
           path: widget-preview.png
