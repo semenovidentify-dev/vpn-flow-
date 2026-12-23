@@ -26,3 +26,29 @@ jobs:
         with:
           name: Day-Progress-Widget
           path: progress-widget/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Capture actual Android layout
+        timeout-minutes: 10
+        run: |
+          set -e
+          sudo chmod 666 /dev/kvm
+          echo "Installing emulator image"
+          sdkmanager "system-images;android-35;google_apis;x86_64"
+          echo no | avdmanager create avd --force -n widget_test -k "system-images;android-35;google_apis;x86_64" -d pixel_7
+          "$ANDROID_HOME/emulator/emulator" -avd widget_test -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > /tmp/emulator.log 2>&1 &
+          timeout 300 adb wait-for-device
+          for i in $(seq 1 90); do
+            if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; then break; fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+          adb shell input keyevent 82
+          adb install -r progress-widget/app/build/outputs/apk/debug/app-debug.apk
+          adb shell am start -W -n com.dayprogress.widget/.WidgetPreviewActivity
+          sleep 3
+          adb exec-out screencap -p > widget-preview.png
+          test -s widget-preview.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Day-Progress-Preview
+          path: widget-preview.png
