@@ -54,7 +54,13 @@ jobs:
                   capture(true)
               }
 
-              private fun capture(large: Boolean) {
+              @Test fun captureDarkUi() {
+                  val mode = InstrumentationRegistry.getInstrumentation().targetContext.resources.configuration.uiMode
+                  org.junit.Assume.assumeTrue((mode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES)
+                  capture(true, "dark")
+              }
+
+              private fun capture(large: Boolean, suffix: String = if (large) "large" else "") {
                   val instrumentation = InstrumentationRegistry.getInstrumentation()
                   val context = instrumentation.targetContext
                   val out = requireNotNull(context.getExternalFilesDir(null))
@@ -71,16 +77,7 @@ jobs:
                       android.util.Log.i("VaultScreenshotTest", "Saved $name: ${exported.length()} bytes")
                       bitmap.recycle()
                   }
-                  fun tapText(text: String, fallbackX: Float, fallbackY: Float) {
-                      instrumentation.waitForIdleSync()
-                      val root = instrumentation.uiAutomation.rootInActiveWindow
-                      val node = root?.findAccessibilityNodeInfosByText(text)?.firstOrNull()
-                      val bounds = Rect()
-                      node?.getBoundsInScreen(bounds)
-                      val display = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
-                      val x = if (bounds.isEmpty) display.width * fallbackX else bounds.exactCenterX()
-                      val y = if (bounds.isEmpty) display.height * fallbackY else bounds.exactCenterY()
-                      display.recycle()
+                  fun tapCoordinates(x: Float, y: Float) {
                       val time = SystemClock.uptimeMillis()
                       for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
                           val event = MotionEvent.obtain(time, SystemClock.uptimeMillis(), action, x, y, 0)
@@ -90,6 +87,40 @@ jobs:
                       }
                       instrumentation.waitForIdleSync()
                       Thread.sleep(800)
+                  }
+                  fun tapChipEdge(text: String) {
+                      instrumentation.waitForIdleSync()
+                      val candidates = instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text).orEmpty()
+                      var node = candidates.minByOrNull { n -> Rect().also { n.getBoundsInScreen(it) }.top }
+                      repeat(5) { if (node != null && node?.isClickable != true) node = node?.parent }
+                      val bounds = Rect()
+                      requireNotNull(node).getBoundsInScreen(bounds)
+                      assertTrue(node?.isClickable == true && bounds.width() > 12)
+                      // Tap the leading icon/padding, deliberately outside the label.
+                      tapCoordinates(bounds.left + bounds.width() * .12f, bounds.exactCenterY())
+                  }
+                  fun visible(text: String): Boolean =
+                      instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(text)?.isNotEmpty() == true
+                  fun tapText(text: String, fallbackX: Float, fallbackY: Float) {
+                      instrumentation.waitForIdleSync()
+                      val root = instrumentation.uiAutomation.rootInActiveWindow
+                      fun findDescription(current: android.view.accessibility.AccessibilityNodeInfo?): android.view.accessibility.AccessibilityNodeInfo? {
+                          if (current == null) return null
+                          if (current.contentDescription?.toString() == text) return current
+                          for (i in 0 until current.childCount) {
+                              val found = findDescription(current.getChild(i))
+                              if (found != null) return found
+                          }
+                          return null
+                      }
+                      val node = root?.findAccessibilityNodeInfosByText(text)?.firstOrNull() ?: findDescription(root)
+                      val bounds = Rect()
+                      node?.getBoundsInScreen(bounds)
+                      val display = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
+                      val x = if (bounds.isEmpty) display.width * fallbackX else bounds.exactCenterX()
+                      val y = if (bounds.isEmpty) display.height * fallbackY else bounds.exactCenterY()
+                      display.recycle()
+                      tapCoordinates(x, y)
                   }
                   ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                       scenario.onActivity { activity ->
@@ -112,7 +143,15 @@ jobs:
                           @Suppress("UNCHECKED_CAST")
                           (error.get(activity) as MutableState<String>).value = ""
                       }
-                      if (!large) snap("vault-lock.png")
+                      if (!large) {
+                          snap("vault-lock.png")
+                          scenario.onActivity { activity ->
+                              val itemsField = activity.javaClass.getDeclaredField("items\$delegate").apply { isAccessible = true }
+                              @Suppress("UNCHECKED_CAST")
+                              (itemsField.get(activity) as MutableState<List<Item>?>).value = emptyList()
+                          }
+                          snap("vault-empty.png")
+                      }
                       scenario.onActivity { activity ->
                           // Render actual main screen with dummy fixture records, not a bypass shipped in the APK.
                           val field = activity.javaClass.getDeclaredField("items\$delegate").apply { isAccessible = true }
@@ -125,9 +164,16 @@ jobs:
                               Item("test4", "Claude", "dummy-test-only-cl", "AI", "API-ключи", false, "Claude"),
                               Item("test5", "Gemini", "dummy-test-only-ge", "AI", "API-ключи", false, "Gemini"))
                       }
-                      snap(if (large) "vault-home-large.png" else "vault-home.png")
+                      snap(if (large) "vault-home-$suffix.png" else "vault-home.png")
+                      if (!large) {
+                          tapChipEdge("API-ключи")
+                          assertFalse("Telegram must be filtered by icon-area tap", visible("Telegram"))
+                          assertTrue(visible("GitHub"))
+                          tapChipEdge("Все")
+                          assertTrue("All icon-area tap restores Telegram", visible("Telegram"))
+                      }
                       tapText("GitHub", 0.45f, if (large) 0.49f else 0.45f)
-                      snap(if (large) "vault-detail-large.png" else "vault-detail.png")
+                      snap(if (large) "vault-detail-$suffix.png" else "vault-detail.png")
                       if (!large) {
                       // On the real detail UI the masked field itself is the only copy/reveal action.
                       tapText("Секрет", 0.45f, 0.34f)
@@ -136,6 +182,38 @@ jobs:
                           assertEquals("dummy-test-only-gh", clipboard.primaryClip?.getItemAt(0)?.coerceToText(activity)?.toString())
                           clipboard.clearPrimaryClip()
                       }
+                      tapText("Назад", 0.09f, 0.09f)
+                      // Blank editor only: verify its separate window is secure before
+                      // temporarily disabling FLAG_SECURE in the instrumentation process.
+                      // No secret is entered, and no capture bypass ships in the application.
+                      tapText("Добавить запись", 0.87f, 0.89f)
+                      assertTrue(visible("Новая запись"))
+                      assertTrue(visible("Название"))
+                      assertTrue(visible("Секрет"))
+                      var capturedDialog: android.view.Window? = null
+                      scenario.onActivity {
+                          fun findDialog(view: android.view.View): android.view.Window? {
+                              if (view is androidx.compose.ui.window.DialogWindowProvider) return view.window
+                              if (view is android.view.ViewGroup) {
+                                  for (i in 0 until view.childCount) {
+                                      val found = findDialog(view.getChildAt(i))
+                                      if (found != null) return found
+                                  }
+                              }
+                              return null
+                          }
+                          capturedDialog = android.view.inspector.WindowInspector.getGlobalWindowViews()
+                              .firstNotNullOfOrNull { findDialog(it) }
+                          val dialog = requireNotNull(capturedDialog)
+                          assertNotEquals(0, dialog.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE)
+                          dialog.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                      }
+                      try { snap("vault-add-empty.png") }
+                      finally { scenario.onActivity { capturedDialog?.addFlags(WindowManager.LayoutParams.FLAG_SECURE) } }
+                      tapText("Назад", 0.09f, 0.09f)
+                      tapText("Управление хранилищем", 0.69f, 0.89f)
+                      assertTrue(visible("Настройки"))
+                      snap("vault-settings.png")
                       }
                       scenario.onActivity { it.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) }
                   }
@@ -191,6 +269,8 @@ jobs:
             adb shell am instrument -w -r media.semenov.flow.vault.test/androidx.test.runner.AndroidJUnitRunner | tee vault-test-results.txt
             mkdir -p vault-screenshots
             adb pull /sdcard/Android/data/media.semenov.flow.vault/files/vault-lock.png vault-screenshots/vault-lock.png
+            adb pull /sdcard/Android/data/media/semenov.flow.vault/files/vault-empty.png vault-screenshots/vault-empty.png || adb exec-out run-as media.semenov.flow.vault cat files/vault-empty.png > vault-screenshots/vault-empty.png
+            adb pull /sdcard/Android/data/media/semenov.flow.vault/files/vault-settings.png vault-screenshots/vault-settings.png || adb exec-out run-as media.semenov.flow.vault cat files/vault-settings.png > vault-screenshots/vault-settings.png
             adb pull /sdcard/Android/data/media.semenov.flow.vault/files/vault-home.png vault-screenshots/vault-home.png
             adb pull /sdcard/Android/data/media.semenov.flow.vault/files/vault-detail.png vault-screenshots/vault-detail.png
             grep -E 'OK \([0-9]+ tests?\)' vault-test-results.txt
@@ -202,6 +282,14 @@ jobs:
             python -c "from pathlib import Path; files=[Path('vault-screenshots/vault-home-large.png'),Path('vault-screenshots/vault-detail-large.png')]; assert all(p.read_bytes().startswith(bytes.fromhex('89504e470d0a1a0a')) for p in files)"
             grep -E 'OK \([0-9]+ tests?\)' vault-large-test-results.txt
             adb shell settings put system font_scale 1.0
+            adb shell cmd uimode night yes
+            sleep 2
+            adb shell am instrument -w -r -e class VaultScreenshotTest#captureDarkUi media.semenov.flow.vault.test/androidx.test.runner.AndroidJUnitRunner | tee vault-dark-test-results.txt
+            adb pull /sdcard/Android/data/media/semenov.flow.vault/files/vault-home-dark.png vault-screenshots/vault-home-dark.png || adb exec-out run-as media.semenov.flow.vault cat files/vault-home-dark.png > vault-screenshots/vault-home-dark.png
+            adb pull /sdcard/Android/data/media/semenov.flow.vault/files/vault-detail-dark.png vault-screenshots/vault-detail-dark.png || adb exec-out run-as media.semenov.flow.vault cat files/vault-detail-dark.png > vault-screenshots/vault-detail-dark.png
+            grep -E 'OK \([0-9]+ tests?\)' vault-dark-test-results.txt
+            adb shell cmd uimode night no
+            sleep 1
             if test -f apks/fixture/test-fixture-debug.apk; then adb install -t apks/fixture/test-fixture-debug.apk && python3 flow-vault/test-fixture/check-native-save.py > vault-native-save-results.txt 2>&1 || echo NATIVE_SAVE_DIAGNOSTIC_INCOMPLETE >> vault-native-save-results.txt; else echo NATIVE_SAVE_FIXTURE_NOT_BUILT > vault-native-save-results.txt; fi
       - uses: actions/upload-artifact@v4
         if: always()
@@ -216,5 +304,6 @@ jobs:
           path: |
             vault-test-results.txt
             vault-large-test-results.txt
+            vault-dark-test-results.txt
             vault-native-save-results.txt
           if-no-files-found: warn

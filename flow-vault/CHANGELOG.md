@@ -1,3 +1,10 @@
+## 0.8.0-alpha (editor, settings and recognition)
+
+- Vault uses a consistent blue-only UI accent, larger add control, stable category selection motion, aligned search clear, centered empty-state key mark and full-size secure editor with fixed field labels.
+- Settings organized into concise sections; actual system provider status and accurate save-only limitations remain visible.
+- Explicit selected-text import normalizes only outer whitespace around a whole recognized API shape. Unknown text remains unchanged; edits still require authentication and explicit Save.
+- Launcher visual direction: Pixel Expressive-inspired white adaptive base, softly rounded original geometry and restrained two-stop local gradients following each shape. Use harmonious blue/periwinkle with a subtle pink accent; no external shadow, hard offset edge or glossy highlight. The themed monochrome layer must preserve the true cut-out silhouette.
+
 ## 0.7.0-alpha (selected text import)
 
 - Android selected-text action «В Flow Vault» alongside Share. Explicit text/plain only; no replacement text returned. Normal authentication, in-memory bounded review and explicit Save remain mandatory.

@@ -22,9 +22,9 @@ class ShareImportActivity : Activity() {
                 incoming.data != null || !plainClip || incoming.hasExtra(Intent.EXTRA_STREAM)) null
             else when (incoming.action) {
                 Intent.ACTION_SEND -> if (!incoming.hasExtra(Intent.EXTRA_PROCESS_TEXT))
-                    QuickImport.plainText(incoming.getCharSequenceExtra(Intent.EXTRA_TEXT)) else null
+                    QuickImport.selectedText(incoming.getCharSequenceExtra(Intent.EXTRA_TEXT)) else null
                 Intent.ACTION_PROCESS_TEXT -> if (!incoming.hasExtra(Intent.EXTRA_TEXT))
-                    QuickImport.plainText(incoming.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)) else null
+                    QuickImport.selectedText(incoming.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)) else null
                 else -> null
             }
         }.getOrNull()

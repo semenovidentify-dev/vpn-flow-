@@ -44,6 +44,16 @@ internal object QuickImport {
         return s
     }
 
+    /** Selection may include an outer whitespace character. Normalize only when
+     * the complete trimmed value is an independently recognized key shape. */
+    fun selectedText(value: CharSequence?): String? {
+        if (value == null || value.length !in 1..MAX_SECRET) return null
+        val raw = value.toString()
+        val candidate = raw.trim()
+        if (candidate != raw && candidate.isNotEmpty() && suggest(candidate) != null) return candidate
+        return plainText(raw)
+    }
+
     fun <T> matchesBinding(expectedOrigin: String, actualOrigin: String, expectedPassword: T,
         actualPassword: T, expectedUser: T?, actualUser: T?): Boolean =
         expectedOrigin == actualOrigin && expectedPassword == actualPassword && expectedUser == actualUser
