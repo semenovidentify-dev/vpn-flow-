@@ -22,6 +22,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/widget-test"
           javac -d "$RUNNER_TEMP/widget-test" progress-widget/app/src/main/java/com/dayprogress/widget/RefreshGate.java progress-widget/tests/RefreshGateTest.java
           java -ea -cp "$RUNNER_TEMP/widget-test" com.dayprogress.widget.RefreshGateTest
+          python3 progress-widget/tests/manual_refresh_contract.py
       - name: Build debug APK
         working-directory: progress-widget
         run: |
@@ -33,7 +34,6 @@ jobs:
           path: progress-widget/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Capture actual Android layout
-        if: github.event_name == 'workflow_dispatch'
         timeout-minutes: 15
         run: |
           set -e
@@ -70,7 +70,6 @@ jobs:
           adb exec-out screencap -p > widget-preview.png
           test -s widget-preview.png
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch'
         with:
           name: Day-Progress-Preview
           path: widget-preview.png
