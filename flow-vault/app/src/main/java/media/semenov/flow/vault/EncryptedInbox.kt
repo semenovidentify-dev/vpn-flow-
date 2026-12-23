@@ -72,9 +72,9 @@ internal class EncryptedInbox(context: Context) {
     private data class Envelope(val id: String, val bytes: ByteArray)
     private fun validId(id: String) = runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)
     private fun readQueue(): List<Envelope> {
-        if (!queue.baseFile.exists() && !File(queue.baseFile.path+".bak").exists()) return emptyList()
-        require(queue.baseFile.length() <= MAX_FILE)
+        if (!AtomicStorageState.hasCommitted(queue.baseFile)) return emptyList()
         return DataInputStream(BufferedInputStream(queue.openRead())).use { input ->
+            require(queue.baseFile.length() <= MAX_FILE)
             require(input.readInt() == MAGIC)
             val count = input.readInt(); require(count in 0..MAX_ENTRIES)
             val seen = hashSetOf<String>()
@@ -92,7 +92,7 @@ internal class EncryptedInbox(context: Context) {
             val data = DataOutputStream(out)
             data.writeInt(MAGIC); data.writeInt(entries.size)
             for (entry in entries) { data.writeUTF(entry.id); data.writeInt(entry.bytes.size); data.write(entry.bytes) }
-            data.flush(); queue.finishWrite(out)
+            data.flush(); out.fd.sync(); queue.finishWrite(out)
         } catch (e: Exception) { queue.failWrite(out); throw e }
         // Some AtomicFile failures may only be logged by Android. Read back the
         // exact ciphertext before reporting the OS save as successful.
@@ -146,11 +146,11 @@ internal class EncryptedInbox(context: Context) {
     }
     /** After normal auth only. Commit encrypted vault BEFORE acknowledging queue.
      * Replayed event IDs remain stable across crash after commit, before queue clear. */
-    fun drainAfterUnlock(vault: Vault): List<Item> = synchronized(LOCK) {
-        // Load inside the same lock as queue drain to avoid stale state during Activity recreation.
+    fun drainAfterUnlock(vault: Vault): List<Item> = synchronized(LOCK) { vault.transaction {
+        // Serialize the complete vault load/merge/save/readback transaction with all Vault instances.
         val existing = vault.load()
         val entries = readQueue()
-        if (entries.isEmpty()) return@synchronized existing
+        if (entries.isEmpty()) return@transaction existing
         val next = existing.toMutableList()
         for (entry in entries) {
             if (next.any { it.id == entry.id }) continue
@@ -168,7 +168,7 @@ internal class EncryptedInbox(context: Context) {
         try { writeQueue(emptyList()) } catch (_: Exception) { throw InboxAckFailure() }
         nativeSaveDiagnostic(app, NativeSaveStage.INBOX_DRAINED)
         next.toList()
-    }
+    } }
     companion object {
         private val LOCK = Any()
         private const val ALIAS = "flow_vault_inbox_rsa_v1"

@@ -42,16 +42,26 @@ class Vault(context: Context) {
         return KeyGenerator.getInstance("AES", "AndroidKeyStore").apply { init(spec) }.generateKey()
     }
 
+    /** All Vault instances and the inbox merge share one process lock. The inbox
+     * takes its own lock before this one; no Vault method acquires the inbox lock. */
+    internal fun <T> transaction(block: () -> T): T = synchronized(FILE_LOCK) { block() }
+
     /** Бросает исключение при повреждении: пустой список вместо ошибки привёл бы к потере данных. */
-    fun load(): List<Item> {
-        if (!file.baseFile.exists() && !File(file.baseFile.path + ".bak").exists()) return emptyList()
-        return decode(Box.open(key(false), file.readFully()))
+    fun load(): List<Item> = transaction {
+        if (!AtomicStorageState.hasCommitted(file.baseFile)) return@transaction emptyList()
+        val plain = Box.open(key(false), file.readFully())
+        try { decode(plain) } finally { plain.fill(0) }
     }
 
-    fun save(items: List<Item>) {
-        val data = Box.seal(key(!file.baseFile.exists() && !File(file.baseFile.path + ".bak").exists()), encode(items))
+    fun save(items: List<Item>) = transaction {
+        val hasCommitted = AtomicStorageState.hasCommitted(file.baseFile)
+        val plain = encode(items)
+        val data = try { Box.seal(key(!hasCommitted), plain) } finally { plain.fill(0) }
         val out = file.startWrite()
-        try { out.write(data); file.finishWrite(out) } catch (e: Exception) { file.failWrite(out); throw e }
+        try { out.write(data); out.fd.sync(); file.finishWrite(out) } catch (e: Exception) { file.failWrite(out); throw e }
+        // AtomicFile may log a sync/rename failure without throwing. Never report
+        // success until the committed ciphertext reads back byte-for-byte.
+        check(file.readFully().contentEquals(data)) { "Vault write verification failed" }
     }
 
     fun encode(items: List<Item>): ByteArray = JSONArray(items.map {
@@ -83,5 +93,5 @@ class Vault(context: Context) {
         }
     }
 
-    private companion object { const val ALIAS = "flow_vault_v1" }
+    private companion object { const val ALIAS = "flow_vault_v1"; val FILE_LOCK = Any() }
 }

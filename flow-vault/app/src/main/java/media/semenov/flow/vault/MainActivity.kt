@@ -144,7 +144,10 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         val draft = takeReview(intent) ?: return
         // Never reuse another in-flight prompt to confirm a newly offered credential.
-        if (promptInFlight || unlockLoadInProgress) return
+        if (promptInFlight || unlockLoadInProgress) {
+            android.widget.Toast.makeText(this, "Дождитесь разблокировки и отправьте ключ ещё раз.", android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
         pendingAuthenticationAt = 0L
         lock(automatic = true)
         tab = 0
@@ -153,9 +156,18 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onDestroy() {
+        // Delayed handlers can retain this old Activity briefly; drop decrypted state now.
+        unlockEpoch++
+        items = null
         pendingReview = null
+        pendingAuthenticationAt = 0L
         importReviewActive = false
         super.onDestroy()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) clearExpiredVaultClipboard(applicationContext)
     }
 
     override fun onCreate(state: Bundle?) {
@@ -224,21 +236,34 @@ class MainActivity : FragmentActivity() {
     private var tab by mutableStateOf(0)
     private var pending: ByteArray? = null
     private var incoming by mutableStateOf<ByteArray?>(null)
+    private var backupBusy by mutableStateOf(false)
     private var stoppedAt = 0L
     private val prefs by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
 
     private val exporter = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val data = pending; pending = null
-        if (uri != null && data != null) error = runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(data) } }
-            .fold({ "Копия сохранена" }, { "Не удалось записать копию" })
+        if (uri == null || data == null) { backupBusy = false; return@registerForActivityResult }
+        // Only the already-authenticated, encrypted backup is written after the picker.
+        lifecycleScope.launch {
+            try {
+                val written = withContext(Dispatchers.IO) {
+                    runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(data) } }
+                }
+                error = written.fold({ "Копия сохранена" }, { "Не удалось записать копию" })
+            } finally { backupBusy = false }
+        }
     }
     private val importer = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) runCatching {
-            contentResolver.openInputStream(uri)!!.use { input ->
-                val bytes = input.readNBytesCompat(5_000_000)
-                incoming = bytes
-            }
-        }.onFailure { error = "Не удалось прочитать файл (предел 5 МБ)" }
+        if (uri == null) { backupBusy = false; return@registerForActivityResult }
+        // Reading an encrypted file needs no plaintext access and never restores it automatically.
+        lifecycleScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching { contentResolver.openInputStream(uri)!!.use { it.readNBytesCompat(5_000_000) } }
+                }
+                result.onSuccess { incoming = it }.onFailure { error = "Не удалось прочитать файл (предел 5 МБ)" }
+            } finally { backupBusy = false }
+        }
     }
 
     private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
@@ -801,22 +826,76 @@ class MainActivity : FragmentActivity() {
                     Text("Резервная копия", fontSize = 17.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
                     VaultEditorField("Пароль копии (от 10 символов)", pass, { pass = it }, secret = true, singleLine = true)
                     Button({
-                        pending = Backup.seal(pass.toCharArray(), vault.encode(all))
-                        exporter.launch("flow-vault.fvb")
-                    }, enabled = pass.length >= 10, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        if (!backupBusy && items != null) {
+                            val epoch = unlockEpoch
+                            val passwordChars = pass.toCharArray()
+                            val snapshot = all
+                            backupBusy = true
+                            lifecycleScope.launch {
+                                var pickerStarted = false
+                                try {
+                                    val result = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            val plain = vault.encode(snapshot)
+                                            try { Backup.seal(passwordChars, plain) } finally { plain.fill(0) }
+                                        }
+                                    }
+                                    // Do not hand off a backup from a session that locked, left
+                                    // settings, or lost foreground while the expensive KDF ran.
+                                    if (epoch == unlockEpoch && items != null && tab == 2 &&
+                                        lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                        result.onSuccess { encrypted ->
+                                            pending = encrypted
+                                            pass = ""
+                                            try { exporter.launch("flow-vault.fvb"); pickerStarted = true }
+                                            catch (_: Exception) { pending = null; error = "Не удалось открыть выбор файла" }
+                                        }.onFailure { error = "Не удалось подготовить копию" }
+                                    }
+                                } finally {
+                                    passwordChars.fill('\u0000')
+                                    if (!pickerStarted) backupBusy = false
+                                }
+                            }
+                        }
+                    }, enabled = pass.length >= 10 && !backupBusy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         shape = RoundedCornerShape(20.dp), elevation = null) { Text("Экспортировать", fontSize = 15.sp) }
-                    OutlinedButton({ importer.launch(arrayOf("*/*")) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    OutlinedButton({
+                        if (!backupBusy) {
+                            backupBusy = true
+                            try { importer.launch(arrayOf("*/*")) }
+                            catch (_: Exception) { backupBusy = false; error = "Не удалось открыть выбор файла" }
+                        }
+                    }, enabled = !backupBusy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         shape = RoundedCornerShape(20.dp)) { Text("Выбрать копию", fontSize = 15.sp) }
                     incoming?.let { data ->
                         Button({
-                            runCatching { vault.decode(Backup.open(pass.toCharArray(), data)) }
-                                .onSuccess { restored ->
-                                    // Существующие записи не перезаписываются.
-                                    val fresh = restored.distinctBy { it.id }.filter { r -> all.none { it.id == r.id } }
-                                    if (commit(all + fresh)) { incoming = null; error = "Добавлено записей: ${fresh.size}" }
+                            if (!backupBusy && items != null) {
+                                val epoch = unlockEpoch
+                                val passwordChars = pass.toCharArray()
+                                backupBusy = true
+                                lifecycleScope.launch {
+                                    try {
+                                        val result = withContext(Dispatchers.IO) {
+                                            runCatching {
+                                                val plain = Backup.open(passwordChars, data)
+                                                try { vault.decode(plain) } finally { plain.fill(0) }
+                                            }
+                                        }
+                                        val current = items
+                                        // Restore must never commit after losing authentication or foreground.
+                                        if (epoch == unlockEpoch && current != null && tab == 2 &&
+                                            lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                            result.onSuccess { restored ->
+                                                val fresh = restored.distinctBy { it.id }.filter { r -> current.none { it.id == r.id } }
+                                                if (commit(current + fresh)) {
+                                                    incoming = null; pass = ""; error = "Добавлено записей: ${fresh.size}"
+                                                }
+                                            }.onFailure { error = "Неверный пароль или повреждённая копия" }
+                                        }
+                                    } finally { passwordChars.fill('\u0000'); backupBusy = false }
                                 }
-                                .onFailure { error = "Неверный пароль или повреждённая копия" }
-                        }, enabled = pass.isNotEmpty(), modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            }
+                        }, enabled = pass.isNotEmpty() && !backupBusy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                             shape = RoundedCornerShape(20.dp), elevation = null) { Text("Восстановить из выбранной", fontSize = 15.sp) }
                     }
                 }
@@ -879,17 +958,23 @@ class MainActivity : FragmentActivity() {
         return String(CharArray(24) { chars[random.nextInt(chars.size)] })
     }
 
-    private fun copy(secret: String) {
+    private fun copy(secret: String): Boolean {
         val board = getSystemService(ClipboardManager::class.java)
         val label = UUID.randomUUID().toString()
         val clip = ClipData.newPlainText(label, secret)
-        if (Build.VERSION.SDK_INT >= 33) clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
-        board.setPrimaryClip(clip)
+        // Documented compatibility key; only a rendering hint on supporting OS versions.
+        clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+        if (runCatching { board.setPrimaryClip(clip) }.isFailure) {
+            error = "Не удалось скопировать"
+            return false
+        }
+        vaultClipboardLease.remember(label, SystemClock.elapsedRealtime() + 30_000L)
         window.decorView.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
-        // Чистим только свою запись; в фоне Android может не дать её прочитать.
-        Handler(Looper.getMainLooper()).postDelayed({
-            if (board.primaryClipDescription?.label == label) board.clearPrimaryClip()
-        }, 30_000)
+        val app = applicationContext
+        // One best-effort timeout, then a retry only when the window regains focus.
+        // The lease stores no credential text and never polls the clipboard.
+        Handler(Looper.getMainLooper()).postDelayed({ clearExpiredVaultClipboard(app) }, 30_000L)
+        return true
     }
 }
 
@@ -1236,14 +1321,13 @@ private fun VaultServiceGlyph(item: Item, size: Int) {
 }
 
 @Composable
-private fun ColumnScope.VaultDetailsScreen(item: Item, onClose: () -> Unit, onCopy: (String) -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
+private fun ColumnScope.VaultDetailsScreen(item: Item, onClose: () -> Unit, onCopy: (String) -> Boolean, onEdit: () -> Unit, onDelete: () -> Unit) {
     var revealed by remember(item.id) { mutableStateOf(setOf<String>()) }
     var copyTick by remember(item.id) { mutableLongStateOf(0L) }
     var copied by remember(item.id) { mutableStateOf(false) }
     fun activate(key: String, value: String, isSecret: Boolean = true) {
         if (isSecret) revealed = revealed + key
-        onCopy(value)
-        copied = true
+        copied = onCopy(value)
         copyTick++
     }
     LaunchedEffect(copyTick) {

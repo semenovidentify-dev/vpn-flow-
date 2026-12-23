@@ -11,7 +11,8 @@ object Backup {
     private fun key(password: CharArray, salt: ByteArray): SecretKeySpec {
         val spec = PBEKeySpec(password, salt, 600_000, 256)
         try {
-            return SecretKeySpec(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded, "AES")
+            val derived = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+            try { return SecretKeySpec(derived, "AES") } finally { derived.fill(0) }
         } finally { spec.clearPassword() }
     }
     fun seal(password: CharArray, plain: ByteArray): ByteArray {

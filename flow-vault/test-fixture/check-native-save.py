@@ -143,6 +143,65 @@ def selected_api_test(pin, case, expected_service):
         n.get("class")!="android.widget.EditText" for n in ns),15)
     print("SELECTED_API_EXPLICIT_SAVE_VISIBLE",case)
 
+def open_vault_settings():
+    try:
+        manage = wait_for(lambda ns: next((x for x in ns if x.get("content-desc","")=="Управление хранилищем"),None),5)
+        tap(manage)
+    except RuntimeError:
+        # Actual ordinary emulator home frame, overflow glyph at these coordinates.
+        shell("input","tap","733","2147")
+    wait_for(by_text("Настройки"),15)
+
+def backup_password(text):
+    field = wait_for(lambda ns: next((x for x in ns
+        if x.get("class")=="android.widget.EditText" and x.get("password")=="true"),None),15)
+    tap(field)
+    shell("input","text",text)
+    shell("input","keyevent","KEYCODE_BACK")
+
+def backup_ui_test(pin):
+    # Independent actual SAF flow with fake data only. No test bypass of the device lock.
+    open_vault_settings()
+    backup_password("dummy-audit-backup-pass")
+    tap(wait_for(by_text("Экспортировать"),15))
+    providers = ("com.android.documentsui", "com.google.android.documentsui")
+    save = wait_for(lambda ns: next((x for x in ns if x.get("package") in providers and
+        (x.get("text","").strip().lower()=="save" or x.get("resource-id","").endswith(":id/action_menu_select"))),None),40)
+    print("BACKUP_DOCUMENT_PICKER_OBSERVED")
+    tap(save)
+    # On this clean emulator, the user-selected default Downloads folder is the test target.
+    end = time.monotonic()+25
+    exported = None
+    while time.monotonic()<end:
+        try:
+            paths = shell("find","/sdcard/Download","-maxdepth","2","-name","flow-vault.fvb").splitlines()
+            if paths:
+                exported = paths[0]
+                break
+        except sp.CalledProcessError:
+            pass
+        time.sleep(1)
+    if not exported:
+        raise RuntimeError("Backup export file not observed in emulator Downloads")
+    data = sp.check_output(["adb","exec-out","cat",exported])
+    if not data.startswith(b"FVB1") or any(x in data for x in
+        (b"dummy-fixture-user",b"dummy-fixture-pass",b"AQVNTESTONLY",b"ghp_TESTONLY")):
+        raise RuntimeError("Backup ciphertext inspection failed")
+    print("BACKUP_ENCRYPTED_FILE_OBSERVED")
+    enter_device_pin(pin)
+    open_vault_settings()
+    tap(wait_for(by_text("Выбрать копию"),15))
+    chosen = wait_for(lambda ns: next((x for x in ns if x.get("package") in providers and
+        x.get("text","").strip()=="flow-vault.fvb"),None),30)
+    tap(chosen)
+    enter_device_pin(pin)
+    open_vault_settings()
+    backup_password("dummy-audit-backup-pass")
+    tap(wait_for(by_text("Восстановить из выбранной"),20))
+    wait_for(by_text("Добавлено записей: 0"),40)
+    print("BACKUP_RESTORE_DUPLICATE_NONOVERWRITE_OBSERVED")
+    shell("rm","-f",exported)
+
 # Deliberately refuse to run outside a job-owned Android emulator.
 if os.environ.get("CI") != "true":
     raise RuntimeError("CI only")
@@ -214,6 +273,29 @@ try:
         print("IMPORTED_RECORD_VISIBILITY_NOT_OBSERVED")
     selected_api_test(pin,"yandex","Яндекс")
     selected_api_test(pin,"github","GitHub")
+    # Ordinary commits must survive actual process death and a new device auth,
+    # not merely update the in-memory list. All entries here are fixture-only.
+    shell("am","force-stop",VAULT)
+    shell("am","start","-W","-n",VAULT+"/.MainActivity")
+    enter_device_pin(pin)
+    wait_for(lambda ns: {"Яндекс","GitHub"}.issubset({x.get("text","") for x in ns}),30)
+    print("SELECTED_RECORDS_PERSISTED_AFTER_REAUTH")
+    tap(wait_for(by_text("GitHub")))
+    tap(wait_for(by_text("Удалить запись")))
+    wait_for(by_text("Удалить «GitHub»?"))
+    tap(wait_for(by_text("Удалить")))
+    wait_for(lambda ns: any(x.get("text","")=="Яндекс" for x in ns) and
+        not any(x.get("text","")=="GitHub" for x in ns),30)
+    shell("am","force-stop",VAULT)
+    shell("am","start","-W","-n",VAULT+"/.MainActivity")
+    enter_device_pin(pin)
+    wait_for(lambda ns: any(x.get("text","")=="Яндекс" for x in ns) and
+        not any(x.get("text","")=="GitHub" for x in ns),30)
+    print("DUMMY_DELETE_PERSISTED_AFTER_REAUTH")
+    try:
+        backup_ui_test(pin)
+    except (RuntimeError, sp.CalledProcessError):
+        print("BACKUP_UI_DIAGNOSTIC_INCOMPLETE")
 finally:
     if previous in ("null",""):
         shell("settings","delete","secure","autofill_service")

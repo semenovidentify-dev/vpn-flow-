@@ -47,6 +47,25 @@ jobs:
 
           @RunWith(AndroidJUnit4::class)
           class VaultScreenshotTest {
+              @Test fun interruptedVaultFileRemainsUnmodified() {
+                  val context = InstrumentationRegistry.getInstrumentation().targetContext
+                  val isolated = File(context.cacheDir, "atomic-audit-" + java.util.UUID.randomUUID().toString()).apply { mkdirs() }
+                  val wrapped = object : android.content.ContextWrapper(context) {
+                      override fun getNoBackupFilesDir(): File = isolated
+                  }
+                  val vault = media.semenov.flow.vault.Vault(wrapped)
+                  val base = File(isolated, "vault.bin")
+                  val pending = File(base.path + ".new")
+                  try {
+                      assertTrue(vault.load().isEmpty())
+                      val marker = byteArrayOf(11, 22, 33)
+                      pending.writeBytes(marker)
+                      assertTrue(runCatching { vault.load() }.isFailure)
+                      assertTrue(runCatching { vault.save(emptyList()) }.isFailure)
+                      assertArrayEquals(marker, pending.readBytes())
+                      assertFalse(base.exists())
+                  } finally { isolated.deleteRecursively() }
+              }
               @Test fun captureRealUi() = capture(false)
               @Test fun providerUsesFlatServiceIconAndUserFacingLabel() {
                   val context = InstrumentationRegistry.getInstrumentation().targetContext

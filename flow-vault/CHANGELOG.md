@@ -1,3 +1,12 @@
+## 0.8.4-alpha (bounded safety and lifecycle audit)
+
+- Verify ordinary vault ciphertext write after explicit fsync; inbox keeps verified readback and adds explicit fsync. Preserve lone interrupted .new files rather than silently treating them as fresh empty data. Process-wide lock serializes vault operations and full inbox merge transaction.
+- Best-effort zero temporary plaintext, password and derived-key byte/char buffers; immutable user records are not promised to be securely erased from memory.
+- Clipboard lease retains only a random ownership label/deadline; one timeout and best-effort retry on foreground focus, without monitoring clip contents or clearing a differing clip. Keep sensitive hint; failed copy no longer reports success.
+- Clear decrypted state on Activity destruction; explicitly notify when an import arrives during a prior authentication instead of silently discarding/reusing that authentication.
+- Backup KDF and document I/O off the UI thread, with explicit authenticated foreground epoch guard before restore/export handoff and no duplicate backup actions. FVB1 format, auth requirements, provider policy and display/UI retained.
+- Added regression tests for interrupted atomic writes, clipboard ownership, wrong/tampered backups; actual dummy imported records and deletion survive new authentication/process restart; optional SAF diagnostic. Debug alpha signing unchanged; do not treat as production security certification.
+
 ## 0.8.3-alpha (measured filters and system provider presentation)
 
 - Measure the actual icon/text groups at current display density and font scale. Distribute spare width evenly, keep search/filter outer rails aligned, center each group, no border or ripple. Scroll only for genuine physical overflow.
