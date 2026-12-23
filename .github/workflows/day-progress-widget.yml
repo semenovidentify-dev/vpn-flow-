@@ -33,10 +33,14 @@ jobs:
           set -e
           sudo chmod 666 /dev/kvm
           echo "Installing emulator image"
-          sdkmanager "system-images;android-35;google_apis;x86_64"
-          echo no | avdmanager create avd --force -n widget_test -k "system-images;android-35;google_apis;x86_64" -d pixel_7
+          SDK_BIN="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1 | xargs -r dirname)"
+          test -x "$SDK_BIN/sdkmanager"
+          export PATH="$SDK_BIN:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          yes | "$SDK_BIN/sdkmanager" --licenses > /dev/null
+          "$SDK_BIN/sdkmanager" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
+          echo no | "$SDK_BIN/avdmanager" create avd --force -n widget_test -k "system-images;android-35;google_apis;x86_64"
           "$ANDROID_HOME/emulator/emulator" -avd widget_test -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect > /tmp/emulator.log 2>&1 &
-          timeout 300 adb wait-for-device
+          timeout 300 adb wait-for-device || { cat /tmp/emulator.log; exit 1; }
           for i in $(seq 1 90); do
             if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ]; then break; fi
             sleep 3
