@@ -347,7 +347,7 @@ class MainActivity : FragmentActivity() {
         showLockedFallback = false
         items = null
         error = ""
-        val info = BiometricPrompt.PromptInfo.Builder().setTitle("Вход в Flow Vault")
+        val info = BiometricPrompt.PromptInfo.Builder().setTitle("Вход в Ключи")
             .setAllowedAuthenticators(BIOMETRIC_STRONG or DEVICE_CREDENTIAL).build()
         runCatching { biometricPrompt.authenticate(info) }
             .onFailure {
@@ -800,7 +800,7 @@ class MainActivity : FragmentActivity() {
                         }, fontSize = 14.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text("После подтверждения Android пароль попадёт в защищённую очередь и появится при следующем входе. Автоподстановки и веб-форм нет.",
                             fontSize = 14.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text("Выбор Flow Vault может отключить автозаполнение Google. Вернуть прежний сервис можно в настройках Android.",
+                        Text("Выбор приложения «Ключи» может отключить автозаполнение Google. Вернуть прежний сервис можно в настройках Android.",
                             fontSize = 14.sp, lineHeight = 19.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         OutlinedButton({
                             runCatching {

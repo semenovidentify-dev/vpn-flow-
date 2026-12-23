@@ -96,7 +96,7 @@ def long_press(node):
     shell("input","swipe",x,y,x,y,"750")
 
 def menu_action(ns):
-    return next((n for n in ns if n.get("text","").strip()=="В Flow Vault"),None)
+    return next((n for n in ns if n.get("text","").strip()=="В Ключи"),None)
 
 def selected_api_test(pin):
     shell("am","start","-W","-n",FIXTURE+"/.FixtureActivity")
@@ -160,7 +160,7 @@ try:
     shell("input","text","dummy-fixture-pass")
     shell("input","keyevent","KEYCODE_BACK")
     tap(wait_for(by_id("fixture_submit")))
-    wait_for(lambda n: any("Flow Vault" in x.get("text","") for x in n) and
+    wait_for(lambda n: any("Ключи" in x.get("text","") for x in n) and
              any(x.get("text","").strip().lower()=="save" for x in n))
     print("SYSTEM_SAVE_PROMPT_OBSERVED")
     save = wait_for(lambda n: next((x for x in n if x.get("text","").strip().lower()=="save"),None))

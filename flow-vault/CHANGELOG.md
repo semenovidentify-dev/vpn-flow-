@@ -1,3 +1,8 @@
+## 0.8.1-alpha (display name and diagnostics)
+
+- User-facing app name «Ключи»; package ID, data and encryption identifiers unchanged.
+- Real emulator icon-area filter test uses measured screenshot coordinates and verifies Telegram glyph is actually removed/restored, independently of transient accessibility node availability.
+
 ## 0.8.0-alpha (editor, settings and recognition)
 
 - Vault uses a consistent blue-only UI accent, larger add control, stable category selection motion, aligned search clear, centered empty-state key mark and full-size secure editor with fixed field labels.
