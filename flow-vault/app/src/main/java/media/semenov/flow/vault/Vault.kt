@@ -50,10 +50,11 @@ class Vault(context: Context) {
     fun load(): List<Item> = transaction {
         if (!AtomicStorageState.hasCommitted(file.baseFile)) return@transaction emptyList()
         val plain = Box.open(key(false), file.readFully())
-        try { decode(plain) } finally { plain.fill(0) }
+        try { decode(plain).also(::checkUniqueIds) } finally { plain.fill(0) }
     }
 
     fun save(items: List<Item>) = transaction {
+        checkUniqueIds(items)
         val hasCommitted = AtomicStorageState.hasCommitted(file.baseFile)
         val plain = encode(items)
         val data = try { Box.seal(key(!hasCommitted), plain) } finally { plain.fill(0) }
@@ -62,6 +63,10 @@ class Vault(context: Context) {
         // AtomicFile may log a sync/rename failure without throwing. Never report
         // success until the committed ciphertext reads back byte-for-byte.
         check(file.readFully().contentEquals(data)) { "Vault write verification failed" }
+    }
+
+    private fun checkUniqueIds(items: List<Item>) {
+        require(items.all { it.id.isNotBlank() } && items.map { it.id }.distinct().size == items.size) { "Invalid or duplicate record ID" }
     }
 
     fun encode(items: List<Item>): ByteArray = JSONArray(items.map {
@@ -77,10 +82,14 @@ class Vault(context: Context) {
         val json = JSONArray(String(bytes))
         return List(json.length()) { i ->
             json.getJSONObject(i).run {
-                Item(getString("id"), getString("title"), getString("secret"), getString("tags"),
+                fun requiredText(name: String): String = get(name) as? String
+                    ?: error("Invalid required record field")
+                val id = requiredText("id")
+                require(id.isNotBlank()) { "Invalid record ID" }
+                Item(id, requiredText("title"), requiredText("secret"), requiredText("tags"),
                     optString("category", "Прочее"), optBoolean("favorite"),
                     optString("type", "Своя"),
-                    optJSONObject("extra")?.let { o -> o.keys().asSequence().associateWith { o.getString(it) } } ?: emptyMap(),
+                    optJSONObject("extra")?.let { o -> o.keys().asSequence().associateWith { key -> (o.get(key) as? String) ?: error("Invalid extra record field") } } ?: emptyMap(),
                     optString("expires"), optString("website"), optString("createdAt"), optString("modifiedAt"),
                     (optJSONObject("sourceApp") ?: optJSONObject("trustedApp"))?.let { app ->
                         runCatching {

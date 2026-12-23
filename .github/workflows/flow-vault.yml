@@ -58,6 +58,9 @@ jobs:
                   val pending = File(base.path + ".new")
                   try {
                       assertTrue(vault.load().isEmpty())
+                      val duplicate = Item("dummy-id", "dummy", "dummy-only", "")
+                      assertTrue(runCatching { vault.save(listOf(duplicate, duplicate)) }.isFailure)
+                      assertFalse(base.exists())
                       val marker = byteArrayOf(11, 22, 33)
                       pending.writeBytes(marker)
                       assertTrue(runCatching { vault.load() }.isFailure)
@@ -65,6 +68,16 @@ jobs:
                       assertArrayEquals(marker, pending.readBytes())
                       assertFalse(base.exists())
                   } finally { isolated.deleteRecursively() }
+              }
+              @Test fun malformedRequiredRecordFieldsFailClosed() {
+                  val context = InstrumentationRegistry.getInstrumentation().targetContext
+                  val vault = media.semenov.flow.vault.Vault(context)
+                  val malformed = """[{"id":42,"title":"dummy","secret":"dummy","tags":""}]""".toByteArray()
+                  val blank = """[{"id":"","title":"dummy","secret":"dummy","tags":""}]""".toByteArray()
+                  val validLegacy = """[{"id":"legacy-dummy-id","title":"dummy","secret":"dummy","tags":""}]""".toByteArray()
+                  assertTrue(runCatching { vault.decode(malformed) }.isFailure)
+                  assertTrue(runCatching { vault.decode(blank) }.isFailure)
+                  assertEquals("legacy-dummy-id", vault.decode(validLegacy).single().id)
               }
               @Test fun captureRealUi() = capture(false)
               @Test fun providerUsesFlatServiceIconAndUserFacingLabel() {

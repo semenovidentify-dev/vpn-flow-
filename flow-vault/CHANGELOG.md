@@ -1,3 +1,10 @@
+## 0.8.5-alpha (backup failure states and authenticated replay integrity)
+
+- Backup picker replacement/cancel/failed read clears previous selection; show sanitized selected filename and separate backup notices across ordinary reauthentication. Detect lost prepared export after Activity recreation, verify written bytes when SAF provider permits, explicitly report unverifiable or mismatched readback. Shared 5 MB export/import cap and early FVB1 header/size screening (not authentication).
+- Reject conflicting duplicate IDs within a backup; count exact duplicates and local-ID conflicts, preserve local records and avoid empty commit/history entries. Reject malformed required record fields/blank IDs; ordinary vault load/save rejects duplicate IDs rather than silently overwriting.
+- Authenticate every queued envelope, including apparent same-ID replay; differing credential/origin collision fails closed and preserves queue. Canonical explicit login equality ignores unrelated custom metadata without guessing ambiguous aliases. Background duplicate event ID is not falsely acknowledged as an identical credential.
+- Regression tests cover exact backup size boundary, wrong/truncated/tampered input, malformed IDs, collision/dedup and real SAF selection/error states on dummy emulator. Save-only policy, existing FVB1/AES/Keystore schema, package, signing type, network/permissions and UI visual system remain unchanged.
+
 ## 0.8.4-alpha (bounded safety and lifecycle audit)
 
 - Verify ordinary vault ciphertext write after explicit fsync; inbox keeps verified readback and adds explicit fsync. Preserve lone interrupted .new files rather than silently treating them as fresh empty data. Process-wide lock serializes vault operations and full inbox merge transaction.

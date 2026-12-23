@@ -72,6 +72,8 @@ import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.activity.compose.BackHandler
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -237,34 +239,86 @@ class MainActivity : FragmentActivity() {
     private var pending: ByteArray? = null
     private var incoming by mutableStateOf<ByteArray?>(null)
     private var backupBusy by mutableStateOf(false)
+    private var incomingName by mutableStateOf<String?>(null)
+    private data class BackupNotice(val text: String, val failed: Boolean = false)
+    private var backupNotice by mutableStateOf<BackupNotice?>(null)
+    private fun backupMessage(text: String, failed: Boolean = false) { backupNotice = BackupNotice(text, failed) }
+    private fun clearBackupSelection() { incoming = null; incomingName = null }
     private var stoppedAt = 0L
     private val prefs by lazy { getSharedPreferences("settings", MODE_PRIVATE) }
 
     private val exporter = registerForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
         val data = pending; pending = null
-        if (uri == null || data == null) { backupBusy = false; return@registerForActivityResult }
-        // Only the already-authenticated, encrypted backup is written after the picker.
+        if (uri == null) {
+            backupBusy = false
+            backupMessage("Экспорт отменён.")
+            return@registerForActivityResult
+        }
+        if (data == null) {
+            // Activity/process recreation may lose the prepared RAM snapshot while
+            // Android still returns a newly created document. Never claim it was saved.
+            backupBusy = false
+            backupMessage("Копия не записана. Повторите экспорт.", failed = true)
+            return@registerForActivityResult
+        }
+        backupBusy = true
         lifecycleScope.launch {
             try {
                 val written = withContext(Dispatchers.IO) {
-                    runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(data) } }
+                    runCatching {
+                        contentResolver.openOutputStream(uri, "wt")!!.use { it.write(data) }
+                        // SAF providers may be write-only. Distinguish a confirmed read-back,
+                        // mismatch, and an unavailable read without claiming all are verified.
+                        val readBack = runCatching {
+                            contentResolver.openInputStream(uri)!!.use { it.readNBytesCompat(Backup.MAX_FILE_BYTES) }
+                        }
+                        when {
+                            readBack.isFailure -> BackupNotice("Копия записана. Проверка чтением недоступна.")
+                            readBack.getOrThrow().contentEquals(data) -> BackupNotice("Копия сохранена и проверена.")
+                            else -> BackupNotice("Проверка копии не прошла. Повторите экспорт.", true)
+                        }
+                    }
                 }
-                error = written.fold({ "Копия сохранена" }, { "Не удалось записать копию" })
+                backupNotice = written.getOrElse { BackupNotice("Не удалось записать копию.", true) }
             } finally { backupBusy = false }
         }
     }
     private val importer = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri == null) { backupBusy = false; return@registerForActivityResult }
+        // A new document result (including cancellation) supersedes the old selection;
+        // never leave a previously selected backup behind a failed new read.
+        clearBackupSelection()
+        if (uri == null) { backupBusy = false; backupMessage("Копия не выбрана."); return@registerForActivityResult }
+        backupBusy = true
+        backupNotice = null
         // Reading an encrypted file needs no plaintext access and never restores it automatically.
         lifecycleScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    runCatching { contentResolver.openInputStream(uri)!!.use { it.readNBytesCompat(5_000_000) } }
+                    runCatching {
+                        val bytes = contentResolver.openInputStream(uri)!!.use { it.readNBytesCompat(Backup.MAX_FILE_BYTES) }
+                        bytes to backupDisplayName(uri)
+                    }
                 }
-                result.onSuccess { incoming = it }.onFailure { error = "Не удалось прочитать файл (предел 5 МБ)" }
+                result.onSuccess { (bytes, name) ->
+                    if (Backup.isCandidate(bytes)) {
+                        incoming = bytes; incomingName = name
+                        backupMessage("Копия выбрана. Введите пароль для проверки.")
+                    } else { bytes.fill(0); backupMessage("Файл не является поддерживаемой копией FVB1.", true) }
+                }.onFailure {
+                    clearBackupSelection()
+                    backupMessage("Не удалось прочитать файл (предел 5 МБ).", true)
+                }
             } finally { backupBusy = false }
         }
     }
+
+    private fun backupDisplayName(uri: Uri): String = runCatching {
+        val key = android.provider.OpenableColumns.DISPLAY_NAME
+        contentResolver.query(uri, arrayOf(key), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0) else null
+        }?.filterNot { it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt() }
+            ?.trim()?.take(80)?.ifBlank { "Выбранная копия" }
+    }.getOrNull() ?: "Выбранная копия"
 
     private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
         val out = java.io.ByteArrayOutputStream()
@@ -272,8 +326,9 @@ class MainActivity : FragmentActivity() {
         while (true) {
             val n = read(buffer)
             if (n < 0) return out.toByteArray()
+            if (n == 0) throw java.io.IOException("Document provider returned no data")
+            require(out.size() <= limit - n) { "Backup file size limit" }
             out.write(buffer, 0, n)
-            require(out.size() <= limit)
         }
     }
 
@@ -355,8 +410,11 @@ class MainActivity : FragmentActivity() {
                 } else {
                     // Preserve queue and load the last valid authenticated vault if possible.
                     val existing = runCatching { vault.load() }.getOrNull()
-                    UnlockOutcome(existing, if (existing == null) "Не удалось открыть хранилище. Файл не изменён."
-                        else "Не удалось обработать защищённые сохранения. Они не удалены.")
+                    UnlockOutcome(existing, when {
+                        existing == null -> "Не удалось открыть хранилище. Файл не изменён."
+                        imported.exceptionOrNull() is InboxCollisionFailure -> "Конфликт записи в защищённой очереди. Очередь сохранена, автосохранение приостановлено."
+                        else -> "Не удалось обработать защищённые сохранения. Они не удалены."
+                    })
                 }
             }
             unlockLoadInProgress = false
@@ -831,6 +889,7 @@ class MainActivity : FragmentActivity() {
                             val passwordChars = pass.toCharArray()
                             val snapshot = all
                             backupBusy = true
+                            backupNotice = null
                             lifecycleScope.launch {
                                 var pickerStarted = false
                                 try {
@@ -840,17 +899,19 @@ class MainActivity : FragmentActivity() {
                                             try { Backup.seal(passwordChars, plain) } finally { plain.fill(0) }
                                         }
                                     }
-                                    // Do not hand off a backup from a session that locked, left
-                                    // settings, or lost foreground while the expensive KDF ran.
+                                    // Hand off only while the original authenticated epoch remains
+                                    // valid and Settings is foreground (configured grace still applies).
                                     if (epoch == unlockEpoch && items != null && tab == 2 &&
                                         lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                                         result.onSuccess { encrypted ->
                                             pending = encrypted
                                             pass = ""
                                             try { exporter.launch("flow-vault.fvb"); pickerStarted = true }
-                                            catch (_: Exception) { pending = null; error = "Не удалось открыть выбор файла" }
-                                        }.onFailure { error = "Не удалось подготовить копию" }
-                                    }
+                                            catch (_: Exception) { pending = null; backupMessage("Не удалось открыть выбор файла.", true) }
+                                        }.onFailure {
+                                            backupMessage(if (it is BackupTooLarge) "Копия превышает 5 МБ. Экспорт отменён." else "Не удалось подготовить копию.", true)
+                                        }
+                                    } else backupMessage("Экспорт отменён после смены сеанса. Повторите.", true)
                                 } finally {
                                     passwordChars.fill('\u0000')
                                     if (!pickerStarted) backupBusy = false
@@ -861,18 +922,24 @@ class MainActivity : FragmentActivity() {
                         shape = RoundedCornerShape(20.dp), elevation = null) { Text("Экспортировать", fontSize = 15.sp) }
                     OutlinedButton({
                         if (!backupBusy) {
+                            clearBackupSelection()
+                            pass = ""
+                            backupNotice = null
                             backupBusy = true
                             try { importer.launch(arrayOf("*/*")) }
-                            catch (_: Exception) { backupBusy = false; error = "Не удалось открыть выбор файла" }
+                            catch (_: Exception) { backupBusy = false; backupMessage("Не удалось открыть выбор файла.", true) }
                         }
                     }, enabled = !backupBusy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         shape = RoundedCornerShape(20.dp)) { Text("Выбрать копию", fontSize = 15.sp) }
                     incoming?.let { data ->
+                        Text("Выбрано: ${incomingName ?: "Выбранная копия"}", fontSize = 14.sp, lineHeight = 18.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Button({
                             if (!backupBusy && items != null) {
                                 val epoch = unlockEpoch
                                 val passwordChars = pass.toCharArray()
                                 backupBusy = true
+                                backupNotice = null
                                 lifecycleScope.launch {
                                     try {
                                         val result = withContext(Dispatchers.IO) {
@@ -886,17 +953,37 @@ class MainActivity : FragmentActivity() {
                                         if (epoch == unlockEpoch && current != null && tab == 2 &&
                                             lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
                                             result.onSuccess { restored ->
-                                                val fresh = restored.distinctBy { it.id }.filter { r -> current.none { it.id == r.id } }
-                                                if (commit(current + fresh)) {
-                                                    incoming = null; pass = ""; error = "Добавлено записей: ${fresh.size}"
-                                                }
-                                            }.onFailure { error = "Неверный пароль или повреждённая копия" }
-                                        }
+                                                runCatching { BackupMerge.plan(current, restored) }
+                                                    .onSuccess { plan ->
+                                                        // No empty commit/log entry and no overwrite of local IDs.
+                                                        if (plan.additions.isEmpty() || commit(current + plan.additions)) {
+                                                            clearBackupSelection(); pass = ""
+                                                            val summary = buildString {
+                                                                append("Добавлено записей: ${plan.additions.size}")
+                                                                if (plan.identical > 0) append(". Совпадений пропущено: ${plan.identical}")
+                                                                if (plan.conflicts > 0) append(". Конфликтов пропущено: ${plan.conflicts} (местные записи не изменены)")
+                                                            }
+                                                            backupMessage(summary)
+                                                        } else backupMessage("Не удалось восстановить копию.", true)
+                                                    }.onFailure {
+                                                        backupMessage(if (it is BackupMerge.ConflictingIds)
+                                                            "В копии есть разные записи с одинаковым ID. Восстановление отменено."
+                                                        else "Некорректные записи в копии. Восстановление отменено.", true)
+                                                    }
+                                            }.onFailure { backupMessage("Неверный пароль или повреждённая копия.", true) }
+                                        } else backupMessage("Восстановление отменено после смены сеанса. Повторите.", true)
                                     } finally { passwordChars.fill('\u0000'); backupBusy = false }
                                 }
                             }
                         }, enabled = pass.isNotEmpty() && !backupBusy, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                             shape = RoundedCornerShape(20.dp), elevation = null) { Text("Восстановить из выбранной", fontSize = 15.sp) }
+                    }
+                    if (backupBusy) Text("Подождите…", modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        fontSize = 14.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    else backupNotice?.let { notice ->
+                        Text(notice.text, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                            fontSize = 14.sp, lineHeight = 19.sp,
+                            color = if (notice.failed) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

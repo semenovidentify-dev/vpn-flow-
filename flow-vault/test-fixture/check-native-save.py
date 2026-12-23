@@ -152,10 +152,13 @@ def open_vault_settings():
         shell("input","tap","733","2147")
     wait_for(by_text("Настройки"),15)
 
-def backup_password(text):
+def backup_password(text, erase=0):
     field = wait_for(lambda ns: next((x for x in ns
         if x.get("class")=="android.widget.EditText" and x.get("password")=="true"),None),15)
     tap(field)
+    if erase:
+        shell("input","keyevent","KEYCODE_MOVE_END")
+        shell("input","keyevent", *["KEYCODE_DEL"] * erase)
     shell("input","text",text)
     shell("input","keyevent","KEYCODE_BACK")
 
@@ -190,17 +193,42 @@ def backup_ui_test(pin):
     print("BACKUP_ENCRYPTED_FILE_OBSERVED")
     enter_device_pin(pin)
     open_vault_settings()
-    tap(wait_for(by_text("Выбрать копию"),15))
-    chosen = wait_for(lambda ns: next((x for x in ns if x.get("package") in providers and
-        x.get("text","").strip()=="flow-vault.fvb"),None),30)
-    tap(chosen)
-    enter_device_pin(pin)
-    open_vault_settings()
-    backup_password("dummy-audit-backup-pass")
+    notice = wait_for(lambda ns: next((x for x in ns if x.get("text","") in
+        ("Копия сохранена и проверена.", "Копия записана. Проверка чтением недоступна.")),None),20)
+    if notice.get("text","")=="Копия сохранена и проверена.":
+        print("BACKUP_WRITE_READBACK_NOTICE_SURVIVED_REAUTH")
+    else:
+        print("BACKUP_WRITE_ONLY_NOTICE_SURVIVED_REAUTH")
+    def choose_backup(name):
+        tap(wait_for(by_text("Выбрать копию"),15))
+        chosen = wait_for(lambda ns: next((x for x in ns if x.get("package") in providers and
+            x.get("text","").strip()==name),None),30)
+        tap(chosen)
+        enter_device_pin(pin)
+        open_vault_settings()
+    choose_backup("flow-vault.fvb")
+    wait_for(by_text("Выбрано: flow-vault.fvb"),20)
+    wrong = "wrong-audit-pass"
+    backup_password(wrong)
     tap(wait_for(by_text("Восстановить из выбранной"),20))
-    wait_for(by_text("Добавлено записей: 0"),40)
+    wait_for(by_text("Неверный пароль или повреждённая копия."),40)
+    print("BACKUP_WRONG_PASSPHRASE_REJECTED_UI")
+    backup_password("dummy-audit-backup-pass", erase=len(wrong))
+    tap(wait_for(by_text("Восстановить из выбранной"),20))
+    wait_for(lambda ns: any(x.get("text","").startswith("Добавлено записей: 0") and
+        "Совпадений пропущено:" in x.get("text","") for x in ns),40)
     print("BACKUP_RESTORE_DUPLICATE_NONOVERWRITE_OBSERVED")
-    shell("rm","-f",exported)
+    # Selecting a broken file after a good selection must retire the good selection,
+    # not leave an old restore action enabled behind an error.
+    broken = "/sdcard/Download/broken-copy.fvb"
+    shell("sh","-c","printf 'dummy-not-an-fvb-backup' > " + broken)
+    choose_backup("flow-vault.fvb")
+    wait_for(by_text("Выбрано: flow-vault.fvb"),20)
+    choose_backup("broken-copy.fvb")
+    wait_for(by_text("Файл не является поддерживаемой копией FVB1."),20)
+    wait_for(lambda ns: not any(x.get("text","") in ("Выбрано: flow-vault.fvb","Восстановить из выбранной") for x in ns),10)
+    print("BACKUP_INVALID_NEW_SELECTION_CLEARS_PREVIOUS")
+    shell("rm","-f",exported,broken)
 
 # Deliberately refuse to run outside a job-owned Android emulator.
 if os.environ.get("CI") != "true":
@@ -303,6 +331,6 @@ finally:
         shell("settings","put","secure","autofill_service",previous)
     shell("am","force-stop",FIXTURE)
     shell("am","force-stop",VAULT)
-    shell("rm","-f","/sdcard/flow-vault-fixture-ui.xml")
+    shell("rm","-f","/sdcard/flow-vault-fixture-ui.xml","/sdcard/Download/flow-vault.fvb","/sdcard/Download/broken-copy.fvb")
     if pin_configured:
         shell("locksettings","clear","--old",pin)

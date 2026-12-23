@@ -127,6 +127,7 @@ class VaultAutofillService : AutofillService() {
             nativeSaveDiagnostic(this, stage)
             return false
         }
+        var failureMessage = "Не удалось сохранить пароль. Откройте «Ключи» и проверьте хранилище."
         val saved = runCatching {
             val state = request.clientState ?: return@runCatching reject(NativeSaveStage.REJECT_STATE)
             val origin = state.getString("origin") ?: return@runCatching reject(NativeSaveStage.REJECT_STATE)
@@ -150,12 +151,15 @@ class VaultAutofillService : AutofillService() {
                 sourceApp = initialIdentity).withSaveMetadata(null)
             EncryptedInbox(this).enqueue(eventId, item)
             true
-        }.onFailure { nativeSaveDiagnostic(this, NativeSaveStage.PREPARE_FAILED) }.getOrDefault(false)
+        }.onFailure {
+            if (it is InboxAlreadyQueued) failureMessage = "Запись уже находится в защищённой очереди. Откройте «Ключи»."
+            nativeSaveDiagnostic(this, NativeSaveStage.PREPARE_FAILED)
+        }.getOrDefault(false)
         if (saved) {
             // OS confirmed Save; ciphertext has been atomically written and verified.
             // No IntentSender or Activity launch: the originating app stays open.
             callback.onSuccess()
             nativeSaveDiagnostic(this, NativeSaveStage.CALLBACK_SENT)
-        } else callback.onFailure("Не удалось сохранить пароль. Откройте «Ключи» и проверьте хранилище.")
+        } else callback.onFailure(failureMessage)
     }
 }

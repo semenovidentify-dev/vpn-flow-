@@ -136,7 +136,9 @@ internal class EncryptedInbox(context: Context) {
         require(validId(id) && item.id == id && item.category == "Пароли")
         val key = readyKey()
         val previous = readQueue()
-        if (previous.any { it.id == id }) return@synchronized
+        // A background provider cannot decrypt the existing envelope to prove an
+        // identical repeat. Preserve the first ciphertext; do not falsely acknowledge another value.
+        if (previous.any { it.id == id }) throw InboxAlreadyQueued()
         check(previous.size < MAX_ENTRIES)
         val plain = Vault(app).encode(listOf(item))
         try {
@@ -153,11 +155,18 @@ internal class EncryptedInbox(context: Context) {
         if (entries.isEmpty()) return@transaction existing
         val next = existing.toMutableList()
         for (entry in entries) {
-            if (next.any { it.id == entry.id }) continue
+            // Authenticate every envelope, even an apparent same-ID replay.
             val plain = open(entry.id, entry.bytes)
             val item = try { vault.decode(plain).single() } finally { plain.fill(0) }
             require(item.id == entry.id && item.category == "Пароли")
-            if (InboxMerge.shouldAppend(next, item)) next.add(item)
+            try {
+                if (InboxMerge.shouldAppend(next, item)) next.add(item)
+            } catch (e: InboxCollisionFailure) {
+                // No queue ACK or vault write. Stop advertising readiness until a
+                // subsequent successful authenticated drain can resolve the collision.
+                check(state.edit().remove("ready").commit()) { "Unable to suspend conflicted inbox" }
+                throw e
+            }
         }
         if (next != existing) {
             vault.save(next)
