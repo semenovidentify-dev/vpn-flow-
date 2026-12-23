@@ -35,10 +35,58 @@ def by_id(suffix):
     return lambda n: next((x for x in n if x.get("resource-id") == FIXTURE+":id/"+suffix),None)
 def by_text(text):
     return lambda n: next((x for x in n if x.get("text","")==text),None)
-def current_vault():
+def resumed(package):
     report = shell("dumpsys", "activity", "activities")
-    return any(VAULT+"/" in line for line in report.splitlines()
+    return any(package+"/" in line for line in report.splitlines()
                if "mResumedActivity:" in line or "topResumedActivity=" in line)
+
+STAGES = {"REQUEST", "REJECT_STATE", "REJECT_FORM", "REJECT_BINDING", "REJECT_IDENTITY",
+          "REJECT_VALUE", "PREPARE_FAILED", "INBOX_READY", "INBOX_QUEUED",
+          "CALLBACK_SENT", "INBOX_DRAINED"}
+def stages():
+    # Only fixed debug tags; never print other Android logs, captured field text or credentials.
+    lines = adb("logcat", "-d", "-s", "FlowVaultNativeSave:I", "*:S").splitlines()
+    return [line.rsplit(": ", 1)[-1].strip() for line in lines
+            if line.rsplit(": ", 1)[-1].strip() in STAGES]
+def wait_stage(stage, seconds=30):
+    end = time.monotonic()+seconds
+    while time.monotonic() < end:
+        seen = stages()
+        if stage in seen:
+            return seen
+        time.sleep(1)
+    print("NATIVE_SAVE_STAGES=" + ",".join(stages()))
+    raise RuntimeError("Required stage not observed: " + stage)
+
+def pin_action(ns):
+    system = [n for n in ns if n.get("package") in ("com.android.settings","com.android.systemui")]
+    for n in system:
+        if n.get("text","").strip().lower() in ("use pin","use screen lock","use password","use device credential"):
+            return ("choose", n)
+    for n in system:
+        rid = n.get("resource-id","").lower()
+        if n.get("class") == "android.widget.EditText" and (n.get("password") == "true" or
+            any(x in rid for x in ("password", "pin", "lock"))):
+            return ("entry", n)
+        if any(rid.endswith(x) for x in (":id/pinentry",":id/lockpassword",":id/password_entry")):
+            return ("entry", n)
+    # Never type the PIN into an unrelated app or ordinary text field.
+    return None
+
+def unlock_vault(expected_stage, pin):
+    shell("am","force-stop",VAULT)
+    shell("am","start","-W","-n",VAULT+"/.MainActivity")
+    action, node = wait_for(pin_action, 35)
+    if action == "choose":
+        tap(node)
+        action, node = wait_for(lambda ns: (lambda r: r if r and r[0]=="entry" else None)(pin_action(ns)), 35)
+    if action != "entry":
+        raise RuntimeError("Native device credential entry not observed")
+    tap(node)
+    shell("input","text",pin)
+    shell("input","keyevent","KEYCODE_ENTER")
+    wait_stage(expected_stage, 40)
+
 # Deliberately refuse to run outside a job-owned Android emulator.
 if os.environ.get("CI") != "true":
     raise RuntimeError("CI only")
@@ -46,7 +94,14 @@ devices = [line.split()[0] for line in adb("devices").splitlines()[1:] if line.e
 if len(devices) != 1 or not devices[0].startswith("emulator-") or shell("getprop","ro.kernel.qemu") != "1":
     raise RuntimeError("Refusing to run outside a fresh emulator")
 previous = shell("settings","get","secure","autofill_service")
+pin = "491762" # Dummy emulator device credential; never a real user's PIN.
+pin_configured = False
 try:
+    shell("locksettings","set-pin",pin)
+    pin_configured = True
+    shell("logcat","-c")
+    unlock_vault("INBOX_READY",pin)
+    print("SYSTEM_UNLOCK_AND_INBOX_READY_OBSERVED")
     shell("settings","put","secure","autofill_service",PROVIDER)
     time.sleep(2)
     assert shell("settings","get","secure","autofill_service")==PROVIDER
@@ -54,25 +109,43 @@ try:
     shell("am","start","-W","-n",FIXTURE+"/.FixtureActivity")
     wait_for(by_text("FIXTURE_AUTOFILL_ENABLED"))
     tap(wait_for(by_id("fixture_username")))
-    time.sleep(2) # Allow framework to deliver onFillRequest before entering values.
+    time.sleep(2)
     shell("input","text","dummy-fixture-user")
     tap(wait_for(by_id("fixture_password")))
     shell("input","text","dummy-fixture-pass")
     shell("input","keyevent","KEYCODE_BACK")
     tap(wait_for(by_id("fixture_submit")))
-    # Android UI can localize buttons; this CI emulator defaults to en-US.
     wait_for(lambda n: any("Flow Vault" in x.get("text","") for x in n) and
              any(x.get("text","").strip().lower()=="save" for x in n))
     print("SYSTEM_SAVE_PROMPT_OBSERVED")
     save = wait_for(lambda n: next((x for x in n if x.get("text","").strip().lower()=="save"),None))
     tap(save)
+    seen = wait_stage("CALLBACK_SENT",30)
+    if "INBOX_QUEUED" not in seen:
+        raise RuntimeError("Save callback without verified ciphertext enqueue")
+    print("SYSTEM_SAVE_CALLBACK_OBSERVED")
     end = time.monotonic()+15
-    while time.monotonic() < end and not current_vault():
+    while time.monotonic() < end and not resumed(FIXTURE):
         time.sleep(1)
-    if not current_vault():
-        raise RuntimeError("Vault review activity was not observed")
-    print("SYSTEM_SAVE_HANDOFF_OBSERVED")
-    # This proves the real external form and OS consent handoff, not auth or vault persistence.
+    if not resumed(FIXTURE) or resumed(VAULT):
+        raise RuntimeError("Source activity did not remain in foreground")
+    print("SOURCE_APP_REMAINED_RESUMED")
+    # Verify the actual persisted test queue has no plaintext marker; never print its bytes.
+    ciphertext = sp.check_output(["adb","exec-out","run-as",VAULT,"cat","no_backup/native-inbox-v1.bin"])
+    if len(ciphertext) < 285 or any(marker in ciphertext for marker in
+        (b"dummy-fixture-user",b"dummy-fixture-pass")):
+        raise RuntimeError("Encrypted inbox verification failed")
+    print("CIPHERTEXT_QUEUE_OBSERVED")
+    shell("logcat","-c")
+    # Force process death and a normal second launch; no test hook, no auth bypass.
+    unlock_vault("INBOX_DRAINED",pin)
+    print("AUTHENTICATED_INBOX_IMPORT_OBSERVED")
+    try:
+        wait_for(lambda ns: any(x.get("text","") in
+            ("Vault fixture (dummy only)", FIXTURE) for x in ns),15)
+        print("IMPORTED_RECORD_VISIBLE")
+    except RuntimeError:
+        print("IMPORTED_RECORD_VISIBILITY_NOT_OBSERVED")
 finally:
     if previous in ("null",""):
         shell("settings","delete","secure","autofill_service")
@@ -81,3 +154,5 @@ finally:
     shell("am","force-stop",FIXTURE)
     shell("am","force-stop",VAULT)
     shell("rm","-f","/sdcard/flow-vault-fixture-ui.xml")
+    if pin_configured:
+        shell("locksettings","clear","--old",pin)

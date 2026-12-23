@@ -1,14 +1,9 @@
 package media.semenov.flow.vault
 
-import android.app.PendingIntent
 import android.app.assist.AssistStructure
-import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
-import android.os.Handler
-import android.os.Looper
-import android.os.SystemClock
 import android.service.autofill.AutofillService
 import android.service.autofill.FillCallback
 import android.service.autofill.FillRequest
@@ -78,6 +73,7 @@ class VaultAutofillService : AutofillService() {
         // Only field structure, not autofillValue/text. Android collects user input for its
         // own consent dialog; no local vault read, credential dataset or background write.
         val response = runCatching {
+            if (!EncryptedInbox(this).canAccept()) return@runCatching null
             val current = request.fillContexts.lastOrNull()?.structure ?: return@runCatching null
             val form = form(current, cancellationSignal) ?: return@runCatching null
             if (cancellationSignal.isCanceled) return@runCatching null
@@ -89,6 +85,7 @@ class VaultAutofillService : AutofillService() {
             form.username?.let { save.setOptionalIds(arrayOf(it.id)) }
             val state = Bundle().apply {
                 putString("origin", form.origin)
+                putString("eventId", java.util.UUID.randomUUID().toString())
                 installedIdentity(this@VaultAutofillService, form.packageName)?.let { identity ->
                     putStringArrayList("certificates", ArrayList(identity.certificates))
                 }
@@ -114,49 +111,49 @@ class VaultAutofillService : AutofillService() {
         return text.toString().takeIf { it.isNotBlank() && it.length <= max }
     }
 
-    override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
-        val sender = runCatching {
-            val state = request.clientState ?: return@runCatching null
-            val origin = state.getString("origin") ?: return@runCatching null
-            val passwordId = fieldId(state, "passwordId") ?: return@runCatching null
-            val usernameId = fieldId(state, "usernameId")
-            val current = request.fillContexts.lastOrNull()?.structure ?: return@runCatching null
-            val form = form(current) ?: return@runCatching null
-            if (!QuickImport.matchesBinding(origin, form.origin, passwordId, form.password.id, usernameId, form.username?.id))
-                return@runCatching null
-            val initialIdentity = state.getStringArrayList("certificates")?.let { TrustedAppIdentity.create(form.packageName, it) }
-            if (state.containsKey("certificates") && initialIdentity == null) return@runCatching null
-            val actualIdentity = installedIdentity(this, form.packageName)
-            // Validate a known source identity before extracting any field contents.
-            // If package visibility blocks identity lookup from the start, this stays save-only without provenance.
-            if (initialIdentity != null && !initialIdentity.matches(actualIdentity)) return@runCatching null
-            val password = value(form.password, QuickImport.MAX_SECRET) ?: return@runCatching null
-            val login = value(form.username, QuickImport.MAX_LOGIN)
-            val deadline = SystemClock.elapsedRealtime() + QuickImport.TTL_MS
-            val draft = ImportDraft(password, null, login, form.packageName, deadline,
-                sourceIdentity = initialIdentity)
-            val nonce = PendingImportReview.offer(draft)
-            Handler(Looper.getMainLooper()).postDelayed({ PendingImportReview.expire(nonce) }, QuickImport.TTL_MS)
-            // OS confirmation is not enough to unlock the vault. Carry only a one-use opaque
-            // reference into the app's normal system biometric/PIN and explicit Save review.
-            val i = Intent(this, MainActivity::class.java).setAction(PendingImportReview.ACTION)
-                .putExtra(PendingImportReview.TOKEN, nonce)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            try {
-                PendingIntent.getActivity(this, nonce.hashCode(), i,
-                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT).intentSender
-            } catch (e: RuntimeException) {
-                PendingImportReview.expire(nonce)
-                throw e
-            }
-        }.getOrNull()
-        if (sender != null) callback.onSuccess(sender)
-        else callback.onFailure("Не удалось безопасно подготовить сохранение. Добавьте запись вручную.")
-    }
+    private fun sourceTitle(sourcePackage: String): String = runCatching {
+        @Suppress("DEPRECATION")
+        val info = packageManager.getApplicationInfo(sourcePackage, 0)
+        packageManager.getApplicationLabel(info).toString().filterNot {
+            it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt()
+        }.trim().take(80).ifBlank { sourcePackage }
+    }.getOrDefault(sourcePackage)
 
-    override fun onDestroy() {
-        // A system-started review may be in flight after service unbind; the RAM slot expires
-        // on its scheduled deadline or upon one-time consumption. Process death also clears it.
-        super.onDestroy()
+    override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
+        nativeSaveDiagnostic(this, NativeSaveStage.REQUEST)
+        fun reject(stage: NativeSaveStage): Boolean {
+            nativeSaveDiagnostic(this, stage)
+            return false
+        }
+        val saved = runCatching {
+            val state = request.clientState ?: return@runCatching reject(NativeSaveStage.REJECT_STATE)
+            val origin = state.getString("origin") ?: return@runCatching reject(NativeSaveStage.REJECT_STATE)
+            val passwordId = fieldId(state, "passwordId") ?: return@runCatching reject(NativeSaveStage.REJECT_STATE)
+            val eventId = state.getString("eventId") ?: return@runCatching reject(NativeSaveStage.REJECT_STATE)
+            val usernameId = fieldId(state, "usernameId")
+            val current = request.fillContexts.lastOrNull()?.structure ?: return@runCatching reject(NativeSaveStage.REJECT_FORM)
+            val form = form(current) ?: return@runCatching reject(NativeSaveStage.REJECT_FORM)
+            if (!QuickImport.matchesBinding(origin, form.origin, passwordId, form.password.id, usernameId, form.username?.id))
+                return@runCatching reject(NativeSaveStage.REJECT_BINDING)
+            val initialIdentity = state.getStringArrayList("certificates")?.let { TrustedAppIdentity.create(form.packageName, it) }
+            if (state.containsKey("certificates") && initialIdentity == null) return@runCatching reject(NativeSaveStage.REJECT_IDENTITY)
+            val actualIdentity = installedIdentity(this, form.packageName)
+            // Verify a known source before extracting fields. Where package visibility
+            // prevents signing identity lookup, the origin remains OS-bound, without a trusted provenance label.
+            if (initialIdentity != null && !initialIdentity.matches(actualIdentity)) return@runCatching reject(NativeSaveStage.REJECT_IDENTITY)
+            val password = value(form.password, QuickImport.MAX_SECRET) ?: return@runCatching reject(NativeSaveStage.REJECT_VALUE)
+            val login = value(form.username, QuickImport.MAX_LOGIN)
+            val item = Item(eventId, sourceTitle(form.packageName), password, "Приложение: ${form.packageName}",
+                category = "Пароли", extra = login?.let { mapOf("Логин" to it) } ?: emptyMap(),
+                sourceApp = initialIdentity).withSaveMetadata(null)
+            EncryptedInbox(this).enqueue(eventId, item)
+            true
+        }.onFailure { nativeSaveDiagnostic(this, NativeSaveStage.PREPARE_FAILED) }.getOrDefault(false)
+        if (saved) {
+            // OS confirmed Save; ciphertext has been atomically written and verified.
+            // No IntentSender or Activity launch: the originating app stays open.
+            callback.onSuccess()
+            nativeSaveDiagnostic(this, NativeSaveStage.CALLBACK_SENT)
+        } else callback.onFailure("Не удалось сохранить пароль. Откройте Flow Vault и проверьте хранилище.")
     }
 }

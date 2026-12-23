@@ -1,3 +1,12 @@
+## 0.6.0-alpha (encrypted native save inbox; test release)
+
+- Native Android Save consent now writes only a bounded, app-private encrypted inbox, then returns to the source app. No Activity launch, Dataset, automatic filling, browser/web forms, or network.
+- Standard RSA-OAEP SHA-256/MGF1-SHA1 wrapping with auth-bound Android Keystore private key and per-entry AES-256-GCM; public-key encryption only in the provider. Verified atomic queue write before Save success; verified authenticated vault commit before acknowledging the inbox.
+- On a normal foreground system unlock, drain the queue, retain crash-replay IDs and deduplicate unchanged credentials without overwriting changed passwords. No ready key or full/corrupt queue fails closed.
+- Source metadata and installed app icon are local; icon only when the recorded signing identity still matches, otherwise use bundled/fallback service glyph.
+- Classic blue Vault-only accent and minimal two-key unlock layout.
+- CI native fixture uses a disposable emulator PIN through system UI, checks OS consent, encrypted queue, source-app continuity and next-auth import; report actual stages separately from regular unit/UI checks.
+
 ## 0.5.0-alpha (native save and visual refinement)
 
 - Save-only Android provider checks the source package's exact current signing-certificate set across system-confirmed native save when available; rejects changed signatures. Missing identity remains compatible with manual authenticated review.

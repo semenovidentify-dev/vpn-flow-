@@ -14,6 +14,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.biometric.BiometricManager.Authenticators.*
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
@@ -57,7 +59,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.activity.compose.BackHandler
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -122,7 +129,7 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         val draft = takeReview(intent) ?: return
         // Never reuse another in-flight prompt to confirm a newly offered credential.
-        if (promptInFlight) return
+        if (promptInFlight || unlockLoadInProgress) return
         pendingAuthenticationAt = 0L
         lock(automatic = true)
         tab = 0
@@ -210,7 +217,11 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun timeout() = prefs.getInt("timeout", 0)
+    private var unlockLoadInProgress = false
+    private var unlockEpoch = 0L
+
     private fun lock(automatic: Boolean) {
+        unlockEpoch++
         pendingReview = null
         importReviewActive = false
         items = null
@@ -223,6 +234,13 @@ class MainActivity : FragmentActivity() {
         // An Android credential/biometric Activity may temporarily obscure this Activity.
         // Do not schedule another automatic prompt while that authentication is in flight.
         if (promptInFlight) { stoppedAt = 0L; return }
+        if (unlockLoadInProgress) {
+            // An authenticated disk operation may finish, but its result must not become
+            // visible after the foreground session has been lost.
+            lock(automatic = false)
+            stoppedAt = 0L
+            return
+        }
         if (items == null) { pendingReview = null; stoppedAt = 0L; return }
         if (importReviewActive) { lock(automatic = true); return }
         stoppedAt = SystemClock.elapsedRealtime()
@@ -249,22 +267,55 @@ class MainActivity : FragmentActivity() {
             else { pendingReview = null; showLockedFallback = true }
             return
         }
-        if (autoPromptOnResume && items == null && !promptInFlight) {
+        if (autoPromptOnResume && items == null && !promptInFlight && !unlockLoadInProgress) {
             autoPromptOnResume = false
             unlock()
         }
     }
 
+    private data class UnlockOutcome(val entries: List<Item>?, val message: String)
+
     private fun finishUnlock() {
+        if (unlockLoadInProgress) return
         stoppedAt = 0L
         pendingAuthenticationAt = 0L
-        runCatching { vault.load() }
-            .onSuccess { items = it; error = ""; showLockedFallback = false }
-            .onFailure { pendingReview = null; importReviewActive = false; items = null; showLockedFallback = true; error = "Не удалось открыть хранилище. Файл не изменён." }
+        unlockLoadInProgress = true
+        val epoch = ++unlockEpoch
+        lifecycleScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                val inbox = EncryptedInbox(this@MainActivity)
+                val imported = runCatching { inbox.drainAfterUnlock(vault) }
+                if (imported.exceptionOrNull() is InboxAckFailure) {
+                    UnlockOutcome(null, "Сохранения записаны, но очередь не подтверждена. Повторите вход.")
+                } else if (imported.isSuccess) {
+                    if (!inbox.ready()) runCatching { inbox.provisionAfterUnlock() }
+                    UnlockOutcome(imported.getOrThrow(), if (inbox.ready()) "" else
+                        "Защищённое автосохранение пока недоступно. Повторите вход перед его настройкой.")
+                } else {
+                    // Preserve queue and load the last valid authenticated vault if possible.
+                    val existing = runCatching { vault.load() }.getOrNull()
+                    UnlockOutcome(existing, if (existing == null) "Не удалось открыть хранилище. Файл не изменён."
+                        else "Не удалось обработать защищённые сохранения. Они не удалены.")
+                }
+            }
+            unlockLoadInProgress = false
+            if (epoch != unlockEpoch || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                items = null
+                pendingReview = null
+                importReviewActive = false
+                showLockedFallback = true
+                autoPromptOnResume = false
+                return@launch
+            }
+            items = outcome.entries
+            error = outcome.message
+            showLockedFallback = outcome.entries == null
+            if (outcome.entries == null) { pendingReview = null; importReviewActive = false }
+        }
     }
 
     private fun unlock() {
-        if (promptInFlight) return
+        if (promptInFlight || unlockLoadInProgress) return
         pendingAuthenticationAt = 0L
         autoPromptOnResume = false
         promptInFlight = true
@@ -559,12 +610,15 @@ class MainActivity : FragmentActivity() {
             Text(prefs.getString("history", "")!!.ifEmpty { "Пока пусто" }, fontSize = 12.sp)
             Spacer(Modifier.height(6.dp))
             Text("Добавление из Android", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Text("Экспериментально: Android может предложить сохранить пароль из явно размеченной нативной формы. Flow Vault только сохраняет после вашего подтверждения; автоматической подстановки нет. Веб-формы не поддерживаются. Для API-ключа используйте «Поделиться» или вставку.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Экспериментально: Android может предложить сохранить пароль из явно размеченной нативной формы. После подтверждения Android пароль попадёт в зашифрованную очередь и появится при следующем входе в Flow Vault. Автоматической подстановки нет. Веб-формы не поддерживаются. Для API-ключа используйте «Поделиться» или вставку.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (getSystemService(AutofillManager::class.java)?.isAutofillSupported == true) {
                 Text("Только для теста: выбор Flow Vault может отключить автоподстановку Google. Чтобы вернуть обычное заполнение, выберите прежний сервис в Android.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedButton({
-                    runCatching { startActivity(Intent(AndroidSettings.ACTION_REQUEST_SET_AUTOFILL_SERVICE, Uri.parse("package:$packageName"))) }
-                        .onFailure { error = "Не удалось открыть настройки автозаполнения Android." }
+                    runCatching {
+                        check(EncryptedInbox(this@MainActivity).ready()) { "Inbox is not ready after authentication" }
+                        startActivity(Intent(AndroidSettings.ACTION_REQUEST_SET_AUTOFILL_SERVICE, Uri.parse("package:$packageName")))
+                    }
+                         .onFailure { error = "Автосохранение недоступно. Повторите разблокировку, затем откройте настройки Android." }
                 }, modifier = Modifier.fillMaxWidth()) { Text("Выбрать сервис в Android") }
             }
             Text("Синхронизация", fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
@@ -603,47 +657,27 @@ class MainActivity : FragmentActivity() {
 
 @Composable
 private fun ColumnScope.LockedCard(unlock: () -> Unit) {
-    val glyphScale = vaultGlyphScale()
-    val dark = isSystemInDarkTheme()
-    val neutral = if (dark) listOf(Color(0xFF353535), Color(0xFF252525))
-        else listOf(Color.White, Color(0xFFEAEAEA))
-    val accent = if (dark) listOf(Color(0xFFFF8B43), Color(0xFFE7600A))
-        else listOf(Color(0xFFFF9B55), Color(0xFFF97316))
+    // Vault-only classic accent. Other FlowKit apps keep their existing palette.
+    val lockAccent = Color(0xFF007AFF)
     Column(
-        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 24.dp),
+        Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        // Shift the small group just below the natural screen midpoint.
-        Spacer(Modifier.height(48.dp))
-        val iconShape = RoundedCornerShape((24 * glyphScale).dp)
-        Surface(
-            modifier = Modifier.size((88 * glyphScale).dp),
-            shape = iconShape,
-            color = Color.Transparent,
-            border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
-            shadowElevation = 0.dp
-        ) {
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(neutral), iconShape), contentAlignment = Alignment.Center) {
-                VaultIcon("lock", tint = MaterialTheme.colorScheme.onSurfaceVariant, size = 44)
-            }
-        }
+        VaultIcon("two-keys", tint = MaterialTheme.colorScheme.onSurface, size = 56)
         Spacer(Modifier.height(20.dp))
-        Text("Секреты остаются секретами", fontSize = 15.sp, lineHeight = 20.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+        Text("Flow Vault", fontSize = 24.sp, lineHeight = 28.sp,
+            fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
         Spacer(Modifier.height(24.dp))
-        val buttonShape = RoundedCornerShape(24.dp)
-        Surface(
+        Button(
             onClick = unlock,
-            modifier = Modifier.widthIn(max = 320.dp).fillMaxWidth().heightIn(min = 48.dp),
-            shape = buttonShape,
-            color = Color.Transparent,
-            border = BorderStroke(0.75.dp, FlowOrange.copy(alpha = .30f)),
-            shadowElevation = 0.dp
+            modifier = Modifier.widthIn(max = 304.dp).fillMaxWidth().heightIn(min = 52.dp),
+            shape = RoundedCornerShape(24.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = lockAccent, contentColor = Color.White),
+            elevation = null
         ) {
-            Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(accent), buttonShape).padding(horizontal = 16.dp, vertical = 14.dp), contentAlignment = Alignment.Center) {
-                Text("Разблокировать", color = Color.White, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
-            }
+            Text("Разблокировать", fontSize = 18.sp, lineHeight = 22.sp,
+                fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
         }
     }
 }
@@ -652,8 +686,8 @@ private fun ColumnScope.LockedCard(unlock: () -> Unit) {
 private fun VaultGlassAction(icon: String, label: String, accent: Boolean, onClick: () -> Unit) {
     val dark = isSystemInDarkTheme()
     val tones = when {
-        accent && dark -> listOf(Color(0xFFFF8B43).copy(alpha = .98f), Color(0xFFE7600A).copy(alpha = .98f))
-        accent -> listOf(Color(0xFFFF9B55).copy(alpha = .98f), Color(0xFFF97316).copy(alpha = .98f))
+        accent && dark -> listOf(Color(0xFF1987FF), Color(0xFF007AFF))
+        accent -> listOf(Color(0xFF1686FF), Color(0xFF007AFF))
         dark -> listOf(Color(0xFF353535).copy(alpha = .94f), Color(0xFF252525).copy(alpha = .90f))
         else -> listOf(Color.White.copy(alpha = .96f), Color(0xFFEAEAEA).copy(alpha = .85f))
     }
@@ -663,7 +697,7 @@ private fun VaultGlassAction(icon: String, label: String, accent: Boolean, onCli
     }
     Surface(onClick = onClick, modifier = Modifier.size(48.dp).semantics { contentDescription = label },
         shape = CircleShape, color = Color.Transparent, shadowElevation = 0.dp,
-        border = BorderStroke(0.75.dp, if (accent) FlowOrange.copy(alpha = .30f) else MaterialTheme.colorScheme.outlineVariant)) {
+        border = BorderStroke(0.75.dp, if (accent) Color(0xFF007AFF).copy(alpha = .30f) else MaterialTheme.colorScheme.outlineVariant)) {
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(tones), CircleShape), contentAlignment = Alignment.Center) {
             VaultIcon(icon, tint = tint, size = if (accent) 25 else 22)
         }
@@ -738,6 +772,20 @@ private fun VaultChip(label: String, selected: Boolean, onClick: () -> Unit) {
 private fun VaultServiceGlyph(item: Item, size: Int) {
     val glyphScale = vaultGlyphScale()
     val boxSize = size * glyphScale
+    val context = LocalContext.current
+    // Use an actual installed application icon only for the recorded and still
+    // matching signing identity. No network or broad package visibility.
+    val nativeIcon = remember(item.sourceApp, context) {
+        item.sourceApp?.takeIf { it.matches(installedIdentity(context, it.packageName)) }?.let { source ->
+            runCatching {
+                val drawable = context.packageManager.getApplicationIcon(source.packageName).mutate()
+                val bitmap = android.graphics.Bitmap.createBitmap(96, 96, android.graphics.Bitmap.Config.ARGB_8888)
+                drawable.setBounds(0, 0, 96, 96)
+                drawable.draw(android.graphics.Canvas(bitmap))
+                bitmap.asImageBitmap()
+            }.getOrNull()
+        }
+    }
     val service = (item.type + " " + item.title + " " + item.website).lowercase()
     val onSurface = MaterialTheme.colorScheme.onSurface
     val isYandex = "yandex" in service || "яндекс" in service || "ya.ru" in service ||
@@ -761,7 +809,8 @@ private fun VaultServiceGlyph(item: Item, size: Int) {
     val initials = (if (words.size >= 2) words.take(2).map { it.first() }.joinToString("") else words.firstOrNull()?.take(2).orEmpty()).uppercase().ifBlank { "•" }
     Surface(shape = RoundedCornerShape((size * .275f * glyphScale).dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.size(boxSize.dp)) {
         Box(contentAlignment = Alignment.Center) {
-            if (resource != null) Icon(painterResource(resource), contentDescription = null, modifier = Modifier.size((boxSize * .60f).dp), tint = tint)
+            if (nativeIcon != null) Image(bitmap = nativeIcon, contentDescription = null, modifier = Modifier.size((boxSize * .76f).dp))
+            else if (resource != null) Icon(painterResource(resource), contentDescription = null, modifier = Modifier.size((boxSize * .60f).dp), tint = tint)
             else if (isYandex) Surface(shape = CircleShape, color = Color(0xFFFC3F1D), modifier = Modifier.size((boxSize * .64f).dp)) {
                 Box(contentAlignment = Alignment.Center) { Text("Я", color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size * .42).sp) }
             }
@@ -888,6 +937,21 @@ private fun VaultIcon(name: String, tint: Color = MaterialTheme.colorScheme.onSu
                     }
                     "edit" -> { moveTo(4f,20f); lineTo(8f,19f); lineTo(20f,7f); lineTo(16f,3f); lineTo(4f,15f); close(); moveTo(13.5f,5.5f); lineTo(18.5f,10.5f) }
                     "trash" -> { moveTo(4f,6f); lineTo(20f,6f); moveTo(9f,6f); lineTo(9f,3f); lineTo(15f,3f); lineTo(15f,6f); moveTo(6f,6f); lineTo(7.5f,21f); lineTo(16.5f,21f); lineTo(18f,6f); moveTo(10f,10f); lineTo(10.5f,17f); moveTo(14f,10f); lineTo(13.5f,17f) }
+                    // Original two-key line mark, not a copied brand asset.
+                    "two-keys" -> {
+                        moveTo(18.5f, 6.5f); curveTo(18.5f, 8.55f, 16.85f, 10.2f, 14.8f, 10.2f)
+                        curveTo(12.75f, 10.2f, 11.1f, 8.55f, 11.1f, 6.5f)
+                        curveTo(11.1f, 4.45f, 12.75f, 2.8f, 14.8f, 2.8f)
+                        curveTo(16.85f, 2.8f, 18.5f, 4.45f, 18.5f, 6.5f); close()
+                        moveTo(16.3f, 9.9f); lineTo(20.9f, 19.5f); lineTo(18.6f, 20.6f)
+                        lineTo(17.2f, 17.8f); lineTo(15.3f, 18.7f)
+                        moveTo(11.4f, 8.1f); curveTo(11.4f, 10.35f, 9.6f, 12.15f, 7.35f, 12.15f)
+                        curveTo(5.1f, 12.15f, 3.3f, 10.35f, 3.3f, 8.1f)
+                        curveTo(3.3f, 5.85f, 5.1f, 4.05f, 7.35f, 4.05f)
+                        curveTo(9.6f, 4.05f, 11.4f, 5.85f, 11.4f, 8.1f); close()
+                        moveTo(6.3f, 12.0f); lineTo(3.5f, 21.3f); lineTo(6.1f, 21.3f)
+                        lineTo(7.0f, 18.2f); lineTo(9.1f, 18.8f)
+                    }
                     "key" -> { moveTo(14.5f,10.5f); curveTo(17.5f,7f,14.5f,2.7f,10f,3.8f); curveTo(6f,4.7f,5.3f,9.3f,8f,12f); lineTo(2.5f,17.5f); lineTo(2.5f,21f); lineTo(6f,21f); lineTo(6f,18f); lineTo(9f,18f); lineTo(12.5f,14.5f); curveTo(15.5f,14.5f,17f,12f,14.5f,10.5f); close(); moveTo(12f,6.6f); lineTo(12.2f,6.6f) }
                     "lock" -> { moveTo(6f,10f); lineTo(18f,10f); curveTo(19.5f,10f,20f,11f,20f,12f); lineTo(20f,19f); curveTo(20f,20.5f,19f,21f,18f,21f); lineTo(6f,21f); curveTo(4.5f,21f,4f,20.5f,4f,19f); lineTo(4f,12f); curveTo(4f,10.5f,5f,10f,6f,10f); close(); moveTo(8f,10f); lineTo(8f,7f); curveTo(8f,1.7f,16f,1.7f,16f,7f); lineTo(16f,10f); moveTo(12f,14f); lineTo(12f,17f) }
                     "shield" -> { moveTo(12f,3f); lineTo(20f,6f); lineTo(20f,11f); curveTo(20f,16f,17f,19f,12f,22f); curveTo(7f,19f,4f,16f,4f,11f); lineTo(4f,6f); close(); moveTo(8.5f,12f); lineTo(11f,14.5f); lineTo(16f,9.5f) }

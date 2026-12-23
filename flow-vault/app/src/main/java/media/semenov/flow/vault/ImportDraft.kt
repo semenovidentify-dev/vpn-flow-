@@ -1,6 +1,9 @@
 package media.semenov.flow.vault
 
 import java.util.UUID
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.util.Log
 
 /** Values are only retained in-process until review; never log or put this class in a Bundle. */
 internal class ImportDraft(
@@ -75,4 +78,14 @@ internal object PendingImportReview {
     }
 
     @Synchronized fun clear() { token = null; draft = null }
+}
+
+/** Fixed, debug-only event markers; no secret, account, package, token or user data. */
+internal enum class NativeSaveStage {
+    REQUEST, REJECT_STATE, REJECT_FORM, REJECT_BINDING, REJECT_IDENTITY, REJECT_VALUE,
+    PREPARE_FAILED, INBOX_READY, INBOX_QUEUED, CALLBACK_SENT, INBOX_DRAINED
+}
+internal fun nativeSaveDiagnostic(context: Context, stage: NativeSaveStage) {
+    if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
+        Log.i("FlowVaultNativeSave", stage.name)
 }
