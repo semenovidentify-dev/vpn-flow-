@@ -21,7 +21,8 @@ def wait_for(predicate, seconds=30):
     while time.monotonic() < end:
         try:
             found = predicate(nodes())
-            if found:
+            # XML Element leaves are falsey; a found node is still a successful match.
+            if found is not None and found is not False:
                 return found
         except (ET.ParseError, sp.CalledProcessError):
             pass
