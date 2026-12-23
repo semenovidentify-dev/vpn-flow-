@@ -28,8 +28,7 @@ jobs:
           path: progress-widget/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Capture actual Android layout
-        if: github.event_name == 'workflow_dispatch'
-        timeout-minutes: 10
+        timeout-minutes: 15
         run: |
           set -e
           sudo chmod 666 /dev/kvm
@@ -37,7 +36,9 @@ jobs:
           SDK_BIN="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1 | xargs -r dirname)"
           test -x "$SDK_BIN/sdkmanager"
           export PATH="$SDK_BIN:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          set +o pipefail
           yes | "$SDK_BIN/sdkmanager" --licenses > /dev/null
+          set -o pipefail
           "$SDK_BIN/sdkmanager" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
           export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
           export ANDROID_AVD_HOME="$RUNNER_TEMP/widget-avds"
@@ -58,11 +59,11 @@ jobs:
           adb shell input keyevent 82
           adb install -r progress-widget/app/build/outputs/apk/debug/app-debug.apk
           adb shell am start -W -n com.dayprogress.widget/.WidgetPreviewActivity
+          adb shell dumpsys activity activities | grep -F 'com.dayprogress.widget/.WidgetPreviewActivity' >/dev/null
           sleep 3
           adb exec-out screencap -p > widget-preview.png
           test -s widget-preview.png
       - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch'
         with:
           name: Day-Progress-Preview
           path: widget-preview.png
