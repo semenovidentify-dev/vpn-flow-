@@ -8,9 +8,9 @@ w=(java/"ProgressWidget.java").read_text()
 assert "onUpdate(Context c,AppWidgetManager m,int[] ids){render(c);}" in w
 assert "onAppWidgetOptionsChanged(Context c,AppWidgetManager m,int id,android.os.Bundle options){render(c);}" in w
 assert "requestRefresh(this)" not in (java/"OpenTrackerActivity.java").read_text()
-for name in ("avatar","widgetRoot","dayCount","moneyCount"):
+for name in ("widgetRoot","dayCount","moneyCount"):
     assert f"setOnClickPendingIntent(R.id.{name},open)" in w
-assert "setOnClickPendingIntent(R.id.refreshButton,configured?refresh:open)" in w
+assert "setOnClickPendingIntent(R.id.avatar,configured?refresh:open)" in w
 assert w.count("PendingIntent.getBroadcast(")==1
 assert w.count("requestRefresh(")==1 # only definition, no automatic retry
 m=(java/"MainActivity.java").read_text()
@@ -18,5 +18,6 @@ assert m.count("ProgressWidget.requestRefresh(this)")==2 # explicit Connect and 
 assert "if(!base.isEmpty()){startActivity(ProgressWidget.trackerIntent(this));}" in m
 for file in ("progress_widget.xml","progress_widget_tall.xml"):
     root=ET.parse(base/"res/layout"/file).getroot()
-    assert len([e for e in root.iter() if e.get(ns+"id")=="@+id/refreshButton"])==1
-print("Manual refresh contract PASS: no periodic update, no open/resize refresh, one explicit refresh target")
+    assert len([e for e in root.iter() if e.get(ns+"id")=="@+id/avatar"])==1
+    assert not any(e.get(ns+"id")=="@+id/refreshButton" for e in root.iter())
+print("Manual refresh contract PASS: no periodic update, no open/resize refresh, avatar tile is only explicit refresh target")
