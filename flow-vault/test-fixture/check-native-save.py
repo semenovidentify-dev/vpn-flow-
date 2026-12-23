@@ -227,7 +227,15 @@ def backup_ui_test(pin):
     # Selecting a broken file after a good selection must retire the good selection,
     # not leave an old restore action enabled behind an error.
     broken = "/sdcard/Download/broken-copy.fvb"
-    shell("sh","-c","printf 'dummy-not-an-fvb-backup' > " + broken)
+    # Transfer a literal disposable file; avoid adb shell quoting/redirection ambiguity.
+    from pathlib import Path
+    bad_fixture = Path("vault-broken-copy.fvb")
+    try:
+        bad_fixture.write_bytes(b"dummy-not-an-fvb-backup")
+        adb("push",str(bad_fixture),broken)
+    finally:
+        bad_fixture.unlink(missing_ok=True)
+    print("BACKUP_INVALID_FIXTURE_READY")
     choose_backup("flow-vault.fvb")
     wait_for(by_text("Выбрано: flow-vault.fvb"),20)
     choose_backup("broken-copy.fvb")
