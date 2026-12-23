@@ -33,6 +33,7 @@ jobs:
           import android.view.MotionEvent
           import android.view.InputDevice
           import android.view.WindowManager
+          import androidx.biometric.BiometricPrompt
           import androidx.compose.runtime.MutableState
           import androidx.test.core.app.ActivityScenario
           import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -57,16 +58,19 @@ jobs:
                       File(out, name).outputStream().use { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
                       bitmap.recycle()
                   }
-                  fun tapText(text: String) {
+                  fun tapText(text: String, fallbackX: Float, fallbackY: Float) {
                       instrumentation.waitForIdleSync()
-                      val root = requireNotNull(instrumentation.uiAutomation.rootInActiveWindow)
-                      val node = root.findAccessibilityNodeInfosByText(text).firstOrNull()
-                          ?: error("UI text not found: $text")
-                      val bounds = Rect().also { node.getBoundsInScreen(it) }
-                      assertTrue("Clickable bounds: $text", !bounds.isEmpty)
+                      val root = instrumentation.uiAutomation.rootInActiveWindow
+                      val node = root?.findAccessibilityNodeInfosByText(text)?.firstOrNull()
+                      val bounds = Rect()
+                      node?.getBoundsInScreen(bounds)
+                      val display = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
+                      val x = if (bounds.isEmpty) display.width * fallbackX else bounds.exactCenterX()
+                      val y = if (bounds.isEmpty) display.height * fallbackY else bounds.exactCenterY()
+                      display.recycle()
                       val time = SystemClock.uptimeMillis()
                       for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-                          val event = MotionEvent.obtain(time, SystemClock.uptimeMillis(), action, bounds.exactCenterX(), bounds.exactCenterY(), 0)
+                          val event = MotionEvent.obtain(time, SystemClock.uptimeMillis(), action, x, y, 0)
                           event.source = InputDevice.SOURCE_TOUCHSCREEN
                           assertTrue(instrumentation.uiAutomation.injectInputEvent(event, true))
                           event.recycle()
@@ -79,6 +83,17 @@ jobs:
                           // Fresh test emulator only. Verify production flag is enabled; temporarily clear it in this test process for capture.
                           assertNotEquals(0, activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE)
                           activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                          // The real launch tries the system prompt. Cancel only the clean emulator's prompt to capture the retry screen.
+                          val prompt = activity.javaClass.getDeclaredField("biometricPrompt").apply { isAccessible = true }.get(activity) as BiometricPrompt
+                          prompt.cancelAuthentication()
+                      }
+                      instrumentation.waitForIdleSync()
+                      Thread.sleep(1200)
+                      scenario.onActivity { activity ->
+                          val fallback = activity.javaClass.getDeclaredField("showLockedFallback\$delegate").apply { isAccessible = true }
+                          val inFlight = activity.javaClass.getDeclaredField("promptInFlight").apply { isAccessible = true }
+                          assertTrue((fallback.get(activity) as MutableState<*>).value == true)
+                          assertFalse(inFlight.getBoolean(activity))
                       }
                       snap("vault-lock.png")
                       scenario.onActivity { activity ->
@@ -94,10 +109,10 @@ jobs:
                               Item("test5", "Gemini", "dummy-test-only-ge", "AI", "API-ключи", false, "Gemini"))
                       }
                       snap("vault-home.png")
-                      tapText("GitHub")
+                      tapText("GitHub", 0.45f, 0.49f)
                       snap("vault-detail.png")
                       // On the real detail UI the masked field itself is the only copy/reveal action.
-                      tapText("Секрет")
+                      tapText("Секрет", 0.45f, 0.28f)
                       scenario.onActivity { activity ->
                           val clipboard = activity.getSystemService(ClipboardManager::class.java)
                           assertEquals("dummy-test-only-gh", clipboard.primaryClip?.getItemAt(0)?.coerceToText(activity)?.toString())

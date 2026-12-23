@@ -1,3 +1,8 @@
+# 0.3.3-alpha
+- Automatically prompt for the device's system biometric/PIN auth on launch and after background timeout, with a manual retry on cancel. Manual lock stays locked until requested.
+- Clean main list: search and softly color-coded category icons, no header or duplicated controls; single add control. Removed tabs and favorites UI, retained stored metadata and all backup/lock/management features. Orbit status is in management only. Added Yandex OAuth template and offline Я glyph.
+- Fix emulator interaction test for detail preview and secure retry-screen capture.
+
 # 0.3.2-alpha
 - Calm Apple Passwords-inspired grouped list and full detail page; no repeated action rows. Tap a field to reveal/copy, tap Edit to manage and delete with confirmation.
 - Optional site URL and creation/modification timestamps; previous records and backup format remain compatible, unknown legacy creation dates retained.

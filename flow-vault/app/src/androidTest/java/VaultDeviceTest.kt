@@ -38,6 +38,18 @@ class VaultDeviceTest {
             s.onActivity { assertNotEquals(0, it.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE) }
         }
     }
+    @Test fun launchConsumesAutomaticPromptAndDoesNotExposeItems() {
+        ActivityScenario.launch(MainActivity::class.java).use { s ->
+            Thread.sleep(1000)
+            s.onActivity { activity ->
+                val auto = activity.javaClass.getDeclaredField("autoPromptOnResume").apply { isAccessible = true }
+                val items = activity.javaClass.getDeclaredField("items\$delegate").apply { isAccessible = true }
+                assertFalse(auto.getBoolean(activity))
+                assertNull((items.get(activity) as androidx.compose.runtime.MutableState<*>).value)
+            }
+        }
+    }
+
     @Test fun noInternetPermission() = assertEquals(
         PackageManager.PERMISSION_DENIED, context.checkSelfPermission("android.permission.INTERNET"))
 }
