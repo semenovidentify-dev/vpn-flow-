@@ -1,6 +1,7 @@
 package media.semenov.vaultfixture;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.View;
@@ -44,6 +45,26 @@ public final class FixtureActivity extends Activity {
             if (manager != null) manager.commit();
         });
         form.addView(submit);
+        // Independent selected-text exercise. Dummy shape only, never a real API key.
+        EditText api = new EditText(this);
+        api.setId(R.id.fixture_api);
+        api.setSingleLine(true);
+        api.setInputType(InputType.TYPE_CLASS_TEXT);
+        api.setText("AQVN" + "D".repeat(36));
+        api.setSelectAllOnFocus(true);
+        api.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        form.addView(api);
+        Button selected = new Button(this);
+        selected.setId(R.id.fixture_api_launch);
+        selected.setText("Test selected text in Flow Vault");
+        selected.setOnClickListener(v -> {
+            Intent process = new Intent(Intent.ACTION_PROCESS_TEXT)
+                .setType("text/plain").setPackage("media.semenov.flow.vault")
+                .putExtra(Intent.EXTRA_PROCESS_TEXT, api.getText().toString())
+                .putExtra(Intent.EXTRA_PROCESS_TEXT_READONLY, true);
+            startActivityForResult(process, 37);
+        });
+        form.addView(selected);
         setContentView(form);
         login.requestFocus();
     }

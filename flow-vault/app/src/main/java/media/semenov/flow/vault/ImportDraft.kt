@@ -29,7 +29,8 @@ internal object QuickImport {
         Regex("sk-(?:proj|svcacct)-[A-Za-z0-9_-]{48,200}") to SecretSuggestion("OpenAI", "API-ключи"),
         Regex("gh[pousr]_[A-Za-z0-9]{36}") to SecretSuggestion("GitHub", "API-ключи"),
         Regex("github_pat_[A-Za-z0-9_]{60,120}") to SecretSuggestion("GitHub", "API-ключи"),
-        Regex("AIza[A-Za-z0-9_-]{35}") to SecretSuggestion("Google API", "API-ключи")
+        Regex("AIza[A-Za-z0-9_-]{35}") to SecretSuggestion("Google API", "API-ключи"),
+        Regex("AQVN[A-Za-z0-9_-]{35,38}") to SecretSuggestion("Яндекс", "API-ключи")
     )
 
     fun suggest(value: String): SecretSuggestion? = if (value.length > MAX_SECRET) null else

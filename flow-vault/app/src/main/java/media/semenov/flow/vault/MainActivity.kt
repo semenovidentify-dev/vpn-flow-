@@ -495,7 +495,7 @@ class MainActivity : FragmentActivity() {
                     }
                     Column(Modifier.verticalScroll(rememberScrollState())) {
                         if (reviewId == start.id) {
-                            Text(if (reviewViaPaste) "Вставка из буфера обмена" else reviewSource?.let { "От приложения: $it" } ?: "Импорт из меню «Поделиться»",
+                            Text(if (reviewViaPaste) "Вставка из буфера обмена" else reviewSource?.let { "От приложения: $it" } ?: "Импорт выбранного текста",
                                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text("Проверьте запись и сохраните её только при необходимости.",
                                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -657,22 +657,18 @@ class MainActivity : FragmentActivity() {
 
 @Composable
 private fun ColumnScope.LockedCard(unlock: () -> Unit) {
-    // Vault-only classic accent. Other FlowKit apps keep their existing palette.
     val lockAccent = Color(0xFF007AFF)
     Column(
         Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        VaultIcon("two-keys", tint = MaterialTheme.colorScheme.onSurface, size = 56)
-        Spacer(Modifier.height(20.dp))
-        Text("Flow Vault", fontSize = 24.sp, lineHeight = 28.sp,
-            fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
+        VaultKeyringMark()
         Spacer(Modifier.height(24.dp))
         Button(
             onClick = unlock,
-            modifier = Modifier.widthIn(max = 304.dp).fillMaxWidth().heightIn(min = 52.dp),
-            shape = RoundedCornerShape(24.dp),
+            modifier = Modifier.widthIn(max = 288.dp).fillMaxWidth().heightIn(min = 54.dp),
+            shape = RoundedCornerShape(22.dp),
             colors = ButtonDefaults.buttonColors(containerColor = lockAccent, contentColor = Color.White),
             elevation = null
         ) {
@@ -680,6 +676,102 @@ private fun ColumnScope.LockedCard(unlock: () -> Unit) {
                 fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
         }
     }
+}
+
+@Composable
+private fun VaultKeyringMark() {
+    val background = MaterialTheme.colorScheme.background
+    val graphite = if (isSystemInDarkTheme()) Color(0xFFB1B5BC) else Color(0xFF85888D)
+    val vector = remember(background, graphite) {
+        // Original circular geometry. The gray ring continues a fraction of a degree
+        // under its white continuation to remove a subpixel anti-alias seam.
+        ImageVector.Builder(name = "Vault keyring original", defaultWidth = 24.dp, defaultHeight = 24.dp,
+            viewportWidth = 24f, viewportHeight = 24f).apply {
+            path(stroke = SolidColor(graphite), strokeLineWidth = 1.15f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(16.45f, 5.8f)
+                curveTo(16.45f, 8.3681f, 14.3681f, 10.45f, 11.8f, 10.45f)
+                curveTo(9.2319f, 10.45f, 7.15f, 8.3681f, 7.15f, 5.8f)
+                curveTo(7.15f, 3.2319f, 9.2319f, 1.15f, 11.8f, 1.15f)
+                curveTo(14.3681f, 1.15f, 16.45f, 3.2319f, 16.45f, 5.8f)
+                close()
+            }
+            path(fill = SolidColor(graphite)) {
+                moveTo(8.1f, 12.45f)
+                lineTo(4.12f, 20.88f)
+                curveTo(3.97f, 21.17f, 4.02f, 21.46f, 4.25f, 21.66f)
+                lineTo(5.15f, 22.43f)
+                curveTo(5.37f, 22.62f, 5.64f, 22.66f, 5.93f, 22.51f)
+                lineTo(8.0f, 21.46f)
+                curveTo(8.27f, 21.33f, 8.34f, 21.1f, 8.2f, 20.82f)
+                lineTo(7.55f, 19.5f)
+                curveTo(7.42f, 19.23f, 7.49f, 19.02f, 7.75f, 18.89f)
+                lineTo(9.38f, 18.03f)
+                curveTo(9.63f, 17.9f, 9.7f, 17.66f, 9.58f, 17.39f)
+                lineTo(8.91f, 15.92f)
+                curveTo(8.82f, 15.72f, 8.95f, 15.52f, 9.16f, 15.42f)
+                lineTo(12.02f, 13.21f)
+                close()
+            }
+            path(fill = SolidColor(graphite)) {
+                moveTo(14.5f, 10.75f)
+                curveTo(14.5f, 13.2077f, 12.5077f, 15.2f, 10.05f, 15.2f)
+                curveTo(7.5923f, 15.2f, 5.6f, 13.2077f, 5.6f, 10.75f)
+                curveTo(5.6f, 8.2923f, 7.5923f, 6.3f, 10.05f, 6.3f)
+                curveTo(12.5077f, 6.3f, 14.5f, 8.2923f, 14.5f, 10.75f)
+                close()
+            }
+            path(fill = SolidColor(background)) {
+                moveTo(19.19f, 11.22f)
+                curveTo(19.19f, 14.3515f, 16.6515f, 16.89f, 13.52f, 16.89f)
+                curveTo(10.3885f, 16.89f, 7.85f, 14.3515f, 7.85f, 11.22f)
+                curveTo(7.85f, 8.0885f, 10.3885f, 5.55f, 13.52f, 5.55f)
+                curveTo(16.6515f, 5.55f, 19.19f, 8.0885f, 19.19f, 11.22f)
+                close()
+            }
+            path(fill = SolidColor(graphite)) {
+                moveTo(11.8f, 13.4f)
+                lineTo(15.7f, 21.8f)
+                curveTo(15.81f, 22.07f, 16.02f, 22.26f, 16.32f, 22.34f)
+                lineTo(18.0f, 22.81f)
+                curveTo(18.3f, 22.9f, 18.53f, 22.77f, 18.66f, 22.49f)
+                lineTo(19.66f, 20.33f)
+                curveTo(19.79f, 20.05f, 19.69f, 19.78f, 19.43f, 19.65f)
+                lineTo(18.1f, 18.98f)
+                curveTo(17.83f, 18.85f, 17.75f, 18.6f, 17.88f, 18.32f)
+                lineTo(18.45f, 17.12f)
+                curveTo(18.57f, 16.85f, 18.48f, 16.6f, 18.19f, 16.46f)
+                lineTo(16.3f, 15.49f)
+                lineTo(15.3f, 13.05f)
+                close()
+            }
+            path(fill = SolidColor(graphite)) {
+                moveTo(18.04f, 11.22f)
+                curveTo(18.04f, 13.7163f, 16.0163f, 15.74f, 13.52f, 15.74f)
+                curveTo(11.0237f, 15.74f, 9.0f, 13.7163f, 9.0f, 11.22f)
+                curveTo(9.0f, 8.7237f, 11.0237f, 6.7f, 13.52f, 6.7f)
+                curveTo(16.0163f, 6.7f, 18.04f, 8.7237f, 18.04f, 11.22f)
+                close()
+            }
+            path(stroke = SolidColor(graphite), strokeLineWidth = 1.15f, strokeLineCap = StrokeCap.Butt, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(16.3484f, 4.8332f)
+                curveTo(16.543f, 5.7487f, 16.4568f, 6.7016f, 16.1011f, 7.5673f)
+            }
+            path(stroke = SolidColor(background), strokeLineWidth = 1.15f, strokeLineCap = StrokeCap.Butt, strokeLineJoin = StrokeJoin.Round) {
+                moveTo(16.1193f, 7.5222f)
+                curveTo(15.6285f, 8.7532f, 14.6357f, 9.7163f, 13.3904f, 10.1696f)
+            }
+            path(fill = SolidColor(background)) {
+                moveTo(14.5104f, 10.1696f)
+                curveTo(14.5104f, 10.7882f, 14.009f, 11.2896f, 13.3904f, 11.2896f)
+                curveTo(12.7718f, 11.2896f, 12.2704f, 10.7882f, 12.2704f, 10.1696f)
+                curveTo(12.2704f, 9.551f, 12.7718f, 9.0496f, 13.3904f, 9.0496f)
+                curveTo(14.009f, 9.0496f, 14.5104f, 9.551f, 14.5104f, 10.1696f)
+                close()
+            }
+        }.build()
+    }
+    Icon(vector, contentDescription = "Связка ключей",
+        modifier = Modifier.size((132 * vaultGlyphScale()).dp), tint = Color.Unspecified)
 }
 
 @Composable
@@ -937,21 +1029,6 @@ private fun VaultIcon(name: String, tint: Color = MaterialTheme.colorScheme.onSu
                     }
                     "edit" -> { moveTo(4f,20f); lineTo(8f,19f); lineTo(20f,7f); lineTo(16f,3f); lineTo(4f,15f); close(); moveTo(13.5f,5.5f); lineTo(18.5f,10.5f) }
                     "trash" -> { moveTo(4f,6f); lineTo(20f,6f); moveTo(9f,6f); lineTo(9f,3f); lineTo(15f,3f); lineTo(15f,6f); moveTo(6f,6f); lineTo(7.5f,21f); lineTo(16.5f,21f); lineTo(18f,6f); moveTo(10f,10f); lineTo(10.5f,17f); moveTo(14f,10f); lineTo(13.5f,17f) }
-                    // Original two-key line mark, not a copied brand asset.
-                    "two-keys" -> {
-                        moveTo(18.5f, 6.5f); curveTo(18.5f, 8.55f, 16.85f, 10.2f, 14.8f, 10.2f)
-                        curveTo(12.75f, 10.2f, 11.1f, 8.55f, 11.1f, 6.5f)
-                        curveTo(11.1f, 4.45f, 12.75f, 2.8f, 14.8f, 2.8f)
-                        curveTo(16.85f, 2.8f, 18.5f, 4.45f, 18.5f, 6.5f); close()
-                        moveTo(16.3f, 9.9f); lineTo(20.9f, 19.5f); lineTo(18.6f, 20.6f)
-                        lineTo(17.2f, 17.8f); lineTo(15.3f, 18.7f)
-                        moveTo(11.4f, 8.1f); curveTo(11.4f, 10.35f, 9.6f, 12.15f, 7.35f, 12.15f)
-                        curveTo(5.1f, 12.15f, 3.3f, 10.35f, 3.3f, 8.1f)
-                        curveTo(3.3f, 5.85f, 5.1f, 4.05f, 7.35f, 4.05f)
-                        curveTo(9.6f, 4.05f, 11.4f, 5.85f, 11.4f, 8.1f); close()
-                        moveTo(6.3f, 12.0f); lineTo(3.5f, 21.3f); lineTo(6.1f, 21.3f)
-                        lineTo(7.0f, 18.2f); lineTo(9.1f, 18.8f)
-                    }
                     "key" -> { moveTo(14.5f,10.5f); curveTo(17.5f,7f,14.5f,2.7f,10f,3.8f); curveTo(6f,4.7f,5.3f,9.3f,8f,12f); lineTo(2.5f,17.5f); lineTo(2.5f,21f); lineTo(6f,21f); lineTo(6f,18f); lineTo(9f,18f); lineTo(12.5f,14.5f); curveTo(15.5f,14.5f,17f,12f,14.5f,10.5f); close(); moveTo(12f,6.6f); lineTo(12.2f,6.6f) }
                     "lock" -> { moveTo(6f,10f); lineTo(18f,10f); curveTo(19.5f,10f,20f,11f,20f,12f); lineTo(20f,19f); curveTo(20f,20.5f,19f,21f,18f,21f); lineTo(6f,21f); curveTo(4.5f,21f,4f,20.5f,4f,19f); lineTo(4f,12f); curveTo(4f,10.5f,5f,10f,6f,10f); close(); moveTo(8f,10f); lineTo(8f,7f); curveTo(8f,1.7f,16f,1.7f,16f,7f); lineTo(16f,10f); moveTo(12f,14f); lineTo(12f,17f) }
                     "shield" -> { moveTo(12f,3f); lineTo(20f,6f); lineTo(20f,11f); curveTo(20f,16f,17f,19f,12f,22f); curveTo(7f,19f,4f,16f,4f,11f); lineTo(4f,6f); close(); moveTo(8.5f,12f); lineTo(11f,14.5f); lineTo(16f,9.5f) }

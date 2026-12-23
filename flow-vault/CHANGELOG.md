@@ -1,3 +1,10 @@
+## 0.7.0-alpha (selected text import)
+
+- Android selected-text action «В Flow Vault» alongside Share. Explicit text/plain only; no replacement text returned. Normal authentication, in-memory bounded review and explicit Save remain mandatory.
+- Offline Yandex Cloud API-key shape recognition as editable suggestion, not proof of origin.
+- Original rounded keyring silhouette, matched ring segments and a clean flat blue retry control. The already verified encrypted native password queue stays unchanged.
+- Independent test fixture exercises selected-text action and external PROCESS_TEXT fallback.
+
 ## 0.6.0-alpha (encrypted native save inbox; test release)
 
 - Native Android Save consent now writes only a bounded, app-private encrypted inbox, then returns to the source app. No Activity launch, Dataset, automatic filling, browser/web forms, or network.

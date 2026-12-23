@@ -12,19 +12,26 @@ import android.widget.Toast
 class ShareImportActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Never return replacement text to the originating editor.
+        setResult(RESULT_CANCELED)
         val incoming = intent
         val secret = runCatching {
             val clip = incoming?.clipData
             val plainClip = clip == null || (clip.itemCount == 1 && clip.getItemAt(0).uri == null && clip.getItemAt(0).intent == null)
-            if (savedInstanceState == null && incoming?.action == Intent.ACTION_SEND &&
-                incoming.type == "text/plain" && incoming.data == null && plainClip && !incoming.hasExtra(Intent.EXTRA_STREAM))
-                QuickImport.plainText(incoming.getCharSequenceExtra(Intent.EXTRA_TEXT))
-            else null
+            if (savedInstanceState != null || incoming == null || incoming.type != "text/plain" ||
+                incoming.data != null || !plainClip || incoming.hasExtra(Intent.EXTRA_STREAM)) null
+            else when (incoming.action) {
+                Intent.ACTION_SEND -> if (!incoming.hasExtra(Intent.EXTRA_PROCESS_TEXT))
+                    QuickImport.plainText(incoming.getCharSequenceExtra(Intent.EXTRA_TEXT)) else null
+                Intent.ACTION_PROCESS_TEXT -> if (!incoming.hasExtra(Intent.EXTRA_TEXT))
+                    QuickImport.plainText(incoming.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)) else null
+                else -> null
+            }
         }.getOrNull()
         runCatching { incoming?.replaceExtras(Bundle()); incoming?.clipData = null; incoming?.data = null }
         setIntent(Intent(this, ShareImportActivity::class.java))
         if (secret == null) {
-            Toast.makeText(this, "Поделитесь одним непустым текстовым ключом до 4096 символов.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Выберите один непустой текстовый ключ до 4096 символов.", Toast.LENGTH_SHORT).show()
             finish()
             return
         }

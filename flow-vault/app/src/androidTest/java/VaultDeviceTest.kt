@@ -75,6 +75,10 @@ class VaultDeviceTest {
         val targets = context.packageManager.queryIntentActivities(Intent(Intent.ACTION_SEND).setType("text/plain").setPackage(context.packageName), 0)
         assertTrue(targets.any { it.activityInfo.name == ShareImportActivity::class.java.name })
         assertFalse(targets.any { it.activityInfo.name == MainActivity::class.java.name })
+        val processTargets = context.packageManager.queryIntentActivities(
+            Intent(Intent.ACTION_PROCESS_TEXT).setType("text/plain").setPackage(context.packageName), 0)
+        assertTrue(processTargets.any { it.activityInfo.name == ShareImportActivity::class.java.name })
+        assertFalse(processTargets.any { it.activityInfo.name == MainActivity::class.java.name })
     }
 
     @Test fun noInternetPermission() = assertEquals(

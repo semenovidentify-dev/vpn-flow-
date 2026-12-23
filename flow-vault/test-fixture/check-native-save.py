@@ -73,9 +73,7 @@ def pin_action(ns):
     # Never type the PIN into an unrelated app or ordinary text field.
     return None
 
-def unlock_vault(expected_stage, pin):
-    shell("am","force-stop",VAULT)
-    shell("am","start","-W","-n",VAULT+"/.MainActivity")
+def enter_device_pin(pin):
     action, node = wait_for(pin_action, 35)
     if action == "choose":
         tap(node)
@@ -85,7 +83,54 @@ def unlock_vault(expected_stage, pin):
     tap(node)
     shell("input","text",pin)
     shell("input","keyevent","KEYCODE_ENTER")
+
+def unlock_vault(expected_stage, pin):
+    shell("am","force-stop",VAULT)
+    shell("am","start","-W","-n",VAULT+"/.MainActivity")
+    enter_device_pin(pin)
     wait_stage(expected_stage, 40)
+
+def long_press(node):
+    x1,y1,x2,y2 = map(int,re.findall(r"\d+",node.get("bounds","")))
+    x,y = str((x1+x2)//2),str((y1+y2)//2)
+    shell("input","swipe",x,y,x,y,"750")
+
+def menu_action(ns):
+    return next((n for n in ns if n.get("text","").strip()=="В Flow Vault"),None)
+
+def selected_api_test(pin):
+    shell("am","start","-W","-n",FIXTURE+"/.FixtureActivity")
+    field = wait_for(by_id("fixture_api"))
+    try:
+        long_press(field)
+        try:
+            all_text = wait_for(lambda ns: next((n for n in ns if n.get("text","").lower()=="select all"),None),6)
+            tap(all_text)
+        except RuntimeError:
+            pass
+        try:
+            action = wait_for(menu_action,6)
+        except RuntimeError:
+            more = wait_for(lambda ns: next((n for n in ns if "more options" in n.get("content-desc","").lower()),None),6)
+            tap(more)
+            action = wait_for(menu_action,6)
+        tap(action)
+        print("SYSTEM_SELECTION_ACTION_OBSERVED")
+    except RuntimeError:
+        # Exercise the same explicit ACTION_PROCESS_TEXT entry from the independent app
+        # if this OS hides the third-party action in its context toolbar.
+        shell("input","keyevent","KEYCODE_BACK")
+        tap(wait_for(by_id("fixture_api_launch"),10))
+        print("EXTERNAL_PROCESS_TEXT_INTENT_OBSERVED")
+    enter_device_pin(pin)
+    wait_for(by_text("Новая запись"),30)
+    wait_for(lambda ns: any(n.get("text","")=="Яндекс" and
+        (n.get("class")=="android.widget.EditText" or n.get("editable")=="true") for n in ns),15)
+    print("SELECTED_API_REVIEW_AND_YANDEX_SUGGESTION_OBSERVED")
+    tap(wait_for(by_text("Сохранить"),15))
+    wait_for(lambda ns: any(n.get("text","")=="Яндекс" and
+        n.get("class")!="android.widget.EditText" for n in ns),15)
+    print("SELECTED_API_EXPLICIT_SAVE_VISIBLE")
 
 # Deliberately refuse to run outside a job-owned Android emulator.
 if os.environ.get("CI") != "true":
@@ -146,6 +191,7 @@ try:
         print("IMPORTED_RECORD_VISIBLE")
     except RuntimeError:
         print("IMPORTED_RECORD_VISIBILITY_NOT_OBSERVED")
+    selected_api_test(pin)
 finally:
     if previous in ("null",""):
         shell("settings","delete","secure","autofill_service")
