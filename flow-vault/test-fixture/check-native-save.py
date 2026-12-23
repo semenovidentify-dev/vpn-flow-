@@ -174,6 +174,16 @@ try:
     wait_for(lambda n: any("Ключи" in x.get("text","") for x in n) and
              any(x.get("text","").strip().lower()=="save" for x in n))
     print("SYSTEM_SAVE_PROMPT_OBSERVED")
+    # Only this disposable CI emulator contains dummy form values.
+    # Capture the system-owned consent UI, never from a user's device.
+    try:
+        from pathlib import Path
+        png = sp.check_output(["adb","exec-out","screencap","-p"])
+        if png.startswith(bytes.fromhex("89504e470d0a1a0a")):
+            Path("vault-screenshots").mkdir(exist_ok=True)
+            Path("vault-screenshots/vault-system-save.png").write_bytes(png)
+    except Exception:
+        print("SYSTEM_SAVE_SCREENSHOT_NOT_AVAILABLE")
     save = wait_for(lambda n: next((x for x in n if x.get("text","").strip().lower()=="save"),None))
     tap(save)
     seen = wait_stage("CALLBACK_SENT",30)

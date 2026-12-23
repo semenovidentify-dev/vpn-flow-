@@ -83,6 +83,8 @@ class VaultAutofillService : AutofillService() {
                 arrayOf(form.password.id)
             )
             form.username?.let { save.setOptionalIds(arrayOf(it.id)) }
+            // System-owned consent only; no custom overlay or secret in the description.
+            save.setDescription("Локально, в зашифрованном виде")
             val state = Bundle().apply {
                 putString("origin", form.origin)
                 putString("eventId", java.util.UUID.randomUUID().toString())
@@ -154,6 +156,6 @@ class VaultAutofillService : AutofillService() {
             // No IntentSender or Activity launch: the originating app stays open.
             callback.onSuccess()
             nativeSaveDiagnostic(this, NativeSaveStage.CALLBACK_SENT)
-        } else callback.onFailure("Не удалось сохранить пароль. Откройте Flow Vault и проверьте хранилище.")
+        } else callback.onFailure("Не удалось сохранить пароль. Откройте «Ключи» и проверьте хранилище.")
     }
 }

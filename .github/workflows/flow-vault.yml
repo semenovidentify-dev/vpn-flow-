@@ -48,6 +48,12 @@ jobs:
           @RunWith(AndroidJUnit4::class)
           class VaultScreenshotTest {
               @Test fun captureRealUi() = capture(false)
+              @Test fun providerUsesFlatServiceIconAndUserFacingLabel() {
+                  val context = InstrumentationRegistry.getInstrumentation().targetContext
+                  val service = context.packageManager.getServiceInfo(android.content.ComponentName(context, VaultAutofillService::class.java), 0)
+                  assertEquals("Ключи", service.loadLabel(context.packageManager).toString())
+                  assertEquals(media.semenov.flow.vault.R.drawable.vault_service_icon, service.icon)
+              }
               @Test fun coldStartThemeUsesWhiteAndApprovedIcon() {
                   val context = InstrumentationRegistry.getInstrumentation().targetContext
                   val activityInfo = context.packageManager.getActivityInfo(android.content.ComponentName(context, MainActivity::class.java), 0)
@@ -71,6 +77,12 @@ jobs:
                   val mode = InstrumentationRegistry.getInstrumentation().targetContext.resources.configuration.uiMode
                   org.junit.Assume.assumeTrue((mode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES)
                   capture(true, "dark")
+              }
+
+              @Test fun captureZoomUi() {
+                  val density = InstrumentationRegistry.getInstrumentation().targetContext.resources.configuration.densityDpi
+                  org.junit.Assume.assumeTrue("Run after increasing display density", density >= 470)
+                  capture(true, "zoom")
               }
 
               private fun capture(large: Boolean, suffix: String = if (large) "large" else "") {
@@ -101,15 +113,36 @@ jobs:
                       instrumentation.waitForIdleSync()
                       Thread.sleep(800)
                   }
+                  fun searchGeometry(image: Bitmap): Triple<Int,Int,Int> {
+                      val x = (image.width * .91f).toInt()
+                      val baseY = (image.height * .10f).toInt()
+                      val neutral = image.getPixel(x, baseY)
+                      var top = baseY; var bottom = baseY
+                      while (top > 0 && image.getPixel(x, top - 1) == neutral) top--
+                      while (bottom + 1 < image.height && image.getPixel(x, bottom + 1) == neutral) bottom++
+                      val height = bottom - top + 1
+                      assertTrue("Search field detected", height in (image.height / 25)..(image.height / 9))
+                      val searchY = (top + bottom) / 2
+                      return Triple(searchY, searchY + height + height / 4, neutral)
+                  }
                   fun tapChipEdge(text: String) {
                       instrumentation.waitForIdleSync()
                       val image = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
-                      // Verified against the real 1080x2400 home frame: All icon x106,
-                      // API icon x330, both y382. Tap visible icon, not the label.
+                      // Tap left icon area, not label; vertically derive from actual measured search
+                      // field so increased display density does not move the test off the chip.
                       val x = image.width * when (text) { "Все" -> .098f; "Пароли" -> .72f; else -> .306f }
-                      val y = image.height * .159f
+                      val y = searchGeometry(image).second.toFloat()
                       image.recycle()
                       tapCoordinates(x, y)
+                  }
+                  fun assertOuterRail(left: Boolean) {
+                      val image = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
+                      val (searchY, filterY, neutral) = searchGeometry(image)
+                      val xs = if (left) (0 until image.width) else (image.width - 1 downTo 0)
+                      val searchEdge = xs.first { image.getPixel(it, searchY) == neutral }
+                      val chipEdge = xs.first { image.getPixel(it, filterY) == neutral }
+                      image.recycle()
+                      assertTrue("Selected capsule/search rail: $chipEdge vs $searchEdge", kotlin.math.abs(chipEdge - searchEdge) <= 4)
                   }
                   fun telegramGlyphVisible(): Boolean {
                       val image = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
@@ -192,15 +225,31 @@ jobs:
                       snap(if (large) "vault-home-$suffix.png" else "vault-home.png")
                       if (!large) {
                           assertTrue("Telegram glyph is visible before filtering", telegramGlyphVisible())
+                          assertOuterRail(true)
                           tapChipEdge("API-ключи")
                           assertFalse("Telegram must be filtered by icon-area tap", telegramGlyphVisible())
+                          snap("vault-filter-api.png")
                           tapChipEdge("Все")
                           assertTrue("All icon-area tap restores Telegram glyph", telegramGlyphVisible())
                           tapChipEdge("Пароли")
                           assertFalse("Password-only empty filter hides Telegram", telegramGlyphVisible())
                           snap("vault-empty-filter.png")
+                          assertOuterRail(false)
                           tapChipEdge("Все")
                           assertTrue("All restores original records after empty filter", telegramGlyphVisible())
+                      }
+                      if (large && suffix != "dark") {
+                          assertOuterRail(true)
+                          tapChipEdge("API-ключи")
+                          snap("vault-filter-api-$suffix.png")
+                          tapChipEdge("Пароли")
+                          snap("vault-filter-password-$suffix.png")
+                          assertOuterRail(false)
+                          tapChipEdge("Все")
+                          if (suffix == "zoom") {
+                              scenario.onActivity { it.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+                              return@use
+                          }
                       }
                       tapText("GitHub", 0.45f, if (large) 0.49f else 0.45f)
                       snap(if (large) "vault-detail-$suffix.png" else "vault-detail.png")
@@ -274,6 +323,20 @@ jobs:
                       }
                       try { snap("vault-add-empty.png") }
                       finally { scenario.onActivity { capturedDialog?.addFlags(WindowManager.LayoutParams.FLAG_SECURE) } }
+                      // Select the actual API category in the blank form; the service options
+                      // should now be present. No credential is entered.
+                      val blankEditor = requireNotNull(instrumentation.uiAutomation.takeScreenshot())
+                      val cx = blankEditor.width * .12f
+                      val cy = blankEditor.height * .192f
+                      blankEditor.recycle()
+                      tapCoordinates(cx, cy)
+                      scenario.onActivity {
+                          val dialog = requireNotNull(capturedDialog)
+                          assertNotEquals(0, dialog.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE)
+                          dialog.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                      }
+                      try { snap("vault-add-api-template.png") }
+                      finally { scenario.onActivity { capturedDialog?.addFlags(WindowManager.LayoutParams.FLAG_SECURE) } }
                       instrumentation.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK)
                       instrumentation.waitForIdleSync()
                       Thread.sleep(800)
@@ -335,9 +398,11 @@ jobs:
             adb shell am instrument -w -r media.semenov.flow.vault.test/androidx.test.runner.AndroidJUnitRunner | tee vault-test-results.txt
             mkdir -p vault-screenshots
             adb pull /sdcard/Android/data/media.semenov.flow.vault/files/vault-lock.png vault-screenshots/vault-lock.png
+            adb pull /sdcard/Android/data/media/semenov.flow.vault/files/vault-filter-api.png vault-screenshots/vault-filter-api.png || adb exec-out run-as media.semenov.flow.vault cat files/vault-filter-api.png > vault-screenshots/vault-filter-api.png
             adb pull /sdcard/Android/data/media/semenov.flow.vault/files/vault-empty-filter.png vault-screenshots/vault-empty-filter.png || adb exec-out run-as media.semenov.flow.vault cat files/vault-empty-filter.png > vault-screenshots/vault-empty-filter.png
             adb pull /sdcard/Android/data/media/semenov.flow.vault/files/vault-empty.png vault-screenshots/vault-empty.png || adb exec-out run-as media.semenov.flow.vault cat files/vault-empty.png > vault-screenshots/vault-empty.png
             adb pull /sdcard/Android/data/media/semenov.flow.vault/files/vault-delete-confirm.png vault-screenshots/vault-delete-confirm.png || adb exec-out run-as media.semenov.flow.vault cat files/vault-delete-confirm.png > vault-screenshots/vault-delete-confirm.png
+            adb pull /sdcard/Android/data/media/semenov.flow.vault/files/vault-add-api-template.png vault-screenshots/vault-add-api-template.png || adb exec-out run-as media.semenov.flow.vault cat files/vault-add-api-template.png > vault-screenshots/vault-add-api-template.png
             adb pull /sdcard/Android/data/media/semenov.flow.vault/files/vault-add-empty.png vault-screenshots/vault-add-empty.png || adb exec-out run-as media.semenov.flow.vault cat files/vault-add-empty.png > vault-screenshots/vault-add-empty.png
             adb pull /sdcard/Android/data/media/semenov.flow.vault/files/vault-settings.png vault-screenshots/vault-settings.png || adb exec-out run-as media.semenov.flow.vault cat files/vault-settings.png > vault-screenshots/vault-settings.png
             adb pull /sdcard/Android/data/media.semenov.flow.vault/files/vault-home.png vault-screenshots/vault-home.png
@@ -346,10 +411,21 @@ jobs:
             adb shell settings put system font_scale 1.2
             sleep 2
             adb shell am instrument -w -r -e class VaultScreenshotTest#captureLargeFontUi media.semenov.flow.vault.test/androidx.test.runner.AndroidJUnitRunner | tee vault-large-test-results.txt
+            adb pull /sdcard/Android/data/media/semenov.flow.vault/files/vault-filter-api-large.png vault-screenshots/vault-filter-api-large.png || adb exec-out run-as media.semenov.flow.vault cat files/vault-filter-api-large.png > vault-screenshots/vault-filter-api-large.png
+            adb pull /sdcard/Android/data/media/semenov.flow.vault/files/vault-filter-password-large.png vault-screenshots/vault-filter-password-large.png || adb exec-out run-as media.semenov.flow.vault cat files/vault-filter-password-large.png > vault-screenshots/vault-filter-password-large.png
             adb pull /sdcard/Android/data/media/semenov.flow.vault/files/vault-home-large.png vault-screenshots/vault-home-large.png || adb exec-out run-as media.semenov.flow.vault cat files/vault-home-large.png > vault-screenshots/vault-home-large.png
             adb pull /sdcard/Android/data/media/semenov.flow.vault/files/vault-detail-large.png vault-screenshots/vault-detail-large.png || adb exec-out run-as media.semenov.flow.vault cat files/vault-detail-large.png > vault-screenshots/vault-detail-large.png
             python -c "from pathlib import Path; files=[Path('vault-screenshots/vault-home-large.png'),Path('vault-screenshots/vault-detail-large.png')]; assert all(p.read_bytes().startswith(bytes.fromhex('89504e470d0a1a0a')) for p in files)"
             grep -E 'OK \([0-9]+ tests?\)' vault-large-test-results.txt
+            adb shell wm density 480
+            adb shell settings put system font_scale 1.2
+            sleep 2
+            adb shell am instrument -w -r -e class VaultScreenshotTest#captureZoomUi media.semenov.flow.vault.test/androidx.test.runner.AndroidJUnitRunner | tee vault-zoom-test-results.txt
+            adb pull /sdcard/Android/data/media/semenov.flow.vault/files/vault-home-zoom.png vault-screenshots/vault-home-zoom.png || adb exec-out run-as media.semenov.flow.vault cat files/vault-home-zoom.png > vault-screenshots/vault-home-zoom.png
+            adb pull /sdcard/Android/data/media/semenov.flow.vault/files/vault-filter-api-zoom.png vault-screenshots/vault-filter-api-zoom.png || adb exec-out run-as media.semenov.flow.vault cat files/vault-filter-api-zoom.png > vault-screenshots/vault-filter-api-zoom.png
+            adb pull /sdcard/Android/data/media/semenov.flow.vault/files/vault-filter-password-zoom.png vault-screenshots/vault-filter-password-zoom.png || adb exec-out run-as media.semenov.flow.vault cat files/vault-filter-password-zoom.png > vault-screenshots/vault-filter-password-zoom.png
+            grep -E 'OK \([0-9]+ tests?\)' vault-zoom-test-results.txt
+            adb shell wm density reset
             adb shell settings put system font_scale 1.0
             adb shell cmd uimode night yes
             sleep 2
@@ -374,5 +450,6 @@ jobs:
             vault-test-results.txt
             vault-large-test-results.txt
             vault-dark-test-results.txt
+            vault-zoom-test-results.txt
             vault-native-save-results.txt
           if-no-files-found: warn

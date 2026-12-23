@@ -56,6 +56,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.asImageBitmap
@@ -463,17 +466,31 @@ class MainActivity : FragmentActivity() {
             if (soon > 0) Text("Истекают или истекли: $soon", color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
             VaultSearch(query) { query = it }
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val scale = LocalDensity.current.fontScale
-                // Common search/filter outer rails at ordinary and enlarged Pixel font scales.
-                // Very large accessibility text falls back to horizontal scroll without truncation.
-                if (maxWidth >= 350.dp && scale <= 1.25f) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        VaultChip("Все", category == "Все", Modifier.weight(.23f), compact = true) { category = "Все" }
-                        VaultChip("API-ключи", category == "API-ключи", Modifier.weight(.42f), compact = true) { category = "API-ключи" }
-                        VaultChip("Пароли", category == "Пароли", Modifier.weight(.35f), compact = true) { category = "Пароли" }
+                val names = listOf("Все", "API-ключи", "Пароли")
+                val density = LocalDensity.current
+                val measurer = rememberTextMeasurer()
+                val textStyle = LocalTextStyle.current.copy(fontSize = 14.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium)
+                val glyphWidth = (24 * vaultGlyphScale()).dp
+                val groupWidths = names.map { label ->
+                    val textWidth = with(density) {
+                        measurer.measure(AnnotatedString(label), style = textStyle, softWrap = false, maxLines = 1).size.width.toDp()
                     }
-                } else LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(listOf("Все", "API-ключи", "Пароли")) { name -> VaultChip(name, category == name) { category = name } }
+                    glyphWidth + 4.dp + textWidth
+                }
+                val groupTotal = groupWidths.fold(0.dp) { total, width -> total + width }
+                // Fit measured content, not an arbitrary screen width/font breakpoint.
+                val gap = if (maxWidth >= groupTotal + 64.dp) 8.dp else 6.dp
+                val minPadding = if (maxWidth >= groupTotal + gap * 2 + 48.dp) 8.dp else 3.dp
+                val available = maxWidth - gap * 2
+                if (available >= groupTotal + minPadding * 6) {
+                    val extra = (available - groupTotal) / 3f
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                        names.forEachIndexed { index, name ->
+                            VaultChip(name, category == name, Modifier.weight((groupWidths[index] + extra).value), horizontalPadding = minPadding) { category = name }
+                        }
+                    }
+                } else LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(names) { name -> VaultChip(name, category == name, horizontalPadding = 6.dp) { category = name } }
                 }
             }
         }
@@ -620,12 +637,13 @@ class MainActivity : FragmentActivity() {
                                     }
                                 }
                             }
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            val availableTemplates = (listOf("Своя") + templates.keys.filter { it != "Своя" && templates[it]?.first == item.category } + item.type).distinct()
+                            // Don't show a meaningless "Своя" selector if there is no other choice.
+                            if (availableTemplates.size > 1) Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text("Шаблон", fontSize = 14.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                val availableTemplates = (listOf("Своя") + templates.keys.filter { it != "Своя" && templates[it]?.first == item.category } + item.type).distinct()
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     items(availableTemplates) { name ->
-                                        VaultTextPill(name, item.type == name) {
+                                        VaultTextPill(if (name == "Своя") "Без шаблона" else name, item.type == name) {
                                             if (name == "Своя") item = item.copy(type = name)
                                             else templates[name]?.let { (cat, names) ->
                                                 item = item.copy(type = name, category = cat,
@@ -1116,7 +1134,7 @@ private fun VaultTextPill(label: String, selected: Boolean, onClick: () -> Unit)
 }
 
 @Composable
-private fun VaultChip(label: String, selected: Boolean, modifier: Modifier = Modifier, compact: Boolean = false, onClick: () -> Unit) {
+private fun VaultChip(label: String, selected: Boolean, modifier: Modifier = Modifier, horizontalPadding: Dp = 12.dp, onClick: () -> Unit) {
     val dark = isSystemInDarkTheme()
     val glyphScale = vaultGlyphScale()
     val icon = when (label) {
@@ -1150,12 +1168,12 @@ private fun VaultChip(label: String, selected: Boolean, modifier: Modifier = Mod
         animationSpec = tween<Color>(durationMillis = 120, easing = LinearOutSlowInEasing),
         label = "category capsule"
     )
-    val tileColor = if (label == "Все") vaultNeutralSurface() else tint.copy(alpha = .15f)
+    val tileColor = if (label == "Все") MaterialTheme.colorScheme.onSurface.copy(alpha = .055f) else tint.copy(alpha = .15f)
     Row(
         modifier.clip(capsule).background(animatedFill)
             .clickable(interactionSource = interaction, indication = null, role = Role.Tab, onClick = onClick)
             .semantics { this.selected = selected }
-            .heightIn(min = 48.dp).padding(horizontal = if (compact) 8.dp else 12.dp),
+            .heightIn(min = 48.dp).padding(horizontal = horizontalPadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
     ) {

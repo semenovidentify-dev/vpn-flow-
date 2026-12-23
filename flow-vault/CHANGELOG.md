@@ -1,3 +1,10 @@
+## 0.8.3-alpha (measured filters and system provider presentation)
+
+- Measure the actual icon/text groups at current display density and font scale. Distribute spare width evenly, keep search/filter outer rails aligned, center each group, no border or ripple. Scroll only for genuine physical overflow.
+- Hide the template selector when there is no choice; show «Без шаблона» as the user-facing option (stored type unchanged).
+- System save provider label «Ключи», separate flat transparent service vector without adaptive background/shadow, and plain system-owned local encrypted-save description. Android controls actual consent rendering; no custom overlay, autofill output, permissions, or auth/schema changes.
+- UI pixel edge checks and selected-state screenshots at normal, large-font and enlarged display density; real native dummy consent, Yandex/GitHub selection, clipboard and auth checks preserved.
+
 ## 0.8.2-alpha (live UI refinements)
 
 - White system cold-start splash with the approved adaptive icon; system light/dark theme restored before normal activity content.
