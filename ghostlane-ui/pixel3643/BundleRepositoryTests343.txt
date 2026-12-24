@@ -1,0 +1,79 @@
+    private fun combined343(key: String = "a".repeat(64), suffix: String = "101", label: String = "LTE-Permanent"): String =
+        "olcrtc-bundle://v1?mts=https%3A%2F%2Fmy.mts-link.ru%2Fj%2F100%2F" + suffix +
+            "&ktalk=https%3A%2F%2Ffixture.ktalk.ru%2Froom-" + suffix + "&key=" + key + "&name=" + label
+
+    @Test fun combined343PersistsBothRoomsAndSharesOneAccount() = runTest {
+        val source = FakeLocationsDataSource()
+        val repo = LocationsRepositoryImpl(source)
+        val raw = combined343()
+        assertTrue(repo.importText(raw))
+        val first = repo.getBundle()
+        val entry = first.locations.single()
+        val config = entry.location
+        assertEquals("https://my.mts-link.ru/j/100/101", config.id)
+        assertEquals("https://fixture.ktalk.ru/room-101", config.bundleKtalkRoom)
+        assertEquals("a".repeat(64), config.key)
+        assertEquals("mtslink", config.bypassProvider)
+        assertEquals("vp8channel", config.transport)
+        // The serialized single account, not a second unrelated location or a
+        // prefs-only late write, contains both rooms.
+        val encoded = kotlinx.serialization.json.Json.encodeToString(LocationBundleV4.serializer(), first)
+        val saved = kotlinx.serialization.json.Json.decodeFromString(LocationBundleV4.serializer(), encoded)
+        assertEquals(config, saved.locations.single().location)
+        assertEquals(config, LocationsRepositoryImpl(FakeLocationsDataSource(saved)).getActiveLocation()?.location)
+        assertEquals(raw, ConfigShareService.olcRtcUri(entry))
+        assertEquals(raw, org.olcbox.app.net.ImportLink.payloadOf(raw))
+        val plan = org.olcbox.app.vpn.ReservePlan338.order(config, mapOf("ktalk" to config.bundleKtalkRoom!!), "auto", true)
+        assertEquals(listOf("mtslink", "ktalk"), plan.map { it.bypassProvider })
+        assertEquals(listOf("vp8channel", "datachannel"), plan.map { it.transport })
+        assertTrue(plan.all { it.key == config.key })
+        assertEquals(config.bundleKtalkRoom, plan.last().id)
+    }
+
+    @Test fun combined343RejectsInvalidBundleWithoutMutation() = runTest {
+        val source = FakeLocationsDataSource()
+        val repo = LocationsRepositoryImpl(source)
+        assertTrue(repo.importText(combined343()))
+        val before = repo.getBundle()
+        val expected = before.activeLocationId!!
+        val invalid = listOf(
+            combined343().replace("&ktalk=https%3A%2F%2Ffixture.ktalk.ru%2Froom-101", ""),
+            combined343().replace("fixture.ktalk.ru", "fixture.ktalk.ru.evil"),
+            combined343().replace("my.mts-link.ru", "other.mts-link.ru"),
+            combined343().replace("room-101", "room-101%3Ftoken%3Dsecret"),
+            combined343().replace("room-101", "room-%ZZ"),
+            combined343(key = "short"),
+            combined343() + "&key=" + "b".repeat(64),
+            combined343() + "&ktalk=https%3A%2F%2Ffixture.ktalk.ru%2Fother",
+            combined343() + "&unexpected=1",
+            combined343(label = "bad%0Aname"),
+            combined343(label = "bad%FFname"),
+            combined343() + "\nolcrtc://mtslink?vp8channel@https://my.mts-link.ru/j/100/102#" + "b".repeat(64)
+        )
+        invalid.forEach { raw ->
+            assertFalse(repo.importText(raw))
+            assertFalse(repo.replaceActiveFromImport(raw, expected))
+            assertEquals(before, repo.getBundle())
+        }
+    }
+
+    @Test fun combined343ReplaceIsAtomicAndNoOldRoomSurvives() = runTest {
+        val source = FakeLocationsDataSource()
+        val repo = LocationsRepositoryImpl(source)
+        assertTrue(repo.importText(combined343()))
+        repo.saveSubscriptionSettings(SubscriptionSettings(autoUpdate = false))
+        val before = repo.getBundle()
+        val oldId = before.activeLocationId!!
+        val next = combined343(key = "b".repeat(64), suffix = "202", label = "Updated%20account")
+        assertFalse(repo.replaceActiveFromImport(next, "wrong-id"))
+        assertEquals(before, repo.getBundle())
+        assertTrue(repo.replaceActiveFromImport(next, oldId))
+        val updated = repo.getBundle()
+        assertEquals(before.settings, updated.settings)
+        val config = updated.locations.single().location
+        assertEquals("Updated account", config.name)
+        assertEquals("https://my.mts-link.ru/j/100/202", config.id)
+        assertEquals("https://fixture.ktalk.ru/room-202", config.bundleKtalkRoom)
+        assertEquals("b".repeat(64), config.key)
+        assertEquals(config, LocationsRepositoryImpl(source).getActiveLocation()?.location)
+    }
