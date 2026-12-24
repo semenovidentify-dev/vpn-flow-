@@ -150,7 +150,7 @@ class ManagerTests(unittest.TestCase):
         self.assertIn('Создать ключ',page)
         self.assertIn('Настройте обе комнаты',page)
         self.assertNotIn('class="quick-copy"',page)
-        self.assertIn('Ключи синхронизированы',page)
+        self.assertIn('Ключи подтверждены',page)
         self.assertIn('nonce="test"',page)
 
 
@@ -178,7 +178,7 @@ class ManagerTests(unittest.TestCase):
             self.assertEqual(m.bundle_link(m.load(),self.guest,room),self.expected_bundle(self.guest['key']))
             self.assertEqual(page.count('class="quick-copy"'),2)
             self.assertNotIn(self.owner['key'],page)
-            self.assertIn('Синхронизация не подтверждена',page)
+            self.assertIn('Ключи не проверены',page)
         self.assertEqual(m.RING.read_bytes(),old)
     def test_reserve_room_rejects_bad_links_permissions_symlink(self):
         path=m.STATE/'room'
@@ -355,15 +355,40 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(m.byte_label(None),'—')
         self.assertEqual(m.byte_label(0),'0 Б')
         page=m.dashboard(m.load(),None,{'vpn_active':True})
-        self.assertIn('Сервис запущен',page)
+        self.assertIn('Статистика недоступна',page)
         self.assertNotIn('Комната доступна',page)
         self.assertIn('С трафиком · 5 мин',page)
     def test_dashboard_actual_traffic(self):
         stats={'link':'up','keys':{},'total':{'up':1000000000,'down':2000000000}}
-        page=m.dashboard(m.load(),stats,{'vpn_active':True})
-        self.assertIn('3,0 ГБ',page)
-        self.assertIn('Комната доступна',page)
+        ks={'link':'up','keys':{},'total':{'up':100000000,'down':200000000}}
+        reserve={'configured':True,'running':True,'stats':ks,'sync':None}
+        page=m.dashboard(m.load(),stats,{'vpn_active':True},reserve=reserve)
+        self.assertEqual(page.count('Комната доступна'),2)
+        self.assertNotIn('3,0 ГБ',page)
         self.assertNotIn('за сутки',page)
+        table=m.home_traffic_panel(stats,reserve,({'hist1':'11 Б','hist7':'22 Б'},[]),({'ktalk_hist1':'33 Б','ktalk_hist7':'44 Б'},[]))
+        self.assertIn('<tr><th scope="row">МТС Линк</th><td><strong data-live="traffic">3,0 ГБ</strong></td><td><strong data-live="hist1">11 Б</strong></td><td><strong data-live="hist7">22 Б</strong></td></tr>',table)
+        self.assertIn('<tr><th scope="row">Контур.Толк</th><td><strong data-live="ktalk_traffic">300,0 МБ</strong></td><td><strong data-live="ktalk_hist1">33 Б</strong></td><td><strong data-live="ktalk_hist7">44 Б</strong></td></tr>',table)
+        self.assertIn('Всего — с запуска ядра',table)
+        self.assertIn('UTC',table)
+        empty=m.home_traffic_panel(None,None,({'hist1':'—','hist7':'—'},[]),({'ktalk_hist1':'—','ktalk_hist7':'—'},[]))
+        self.assertEqual(empty.count('>—</strong>'),6)
+    def test_compact_access_distinguishes_room_and_key_confirmation(self):
+        room=m.STATE/'ktalk.room'; room.write_text('https://fixture.ktalk.ru/test-room'); room.chmod(0o600)
+        stats=self.reserve_stats(ids=[m.key_id(self.owner['key']),m.key_id(self.guest['key'])])
+        with patch.object(m,'KTALK_ROOM',room),patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':False}),patch.object(m,'read_stats',return_value=stats):
+            for sync,label,cls in ((True,'Ключи подтверждены','good'),(False,'Ключи не совпадают','warn'),(None,'Ключи не проверены','muted')):
+                reserve={'configured':True,'running':True,'stats':stats,'sync':sync}
+                with patch.object(m,'reserve_snapshot',return_value=reserve):
+                    page=m.page('csrf')
+                card=page.split('<section class="sync carrier-status-card">',1)[1].split('</section>',1)[0]
+                self.assertEqual(card.count('Комната доступна'),2)
+                self.assertIn('data-live="ktalk_sync_short" class="'+cls+'">'+label,card)
+                self.assertNotIn('автоматически переподключается',card)
+                self.assertNotIn('раз в минуту',card)
+                self.assertIn('Синхронизировать ключи',card)
+                self.assertEqual(m.live_values(stats,{},True,reserve)['values']['ktalk_sync_short'],label)
+        self.assertEqual(m.reserve_sync_short(None),'Ключи: нет данных')
     def test_resources_have_explicit_units(self):
         page=m.resource_panel({'ram_used':1000000000,'ram_total':4000000000,'load':0.5,'cores':2,'uptime':86400})
         self.assertIn('1,0 ГБ / 4,0 ГБ',page)
@@ -372,7 +397,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('1.3.4 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.3.5 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -898,13 +923,14 @@ class ManagerTests(unittest.TestCase):
             page=m.page('csrf')
         header=page.split('<header>',1)[1].split('</header>',1)[0]
         self.assertNotIn('MTS Link',header)
-        self.assertNotIn('1.3.4',header)
-        self.assertIn('Manager 1.3.4 · МТС Линк / Контур.Толк',page)
-        self.assertIn('class="today-card"',page)
+        self.assertNotIn('1.3.5',header)
+        self.assertIn('Manager 1.3.5 · МТС Линк / Контур.Толк',page)
+        self.assertIn('class="home-traffic"',page)
+        self.assertNotIn('class="today-card"',page)
         self.assertIn('data-live="hist1"',m.today_panel())
         self.assertIn('data-live="hist7"',m.today_panel())
         self.assertIn('class="screen-info"',page)
-        self.assertIn('#home [data-live=state].good{display:block;align-self:auto;background:none;color:#b1e54b',page)
+        self.assertIn('#home [data-live=state].good,#home [data-live=ktalk_state].good{display:block;align-self:auto;background:none;color:#b1e54b',page)
         self.assertIn('backdrop-filter:blur(8px)',page)
         self.assertIn('prefers-reduced-transparency',page)
         self.assertIn('.home-payment{background:#c9f36b;color:#24320f;border:0;box-shadow:none}',page)
