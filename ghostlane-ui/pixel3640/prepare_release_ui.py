@@ -24,7 +24,7 @@ def change_fn(text, signature, edit):
 def strip_card_border(part):
     part, n = re.subn(r"(?m)^\s*border = BorderStroke\(1\.dp, MaterialTheme\.colorScheme\.outlineVariant\),?\n", "", part)
     assert n <= 1, n
-    assert n or all(l.strip().rstrip(',') == 'border = null' for l in part.splitlines() if 'border =' in l), [l for l in part.splitlines() if 'border =' in l]
+    assert n or all(l.strip().rstrip(',') == 'border = null' or l.strip().startswith('border = BorderStroke(2.dp,') for l in part.splitlines() if 'border =' in l), [l for l in part.splitlines() if 'border =' in l]
     return part
 
 def rules(part):
@@ -71,8 +71,14 @@ s = add_import(s, "org.olcbox.app.ui.theme.ObhodusLime")
 s = add_import(s, "org.olcbox.app.ui.theme.ObhodusInk")
 s = add_import(s, "org.olcbox.app.ui.theme.obhodusControlAccent")
 s = change_fn(s, "fun RoutingSettingsScreen(", strip_card_border)
-s = change_fn(s, "private fun CustomRulesCard(", rules)
-s = change_fn(s, "private fun RoutingChoiceRow(", lambda p: one(p, "selectedColor = scheme.onSurface", "selectedColor = obhodusControlAccent()"))
+try:
+    s = change_fn(s, "private fun CustomRulesCard(", rules)
+    s = change_fn(s, "private fun RoutingChoiceRow(", lambda p: one(p, "selectedColor = scheme.onSurface", "selectedColor = obhodusControlAccent()"))
+except AssertionError:
+    for sig in ("private fun CustomRulesCard(", "private fun RoutingChoiceRow("):
+        start = before.index(sig)
+        print(before[start:before.index("\n}", start)+2])
+    raise
 assert s.count("onChanged(settings.copy(mode = mode))") == before.count("onChanged(settings.copy(mode = mode))") == 1
 assert s.count("settings.withoutRule(it)") == before.count("settings.withoutRule(it)")
 assert "CustomRulesCard(settings = settings" in s and "ProviderRoutingCardView(" in s
