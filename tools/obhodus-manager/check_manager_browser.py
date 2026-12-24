@@ -8,6 +8,9 @@ from unittest.mock import patch
 from playwright.sync_api import sync_playwright, expect
 import manager as m
 
+def bundle(key):
+    return 'olcrtc-bundle://v1?mts=https%3A%2F%2Fmy.mts-link.ru%2Fj%2F123%2F456&ktalk=https%3A%2F%2Ffixture.ktalk.ru%2Ftest-room&key='+key+'&name=LTE-Permanent'
+
 def main():
     with tempfile.TemporaryDirectory() as d:
         state=Path(d); room=state/'ktalk.room'
@@ -26,7 +29,7 @@ def main():
             applied=keys
             return [{'_PID':'123','_SYSTEMD_INVOCATION_ID':'a'*32,'MESSAGE':f'key ring reloaded: {count} keys (added {added}, removed {removed}), closed {removed} peers'}]
         with patch.object(m,'STATE',state),patch.object(m,'RING',state/'keys.txt'),patch.object(m,'KTALK_ROOM',room),patch.object(m,'ready',return_value=True),patch.object(m,'identity',return_value=ident),patch.object(m,'checkpoint',return_value={**ident,'cursor':'test'}),patch.object(m,'active',return_value=True),patch.object(m,'cmd',return_value=type('R',(),{'returncode':0})()),patch.object(m,'journal_entries',side_effect=ack),patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':False}),patch.object(m,'read_stats',return_value=stats),patch.object(m,'reserve_snapshot',return_value=reserve),patch.object(m,'installed_revision',return_value=''):
-            m.save({'prefix':'olcrtc://mtslink?vp8channel@fixture#','suffix':'','users':[owner,guest]})
+            m.save({'prefix':'olcrtc://mtslink?vp8channel@https://my.mts-link.ru/j/123/456#','suffix':'','users':[owner,guest]})
             m.atomic(state/'apply.json',json.dumps({'status':'confirmed','digest':m.ring_digest(),'identity':ident,'result':{'count':2,'closed':0}}))
             m.publish_snapshot(stats,{},reserve=reserve)
             srv=m.ThreadingHTTPServer(('127.0.0.1',8790),m.Handler); srv.password='fixture'; srv.csrf='test'
@@ -39,17 +42,23 @@ def main():
                     page.on('dialog',lambda dialog:dialog.accept())
                     page.goto('http://127.0.0.1:8790/#access')
                     page.locator('.create-user summary').click()
-                    mts=page.get_by_role('button',name='Создать ключ МТС Линк')
-                    ktalk=page.get_by_role('button',name='Создать ключ Контур.Толк')
-                    expect(mts).to_be_visible(); expect(ktalk).to_be_visible(); expect(ktalk).to_be_enabled()
-                    for button in (mts,ktalk):
-                        box=button.bounding_box(); assert box and box['height']>=44 and box['x']>=0 and box['x']+box['width']<=390
+                    create=page.get_by_role('button',name='Создать ключ')
+                    expect(create).to_be_visible(); expect(create).to_be_enabled()
+                    box=create.bounding_box(); assert box and box['height']>=44 and box['x']>=0 and box['x']+box['width']<=390
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                    assert owner['key'] not in page.content() and guest['key'] not in page.content()
                     guest_card=page.locator('section.user').filter(has_text='Тестовый пользователь')
                     copies=guest_card.locator('.copy-grid button.copy')
-                    assert copies.count()==2
-                    left,right=[copies.nth(i).bounding_box() for i in (0,1)]
-                    assert abs(left['y']-right['y'])<2 and left['x']<right['x'] and min(left['height'],right['height'])>=44
+                    assert copies.count()==1
+                    box=copies.first.bounding_box(); assert box and box['height']>=44
+                    owner_card=page.locator('section.user').filter(has_text='Владелец')
+                    owner_card.get_by_role('button',name='Копировать ключ').click()
+                    expect(owner_card.get_by_text('Ключ скопирован')).to_be_visible()
+                    assert page.evaluate('navigator.clipboard.readText()')==bundle(owner['key'])
+                    assert owner['key'] not in page.content()
+                    guest_card.get_by_role('button',name='Копировать ключ').click()
+                    expect(guest_card.get_by_text('Ключ скопирован')).to_be_visible()
+                    assert page.evaluate('navigator.clipboard.readText()')==bundle(guest['key'])
                     guest_card.locator('details > summary').first.click()
                     delete=guest_card.get_by_role('button',name='Удалить')
                     block=guest_card.get_by_role('button',name='Заблокировать')
@@ -61,36 +70,35 @@ def main():
                     guest_card.locator('details > summary').first.click()
                     page.screenshot(path=str(out/'manager-mobile-dark.png'),full_page=True)
                     page.locator('#create-carrier input[name=name]').fill('Новый тестовый пользователь')
-                    ktalk.click()
+                    create.click()
                     expect(page.get_by_text('Ключ создан · ссылка скопирована')).to_be_visible(timeout=5000)
                     page.wait_for_url('**/?created=*#access',timeout=8000)
                     created=next(u for u in m.load()['users'] if u['name']=='Новый тестовый пользователь')
                     assert len(m.load()['users'])==3
-                    assert page.evaluate('navigator.clipboard.readText()')=='olcrtc://ktalk?datachannel@https://fixture.ktalk.ru/test-room#'+created['key']+'$LTE-KTalk-Permanent'
+                    assert page.evaluate('navigator.clipboard.readText()')==bundle(created['key'])
                     card=page.locator('section.user').filter(has_text='Новый тестовый пользователь')
-                    card.get_by_role('button',name='Копировать ссылку МТС Линк').click()
-                    expect(card.get_by_text('Ссылка скопирована')).to_be_visible()
-                    assert page.evaluate('navigator.clipboard.readText()')=='olcrtc://mtslink?vp8channel@fixture#'+created['key']+'$LTE-MTS-Permanent'
-                    # Exercise both provider-specific creation actions through actual HTTP.
+                    card.get_by_role('button',name='Копировать ключ').click()
+                    expect(card.get_by_text('Ключ скопирован')).to_be_visible()
+                    assert page.evaluate('navigator.clipboard.readText()')==bundle(created['key'])
                     page.locator('.create-user summary').click()
-                    page.locator('#create-carrier input[name=name]').fill('МТС тестовый пользователь')
-                    page.get_by_role('button',name='Создать ключ МТС Линк').click()
+                    page.locator('#create-carrier input[name=name]').fill('Второй тестовый пользователь')
+                    page.get_by_role('button',name='Создать ключ').click()
                     expect(page.get_by_text('Ключ создан · ссылка скопирована')).to_be_visible(timeout=5000)
                     page.wait_for_url('**/?created=*#access',timeout=8000)
-                    second=next(u for u in m.load()['users'] if u['name']=='МТС тестовый пользователь')
-                    assert page.evaluate('navigator.clipboard.readText()')=='olcrtc://mtslink?vp8channel@fixture#'+second['key']+'$LTE-MTS-Permanent'
-                    second_card=page.locator('section.user').filter(has_text='МТС тестовый пользователь')
-                    second_card.get_by_role('button',name='Копировать ссылку Контур.Толк').click()
-                    expect(second_card.get_by_text('Ссылка скопирована')).to_be_visible()
-                    assert page.evaluate('navigator.clipboard.readText()')=='olcrtc://ktalk?datachannel@https://fixture.ktalk.ru/test-room#'+second['key']+'$LTE-KTalk-Permanent'
+                    second=next(u for u in m.load()['users'] if u['name']=='Второй тестовый пользователь')
+                    assert page.evaluate('navigator.clipboard.readText()')==bundle(second['key'])
+                    second_card=page.locator('section.user').filter(has_text='Второй тестовый пользователь')
+                    second_card.get_by_role('button',name='Копировать ключ').click()
+                    expect(second_card.get_by_text('Ключ скопирован')).to_be_visible()
+                    assert page.evaluate('navigator.clipboard.readText()')==bundle(second['key'])
                     second_card.locator('details > summary').first.click()
                     second_card.get_by_role('button',name='Новый ключ').click()
                     page.wait_for_url('**/#access')
                     rotated=next(u for u in m.load()['users'] if u['id']==second['id'])
                     assert rotated['key']!=second['key'] and second['key'] not in applied
-                    second_card.get_by_role('button',name='Копировать ссылку Контур.Толк').click()
-                    expect(second_card.get_by_text('Ссылка скопирована')).to_be_visible()
-                    assert page.evaluate('navigator.clipboard.readText()')=='olcrtc://ktalk?datachannel@https://fixture.ktalk.ru/test-room#'+rotated['key']+'$LTE-KTalk-Permanent'
+                    second_card.get_by_role('button',name='Копировать ключ').click()
+                    expect(second_card.get_by_text('Ключ скопирован')).to_be_visible()
+                    assert page.evaluate('navigator.clipboard.readText()')==bundle(rotated['key'])
                     second_card.locator('details > summary').first.click()
                     second_card.get_by_role('button',name='Заблокировать').click()
                     page.wait_for_url('**/#access')
@@ -99,7 +107,7 @@ def main():
                     second_card.locator('details > summary').first.click()
                     second_card.get_by_role('button',name='Разблокировать').click()
                     page.wait_for_url('**/#access')
-                    expect(second_card.get_by_role('button',name='Копировать ссылку МТС Линк')).to_be_visible()
+                    expect(second_card.get_by_role('button',name='Копировать ключ')).to_be_visible()
                     assert rotated['key'] in applied
                     second_card.locator('details > summary').first.click()
                     second_card.get_by_role('button',name='Удалить').click()
@@ -114,13 +122,10 @@ def main():
                     page.screenshot(path=str(out/'manager-mobile-light.png'),full_page=True)
                     page.set_viewport_size({'width':320,'height':800})
                     compact=page.locator('section.user').filter(has_text='Новый тестовый пользователь').locator('.copy-grid button.copy')
-                    l,r=[compact.nth(i).bounding_box() for i in (0,1)]
-                    assert abs(l['y']-r['y'])<2 and l['height']>=44 and r['height']>=44
+                    assert compact.count()==1
+                    box=compact.first.bounding_box(); assert box and box['height']>=44 and box['x']>=0 and box['x']+box['width']<=320
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-                    a,b=[page.get_by_role('button',name=n).bounding_box() for n in ('Создать ключ МТС Линк','Создать ключ Контур.Толк')]
-                    assert abs(a['y']-b['y'])<2 and abs(a['width']-b['width'])<2 and abs(a['height']-b['height'])<2
-                    for button in (page.get_by_role('button',name='Создать ключ МТС Линк'),page.get_by_role('button',name='Создать ключ Контур.Толк')):
-                        box=button.bounding_box(); assert box and box['height']>=44 and box['x']>=0 and box['x']+box['width']<=320
+                    box=page.get_by_role('button',name='Создать ключ').bounding_box(); assert box and box['height']>=44 and box['x']>=0 and box['x']+box['width']<=320
                     page.locator('nav a[href="#traffic"]').click()
                     expect(page.get_by_text('История · Контур.Толк')).to_be_visible()
                     expect(page.get_by_text('История · МТС Линк')).to_be_visible()
