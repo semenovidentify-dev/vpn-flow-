@@ -308,7 +308,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('1.3.1 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.3.2 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -831,8 +831,8 @@ class ManagerTests(unittest.TestCase):
             page=m.page('csrf')
         header=page.split('<header>',1)[1].split('</header>',1)[0]
         self.assertNotIn('MTS Link',header)
-        self.assertNotIn('1.3.1',header)
-        self.assertIn('Manager 1.3.1 · МТС Линк / Контур.Толк',page)
+        self.assertNotIn('1.3.2',header)
+        self.assertIn('Manager 1.3.2 · МТС Линк / Контур.Толк',page)
         self.assertIn('class="today-card"',page)
         self.assertIn('data-live="hist1"',m.today_panel())
         self.assertIn('data-live="hist7"',m.today_panel())
@@ -895,10 +895,14 @@ class ManagerTests(unittest.TestCase):
             self.assertEqual(m.collect_reserve_history()['stats'],stats)
         self.assertEqual(m.history_summary(1796990400,'ktalk')['periods'][1]['up'],0)
     def test_actual_reserve_worker_epoch_tracks_child_replacement(self):
+        self.assert_actual_reserve_worker_epoch('olcrtc-ktalk-stats')
+    def test_actual_dns_worker_comm_and_history(self):
+        self.assert_actual_reserve_worker_epoch('olcrtc-ktalk-dns',verify_history=True)
+    def assert_actual_reserve_worker_epoch(self,program_name,verify_history=False):
         import subprocess,sys,time
         program='''import ctypes,subprocess,sys
 def child():
-    code="import ctypes,time; ctypes.CDLL(None).prctl(15,ctypes.c_char_p(b'olcrtc-ktalk-st'),0,0,0); time.sleep(20)"
+    code="import ctypes,time; ctypes.CDLL(None).prctl(15,ctypes.c_char_p("+repr(sys.argv[1].encode())+"),0,0,0); time.sleep(20)"
     return subprocess.Popen([sys.executable,'-c',code])
 p=child()
 try:
@@ -909,9 +913,10 @@ try:
 finally:
     p.terminate(); p.wait()
 '''
-        supervisor=subprocess.Popen([sys.executable,'-c',program],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+        supervisor=subprocess.Popen([sys.executable,'-c',program,program_name],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
         try:
-            self.assertTrue(supervisor.stdout.readline().strip().isdigit())
+            child=supervisor.stdout.readline().strip()
+            self.assertTrue(child.isdigit())
             value=type('R',(),{'returncode':0,'stdout':f'MainPID={supervisor.pid}\nInvocationID='+('a'*32)+'\n'})()
             with patch.object(m,'cmd',return_value=value):
                 def wait_epoch():
@@ -921,9 +926,27 @@ finally:
                         time.sleep(.025)
                     self.fail('Worker epoch unavailable')
                 first=wait_epoch(); self.assertEqual(m.reserve_worker_epoch(),first)
+                self.assertEqual((Path('/proc')/child/'comm').read_text().strip(),program_name[:15])
+                if verify_history:
+                    room=m.STATE/'dns-ktalk.room'; room.write_text('https://fixture.ktalk.ru/test-room'); room.chmod(0o600)
+                    kid=m.key_id(self.owner['key'])
+                    def collect(up,down,stamp):
+                        stats={'link':'up','keys':{kid:{'up':up,'down':down}},'total':{'up':up,'down':down}}
+                        reserve={'configured':True,'running':True,'stats':stats,'sync':True}
+                        with patch.object(m,'KTALK_ROOM',room),patch.object(m,'reserve_snapshot',return_value=reserve),patch.object(m.time,'time',return_value=stamp):
+                            self.assertEqual(m.collect_reserve_history()['stats'],stats)
+                    stamp=1796990400
+                    collect(100,50,stamp); collect(115,70,stamp+60)
+                    summary=m.history_summary(stamp+60,'ktalk')['periods'][1]
+                    self.assertEqual((summary['up'],summary['down']),(15,20))
                 supervisor.stdin.write('next\n'); supervisor.stdin.flush()
                 self.assertTrue(supervisor.stdout.readline().strip().isdigit())
                 second=wait_epoch(); self.assertNotEqual(first,second)
+                if verify_history:
+                    collect(3,4,stamp+120)
+                    summary=m.history_summary(stamp+120,'ktalk')['periods'][1]
+                    self.assertEqual((summary['up'],summary['down']),(18,24))
+                    self.assertFalse(m.history_path('mtslink').exists())
         finally:
             supervisor.stdin.write('stop\n'); supervisor.stdin.flush(); supervisor.wait(timeout=5)
             supervisor.stdin.close(); supervisor.stdout.close()
