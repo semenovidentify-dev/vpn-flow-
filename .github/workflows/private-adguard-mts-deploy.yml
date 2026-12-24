@@ -1,0 +1,23 @@
+name: Private DNS MTS trial gate
+on:
+  push:
+    branches: [feature/adguard-private-dns]
+    paths: ['tools/obhodus-adguard/deploy_mts_dns.py', 'tools/obhodus-adguard/test_deploy_mts_dns.py', '.github/workflows/private-adguard-mts-deploy.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  trial-fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Syntax and existing Manager trial boundary tests
+        working-directory: tools/obhodus-adguard
+        run: |
+          python3 -m py_compile deploy_mts_dns.py test_deploy_mts_dns.py
+          sudo python3 -m unittest -v test_deploy_mts_dns
+      - name: Verify the exact pinned bootstrap and candidate artifact bytes
+        run: |
+          f=$(mktemp) && curl -4 -fsSL --retry 2 --connect-timeout 10 --max-time 60 https://raw.githubusercontent.com/semenovidentify-dev/vpn-flow-/6a72ecaf22c1e651486d70217ce0268e9bf409fb/tools/obhodus-adguard/deploy_mts_dns.py -o "$f" && printf '%s  %s\n' 689c6cebec5fa4669f351ca96456863f4d2863bdab254c5257a1da6382b9964d "$f" | sha256sum -c - && sudo python3 "$f" verify-pinned
+          rm -f -- "$f"
