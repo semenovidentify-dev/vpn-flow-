@@ -32,26 +32,30 @@ def main():
 const assert=require("node:assert/strict"),vm=require("node:vm");
 const code=__CONTROLLER__;
 async function run(){
- const writes=[];
- let denied=false;
- function item(value){
-  const input={value,hidden:true,focus(){this.focused=true},select(){this.selected=true}};
+ const writes=[],requests=[];
+ let denied=false,serviceDenied=false;
+ const fixture=id=>"olcrtc-bundle://v1?mts=fixture&ktalk=fixture&key="+id+"&name=LTE-Permanent";
+ function item(id){
+  const input={value:"",hidden:true,focus(){this.focused=true},select(){this.selected=true}};
   const status={textContent:""};
-  const button={parentElement:{querySelector(k){return k==="input"?input:status}},addEventListener(k,v){this[k]=v}};
+  const button={dataset:{copyId:id},disabled:false,parentElement:{querySelector(k){return k==="input"?input:status}},addEventListener(k,v){this[k]=v}};
   return {input,status,button};
  }
- const a=item("olcrtc://mtslink?vp8channel@fixture#test"),b=item("olcrtc://ktalk?datachannel@https://fixture.ktalk.ru/test#test");
- const document={querySelectorAll:()=>[a.button,b.button]};
+ const a=item("owner"),b=item("guest");
+ const document={querySelectorAll:()=>[a.button,b.button],querySelector:()=>({value:"csrf"})};
  const navigator={clipboard:{async writeText(v){if(denied)throw Error("denied"); writes.push(v)}}};
- vm.runInNewContext(code,{document,navigator});
+ vm.runInNewContext(code,{document,navigator,URLSearchParams,fetch:async(url,opt)=>{requests.push([url,opt.body.get("action"),opt.body.get("id"),opt.body.get("csrf")]);return {ok:!serviceDenied,json:async()=>({uri:fixture(opt.body.get("id"))})}}});
  await a.button.click(); await b.button.click();
- assert.deepEqual(writes,[a.input.value,b.input.value]);
- assert.equal(a.status.textContent,"Ссылка скопирована");
- assert.equal(b.status.textContent,"Ссылка скопирована");
+ assert.deepEqual(writes,[fixture("owner"),fixture("guest")]);
+ assert.equal(a.status.textContent,"Ключ скопирован");
+ assert.equal(b.status.textContent,"Ключ скопирован");
+ assert.equal(a.input.value,"");assert.equal(b.input.value,"");
+ assert.deepEqual(requests,[["/","copy_bundle","owner","csrf"],["/","copy_bundle","guest","csrf"]]);
  denied=true;await b.button.click();
- assert.equal(b.input.hidden,false);assert.ok(b.input.focused&&b.input.selected);
+ assert.equal(b.input.hidden,false);assert.equal(b.input.value,fixture("guest"));assert.ok(b.input.focused&&b.input.selected);
  assert.equal(a.input.hidden,true);
- console.log("DUAL COPY CONTROLLER PASS");
+ serviceDenied=true; await a.button.click();assert.equal(a.input.value,"");assert.equal(a.input.hidden,true);assert.match(a.status.textContent,/Ключ недоступен/);
+ console.log("BUNDLE COPY CONTROLLER PASS");
 }
 run().catch(e=>{console.error(e);process.exitCode=1});
 '''
@@ -68,11 +72,11 @@ async function scenario(value,clipboardAllowed){
  const requests=[],writes=[],timers=[];
  const status={},input={hidden:true,focus(){this.focused=true},select(){this.selected=true}},
  fallback={hidden:true,addEventListener(k,v){this[k]=v}};
- const buttons=["create_mts","create_ktalk"].map(value=>({value,disabled:false}));
+ const buttons=["create_bundle"].map(value=>({value,disabled:false}));
  const form={querySelectorAll:()=>buttons,addEventListener(k,v){this[k]=v}};
  const document={getElementById:k=>({"create-carrier":form,"create-copy-status":status,"create-copy-fallback":input,"create-copy-again":fallback}[k])};
  class FormData {constructor(f){this.f=f} [Symbol.iterator](){return [["id","fixture"],["name","Guest"],["csrf","fixture"]][Symbol.iterator]()}}
- const fixture="olcrtc://"+(value==="create_ktalk"?"ktalk?datachannel@https://fixture.ktalk.ru/test":"mtslink?vp8channel@fixture")+"#test";
+ const fixture="olcrtc-bundle://v1?mts=fixture&ktalk=fixture&key=test&name=LTE-Permanent";
  class ClipboardItem {constructor(items){this.items=items}}
  const navigator={clipboard:{async write(items){if(!clipboardAllowed)throw Error("denied");const blob=await items[0].items["text/plain"];writes.push(await blob.text())},async writeText(v){if(!clipboardAllowed)throw Error("denied");writes.push(v)}}};
  vm.runInNewContext(code,{document,FormData,URLSearchParams,ClipboardItem,Blob,navigator,fetch:(url,opt)=>{requests.push([url,opt.body.get("action")]);return Promise.resolve({ok:true,json:async()=>({uri:fixture})})},setTimeout:f=>timers.push(f),location:{replace(){}}});
@@ -83,7 +87,7 @@ async function scenario(value,clipboardAllowed){
  if(clipboardAllowed){assert.deepEqual(writes,[fixture]);assert.equal(status.textContent,"Ключ создан · ссылка скопирована");assert.equal(timers.length,1)}
  else{assert.equal(input.value,fixture);assert.equal(input.hidden,false);assert.equal(fallback.hidden,false);assert.ok(input.focused&&input.selected);assert.deepEqual(writes,[])}
 }
-Promise.all([scenario("create_mts",true),scenario("create_ktalk",true),scenario("create_ktalk",false)]).then(()=>console.log("CREATE AND COPY CONTROLLER PASS")).catch(e=>{console.error(e);process.exitCode=1});
+Promise.all([scenario("create_bundle",true),scenario("create_bundle",false)]).then(()=>console.log("CREATE AND COPY CONTROLLER PASS")).catch(e=>{console.error(e);process.exitCode=1});
 '''
         creation_test=state/'creation-test.js'
         creation_test.write_text(creation_harness.replace('__CONTROLLER__',json.dumps(creation[1])))
