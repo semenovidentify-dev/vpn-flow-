@@ -99,7 +99,8 @@ def main():
                             assert abs(box['y']-links.first.bounding_box()['y'])<1
                             assert link.locator('svg').evaluate('e=>[e.getBoundingClientRect().width,e.getBoundingClientRect().height]')==[22,22]
                             assert link.locator('svg').get_attribute('viewBox')=='0 0 24 24'
-                            assert link.locator('svg').evaluate('e=>{const b=e.getBBox();return b.x>=2&&b.y>=2&&b.x+b.width<=22&&b.y+b.height<=22&&Math.abs(b.width-b.height)<=3}')
+                            bbox=link.locator('svg').evaluate('e=>{const b=e.getBBox();return [b.x,b.y,b.width,b.height]}')
+                            assert bbox[0]>=2 and bbox[1]>=2 and bbox[0]+bbox[2]<=22 and bbox[1]+bbox[3]<=22 and abs(bbox[2]-bbox[3])<=3,(key,bbox)
                             assert link.locator('svg').get_attribute('stroke-linecap')=='round'
                             assert link.locator('svg').get_attribute('stroke-linejoin')=='round'
                             assert abs(float(link.locator('svg').evaluate('e=>parseFloat(getComputedStyle(e).strokeWidth)'))-(2.18 if key==section else 1.9))<.05
