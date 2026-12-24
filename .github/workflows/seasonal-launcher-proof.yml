@@ -58,3 +58,5 @@ jobs:
       - name: Stop emulator
         if: always()
         run: adb emu kill || true
+
+# Repeat with read-only favorites database proof for genuine pinned app row.
