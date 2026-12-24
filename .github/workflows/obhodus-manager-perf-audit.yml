@@ -1,0 +1,35 @@
+name: Obhodus Manager 1.3.17 vs 1.3.18 performance audit
+on:
+  push:
+    branches: [feature/obhodus-manager-perf-audit-1318]
+    paths:
+      - 'tools/obhodus-manager/check_manager_perf.py'
+      - '.github/workflows/obhodus-manager-perf-audit.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 89fdf5805af0957971eae5afc0811896dfd04345
+          path: manager-1317
+          persist-credentials: false
+      - name: Install Chromium fixture
+        run: |
+          python3 -m venv "$RUNNER_TEMP/manager-browser"
+          "$RUNNER_TEMP/manager-browser/bin/pip" install playwright==1.52.0
+          "$RUNNER_TEMP/manager-browser/bin/python" -m playwright install --with-deps chromium
+      - name: Compare exact historical and current Manager source in same runner
+        run: |
+          cp tools/obhodus-manager/check_manager_perf.py manager-1317/tools/obhodus-manager/
+          mkdir -p "$RUNNER_TEMP/perf-evidence"
+          "$RUNNER_TEMP/manager-browser/bin/python" manager-1317/tools/obhodus-manager/check_manager_perf.py 1.3.17 "$RUNNER_TEMP/perf-evidence/1317.json"
+          "$RUNNER_TEMP/manager-browser/bin/python" tools/obhodus-manager/check_manager_perf.py 1.3.18 "$RUNNER_TEMP/perf-evidence/1318.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: manager-perf-evidence
+          path: ${{ runner.temp }}/perf-evidence/
+          if-no-files-found: error
