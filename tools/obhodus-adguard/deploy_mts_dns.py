@@ -45,13 +45,14 @@ def read(p,limit=MAX_BINARY):
 def hash_bytes(raw):return hashlib.sha256(raw).hexdigest()
 def helper(name,*args,capture=False):
     return subprocess.run([sys.executable,str(HOME/name),*map(str,args)],check=True,timeout=90,capture_output=capture,text=True)
-def preflight():
+def preflight(require_ktalk=True):
     require(os.geteuid()==0 and platform.machine()=="x86_64","Root AMD64 only")
     for p in (HOME,STATE,OPTIN):secure_dir(p)
     for n,h in HELPERS.items():
         require(hash_bytes(read(HOME/n,262144))==h,"Installed Manager helper version differs; no change")
     # KTalk is updated and has been user-tested first; its marker is present.
-    require(read(OPTIN/"enable-ktalk",8)==b"1\n","Install/test KTalk DNS before MTS")
+    if require_ktalk:
+        require(read(OPTIN/"enable-ktalk",8)==b"1\n","Install/test KTalk DNS before MTS")
 def dns_probe(name):
     qid=secrets.randbelow(65536)
     q=struct.pack("!HHHHHH",qid,0x100,1,0,0,0)+b"".join(bytes([len(x)])+x.encode("ascii") for x in name.split("."))+b"\x00\x00\x01\x00\x01"
@@ -110,15 +111,18 @@ def trial(candidate):
         raise
     print("MTS DNS TRIAL READY; Manager automatic rollback armed. Test real MTS connection and confirm within 5 minutes.",flush=True)
 def confirm():
-    preflight()
+    preflight(False)
     require(read(OPTIN/MARKER,8)==b"1\n" and dns_ready(),"MTS private DNS not healthy")
     helper("activate_core.py","confirm","--operator-verified")
     print("MTS DNS CONFIRMED; previous binary backup retained",flush=True)
 def rollback():
-    preflight()
+    preflight(False)
+    if not (STATE/'core-trial.json').exists():
+        require(read(STATE/'attached',128).decode().strip()!=BINARY_SHA,'MTS candidate already confirmed; a separate reviewed downgrade is required')
     # Existing Manager rollback restores only the known prior binary; the
     # marker can be removed even when the automatic timer already fired.
     helper("activate_core.py","rollback")
+    require(read(STATE/"attached",128).decode().strip()!=BINARY_SHA,"Previous binary not restored; marker preserved")
     p=OPTIN/MARKER
     if p.exists():
         require(read(p,8)==b"1\n","Unexpected marker")
