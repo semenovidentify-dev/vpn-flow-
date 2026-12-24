@@ -41,9 +41,9 @@ jobs:
           adb shell wm size 1080x2424
           adb shell wm density 420
       - name: Build temporary fixture only
-        run: python3 experiments/seasonal-launcher-proof/build_fixture.py
+        run: python3 experiments/seasonal-launcher-proof/build_job_fixture.py
       - name: Exercise actual launcher, pin, process, cutoff and reboot
-        run: python3 -u experiments/seasonal-launcher-proof/boot_proof.py
+        run: python3 -u experiments/seasonal-launcher-proof/job_proof.py
       - name: Capture diagnostic proof log
         if: always()
         run: |
