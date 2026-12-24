@@ -510,6 +510,10 @@ def main():
                         assert phone.evaluate("getComputedStyle(document.querySelector('[data-swipe-moving]')).transform")!='none'
                         assert abs(viewport_gap(phone)-home_gap)<1
                         assert phone.evaluate('document.scrollingElement.scrollWidth <= innerWidth+1')
+                        shade=phone.locator('[data-swipe-preview]').evaluate("""e=>({shadow:getComputedStyle(e).boxShadow,feather:getComputedStyle(e,'::after').backgroundImage,width:getComputedStyle(e,'::after').width,filter:getComputedStyle(e).filter})""")
+                        assert shade['shadow']=='none' and shade['width']=='32px' and 'linear-gradient' in shade['feather'] and shade['filter']=='none',shade
+                        origin=phone.locator('html').get_attribute('data-active-screen')
+                        phone.screenshot(path=str(out/('manager-swipe-'+origin+'-to-'+name+'.png')),scale='css')
                     drag(swipe,180,75,0,125); active_screen('home')
                     assert len(document_gets)==0
                     drag(swipe,380,185,-160,0); active_screen('home')
@@ -517,14 +521,14 @@ def main():
                     drag(swipe,300,185,-28,0,delay=.12); active_screen('home')
                     # Payment surface is a real anchor, not an empty screen. Moving reveals Access before release without navigation.
                     pay=phone.locator('#home-payment').bounding_box()
-                    drag(swipe,300,pay['y']+pay['height']/2,-150,0,lambda:midpoint('access')); active_screen('access')
+                    drag(swipe,300,pay['y']+pay['height']/2,-244,0,lambda:midpoint('access')); active_screen('access')
                     drag(swipe,10,42,160,0); active_screen('access')
                     sync=phone.locator('.sync-action button')
                     sync.scroll_into_view_if_needed()
                     r=sync.bounding_box()
                     drag(swipe,300,r['y']+r['height']/2,-150,0,lambda:midpoint('traffic')); active_screen('traffic')
                     assert posts==[],posts
-                    drag(swipe,90,42,150,0,lambda:midpoint('access')); active_screen('access')
+                    drag(swipe,65,42,260,0,lambda:midpoint('access')); active_screen('access')
                     phone.locator('.create-user summary').scroll_into_view_if_needed()
                     r=phone.locator('.create-user summary').bounding_box()
                     drag(swipe,300,r['y']+r['height']/2,-150,0); active_screen('traffic')
