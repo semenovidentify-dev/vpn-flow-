@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""Exercise actual 1.2.5 -> 1.3.0 Manager HTTP entrypoint and deploy/rollback.
+
+Only fixture paths/ports and the systemctl boundary are substituted. Both
+Manager processes, HTTP authentication, templates, SQLite and deploy shell
+script are real. No system service, production key or room is accessed.
+"""
+import base64, hashlib, http.client, json, os, shutil, socket, subprocess
+import sys, tempfile, threading, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+OLD_SHA='f84728a9a41518195e4506062354e4bf45284c0b'
+INV='a'*32
+KIN='b'*32
+OWNER='a'*64
+GUEST='b'*64
+ROOM='https://fixture.ktalk.ru/test-room'
+PASSWORD='fixture-manager-only'
+
+def sha(b): return hashlib.sha256(b).hexdigest()
+def kid(key): return sha(bytes.fromhex(key))[:16]
+def port():
+    with socket.socket() as s:
+        s.bind(('127.0.0.1',0))
+        return s.getsockname()[1]
+
+def stats_server(data):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self,*a): pass
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header('Content-Type','application/json')
+            self.end_headers()
+            self.wfile.write(json.dumps(data).encode())
+    srv=ThreadingHTTPServer(('127.0.0.1',0),Handler)
+    threading.Thread(target=srv.serve_forever,daemon=True).start()
+    return srv
+
+BOOTSTRAP=r'''
+import os,sys
+from pathlib import Path
+sys.path.insert(0,os.environ['FIX_APP'])
+import manager as m
+m.STATE=Path(os.environ['FIX_STATE']); m.RING=m.STATE/'keys.txt'
+m.APP=Path(os.environ['FIX_APP'])/'manager.py'
+m.CONFIG=Path(os.environ['FIX_CONFIG']); m.BIN=Path(sys.executable)
+m.PORT=int(os.environ['FIX_PORT'])
+m.STATS_URL=os.environ['FIX_MTS_STATS']
+if hasattr(m,'KTALK_ROOM'):
+    m.KTALK_ROOM=Path(os.environ['FIX_ROOM'])
+    m.KTALK_STATS=os.environ['FIX_KTALK_STATS']
+m.serve()
+'''
+SYSTEMCTL=r'''
+#!/usr/bin/env python3
+import os,signal,subprocess,sys,time
+from pathlib import Path
+root=Path(os.environ['FIX_ROOT'])
+pidfile=root/'manager.pid'
+args=sys.argv[1:]
+with (root/'systemctl.log').open('a') as log: print(' '.join(args),file=log)
+def running():
+    if not pidfile.exists(): return False
+    try:
+        p=int(pidfile.read_text())
+        data=Path('/proc/'+str(p)+'/stat').read_text()
+        return data.split(') ',1)[1][0]!='Z'
+    except (OSError,ValueError,IndexError): return False
+def stop():
+    if running():
+        os.kill(int(pidfile.read_text()),signal.SIGTERM)
+        for _ in range(100):
+            if not running(): break
+            time.sleep(.025)
+        else: raise SystemExit(4)
+    pidfile.unlink(missing_ok=True)
+def start():
+    if running(): return
+    with (root/'manager.log').open('ab') as log:
+        proc=subprocess.Popen([sys.executable,str(root/'bootstrap.py')],stdout=log,stderr=log,start_new_session=True)
+    pidfile.write_text(str(proc.pid))
+if args[:1]==['is-active']:
+    service=args[-1]
+    raise SystemExit(0 if service in ('ghostlane-mts.service','obhodus-reserve-ktalk.service') or service=='obhodus-manager.service' and running() else 3)
+if args[:1]==['show']:
+    service=args[1]
+    pid=os.environ['FIX_CORE_PID'] if service=='ghostlane-mts.service' else os.environ['FIX_KTALK_PID']
+    inv=os.environ['FIX_MTS_INV'] if service=='ghostlane-mts.service' else os.environ['FIX_KTALK_INV']
+    if '--value' in args: print(inv if 'InvocationID' in args else pid)
+    else: print('MainPID='+pid+'\nInvocationID='+inv)
+    raise SystemExit(0)
+if args[:1] in (['start'],['stop'],['restart']) and args[1]=='obhodus-manager.service':
+    if args[0] in ('stop','restart'): stop()
+    if args[0] in ('start','restart'): start()
+    raise SystemExit(0)
+raise SystemExit(5)
+'''.lstrip()
+
+def request(port,path='/',auth=True):
+    c=http.client.HTTPConnection('127.0.0.1',port,timeout=4)
+    try:
+        headers={'Host':'127.0.0.1:8790'}
+        if auth: headers['Authorization']='Basic '+base64.b64encode(('admin:'+PASSWORD).encode()).decode()
+        c.request('GET',path,headers=headers)
+        r=c.getresponse()
+        return r.status,r.read().decode()
+    finally: c.close()
+
+def await_page(p,want):
+    for _ in range(40):
+        try:
+            status,page=request(p)
+            if status==200 and want in page: return page
+        except (OSError,ValueError): pass
+        time.sleep(.25)
+    raise AssertionError('Expected manager version did not answer')
+
+def run(old,new,rollback=False):
+    with tempfile.TemporaryDirectory(prefix='manager-migration-') as name:
+        root=Path(name); app=root/'app'; state=root/'state'; source=root/'source'; fake=root/'bin'
+        for p in (app,state,fake): p.mkdir()
+        shutil.copytree(new,source)
+        for f in ('manager.py','stage_core.py','activate_core.py','telegram_alerts.py'):
+            shutil.copyfile(old/f,app/f)
+        room=root/'ktalk.room'; room.write_text(ROOM+'\n'); room.chmod(0o600)
+        cfg=root/'mts.yaml'; cfg.write_text('crypto:\n  keys_file: /var/lib/obhodus-manager/keys.txt\n')
+        core=subprocess.Popen([sys.executable,'-c','import time; time.sleep(120)',str(cfg)])
+        ktalk=subprocess.Popen([sys.executable,'-c','import time; time.sleep(120)',str(room)])
+        mts_stats=stats_server({'link':'up','keys':{},'total':{'up':0,'down':0},'sessions':{}})
+        ktalk_stats=stats_server({'link':'up','keys':{},'total':{'up':0,'down':0},'sessions':{kid(GUEST):1},'ring_key_ids':[kid(OWNER),kid(GUEST)]})
+        p=port()
+        env=dict(os.environ,PATH=str(fake)+':'+os.environ['PATH'],FIX_ROOT=str(root),FIX_APP=str(app),
+                 FIX_STATE=str(state),FIX_CONFIG=str(cfg),FIX_ROOM=str(room),FIX_PORT=str(p),
+                 FIX_CORE_PID=str(core.pid),FIX_KTALK_PID=str(ktalk.pid),FIX_MTS_INV=INV,FIX_KTALK_INV=KIN,
+                 FIX_MTS_STATS='http://127.0.0.1:'+str(mts_stats.server_port)+'/stats',
+                 FIX_KTALK_STATS='http://127.0.0.1:'+str(ktalk_stats.server_port)+'/stats')
+        doc={'prefix':'olcrtc://mtslink?vp8channel@fixture#','suffix':'','users':[
+            {'id':'1'*32,'name':'Owner','key':OWNER,'owner':True,'active':True},
+            {'id':'2'*32,'name':'Guest','key':GUEST,'owner':False,'active':True}]}
+        ring=('# obhodus-manager/v2\n# '+json.dumps(doc,separators=(',',':'))+'\n'+OWNER+'\n'+GUEST+'\n').encode()
+        originals={'keys.txt':ring,'password':(PASSWORD+'\n').encode(),'attached':sha(Path(sys.executable).read_bytes()).encode(),
+                   'apply.json':json.dumps({'status':'confirmed','digest':sha(ring),'identity':{'pid':str(core.pid),'invocation':INV},'result':{'count':2,'closed':0}}).encode(),
+                   'vps-billing.json':json.dumps({'service':'123456','due':'2027-01-02','amount':'560'}).encode()}
+        for f,b in originals.items():
+            (state/f).write_bytes(b); (state/f).chmod(0o600)
+        (root/'bootstrap.py').write_text(BOOTSTRAP)
+        (fake/'systemctl').write_text(SYSTEMCTL); (fake/'systemctl').chmod(0o755)
+        script=(source/'deploy_manager.sh').read_text()
+        for a,b in (('APP=/opt/obhodus-manager','APP='+str(app)),('STATE=/var/lib/obhodus-manager','STATE='+str(state)),
+                    ('/root/obhodus-manager-backup.',str(root/'backup.')),('[[ $EUID -eq 0 ]]','true'),
+                    ("Path('/var/lib/obhodus-manager/password')","Path("+repr(str(state/'password'))+")"),
+                    ("http://127.0.0.1:8790/","http://127.0.0.1:"+str(p)+"/")):
+            assert a in script,a
+            script=script.replace(a,b)
+        # Keep the real health request's Host matching the exact production allowance.
+        script=script.replace("headers={'Authorization':'Basic '+token}","headers={'Authorization':'Basic '+token,'Host':'127.0.0.1:8790'}")
+        if rollback:
+            script=script.replace('Manager 1.3.0 · МТС Линк / Контур.Толк','fixture intentional health mismatch')
+        (source/'deploy_manager.sh').write_text(script)
+        def ctl(*args): return subprocess.run(['systemctl',*args],env=env,check=True)
+        try:
+            ctl('start','obhodus-manager.service')
+            before=await_page(p,'Manager 1.2.5 · MTS Link')
+            assert 'olcrtc://mtslink?vp8channel@fixture#'+GUEST in before
+            assert OWNER not in before and request(p,auth=False)[0]==401
+            result=subprocess.run(['bash',str(source/'deploy_manager.sh')],env=env,capture_output=True,text=True,timeout=90)
+            if rollback:
+                assert result.returncode!=0,'Unexpected success'
+                after=await_page(p,'Manager 1.2.5 · MTS Link')
+                assert 'Manager deployment failed; restoring previous files' in result.stderr
+                assert (app/'manager.py').read_bytes()==(old/'manager.py').read_bytes()
+            else:
+                assert result.returncode==0,result.stdout[-3000:]+result.stderr[-3000:]
+                assert 'MANAGER READY' in result.stdout
+                after=await_page(p,'Manager 1.3.0 · МТС Линк / Контур.Толк')
+                assert 'olcrtc://ktalk?datachannel@'+ROOM+'#'+GUEST in after
+                assert 'Создать ключ МТС Линк' in after and 'Создать ключ Контур.Толк' in after
+                data=json.loads(request(p,'/?view=snapshot')[1])['live']
+                assert data['transports'][kid(GUEST)]=='Онлайн · Контур.Толк'
+                assert data['values']['ktalk_sync']=='Ключи синхронизированы'
+                assert all(x not in json.dumps(data) for x in (ROOM,OWNER,GUEST))
+            assert 'olcrtc://mtslink?vp8channel@fixture#'+GUEST in after
+            assert OWNER not in after and request(p,auth=False)[0]==401
+            for f,b in originals.items(): assert (state/f).read_bytes()==b,f
+            assert core.poll() is None and ktalk.poll() is None
+            calls=(root/'systemctl.log').read_text().splitlines()
+            assert not any(x.startswith(('stop ghostlane-mts','restart ghostlane-mts','stop obhodus-reserve','restart obhodus-reserve')) for x in calls)
+            print('MANAGER REAL HTTP MIGRATION '+('ROLLBACK PASS' if rollback else 'UPGRADE PASS'))
+        finally:
+            subprocess.run(['systemctl','stop','obhodus-manager.service'],env=env,check=False)
+            for proc in (core,ktalk):
+                proc.terminate(); proc.wait(timeout=5)
+            for srv in (mts_stats,ktalk_stats): srv.shutdown(); srv.server_close()
+
+if __name__=='__main__':
+    old=Path(sys.argv[1]).resolve(); new=Path(__file__).resolve().parent
+    assert 'Manager 1.2.5' in (old/'manager.py').read_text()
+    run(old,new); run(old,new,rollback=True)

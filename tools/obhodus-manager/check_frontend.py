@@ -75,7 +75,7 @@ async function scenario(value,clipboardAllowed){
  const fixture="olcrtc://"+(value==="create_ktalk"?"ktalk?datachannel@https://fixture.ktalk.ru/test":"mtslink?vp8channel@fixture")+"#test";
  class ClipboardItem {constructor(items){this.items=items}}
  const navigator={clipboard:{async write(items){if(!clipboardAllowed)throw Error("denied");const blob=await items[0].items["text/plain"];writes.push(await blob.text())},async writeText(v){if(!clipboardAllowed)throw Error("denied");writes.push(v)}}};
- vm.runInNewContext(code,{document,FormData,URLSearchParams,ClipboardItem,Blob,navigator,fetch:(url,opt)=>{requests.push([url,opt.body.get("action")]);return Promise.resolve({ok:true,json:async()=>({uri:fixture})})},setTimeout:f=>timers.push(f),location:{href:"",reload(){}}});
+ vm.runInNewContext(code,{document,FormData,URLSearchParams,ClipboardItem,Blob,navigator,fetch:(url,opt)=>{requests.push([url,opt.body.get("action")]);return Promise.resolve({ok:true,json:async()=>({uri:fixture})})},setTimeout:f=>timers.push(f),location:{replace(){}}});
  const b=buttons.find(b=>b.value===value);const event={submitter:b,preventDefault(){this.prevented=true}};
  await form.submit(event);await form.submit(event);
  assert.deepEqual(requests,[["/",value]]);

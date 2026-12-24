@@ -15,6 +15,11 @@ jobs:
         working-directory: tools/obhodus-manager
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: f84728a9a41518195e4506062354e4bf45284c0b
+          path: manager-old
+          persist-credentials: false
       - name: Syntax check
         run: python3 -m py_compile manager.py test_manager.py stage_core.py test_stage_core.py activate_core.py test_activate_core.py
       - name: Deployment script syntax
@@ -23,3 +28,5 @@ jobs:
         run: python3 -m unittest -v test_manager test_stage_core test_activate_core test_deploy_manager test_import_core_candidate
       - name: Render real page and check JavaScript syntax
         run: python3 check_frontend.py
+      - name: Upgrade installed Manager 1.2.5 and exercise rollback via actual HTTP
+        run: python3 check_manager_migration.py ../../manager-old/tools/obhodus-manager
