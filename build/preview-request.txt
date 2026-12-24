@@ -35,3 +35,5 @@ idle_keepalive_ms=250
 348 independent audit: unchanged core/transport/power; only 2 scoped fixes: cached smooth backdrop and current physical LTE recheck, no background prepare/poll
 
 348 preserve effective existing settle animation if already softer; current blur quantization/gear/physical LTE audit unchanged
+
+348 effective spring already 720f, preserved; exact blur cache block scope correction
