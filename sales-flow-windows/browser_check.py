@@ -114,7 +114,7 @@ async def check():
                 assert await desktop.locator('.entry').count()==1
                 await desktop.screenshot(path='previews/choose-source.png',full_page=True)
                 await desktop.keyboard.press('Escape')
-                assert not await desktop.locator('#picker').is_visible()
+                await desktop.locator('#picker').wait_for(state='hidden')
                 await desktop.click('[data-act=list]')
                 await desktop.fill('#query','МИР')
                 await desktop.click('[data-act=add]')

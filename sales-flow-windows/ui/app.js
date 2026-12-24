@@ -154,6 +154,10 @@ function filter(){
 }
 $('query').oninput=filter;
 $('close').onclick=()=>$('picker').close();
+// Search inputs can consume Escape before the native dialog closes.
+$('picker').addEventListener('keydown',e=>{
+  if(e.key==='Escape'){e.preventDefault();e.stopPropagation();$('picker').close();}
+},true);
 async function act(action, data, formNode){
   if(waiting||expired) return;
   if(action==='pair' && (!/^[0-9]{1,10}$/.test(data.id.trim()) || !/^[a-f0-9]{32}$/i.test(data.hash.trim()))){
@@ -186,6 +190,7 @@ async function act(action, data, formNode){
         $('query').value='';
         filter();
         $('picker').showModal();
+        $('query').focus();
       } else {
         await paint(result);
         if(action==='menu') notice(result.menu?'Кнопка добавлена. Откройте личный чат с ботом.':'Стандартное меню восстановлено.',true);
