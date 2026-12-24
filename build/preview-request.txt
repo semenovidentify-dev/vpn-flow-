@@ -10,7 +10,7 @@ release_signing=false
 publish_release=false
 release_check=false
 release_temporary=true
-obhodus_ready=true
+obhodus_ready=false
 idle_keepalive_lab=true
 idle_keepalive_ms=250
 
@@ -25,3 +25,5 @@ idle_keepalive_ms=250
 346 latest owner-confirmed left Back centered title identical to Routes; root has no connection section heading
 
 347 isolated proof #3 and #7: true pinned Pixel launcher row persists, TUN process safe, automatic one-shot callback, OS job survives actual reboot, first launch after force-stop, job canceled/service disabled
+
+Superseded by identical warm-cache build on established release branch; do not compile here.
