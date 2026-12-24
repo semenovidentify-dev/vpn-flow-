@@ -124,25 +124,25 @@ def open_reserve():
     tap(["Настройки", "Параметры", "Settings"], wait=10)
     ensure(["Только мобильная сеть", "Заменить", "Настроить"], True)
     if not (OUTPUT/"01-settings.png").exists(): screenshot("01-settings", ["Только мобильная сеть", "Заменить", "Настроить"])
-    tap("Способ подключения")
+    tap("Способ подключения", contains=True)
     ensure(["Резервные комнаты", "Вставить ключ или ссылку"], True)
 
 def selected(label):
     ns = nodes()
+    parents = {child:parent for parent in ns for child in list(parent)}
     for n in ns:
         if n.get("package") != PKG: continue
         if n.get("text") == label or n.get("content-desc") == label:
-            # Compose can merge the RadioButton semantics onto its ancestor node.
-            if n.get("checked") == "true" or n.get("selected") == "true": return
-            for parent in ns:
-                if n in list(parent) and (parent.get("checked") == "true" or parent.get("selected") == "true"): return
+            while n is not None:
+                if n.get("checked") == "true" or n.get("selected") == "true": return
+                n = parents.get(n)
     raise RuntimeError(f"Mode not selected: {label}")
 
 def reserve_regression():
     clipboard_fixture()
     tap("Вставить ключ или ссылку")
     ensure(["Контур.Толк", "Комната добавлена"], True)
-    tap("Контур.Толк")
+    tap("Контур.Толк", contains=True)
     selected("Контур.Толк")
     room = "https://fixture.ktalk.ru/test-room-two"
     # Same key as the primary profile; use full Manager format.
