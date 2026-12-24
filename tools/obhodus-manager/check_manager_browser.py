@@ -505,7 +505,8 @@ def main():
                         expect(phone.locator('html')).to_have_attribute('data-active-screen',name)
                         expect(phone.locator('nav a[href="#'+name+'"]')).to_have_attribute('aria-current','location')
                         expect(phone.locator('[data-swipe-preview]')).to_have_count(0)
-                        phone.wait_for_function("()=>[...document.querySelectorAll('main > div[data-screen]')].every(e=>!e.style.transform&&!e.style.opacity&&!e.style.filter&&!e.hasAttribute('data-swipe-moving'))")
+                        expect(phone.locator("[data-swipe-moving]")).to_have_count(0)
+                        assert phone.evaluate("()=>[...document.querySelectorAll('main > div[data-screen]')].every(e=>!e.style.transform&&!e.style.opacity&&!e.style.filter&&!e.hasAttribute('data-swipe-moving'))")
                     def midpoint(name):
                         expect(phone.locator('[data-screen="'+name+'"][data-swipe-preview]')).to_be_visible()
                         rect=phone.locator('[data-screen="'+name+'"]').bounding_box()
