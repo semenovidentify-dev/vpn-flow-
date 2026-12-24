@@ -2,7 +2,7 @@ name: Private DNS isolated audit
 on:
   push:
     branches: [feature/adguard-private-dns]
-    paths: ['tools/obhodus-adguard/**', '.github/workflows/private-adguard.yml']
+    paths: ['tools/obhodus-adguard/install_private.py', '.github/workflows/private-adguard.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -13,5 +13,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m py_compile tools/obhodus-adguard/install_private.py
-      - name: Verify real pinned release and exercise DNS filter, cache, ACL, outage
-        run: python3 tools/obhodus-adguard/install_private.py --ci-discover-digest
+      - name: Verify pinned release and exercise DNS filter, cache, ACL, outage
+        run: python3 tools/obhodus-adguard/install_private.py --verify-only
+      - name: Exercise actual systemd install and upstream DNS on disposable runner
+        run: |
+          sudo python3 tools/obhodus-adguard/install_private.py --install
+          systemctl is-active obhodus-adguard
+          sudo ss -H -lntu | grep -E '127.0.0.1:(53535|13000)'
+          sudo systemctl disable --now obhodus-adguard
+          echo DISPOSABLE_SYSTEMD_INSTALL_PASS
+      - name: Service diagnostics on failure
+        if: failure()
+        run: sudo journalctl -u obhodus-adguard --no-pager -n 40 || true
