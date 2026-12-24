@@ -92,3 +92,5 @@ jobs:
         if: always()
         run: |
           adb emu kill || true
+
+# Repeat exact APK with corrected clickable ancestor measurement.
