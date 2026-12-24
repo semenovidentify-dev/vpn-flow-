@@ -52,15 +52,36 @@ def main():
                 with sync_playwright() as p:
                     browser=p.chromium.launch(headless=True)
                     context=browser.new_context(viewport={'width':390,'height':844},device_scale_factor=1,color_scheme='dark',http_credentials={'username':'admin','password':'fixture'},permissions=['clipboard-read','clipboard-write'])
+                    context.add_init_script("try { localStorage.setItem('obhodus-manager-theme','dark') } catch(e) {}")
                     page=context.new_page()
                     page.on('dialog',lambda dialog:dialog.accept())
                     page.goto('http://127.0.0.1:8790/#home')
-                    brand=page.locator('header .brand')
-                    expect(brand).to_be_visible()
-                    assert brand.locator('circle').count()==2
-                    assert brand.locator('rect').get_attribute('fill')=='url(#manager-switch-track)'
-                    assert brand.locator('g').get_attribute('transform')=='rotate(-28 50 50)'
-                    assert brand.evaluate('(e)=>getComputedStyle(e).boxShadow')=='none'
+                    assert page.locator('header').count()==0
+                    assert page.locator('#theme-toggle').count()==0
+                    assert page.locator('[data-theme-choice]').count()==0
+                    assert page.evaluate('document.documentElement.dataset.theme')=='light'
+                    assert page.evaluate('getComputedStyle(document.body).backgroundColor')=='rgb(252, 252, 252)'
+                    assert page.locator('#home-payment').bounding_box()['y']<=26
+                    def check_nav(width,section):
+                        nav=page.locator('#dock .manager-nav')
+                        expect(nav).to_be_visible()
+                        box=nav.bounding_box()
+                        assert abs(box['width']-264)<1 and abs(box['height']-52)<2, (width,box)
+                        assert abs(box['x']+box['width']/2-width/2)<1
+                        links=nav.locator('a'); assert links.count()==4 and nav.locator('small').count()==0
+                        for i,(key,label) in enumerate((('home','Главная'),('access','Доступ'),('traffic','Статистика'),('system','Система'))):
+                            link=nav.get_by_role('link',name=label)
+                            assert link.get_attribute('href')=='#'+key
+                            assert link.get_attribute('title')==label
+                            box=link.bounding_box(); assert box['width']>=44 and box['height']>=44
+                            assert abs(box['y']-links.first.bounding_box()['y'])<1
+                            assert link.locator('svg').evaluate('e=>[e.getBoundingClientRect().width,e.getBoundingClientRect().height]')==[22,22]
+                            assert abs(float(link.locator('svg').evaluate('e=>parseFloat(getComputedStyle(e).strokeWidth)'))-(2.18 if key==section else 1.9))<.05
+                        selected=nav.locator('a[aria-current=location]')
+                        expect(selected).to_have_attribute('href','#'+section)
+                        assert nav.locator('a[aria-current]').count()==1
+                        page.wait_for_function("""()=>{const a=document.querySelector('#dock nav a[aria-current]'),b=document.querySelector('#dock .nav-selection');if(!a||!b)return false;const x=a.getBoundingClientRect(),y=b.getBoundingClientRect();return Math.abs(x.x+x.width/2-y.x-y.width/2)<2}""")
+                    check_nav(390,'home')
                     def check_home(width):
                         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                         table=page.locator('.home-traffic')
@@ -83,8 +104,10 @@ def main():
                         assert table.evaluate('e=>e.getBoundingClientRect().right<=innerWidth')
                         assert table.locator('td').evaluate_all('xs=>xs.every(e=>e.scrollWidth<=e.clientWidth+1)')
                     check_home(390)
-                    page.screenshot(path=str(out/'manager-home-dark.png'),full_page=True)
+                    page.screenshot(path=str(out/'manager-home-forced-light.png'),full_page=True)
                     page.locator('nav a[href="#access"]').click()
+                    check_nav(390,'access')
+                    assert page.locator('#access h2').first.bounding_box()['y']<=26
                     status_card=page.locator('.carrier-status-card')
                     expect(status_card.get_by_text('Ключи не проверены',exact=True)).to_be_visible()
                     expect(status_card.get_by_text('Ключи подтверждены',exact=True)).to_be_visible()
@@ -106,7 +129,7 @@ def main():
                     assert owner_card.locator('[data-user]').inner_text()=='—'
                     assert owner_card.locator('[data-ktalk-user]').inner_text()=='—'
                     assert 'Нет данных · МТС Линк, Контур.Толк' not in guest_card.inner_text()
-                    page.screenshot(path=str(out/'manager-access-dark.png'),full_page=True)
+                    page.screenshot(path=str(out/'manager-access-forced-light.png'),full_page=True)
                     page.locator('.create-user summary').click()
                     create=page.get_by_role('button',name='Создать ключ')
                     expect(create).to_be_visible(); expect(create).to_be_enabled()
@@ -181,7 +204,9 @@ def main():
                     expect(second_card).to_have_count(0)
                     assert rotated['key'] not in applied and len(m.load()['users'])==3
                     page.locator('nav a[href="#system"]').click()
-                    page.locator('[data-theme-choice=light]').click()
+                    check_nav(390,'system')
+                    assert page.locator('[data-theme-choice]').count()==0
+                    assert page.evaluate('document.documentElement.dataset.theme')=='light'
                     page.locator('nav a[href="#home"]').click()
                     check_home(390)
                     page.screenshot(path=str(out/'manager-home-light.png'),full_page=True)
@@ -199,12 +224,15 @@ def main():
                     box=page.get_by_role('button',name='Создать ключ').bounding_box(); assert box and box['height']>=44 and box['x']>=0 and box['x']+box['width']<=320
                     page.locator('nav a[href="#home"]').click()
                     check_home(320)
+                    check_nav(320,'home')
                     page.locator('nav a[href="#traffic"]').click()
+                    check_nav(320,'traffic')
                     expect(page.get_by_text('История · Контур.Толк')).to_be_visible()
                     expect(page.get_by_text('История · МТС Линк')).to_be_visible()
                     page.screenshot(path=str(out/'manager-traffic-mobile.png'),full_page=True)
                     page.locator('nav a[href="#access"]').click()
                     page.set_viewport_size({'width':1024,'height':900})
+                    check_nav(1024,'access')
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                     page.screenshot(path=str(out/'manager-desktop-light.png'),full_page=True)
                     context.close(); browser.close()
