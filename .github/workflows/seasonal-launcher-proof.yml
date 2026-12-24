@@ -64,3 +64,5 @@ jobs:
 # Stable proxy task and genuine pinned row proof; no separate shortcut.
 
 # Reboot only after the actual pinned Holiday row persists; inspect unlocked launcher state.
+
+# Final scheduler proof does not block on optional intermittent isolated consent.
