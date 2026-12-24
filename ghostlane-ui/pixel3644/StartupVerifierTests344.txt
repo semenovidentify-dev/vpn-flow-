@@ -1,0 +1,105 @@
+    @Test
+    fun startup344ImmediatePrimaryStartsOnlyOneRealRequest() = runBlocking {
+        val primary = AtomicInteger()
+        val fallback = AtomicInteger()
+        val a = traceServer("ip=203.0.113.1\nloc=DE\n", primary)
+        val b = traceServer("ip=203.0.113.2\nloc=NL\n", fallback)
+        val proxy = socksProxy(username = "probe-one", password = "test-one")
+        val phase = Collections.synchronizedList(mutableListOf<String>())
+        val exit = TunnelVerifier.verify(
+            "127.0.0.1", proxy.port, "probe-one", "test-one",
+            timeoutMs = 3_000, probeUrls = listOf(probeUrl(a), probeUrl(b)),
+            startupHedge = true, hedgeDelayMs = 1_000, onStartupPhase = { phase.add(it) }
+        )
+        assertEquals("203.0.113.1", exit?.ip)
+        assertEquals(1, primary.get())
+        assertEquals(0, fallback.get())
+        assertEquals(1, phase.count { it.startsWith("probe=1 start") })
+        assertTrue(phase.none { it.startsWith("probe=2") })
+        assertTrue(phase.any { it.startsWith("auth_acquired") })
+    }
+
+    @Test
+    fun startup344SlowPrimaryFallbackWinsAndLoserCancels() = runBlocking {
+        val primary = AtomicInteger()
+        val fallback = AtomicInteger()
+        val a = traceServer("ip=203.0.113.1\nloc=DE\n", primary, delayMs = 4_000)
+        val b = traceServer("ip=203.0.113.2\nloc=NL\n", fallback)
+        val proxy = socksProxy(username = "probe-two", password = "test-two")
+        val phase = Collections.synchronizedList(mutableListOf<String>())
+        val at = System.nanoTime()
+        val exit = TunnelVerifier.verify(
+            "127.0.0.1", proxy.port, "probe-two", "test-two",
+            timeoutMs = 5_000, probeUrls = listOf(probeUrl(a), probeUrl(b)),
+            startupHedge = true, hedgeDelayMs = 300, onStartupPhase = { phase.add(it) }
+        )
+        assertEquals("203.0.113.2", exit?.ip)
+        assertEquals(1, primary.get())
+        assertEquals(1, fallback.get())
+        assertTrue((System.nanoTime() - at) / 1_000_000 < 3_500L, "winner should not wait for the slow server")
+        assertTrue(phase.any { it.startsWith("probe=1 end=cancelled") })
+        assertTrue(phase.any { it.startsWith("probe=2 end=success") })
+    }
+
+    @Test
+    fun startup344TwoFailuresStayFalseAndKeepEndpointOrder() = runBlocking {
+        val a = traceServer("<html>sign in</html>")
+        // Even a body that claims an IP cannot authorize a failed HTTP response.
+        val b = traceServer("ip=203.0.113.1\nloc=DE\n", status = 503)
+        val proxy = socksProxy()
+        val failures = mutableListOf<ProbeFailure>()
+        val phase = Collections.synchronizedList(mutableListOf<String>())
+        val exit = TunnelVerifier.verify("127.0.0.1", proxy.port, timeoutMs = 3_000,
+            probeUrls = listOf(probeUrl(a), probeUrl(b)), onFailure = { failures += it },
+            startupHedge = true, hedgeDelayMs = 1_000, onStartupPhase = { phase.add(it) })
+        assertNull(exit)
+        assertEquals(listOf(probeUrl(a), probeUrl(b)), failures.map { it.url })
+        assertEquals(listOf("probe=1", "probe=2"), phase.filter { " start " in it }.map { it.substringBefore(' ') })
+    }
+
+    @Test
+    fun startup344CancellationReleasesActualAuthenticationMutex() = runBlocking {
+        val firstCount = AtomicInteger()
+        val firstFallback = AtomicInteger()
+        val secondCount = AtomicInteger()
+        val first = traceServer("ip=203.0.113.1\nloc=DE\n", firstCount, delayMs = 5_000)
+        val never = traceServer("ip=203.0.113.2\nloc=DE\n", firstFallback)
+        val second = traceServer("ip=203.0.113.3\nloc=NL\n", secondCount)
+        val proxyA = socksProxy(username = "account-A", password = "test-A")
+        val proxyB = socksProxy(username = "account-B", password = "test-B")
+        val a = async {
+            TunnelVerifier.verify("127.0.0.1", proxyA.port, "account-A", "test-A",
+                timeoutMs = 6_000, probeUrls = listOf(probeUrl(first), probeUrl(never)),
+                startupHedge = true, hedgeDelayMs = 2_500)
+        }
+        try {
+            withTimeout(3_000) { while (firstCount.get() == 0) delay(10) }
+            val b = async {
+                TunnelVerifier.verify("127.0.0.1", proxyB.port, "account-B", "test-B",
+                    timeoutMs = 3_000, probeUrls = listOf(probeUrl(second)), startupHedge = true)
+            }
+            delay(150)
+            assertEquals(0, secondCount.get(), "another account must not overwrite live SOCKS auth")
+            a.cancelAndJoin()
+            assertTrue(a.isCancelled)
+            val exit = withTimeout(3_000) { b.await() }
+            assertEquals("203.0.113.3", exit?.ip)
+            assertEquals(1, secondCount.get())
+            assertEquals(0, firstFallback.get(), "cancelled probe must not launch its delayed fallback")
+        } finally {
+            a.cancelAndJoin()
+        }
+    }
+
+    @Test
+    fun startup344TimedOutEndpointsHaveOneBoundedBudget() = runBlocking {
+        val a = traceServer("ip=203.0.113.1\nloc=DE\n", delayMs = 4_000)
+        val b = traceServer("ip=203.0.113.2\nloc=NL\n", delayMs = 4_000)
+        val proxy = socksProxy()
+        val at = System.nanoTime()
+        val exit = TunnelVerifier.verify("127.0.0.1", proxy.port,
+            timeoutMs = 700, probeUrls = listOf(probeUrl(a), probeUrl(b)),
+            startupHedge = true, hedgeDelayMs = 200)
+        assertNull(exit)
+        assertTrue((System.nanoTime() - at) / 1_000_000 < 2_500L, "one bounded deadline, not two sequential waits")
+    }
