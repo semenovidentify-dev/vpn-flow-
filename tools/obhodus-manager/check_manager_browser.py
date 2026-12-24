@@ -3,6 +3,7 @@
 Synthetic credentials and mocked service acknowledgements only; no live VPN.
 """
 import json, tempfile, threading, time
+from datetime import timedelta
 from pathlib import Path
 from unittest.mock import patch
 from playwright.sync_api import sync_playwright, expect
@@ -18,8 +19,10 @@ def main():
         owner={'id':'1'*32,'name':'Владелец','key':'a'*64,'owner':True,'active':True}
         guest={'id':'2'*32,'name':'Тестовый пользователь','key':'b'*64,'owner':False,'active':True}
         ident={'pid':'123','invocation':'a'*32}
-        stats={'link':'up','keys':{},'total':{'up':0,'down':0},'sessions':{}}
-        reserve={'configured':True,'running':True,'stats':{**stats,'sessions':{m.key_id(guest['key']):1}},'sync':True}
+        kid=m.key_id(guest['key'])
+        stats={'link':'up','keys':{kid:{'up':18100000000,'down':50000000000}},'total':{'up':18100000000,'down':50000000000},'sessions':{}}
+        kstats={'link':'up','keys':{kid:{'up':29100000,'down':100000000}},'total':{'up':29100000,'down':100000000},'sessions':{kid:1}}
+        reserve={'configured':True,'running':True,'stats':kstats,'sync':None}
         out=Path('browser-evidence'); out.mkdir(exist_ok=True)
         applied={owner['key'],guest['key']}
         def ack(*args):
@@ -31,6 +34,16 @@ def main():
         with patch.object(m,'STATE',state),patch.object(m,'RING',state/'keys.txt'),patch.object(m,'KTALK_ROOM',room),patch.object(m,'ready',return_value=True),patch.object(m,'identity',return_value=ident),patch.object(m,'checkpoint',return_value={**ident,'cursor':'test'}),patch.object(m,'active',return_value=True),patch.object(m,'cmd',return_value=type('R',(),{'returncode':0})()),patch.object(m,'journal_entries',side_effect=ack),patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':False}),patch.object(m,'read_stats',return_value=stats),patch.object(m,'reserve_snapshot',return_value=reserve),patch.object(m,'installed_revision',return_value=''):
             m.save({'prefix':'olcrtc://mtslink?vp8channel@https://my.mts-link.ru/j/123/456#','suffix':'','users':[owner,guest]})
             m.atomic(state/'apply.json',json.dumps({'status':'confirmed','digest':m.ring_digest(),'identity':ident,'result':{'count':2,'closed':0}}))
+            now=int(time.time())
+            today=m.utc_day(now); previous=today-timedelta(days=1)
+            for provider,amount,prior in (('mtslink',3100000000,50200000000),('ktalk',126000000,0)):
+                with m.history_db(provider) as db:
+                    for date,value in ((today,amount),(previous,prior)):
+                        day=date.isoformat()
+                        db.execute('INSERT INTO daily VALUES(?,?,?,?)',(day,kid,value,0))
+                        db.execute('INSERT INTO coverage VALUES(?,?,?)',(day,1,0))
+                    db.execute('INSERT INTO baseline VALUES(1,?,?,?)',(now,'a'*32,'{}'))
+            m.atomic(state/'vps-billing.json',json.dumps({'service':'123456','due':(today+timedelta(days=9)).isoformat(),'amount':'560'}))
             m.publish_snapshot(stats,{},reserve=reserve)
             srv=m.ThreadingHTTPServer(('127.0.0.1',8790),m.Handler); srv.password='fixture'; srv.csrf='test'
             threading.Thread(target=srv.serve_forever,daemon=True).start()
@@ -40,7 +53,38 @@ def main():
                     context=browser.new_context(viewport={'width':390,'height':844},device_scale_factor=1,color_scheme='dark',http_credentials={'username':'admin','password':'fixture'},permissions=['clipboard-read','clipboard-write'])
                     page=context.new_page()
                     page.on('dialog',lambda dialog:dialog.accept())
-                    page.goto('http://127.0.0.1:8790/#access')
+                    page.goto('http://127.0.0.1:8790/#home')
+                    def check_home(width):
+                        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                        table=page.locator('.home-traffic')
+                        expect(table).to_be_visible()
+                        assert table.locator('tbody tr').count()==2
+                        assert page.locator('.today-card').count()==0
+                        rows=table.locator('tbody tr')
+                        assert rows.nth(0).locator('td').all_text_contents()==['68,1 ГБ','3,1 ГБ','53,3 ГБ']
+                        assert rows.nth(1).locator('td').all_text_contents()==['129,1 МБ','126,0 МБ','126,0 МБ']
+                        state1=page.locator('#home [data-live=state]')
+                        state2=page.locator('#home [data-live=ktalk_state]')
+                        expect(state1).to_have_text('Комната доступна'); expect(state2).to_have_text('Комната доступна')
+                        def style(node):
+                            return node.evaluate('(e)=>{const s=getComputedStyle(e);return [s.color,s.fontSize,parseFloat(s.lineHeight),e.getBoundingClientRect().height,e.scrollWidth,e.clientWidth]}')
+                        a,b=style(state1),style(state2)
+                        assert a[0]==b[0]=='rgb(177, 229, 75)' and a[1]==b[1]
+                        assert a[3]<=a[2]+2 and b[3]<=b[2]+2 and a[4]<=a[5]+1 and b[4]<=b[5]+1
+                        assert table.evaluate('e=>e.getBoundingClientRect().right<=innerWidth')
+                        assert table.locator('td').evaluate_all('xs=>xs.every(e=>e.scrollWidth<=e.clientWidth+1)')
+                    check_home(390)
+                    page.screenshot(path=str(out/'manager-home-dark.png'),full_page=True)
+                    page.locator('nav a[href="#access"]').click()
+                    status_card=page.locator('.carrier-status-card')
+                    expect(status_card.get_by_text('Ключи не проверены',exact=True)).to_be_visible()
+                    expect(status_card.get_by_text('Ключи подтверждены',exact=True)).to_be_visible()
+                    assert status_card.bounding_box()['height']<=120
+                    assert 'раз в минуту' not in status_card.inner_text() and 'автоматически переподключается' not in status_card.inner_text()
+                    status_card.locator('summary').click()
+                    expect(status_card.get_by_role('button',name='Синхронизировать ключи')).to_be_visible()
+                    status_card.locator('summary').click()
+                    page.screenshot(path=str(out/'manager-access-dark.png'),full_page=True)
                     page.locator('.create-user summary').click()
                     create=page.get_by_role('button',name='Создать ключ')
                     expect(create).to_be_visible(); expect(create).to_be_enabled()
@@ -116,7 +160,11 @@ def main():
                     assert rotated['key'] not in applied and len(m.load()['users'])==3
                     page.locator('nav a[href="#system"]').click()
                     page.locator('[data-theme-choice=light]').click()
+                    page.locator('nav a[href="#home"]').click()
+                    check_home(390)
+                    page.screenshot(path=str(out/'manager-home-light.png'),full_page=True)
                     page.locator('nav a[href="#access"]').click()
+                    page.screenshot(path=str(out/'manager-access-light.png'),full_page=True)
                     page.locator('.create-user summary').click()
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                     page.screenshot(path=str(out/'manager-mobile-light.png'),full_page=True)
@@ -126,6 +174,8 @@ def main():
                     box=compact.first.bounding_box(); assert box and box['height']>=44 and box['x']>=0 and box['x']+box['width']<=320
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                     box=page.get_by_role('button',name='Создать ключ').bounding_box(); assert box and box['height']>=44 and box['x']>=0 and box['x']+box['width']<=320
+                    page.locator('nav a[href="#home"]').click()
+                    check_home(320)
                     page.locator('nav a[href="#traffic"]').click()
                     expect(page.get_by_text('История · Контур.Толк')).to_be_visible()
                     expect(page.get_by_text('История · МТС Линк')).to_be_visible()
