@@ -5,7 +5,7 @@ const bridge = mini && window.Telegram?.WebApp;
 let launch = mini ? bridge?.initData : location.hash.slice(1);
 if (!mini) history.replaceState(null,'','/');
 if (bridge) bridge.ready();
-$('place').textContent = mini ? 'Управление' : 'Windows · 0.1.4';
+$('place').textContent = mini ? 'Управление' : 'Windows · 0.1.5';
 let token, state, lastView = '', waiting = false, revision = 0, dialogs = [], qrURL = '', expired = false;
 let generation = 0, polling = false, networkError = false, noticeTimer, pendingConfirm = null;
 const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
@@ -74,6 +74,7 @@ function wizard(step,title,copy,contents){
     '<article><span class="step">Шаг '+step+' из 3</span><h1>'+title+'</h1><p>'+copy+'</p>'+contents+'</article></section>';
 }
 function start(s){
+  if(s.telegram==='api_error') return wizard(1,'Проверьте API-данные','Telegram отклонил данные приложения. Введите API ID и API Hash заново. Для входа используйте тот же аккаунт.',keyForm());
   if(s.telegram==='no_api') return wizard(1,'Подключите Telegram','Скопируйте API ID и API Hash из <a href="https://my.telegram.org/apps" target="_blank" rel="noreferrer">my.telegram.org</a>. Можно использовать те же данные, что и на Android.',keyForm());
   if(s.telegram==='need_password') return wizard(1,'Облачный пароль',s.passwordError?'Проверьте пароль и попробуйте ещё раз.':'Telegram запрашивает второй фактор. Пароль не сохраняется.',form('password',field('Пароль Telegram','password'),'Войти')+editKeys(s));
   if(s.telegram==='qr_wait' && s.qr) return wizard(1,'Войдите по QR-коду','На телефоне откройте Telegram → Настройки → Устройства → Подключить устройство.','<img id="code" alt="QR-код входа в Telegram"><small>Код обновляется автоматически. Не пересылайте его другим.</small>'+editKeys(s));
@@ -178,6 +179,7 @@ function cancelConfirm(focus=true){
 }
 function openConfirm(action,data,formNode,origin){
   const titles={remove:'Удалить источник?',menu:'Изменить кнопку в Telegram?',clearMenu:'Вернуть стандартное меню?'};
+  notice();
   const source=state.sources.find(s=>s.id===data.id);
   if(action==='remove'&&!source)return;
   const copies={remove:'«'+(source?.title||'')+'» больше не будет проверяться. Подписка в Telegram сохранится.',menu:'В вашем личном чате с ботом откроется '+data.url+'. Убедитесь, что адрес принадлежит вам.',clearMenu:'Кнопка Sales Flow исчезнет из вашего личного чата с ботом.'};

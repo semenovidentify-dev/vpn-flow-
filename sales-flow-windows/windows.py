@@ -126,6 +126,8 @@ def install():
            'obj=',r'NT AUTHORITY\LocalService')
     sc('sidtype',SERVICE,'unrestricted')
     sc('failure',SERVICE,'reset=','86400','actions=','restart/10000/restart/30000/restart/60000')
+    # Also recover unexpected nonzero service exits; a normal intentional Stop remains stopped.
+    sc('failureflag',SERVICE,'1')
     sid=win32security.LookupAccountName(None,'NT SERVICE\\'+SERVICE)[0]
     tok=win32security.OpenProcessToken(win32api.GetCurrentProcess(),win32con.TOKEN_QUERY)
     user=win32security.GetTokenInformation(tok,win32security.TokenUser)[0]

@@ -1,7 +1,7 @@
 [Setup]
 AppId=SalesFlowSearchPC
 AppName=Sales Flow
-AppVersion=0.1.4
+AppVersion=0.1.5
 DefaultDirName={autopf}\SalesFlowPC
 UsePreviousAppDir=no
 DisableDirPage=yes
@@ -11,7 +11,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
 WizardStyle=modern
 SetupIconFile=SalesFlow.ico
-VersionInfoVersion=0.1.4.0
+VersionInfoVersion=0.1.5.0
 VersionInfoProductName=Sales Flow
 UninstallDisplayIcon={app}\SalesFlow.exe
 OutputDir=output

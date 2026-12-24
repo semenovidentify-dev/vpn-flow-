@@ -39,7 +39,9 @@ async def check_contrast(page):
         const a=luminance(css.color), b=luminance(css.backgroundColor);
         return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
     })""")
-    assert len(ratios)==3 and min(ratios)>=4.5,ratios
+    assert len(ratios)==3 and ratios[0]>=4.5 and ratios[2]>=4.5,ratios
+    # Owner explicitly chose exact #F97316 + white; do not claim WCAG contrast.
+    assert 2.75<ratios[1]<2.86,ratios
 
 async def check():
     Path('previews').mkdir(exist_ok=True)
@@ -77,9 +79,10 @@ async def check():
                 assert await desktop.locator('.current').get_attribute('aria-current')=='step'
                 for selector in ('form[data-act=pair] button','.current i'):
                     assert await desktop.locator(selector).evaluate('e=>getComputedStyle(e).color')=='rgb(255, 255, 255)'
-                    assert await desktop.locator(selector).evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(204, 75, 10)'
+                    assert await desktop.locator(selector).evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(249, 115, 22)'
                 await desktop.locator('form[data-act=pair] button').hover()
                 assert await desktop.locator('form[data-act=pair] button').evaluate('e=>getComputedStyle(e).color')=='rgb(255, 255, 255)'
+                assert await desktop.locator('form[data-act=pair] button').evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(249, 115, 22)'
                 await desktop.mouse.move(0,0)
                 await desktop.screenshot(path='previews/setup.png',full_page=True)
                 await desktop.reload()

@@ -85,6 +85,7 @@ class TelegramService:
             if self.api is None:
                 self.state = "no_api"
                 await self._api_set.wait()
+            started = time.monotonic()
             try:
                 await self._session()
                 delay = 3
@@ -97,8 +98,17 @@ class TelegramService:
                 self.state = "offline"
                 self.error = type(e).__name__
                 log.warning("telegram session ended: %s", self.error)
+            stable_reset = getattr(self,'stable_reset_s',None)
+            if stable_reset and time.monotonic()-started >= stable_reset:
+                delay = 3
             self._set_offline()
             await self._drop_client()
+            if self.error in getattr(self,'terminal_api_errors',()):
+                self.state = 'api_error'
+                self._api_set.clear()
+                await self._api_set.wait()
+                delay = 3
+                continue
             await asyncio.sleep(delay)
             delay = min(delay * 2, 60)
 
@@ -111,7 +121,7 @@ class TelegramService:
         self.client = TelegramClient(
             session, api_id, api_hash, device_model=getattr(self, "device_name", "Mac mini"), system_version=getattr(self, "platform", "macOS"),
             app_version="Sales Flow", lang_code="ru", system_lang_code="ru",
-            connection_retries=-1, retry_delay=3, auto_reconnect=True)
+            connection_retries=getattr(self,'connection_retries',-1), retry_delay=3, auto_reconnect=True)
         self.state = "connecting"
         await self.client.connect()
         for suffix in (".session", ".session-journal"):

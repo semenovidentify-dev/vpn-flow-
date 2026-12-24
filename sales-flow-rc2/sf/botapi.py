@@ -20,6 +20,17 @@ class BotApiError(Exception):
     pass
 
 
+class BotApiRejected(BotApiError):
+    """The request was not delivered (API rejection or failure before connection)."""
+    def __init__(self, message, retry_after=0):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+class BotApiUncertain(BotApiError):
+    """A response was lost; sendMessage may have reached Telegram."""
+
+
 def redact(s: str) -> str:
     return _TOKEN_RX.sub("***", s)
 
@@ -57,10 +68,17 @@ class BotService:
                 data = await r.json(content_type=None)
         except asyncio.CancelledError:
             raise
+        except aiohttp.ClientConnectorError as e:
+            # DNS/refused connection: no request could reach the endpoint.
+            raise BotApiRejected(f"сеть: {type(e).__name__}") from None
         except Exception as e:  # never include the URL (it contains the token)
-            raise BotApiError(f"сеть: {type(e).__name__}") from None
-        if not data.get("ok"):
-            raise BotApiError(redact(str(data.get("description", "ошибка Telegram Bot API"))))
+            raise BotApiUncertain(f"сеть: {type(e).__name__}") from None
+        if not isinstance(data, dict) or type(data.get("ok")) is not bool:
+            raise BotApiUncertain("Неизвестный ответ Telegram Bot API")
+        if not data["ok"]:
+            value=(data.get("parameters") or {}).get("retry_after",0)
+            retry_after=value if type(value) is int and value>0 else 0
+            raise BotApiRejected(redact(str(data.get("description", "ошибка Telegram Bot API"))),retry_after)
         return data["result"]
 
     async def validate(self, token: str) -> str:

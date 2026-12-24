@@ -26,7 +26,7 @@ async def main():
             assert '#' not in page.url
             await page.reload()
             await page.wait_for_selector('input[name=hash]',timeout=8000)
-            assert '0.1.4' in await page.locator('#place').inner_text()
+            assert '0.1.5' in await page.locator('#place').inner_text()
             Path('previews-installed').mkdir(exist_ok=True)
             await page.screenshot(path='previews-installed/installed-setup.png',full_page=True)
             assert not errors, errors

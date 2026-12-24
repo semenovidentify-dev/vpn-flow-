@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import datetime
 import json
+import logging
 from pathlib import Path
 import re
 import sys
@@ -14,14 +15,17 @@ from control import Access, sign
 
 if not getattr(sys, 'frozen', False):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'sales-flow-rc2'))
-from sf.botapi import BotService, BotApiError
+from sf.botapi import BotService, BotApiError, BotApiRejected
 from sf.config import Secrets, SettingsManager, Source
-from sf.engine import Engine
+from sf.engine import Engine, render_card
 from sf.store import Store
 from sf.tgclient import TelegramService
 
 LOCAL, MINI = 47824, 47825
 UI = Path(__file__).resolve().parent / "ui"
+log = logging.getLogger('salesflow.windows')
+MAINTENANCE_INTERVAL = 60
+MAINTENANCE_RETRY = 5
 
 
 class Problem(Exception):
@@ -30,6 +34,9 @@ class Problem(Exception):
 
 class Reader(TelegramService):
     device_name, platform = 'Sales Flow PC', 'Windows'
+    connection_retries = 2
+    stable_reset_s = 60
+    terminal_api_errors = ('ApiIdInvalidError','ApiIdPublishedFloodError')
 
     def __init__(self,*args,**kwargs):
         super().__init__(*args,**kwargs)
@@ -38,15 +45,60 @@ class Reader(TelegramService):
         self.problems = set()
         self.truncated = set()
         self.active = lambda: True
+        self.live_ready = asyncio.Event()
+        self.live_ready.set()
+        self.restore_generation = 0
 
     def lock_for(self, src):
         return self.locks.setdefault(src.id, asyncio.Lock())
 
+    def defer_live(self):
+        # Called synchronously before reconnect/resume schedules catch-up.
+        self.restore_generation += 1
+        self.live_ready.clear()
+
+    async def _session(self):
+        self.defer_live()
+        try:
+            await super()._session()
+        finally:
+            self.live_ready.clear()
+
+    async def _cancel_live_tasks(self):
+        tasks = [t for t in self._tasks if t is not asyncio.current_task() and not t.done()]
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+    async def _drop_client(self):
+        self.live_ready.clear()
+        await self._cancel_live_tasks()
+        try:
+            await super()._drop_client()
+        finally:
+            await self._cancel_live_tasks()
+
     async def _safe_handle(self, m, src, received):
-        # Do not let a new live update advance the cursor during a reconnect.
-        async with self.lock_for(src):
-            if self.active() and self._sources().get(src.chat_id) is src:
-                await super()._safe_handle(m, src, received)
+        # A live message must never move the cursor beyond not-yet-restored history.
+        if not self.active():
+            return
+        while self.active():
+            await self.live_ready.wait()
+            async with self.lock_for(src):
+                if not self.live_ready.is_set():
+                    continue
+                if (self.active() and self.state == 'online' and src.id not in self.problems
+                        and self._sources().get(src.chat_id) is src):
+                    try:
+                        incoming = await self._to_incoming(m,src,received)
+                        if incoming is not None:
+                            await self.on_message(incoming)
+                    except Exception as exc:
+                        # Do not let a later live message jump past this failed one.
+                        self.problems.add(src.id)
+                        log.warning('live source needs restoration: %s',type(exc).__name__)
+                return
 
     async def _restore(self, src, last):
         async with self.lock_for(src):
@@ -80,17 +132,29 @@ class Reader(TelegramService):
                         continue
                 self.set_progress(src.chat_id, msg.id)
 
-    async def catch_up(self):
-        async with self.sync_lock:
-            if self.state != 'online' or not self.active():
-                return
-            snapshot = [(s,self.get_progress(s.chat_id)) for s in self._sources().values()]
-            for src,last in snapshot:
-                try:
-                    await self._restore(src, last)
-                    self.problems.discard(src.id)
-                except Exception:
-                    self.problems.add(src.id)
+    async def catch_up(self, only=None):
+        self.defer_live()
+        generation = self.restore_generation
+        try:
+            async with self.sync_lock:
+                if self.state != 'online' or not self.active():
+                    return
+                snapshot = [(s,self.get_progress(s.chat_id)) for s in self._sources().values()
+                            if only is None or s.id in only]
+                for src,last in snapshot:
+                    try:
+                        await self._restore(src, last)
+                        self.problems.discard(src.id)
+                    except Exception:
+                        self.problems.add(src.id)
+        finally:
+            if generation == self.restore_generation and self.state == 'online':
+                self.live_ready.set()
+
+    async def retry_pending(self):
+        # Retry only previously failed restorations, never poll all channels for content.
+        if self.problems and self.active() and self.state == 'online' and not self.sync_lock.locked():
+            await self.catch_up(set(self.problems))
 
 
 class Notifications(BotService):
@@ -112,6 +176,7 @@ class Notifications(BotService):
         wait = 3
         while True:
             self._wake.clear()
+            terminal = False
             token = self.get_token()
             if not token:
                 await self._wake.wait()
@@ -120,6 +185,7 @@ class Notifications(BotService):
                 self.username = await self.check(token)
                 self.since = int(time.time()) - 30
                 self.online, self.issue = True, ''
+                self.core.notify_wake.set()
                 while token == self.get_token():
                     offset = int(self.core.db.get_kv('bot_offset','0'))
                     batch = await self.call('getUpdates', dict(offset=offset, timeout=30,
@@ -133,8 +199,12 @@ class Notifications(BotService):
                         self.core.db.set_kv('bot_offset', str(offset))
             except Problem as e:
                 self.issue = str(e)
+                terminal = True
             except BotApiError as e:
-                if 'conflict' in str(e).lower() or 'other getupdates' in str(e).lower():
+                if 'unauthorized' in str(e).lower() or str(e).lower()=='not found':
+                    self.issue = 'Telegram отклонил токен. Обновите токен бота в настройках.'
+                    terminal = True
+                elif 'conflict' in str(e).lower() or 'other getupdates' in str(e).lower():
                     self.issue = 'Бот занят. Остановите службу Sales Flow на Android.'
                     wait = 60
                 else:
@@ -143,6 +213,11 @@ class Notifications(BotService):
                 self.issue = 'Переподключаю бота.'
             finally:
                 self.online = False
+            if terminal:
+                # Invalid credentials/webhook need explicit correction, not endless retries.
+                await self._wake.wait()
+                wait = 3
+                continue
             try:
                 await asyncio.wait_for(self._wake.wait(), wait)
             except TimeoutError:
@@ -182,14 +257,84 @@ class Notifications(BotService):
 
 
 class Search(Engine):
-    """Serialize a card with retries of that same card, including over minute boundaries."""
-    async def _card(self, lead_id, buttons, note=''):
-        if not self.running or lead_id in self.inflight:
+    """Durable, at-most-once on ambiguous outcomes. The bot API has no idempotency key."""
+    PREFIX = 'pc_notify:'
+
+    def _marker(self, lead_id):
+        return self.store.get_kv(self.PREFIX+str(lead_id))
+
+    def _set_marker(self, lead_id, value):
+        self.store.set_kv(self.PREFIX+str(lead_id),value)
+
+    def _clear_marker(self, lead_id):
+        with self.store.lock:
+            self.store.db.execute('DELETE FROM kv WHERE key=?',(self.PREFIX+str(lead_id),))
+
+    def _retry(self, lead_id, tries, error, retry_after=0):
+        self.store.update_lead(lead_id,notify_tries=tries)
+        self.store.log_event('notify_error',type(error).__name__)
+        # Exponential delay capped at five minutes; honor Telegram's flood-wait.
+        delay=max(min(300,15*2**min(tries-1,5)),retry_after or 0)
+        self._set_marker(lead_id,'retry:'+str(self.clock()+delay))
+
+    async def recover(self):
+        # If the service died after sending but before recording a reply, never
+        # replay the ambiguous send. Keep the lead and tell the owner to check.
+        with self.store.lock:
+            self.store.db.execute("UPDATE kv SET value='uncertain' WHERE key LIKE 'pc_notify:%' AND value='inflight'")
+            # Earlier releases did not distinguish rejected sends from lost replies.
+            self.store.db.execute("""INSERT OR IGNORE INTO kv(key,value)
+                SELECT 'pc_notify:'||id,'uncertain' FROM leads
+                WHERE status='notified' AND notified_at IS NULL AND notify_tries>0""")
+        await super().recover()
+
+    async def flush_notifications(self):
+        if not self.running or not self.notifier.online:
             return
+        with self.store.lock:
+            rows=self.store.db.execute("""SELECT leads.id FROM leads
+                LEFT JOIN kv ON kv.key='pc_notify:'||leads.id
+                WHERE leads.status='notified' AND leads.notified_at IS NULL AND
+                (kv.value IS NULL OR (kv.value LIKE 'retry:%' AND CAST(substr(kv.value,7) AS REAL)<=?))
+                ORDER BY leads.id LIMIT 20""",(self.clock(),)).fetchall()
+        for row in rows:
+            await self._card(row['id'],False)
+
+    async def _card(self, lead_id, buttons, note=''):
+        # Offline cards stay durable in SQLite; don't burn retries or block ingestion.
+        if not self.running or not self.notifier.online or lead_id in self.inflight:
+            return
+        lead=self.store.get_lead(lead_id)
+        if not lead or lead.get('notified_at'):
+            return
+        marker=self._marker(lead_id)
+        if marker in ('inflight','uncertain'):
+            return
+        if marker.startswith('retry:') and float(marker[6:])>self.clock():
+            return
+        tries=(lead.get('notify_tries') or 0)+1
         self.inflight.add(lead_id)
         try:
-            if not self.store.get_lead(lead_id).get('notified_at'):
-                await super()._card(lead_id, False, note)
+            try:
+                text=render_card(lead,note or lead.get('note') or '',self.clock())
+            except Exception as exc:
+                self._retry(lead_id,tries,exc)
+                return
+            # Persist before the outbound request: even an abrupt kill is safe.
+            self._set_marker(lead_id,'inflight')
+            try:
+                ref=await asyncio.wait_for(self.notifier.send_card(lead_id,text,False),15)
+                self.store.update_lead(lead_id,notified_at=self.clock(),bot_msg_id=ref)
+                self._clear_marker(lead_id)
+            except BotApiRejected as exc:
+                self._retry(lead_id,tries,exc,exc.retry_after)
+            except asyncio.CancelledError:
+                self._set_marker(lead_id,'uncertain')
+                raise
+            except Exception as exc:
+                self.store.update_lead(lead_id,notify_tries=tries)
+                self._set_marker(lead_id,'uncertain')
+                self.store.log_event('notify_uncertain',type(exc).__name__)
         finally:
             self.inflight.discard(lead_id)
 
@@ -207,6 +352,8 @@ class Core:
         self.engine.inflight = set()
         self.engine.running = self.s.running = bool(self.s.running and self.ready)
         self.jobs, self.setup_lock = set(), asyncio.Lock()
+        self.notify_wake = asyncio.Event()
+        self.maintenance_issue = ''
         self.reader = self.new_reader()
         self.mini_available = True
         self.last_test = 0.0
@@ -259,14 +406,24 @@ class Core:
         hints = []
         if self.bot.issue:
             hints.append(self.bot.issue)
+        if self.maintenance_issue:
+            hints.append(self.maintenance_issue)
         if self.reader.error in ('ApiIdInvalidError','ApiIdPublishedFloodError'):
             hints.append('Telegram отклонил данные приложения. Проверьте API ID и API Hash.')
         elif self.reader.error == 'Problem':
             hints.append('Выбран другой аккаунт. Завершите этот сеанс Sales Flow PC в Telegram и войдите под исходным аккаунтом.')
         elif self.reader.state=='offline':
             hints.append('Нет связи с Telegram. Проверьте интернет на ПК. Сервер повторит подключение сам.')
-        if failed:
-            hints.append('Есть недоставленные карточки ('+str(failed)+'). Проверьте связь и права бота в группе.')
+        uncertain=self.db.db.execute("""SELECT COUNT(*) FROM leads JOIN kv ON kv.key='pc_notify:'||leads.id
+            WHERE leads.status='notified' AND leads.notified_at IS NULL AND kv.value IN ('inflight','uncertain')""").fetchone()[0]
+        if uncertain:
+            hints.append('Результат отправки '+str(uncertain)+' уведомл. неизвестен. Проверьте группу: повторять автоматически не будем.')
+        if failed>uncertain:
+            hints.append('Есть недоставленные карточки ('+str(failed-uncertain)+'). Проверим связь и повторим автоматически.')
+        elif not self.bot.online and not uncertain:
+            queued = self.db.db.execute("SELECT COUNT(*) FROM leads WHERE notified_at IS NULL AND status='notified'").fetchone()[0]
+            if queued:
+                hints.append('Уведомления в очереди: '+str(queued)+'. Отправим при восстановлении связи.')
         if not mini and not self.mini_available:
             hints.append('Порт 47825 занят. Управление через Mini App временно недоступно.')
         if mini and self.reader.state in ('need_login','need_password','qr_wait','no_api'):
@@ -291,8 +448,23 @@ class Core:
     def spawn(self, coro):
         job = asyncio.create_task(coro)
         self.jobs.add(job)
-        job.add_done_callback(self.jobs.discard)
+        def done(task):
+            self.jobs.discard(task)
+            if not task.cancelled() and task.exception() is not None:
+                log.error('background worker ended: %s',type(task.exception()).__name__)
+        job.add_done_callback(done)
         return job
+
+    def request_restore(self):
+        self.reader.defer_live()
+        self.spawn(self.reader.catch_up())
+
+    def check_workers(self):
+        # Setup can deliberately replace a reader or bot while holding the setup lock.
+        if not self.setup_lock.locked():
+            for task in (self.reader_job,self.bot_job,self.maintenance_job):
+                if task.done():
+                    raise RuntimeError('critical worker exited')
 
     def set_running(self, value):
         if type(value) is not bool:
@@ -308,7 +480,8 @@ class Core:
             raise
         self.engine.running = value
         if value and not old:
-            self.spawn(self.reader.catch_up())
+            self.request_restore()
+            self.notify_wake.set()
 
     def switch(self, data, remove=False):
         source = next((s for s in self.s.sources if s.id == data.get('id')), None)
@@ -318,6 +491,7 @@ class Core:
             self.s.sources.remove(source)
             self.reader.problems.discard(source.id)
             self.reader.truncated.discard(source.id)
+            self.reader.locks.pop(source.id,None)
         else:
             source.enabled = data['enabled']
         if not self.ready:
@@ -325,7 +499,7 @@ class Core:
         else:
             self.cfg.save()
             if self.s.running and source.enabled and not remove:
-                self.spawn(self.reader.catch_up())
+                self.request_restore()
 
     async def configure_menu(self, url):
         if not self.bot.online or not self.s.owner_user_id:
@@ -350,14 +524,14 @@ class Core:
     async def setup(self, d):
         action = d.get('action')
         s, r = self.s, self.reader
-        if action == 'pair' and (not s.owner_user_id or not r.api):
+        if action == 'pair' and (not s.owner_user_id or not r.api or r.error in Reader.terminal_api_errors):
             ident, secret = str(d.get('id','')).strip(), str(d.get('hash','')).strip()
             if not (re.fullmatch(r'[0-9]{1,10}',ident) and 0 < int(ident) < 2**31
                     and re.fullmatch(r'[0-9a-fA-F]{32}',secret)):
                 raise Problem('Нужны числовой API ID и API Hash из 32 символов с my.telegram.org.')
             self.reader_job.cancel()
             await asyncio.gather(self.reader_job,return_exceptions=True)
-            if s.owner_user_id and r.api:
+            if s.owner_user_id and r.api and r.error not in Reader.terminal_api_errors:
                 self.reader_job = self.spawn(r.run())
                 raise Problem('Вход уже выполнен.')
             self.vault.set('pair',json.dumps([int(ident),secret]))
@@ -424,16 +598,33 @@ class Core:
         return self.state(False)
 
     async def maintenance(self):
-        await self.engine.recover()
+        recovered = False
+        delay = MAINTENANCE_RETRY
         while True:
-            await asyncio.sleep(60)
-            if self.engine.running and self.bot.online:
-                await self.engine.flush_notifications()
+            self.notify_wake.clear()
+            try:
+                if not recovered:
+                    await self.engine.recover()
+                    recovered = True
+                if self.engine.running:
+                    await self.reader.retry_pending()
+                    if self.bot.online:
+                        await self.engine.flush_notifications()
+                self.maintenance_issue = ''
+                delay = MAINTENANCE_INTERVAL
+            except Exception as exc:
+                log.warning('queue maintenance interrupted: %s',type(exc).__name__)
+                self.maintenance_issue = 'Восстанавливаем очередь уведомлений. Повторим автоматически.'
+                delay = min(max(MAINTENANCE_RETRY,delay*2),MAINTENANCE_INTERVAL)
+            try:
+                await asyncio.wait_for(self.notify_wake.wait(),delay)
+            except TimeoutError:
+                pass
 
     def start(self):
         self.reader_job = self.spawn(self.reader.run())
         self.bot_job = self.spawn(self.bot.run())
-        self.spawn(self.maintenance())
+        self.maintenance_job = self.spawn(self.maintenance())
 
     async def close(self):
         jobs = list(self.jobs | self.reader._tasks)
@@ -551,6 +742,7 @@ async def serve(home, key, stop):
                 core.mini_available = False
         core.start()
         while not stop.is_set():
+            core.check_workers()
             await asyncio.sleep(.25)
     finally:
         for runner in runners:

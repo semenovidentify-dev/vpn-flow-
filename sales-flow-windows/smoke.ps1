@@ -34,6 +34,42 @@ function Test-Server {
   }
   Write-Host 'Service, authenticated panel and loopback verified.'
 }
+function Test-Recovery {
+  if ($env:GITHUB_ACTIONS -ne 'true') {throw 'Destructive fault test is CI-only'}
+  $policy = (& sc.exe qfailure SalesFlowSearch | Out-String)
+  if ($LASTEXITCODE) {throw 'Cannot read SCM recovery policy'}
+  foreach ($delay in @(10000,30000,60000)) {
+    if ($policy -notmatch "(?i)RESTART[^\r\n]*$delay") {throw "Missing restart delay $delay"}
+  }
+  $flags = (& sc.exe qfailureflag SalesFlowSearch | Out-String)
+  if ($LASTEXITCODE -or $flags -notmatch '(?i)TRUE|:\s*1\s*$') {throw 'Non-crash failure recovery flag not enabled'}
+  Stop-Service SalesFlowSearch
+  # The first crash restart is 10 seconds. A clean user stop must not trigger it.
+  Start-Sleep -Seconds 13
+  if ((Get-Service SalesFlowSearch).Status -ne 'Stopped') {throw 'Intentional stop unexpectedly restarted service'}
+  Write-Host 'Intentional stop remained stopped.'
+  $settings = "$root\State\settings.json"
+  '{"mode":"search","sources":[{"title":"CI recovery fixture","id":"recovery-fixture","chat_id":-100003,"enabled":false}]}' | Set-Content $settings -Encoding ascii
+  Start-Service SalesFlowSearch
+  Test-Server
+  $service = Get-CimInstance Win32_Service -Filter "Name='SalesFlowSearch'"
+  $oldPid = $service.ProcessId
+  $process = Get-Process -Id $oldPid
+  if (!$oldPid -or $process.Path -ne $exe) {throw 'Refuse to terminate unexpected process'}
+  # Crash the verified isolated service process, not the SCM or any user's server.
+  Stop-Process -Id $oldPid -Force
+  $deadline = (Get-Date).AddSeconds(90)
+  do {
+    Start-Sleep -Milliseconds 500
+    $current = Get-CimInstance Win32_Service -Filter "Name='SalesFlowSearch'"
+    if ($current.State -eq 'Running' -and $current.ProcessId -ne 0 -and $current.ProcessId -ne $oldPid) {break}
+  } while ((Get-Date) -lt $deadline)
+  if ($current.State -ne 'Running' -or !$current.ProcessId -or $current.ProcessId -eq $oldPid) {throw 'SCM did not restart crashed service'}
+  Test-Server
+  if ((Get-Content $settings -Raw | ConvertFrom-Json).sources[0].id -ne 'recovery-fixture') {throw 'Recovery lost settings'}
+  Write-Host 'Forced service crash recovered with a new PID, authenticated panel and retained fixture settings.'
+}
+
 try {
   Invoke-VerifiedProcess $installer '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=install.log'
   Test-Server
@@ -43,6 +79,7 @@ try {
   if ($target -ne $exe) { throw 'Invalid desktop shortcut' }
   python installed_check.py
   if ($LASTEXITCODE) {throw 'Installed panel failed browser test'}
+  Test-Recovery
   Restart-Service SalesFlowSearch
   Test-Server
   Invoke-VerifiedProcess $installer '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=upgrade.log'
@@ -52,7 +89,7 @@ try {
   $previous = "$PSScriptRoot\previous\SalesFlow-Setup-x64.exe"
   if (Test-Path $previous) {
     $oldHash=(Get-FileHash -Algorithm SHA256 $previous).Hash.ToLowerInvariant()
-    if ($oldHash -ne '338f58f47f816ba1f9a03553eccf99935a31c7341bd709139dabb5be074e8a6c') {
+    if ($oldHash -ne '7d94d25a81bca92ceb23b7ab78e156c97ddde0fcb4e2f2fc3ef061a7a2690bca') {
       throw 'Unexpected previous installer hash'
     }
     Invoke-VerifiedProcess $previous '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=old.log'
@@ -67,7 +104,7 @@ try {
     python installed_check.py
     if ($LASTEXITCODE) {throw 'Upgrade failed browser test'}
     Uninstall-TestInstance
-    Write-Host 'Verified 0.1.3 -> 0.1.4 upgrade with preserved settings.'
+    Write-Host 'Verified 0.1.4 -> 0.1.5 upgrade with preserved settings.'
   }
 } catch {
   Get-Content "$root\setup-error.log",install.log,upgrade.log,old.log,fromold.log -ErrorAction SilentlyContinue -Tail 18

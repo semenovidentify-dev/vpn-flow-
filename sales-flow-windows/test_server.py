@@ -14,6 +14,7 @@ from urllib.parse import urlencode
 from aiohttp.test_utils import TestClient, TestServer
 from control import ticket, sign, mini_identity
 from server import Core, panel, LOCAL, Problem, Source
+from sf.botapi import BotApiRejected
 from sf.models import Incoming
 
 
@@ -39,6 +40,7 @@ class Suite(unittest.IsolatedAsyncioTestCase):
         self.c.s.sources=[Source(id='a',title='test source',chat_id=-100)]
         self.c.cfg.save()
         self.c.bot.call=AsyncMock(return_value={'message_id':7})
+        self.c.bot.online=True
         self.local=TestClient(TestServer(panel(self.c)),headers={'Host':'127.0.0.1:'+str(LOCAL)})
         self.mini=TestClient(TestServer(panel(self.c,True)))
         await self.local.start_server()
@@ -264,7 +266,7 @@ class Suite(unittest.IsolatedAsyncioTestCase):
         now=time.time()
         for idx,name in enumerate(['Парус','Север']):
             if idx:
-                self.c.bot.call.side_effect=TimeoutError()
+                self.c.bot.call.side_effect=BotApiRejected('fixture: temporary rejection')
             inc=Incoming('a','Тест',-100,idx+1,'Ищу дизайнера. Нужен логотип для компании '+name+
                          '. Бюджет 15000 рублей.',now,now)
             self.assertEqual(await self.c.accept(inc),'notified_only')
@@ -273,8 +275,209 @@ class Suite(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(state['failed'],1)
         self.assertTrue(state['issue'])
         self.c.bot.call.side_effect=None
+        row=self.c.db.db.execute('SELECT id FROM leads WHERE notified_at IS NULL').fetchone()
+        self.c.db.set_kv('pc_notify:'+str(row['id']),'retry:0')
         await self.c.engine.flush_notifications()
         self.assertFalse(self.c.state(False)['failed'])
+
+    async def test_offline_queue_retries_definite_failures_beyond_five(self):
+        self.c.bot.online=False
+        self.c.set_running(True)
+        now=[time.time()]
+        self.c.engine.clock=lambda: now[0]
+        inc=Incoming('a','Тест',-100,10,'Ищу дизайнера. Нужен логотип компании Маяк. Бюджет 15000 рублей.',now[0],now[0])
+        self.assertEqual(await self.c.accept(inc),'notified_only')
+        row=self.c.db.db.execute('SELECT id,notify_tries,notified_at FROM leads').fetchone()
+        lead_id=row['id']
+        self.assertEqual(row['notify_tries'],0)
+        self.assertIsNone(row['notified_at'])
+        self.c.bot.call.assert_not_awaited()
+        self.c.bot.online=True
+        self.c.bot.call.side_effect=BotApiRejected('fixture: rejected')
+        for tries in range(1,8):
+            await self.c.engine.flush_notifications()
+            self.assertEqual(self.c.db.get_lead(lead_id)['notify_tries'],tries)
+            retry_at=float(self.c.engine._marker(lead_id).split(':')[1])
+            self.assertGreater(retry_at,now[0])
+            self.assertLessEqual(retry_at-now[0],300)
+            await self.c.engine.flush_notifications()
+            self.assertEqual(self.c.bot.call.await_count,tries)
+            now[0]=retry_at+1
+        self.c.bot.call.side_effect=None
+        await self.c.engine.flush_notifications()
+        self.assertIsNotNone(self.c.db.get_lead(lead_id)['notified_at'])
+        await self.c.engine.flush_notifications()
+        self.assertEqual(self.c.bot.call.await_count,8)
+
+    async def test_uncertain_notification_never_replayed_after_restart(self):
+        self.c.set_running(True)
+        now=time.time()
+        self.c.bot.call.side_effect=TimeoutError()
+        inc=Incoming('a','Тест',-100,11,'Ищу дизайнера. Нужен логотип компании Берег. Бюджет 15000 рублей.',now,now)
+        self.assertEqual(await self.c.accept(inc),'notified_only')
+        row=self.c.db.db.execute('SELECT id FROM leads').fetchone()
+        self.assertEqual(self.c.engine._marker(row['id']),'uncertain')
+        await self.c.engine.flush_notifications()
+        self.c.bot.call.assert_awaited_once()
+        # Simulate a process kill after send intent but before response was persisted.
+        self.c.engine._set_marker(row['id'],'inflight')
+        other=Core(Path(self.dir.name),self.key)
+        try:
+            other.bot.online=True
+            other.bot.call=AsyncMock(return_value={'message_id':8})
+            await other.engine.recover()
+            self.assertEqual(other.engine._marker(row['id']),'uncertain')
+            await other.engine.flush_notifications()
+            other.bot.call.assert_not_awaited()
+            self.assertIn('неизвестен',other.state(False)['issue'])
+        finally:
+            await other.close()
+
+    async def test_reconnect_catchup_precedes_live_cursor(self):
+        reader=self.c.reader
+        reader.state='online'
+        self.c.engine.running=True
+        src=self.c.s.sources[0]
+        self.c.db.set_progress(src.chat_id,10)
+        entered,release=asyncio.Event(),asyncio.Event()
+        seen=[]
+        def msg(i):
+            return SimpleNamespace(id=i,date=SimpleNamespace(timestamp=lambda:time.time()),
+                                   message='fixture',post=True,out=False)
+        async def history(*args,**kwargs):
+            entered.set()
+            await release.wait()
+            yield msg(11)
+        reader.client=SimpleNamespace(iter_messages=history)
+        async def convert(m,source,received):
+            return m.id
+        async def accept(i):
+            seen.append(i)
+            self.c.db.set_progress(src.chat_id,i)
+        reader._to_incoming=convert
+        reader.on_message=accept
+        reader.defer_live()
+        restore=asyncio.create_task(reader.catch_up())
+        await entered.wait()
+        live=asyncio.create_task(reader._safe_handle(msg(12),src,time.time()))
+        try:
+            await asyncio.sleep(.01)
+            self.assertEqual(seen,[])
+            self.assertEqual(self.c.db.get_progress(src.chat_id),10)
+        finally:
+            release.set()
+            await asyncio.gather(restore,live)
+        self.assertEqual(seen,[11,12])
+        self.assertEqual(self.c.db.get_progress(src.chat_id),12)
+
+    async def test_failed_live_source_preserves_cursor_until_retry(self):
+        reader=self.c.reader
+        reader.state='online'
+        self.c.engine.running=True
+        src=self.c.s.sources[0]
+        self.c.db.set_progress(src.chat_id,20)
+        reader._to_incoming=AsyncMock(side_effect=OSError('fixture'))
+        await reader._safe_handle(SimpleNamespace(id=21),src,time.time())
+        self.assertIn(src.id,reader.problems)
+        await reader._safe_handle(SimpleNamespace(id=22),src,time.time())
+        reader._to_incoming.assert_awaited_once()
+        self.assertEqual(self.c.db.get_progress(src.chat_id),20)
+
+    async def test_retry_only_failed_sources(self):
+        reader=self.c.reader
+        reader.state='online'
+        self.c.engine.running=True
+        self.c.s.sources.append(Source(id='b',title='other',chat_id=-101))
+        reader.problems={'a'}
+        reader._restore=AsyncMock()
+        await reader.retry_pending()
+        reader._restore.assert_awaited_once()
+        self.assertEqual(reader._restore.await_args.args[0].id,'a')
+        self.assertFalse(reader.problems)
+
+    async def test_maintenance_recovers_after_exception(self):
+        seen=[]
+        recovered=asyncio.Event()
+        async def recover():
+            seen.append(1)
+            if len(seen)==1:
+                raise RuntimeError('fixture')
+            recovered.set()
+        self.c.engine.recover=recover
+        task=asyncio.create_task(self.c.maintenance())
+        try:
+            for _ in range(50):
+                if self.c.maintenance_issue:
+                    break
+                await asyncio.sleep(.01)
+            self.assertTrue(self.c.maintenance_issue)
+            self.c.notify_wake.set()
+            await asyncio.wait_for(recovered.wait(),2)
+            await asyncio.sleep(0)
+            self.assertFalse(self.c.maintenance_issue)
+        finally:
+            task.cancel()
+            await asyncio.gather(task,return_exceptions=True)
+
+    async def test_terminal_api_error_waits_for_manual_input(self):
+        reader=self.c.reader
+        reader.api=(12345,'0'*32)
+        class ApiIdInvalidError(Exception):
+            pass
+        reader._session=AsyncMock(side_effect=ApiIdInvalidError())
+        task=asyncio.create_task(reader.run())
+        try:
+            for _ in range(50):
+                if reader.state=='api_error':
+                    break
+                await asyncio.sleep(.01)
+            self.assertEqual(reader.state,'api_error')
+            await asyncio.sleep(.05)
+            reader._session.assert_awaited_once()
+        finally:
+            task.cancel()
+            await asyncio.gather(task,return_exceptions=True)
+
+    async def test_terminal_bot_token_waits_for_manual_input(self):
+        bot=self.c.bot
+        bot.check=AsyncMock(side_effect=BotApiRejected('Unauthorized'))
+        task=asyncio.create_task(bot.run())
+        try:
+            for _ in range(50):
+                if 'токен' in bot.issue:
+                    break
+                await asyncio.sleep(.01)
+            self.assertIn('Обновите токен',bot.issue)
+            await asyncio.sleep(.05)
+            bot.check.assert_awaited_once()
+        finally:
+            task.cancel()
+            await asyncio.gather(task,return_exceptions=True)
+
+    async def test_bot_reconnects_after_transient_failure(self):
+        bot=self.c.bot
+        bot.check=AsyncMock(side_effect=[BotApiRejected('Bad Gateway'),'studio_demo_bot'])
+        async def block(*args,**kwargs):
+            await asyncio.Future()
+        bot.call=block
+        task=asyncio.create_task(bot.run())
+        try:
+            for _ in range(50):
+                if bot.issue:
+                    break
+                await asyncio.sleep(.01)
+            self.assertTrue(bot.issue)
+            bot.wake()
+            for _ in range(50):
+                if bot.online:
+                    break
+                await asyncio.sleep(.01)
+            self.assertTrue(bot.online)
+            self.assertEqual(bot.check.await_count,2)
+            self.assertTrue(self.c.notify_wake.is_set())
+        finally:
+            task.cancel()
+            await asyncio.gather(task,return_exceptions=True)
 
     async def test_bad_pair_does_not_break_service(self):
         self.c.vault.set('pair','[bad')
