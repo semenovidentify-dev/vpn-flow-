@@ -1,5 +1,5 @@
 reviewed_base=036b183e89cfadab88dc2728c9897436abe940cc
-batch=35.6.341 side-by-side test - full Manager URI validation, shared-key preservation, grouped settings layout and primary MTS; effective-signature fix
+batch=35.6.341 side-by-side test - full Manager URI validation, shared-key preservation, grouped settings layout and primary MTS; effective-signature and divider import fix
 version_name=35.6.341
 app_batch=341
 native_batch=332
