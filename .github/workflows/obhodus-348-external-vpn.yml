@@ -27,7 +27,7 @@ jobs:
         run: |
           set -euo pipefail
           for i in $(seq 1 80); do
-            result="$(gh api repos/${GITHUB_REPOSITORY}/actions/runs/51680940890 --jq '[.status,.conclusion] | @tsv')"
+            result="$(gh api repos/${GITHUB_REPOSITORY}/actions/runs/51681109082 --jq '[.status,.conclusion] | @tsv')"
             status="$(cut -f1 <<<"$result")"
             conclusion="$(cut -f2 <<<"$result")"
             if [[ "$status" == completed ]]; then
@@ -43,13 +43,13 @@ jobs:
           name: VPNFlow-v35.6.348-temporary-test-arm64
           path: candidate
           github-token: ${{ github.token }}
-          run-id: 51680940890
+          run-id: 51681109082
       - name: Confirm exact built APK
         run: |
           set -euo pipefail
           cd candidate
           sha256sum -c SHA256SUMS.txt
-          grep -Fx 'app_commit=0396a726ec60ea522d850c57d1e2f81c3e6fc7aa' build-revisions.txt
+          grep -Fx 'app_commit=9a8486f1cc54214ca10e3585edf44e9fdbf23dd4' build-revisions.txt
           test -s VPNFlow-theme-arm64.apk
       - name: Install Android emulator
         run: |
