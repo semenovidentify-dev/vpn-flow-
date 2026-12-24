@@ -21,8 +21,8 @@ manifest='''<manifest xmlns:android="http://schemas.android.com/apk/res/android"
   <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
  </activity-alias>
  <receiver android:name=".Control" android:exported="true"/>
- <receiver android:name=".Cutoff" android:exported="false">
-  <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter>
+ <receiver android:name=".Cutoff" android:exported="false" android:directBootAware="true">
+  <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/><action android:name="android.intent.action.LOCKED_BOOT_COMPLETED"/></intent-filter>
  </receiver>
  <service android:name=".FixtureVpn" android:exported="true" android:permission="android.permission.BIND_VPN_SERVICE" android:foregroundServiceType="systemExempted">
   <intent-filter><action android:name="android.net.VpnService"/></intent-filter>
@@ -57,10 +57,14 @@ public class Cutoff extends BroadcastReceiver {
  @Override public void onReceive(Context c,Intent i) {
   // A delayed BOOT_COMPLETED can arrive at first launch after force-stop.
   // Never disable an alias in this boot/start race: only restore the one shot.
-  if(Intent.ACTION_BOOT_COMPLETED.equals(i.getAction())){
-    Log.i("SeasonalProof","BOOT_SCHEDULE "+Control.now(c));
-    Control.schedule(c,true);
-  } else Control.reconcile(c,"actual_cutoff_event");
+  boolean unlocked=c.getSystemService(android.os.UserManager.class).isUserUnlocked();
+  if(Intent.ACTION_BOOT_COMPLETED.equals(i.getAction())||Intent.ACTION_LOCKED_BOOT_COMPLETED.equals(i.getAction())){
+    Log.i("SeasonalProof","BOOT_SCHEDULE "+Control.now(c)+" reason="+i.getAction()+" unlocked="+unlocked);
+    // Never switch launcher aliases while the user is locked; the launcher database
+    // is credential protected. Schedule upcoming cutoff, or let unlocked boot handle overdue.
+    if(unlocked||Control.holiday(c))Control.schedule(c,true);
+  } else if(unlocked) Control.reconcile(c,"actual_cutoff_event");
+  else Log.i("SeasonalProof","CUTOFF_WAIT_FOR_UNLOCK");
  }
 }''')
 (src/"Main.java").write_text('''package test.obhodus.seasonal;
@@ -106,7 +110,7 @@ public class Control extends BroadcastReceiver {
  static final LocalDate CUTOFF=LocalDate.of(2027,1,10);
  static final String PREF="proof";
  static LocalDate now(Context c) {
-  String date=c.getSharedPreferences(PREF,0).getString("inject",null);
+  String date=c.createDeviceProtectedStorageContext().getSharedPreferences(PREF,0).getString("inject",null);
   return date==null?LocalDate.now():LocalDate.parse(date);
  }
  static boolean holiday(Context c){return now(c).isBefore(CUTOFF);}
@@ -152,7 +156,7 @@ public class Control extends BroadcastReceiver {
   Log.i(TAG,"RECONCILE date="+now(c)+" reason="+why+" pid="+android.os.Process.myPid()+" mode="+(change?"holiday":"normal")+" enabled="+enabled.size()+" component="+(enabled.isEmpty()?"none":enabled.get(0).activityInfo.name));
  }
  @Override public void onReceive(Context c,Intent i){
-  if(i.hasExtra("date"))c.getSharedPreferences(PREF,0).edit().putString("inject",i.getStringExtra("date")).commit();
+  if(i.hasExtra("date"))c.createDeviceProtectedStorageContext().getSharedPreferences(PREF,0).edit().putString("inject",i.getStringExtra("date")).commit();
   if("proof.store".equals(i.getAction())) { Log.i(TAG,"TEST_STORED_DATE="+now(c)); return; }
   if("proof.state".equals(i.getAction())){
     Log.i(TAG,"STATE pid="+android.os.Process.myPid()+" TUN_OPEN="+FixtureVpn.open()+" receiver="+c.getPackageManager().getComponentEnabledSetting(new ComponentName(PKG,PKG+".Cutoff")));return;
