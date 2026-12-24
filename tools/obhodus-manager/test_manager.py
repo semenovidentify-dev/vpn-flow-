@@ -356,21 +356,23 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(m.byte_label(0),'0 Б')
         page=m.dashboard(m.load(),None,{'vpn_active':True})
         self.assertIn('Статистика недоступна',page)
-        self.assertNotIn('Комната доступна',page)
+        self.assertNotIn('Доступен',page)
         self.assertIn('С трафиком · 5 мин',page)
     def test_dashboard_actual_traffic(self):
         stats={'link':'up','keys':{},'total':{'up':1000000000,'down':2000000000}}
         ks={'link':'up','keys':{},'total':{'up':100000000,'down':200000000}}
         reserve={'configured':True,'running':True,'stats':ks,'sync':None}
         page=m.dashboard(m.load(),stats,{'vpn_active':True},reserve=reserve)
-        self.assertEqual(page.count('Комната доступна'),2)
+        self.assertEqual(page.count('Доступен'),2)
         self.assertNotIn('3,0 ГБ',page)
         self.assertNotIn('за сутки',page)
         table=m.home_traffic_panel(stats,reserve,({'hist1':'11 Б','hist7':'22 Б'},[]),({'ktalk_hist1':'33 Б','ktalk_hist7':'44 Б'},[]))
         self.assertIn('<tr><th scope="row">МТС Линк</th><td><strong data-live="traffic">3,0 ГБ</strong></td><td><strong data-live="hist1">11 Б</strong></td><td><strong data-live="hist7">22 Б</strong></td></tr>',table)
         self.assertIn('<tr><th scope="row">Контур.Толк</th><td><strong data-live="ktalk_traffic">300,0 МБ</strong></td><td><strong data-live="ktalk_hist1">33 Б</strong></td><td><strong data-live="ktalk_hist7">44 Б</strong></td></tr>',table)
-        self.assertIn('Всего — с запуска ядра',table)
-        self.assertIn('UTC',table)
+        self.assertIn('aria-label="Всего с запуска ядра">Всего',table)
+        self.assertIn('aria-label="Сегодня, UTC">Сегодня',table)
+        self.assertNotIn('Всего — с запуска ядра',table)
+        self.assertNotIn('<small>UTC</small>',table)
         empty=m.home_traffic_panel(None,None,({'hist1':'—','hist7':'—'},[]),({'ktalk_hist1':'—','ktalk_hist7':'—'},[]))
         self.assertEqual(empty.count('>—</strong>'),6)
     def test_compact_access_distinguishes_room_and_key_confirmation(self):
@@ -382,7 +384,7 @@ class ManagerTests(unittest.TestCase):
                 with patch.object(m,'reserve_snapshot',return_value=reserve):
                     page=m.page('csrf')
                 card=page.split('<section class="sync carrier-status-card">',1)[1].split('</section>',1)[0]
-                self.assertEqual(card.count('Комната доступна'),2)
+                self.assertEqual(card.count('Доступен'),2)
                 self.assertIn('data-live="ktalk_sync_short" class="'+cls+'">'+label,card)
                 self.assertNotIn('автоматически переподключается',card)
                 self.assertNotIn('раз в минуту',card)
@@ -397,7 +399,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('1.3.5 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.3.6 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -518,12 +520,55 @@ class ManagerTests(unittest.TestCase):
     def test_online_is_unknown_if_service_stopped(self):
         stats={'link':'up','keys':{},'total':{'up':0,'down':0},'sessions':{'a'*16:1}}
         self.assertIsNone(m.live_values(stats,{},False)['sessions'])
+    def test_carrier_signal_does_not_infer_online_from_traffic(self):
+        kid=m.key_id(self.owner['key'])
+        cases=((None,{kid},'Трафик за 5 мин','good'),({}, {kid},'Трафик за 5 мин','good'),
+               ({kid:1},{kid},'Онлайн','good'),({kid:1},None,'Онлайн','good'),
+               ({},set(),'Нет сессии','muted'),(None,set(),'Онлайн не проверен','muted'),
+               (None,None,'Онлайн не проверен','muted'))
+        for sessions,recent,label,tone in cases:
+            signal=m.carrier_signal(kid,sessions,recent)
+            self.assertEqual((signal['label'],signal['tone']),(label,tone))
+        self.assertIsNone(m.online_counts({'link':'up','sessions':{kid:0}}))
+        self.assertEqual(m.carrier_signal(kid,m.online_counts({'link':'up','sessions':{kid:0}}),None)['label'],'Онлайн не проверен')
+    def test_recent_carrier_history_is_independent_and_telemetry_matches(self):
+        now=1796990400; owner=m.key_id(self.owner['key']); guest=m.key_id(self.guest['key'])
+        def stats(k,up,down,sessions=None):
+            d={'link':'up','keys':{k:{'up':up,'down':down}},'total':{'up':up,'down':down}}
+            if sessions is not None: d['sessions']=sessions
+            return d
+        self.assertIsNone(m.recent_activity(now,'ktalk'))
+        m.history_sample(stats(owner,100,200),'a'*32,now)
+        m.history_sample(stats(guest,10,20),'b'*32,now,'ktalk')
+        mts=stats(owner,105,200); ks=stats(guest,14,20)
+        m.history_sample(mts,'a'*32,now+60)
+        m.history_sample(ks,'b'*32,now+60,'ktalk')
+        self.assertEqual(m.recent_activity(now+60),{owner})
+        self.assertEqual(m.recent_activity(now+60,'ktalk'),{guest})
+        reserve={'configured':True,'running':True,'stats':ks,'sync':None}
+        self.addCleanup(setattr,m,'SNAPSHOT',m.SNAPSHOT)
+        m.publish_snapshot(mts,{},reserve=reserve)
+        with patch.object(m.time,'time',return_value=now+60):
+            payload=m.combined_telemetry()
+        states=payload['carrier_states']
+        self.assertEqual(states[owner]['mtslink']['label'],'Трафик за 5 мин')
+        self.assertEqual(states[owner]['ktalk']['label'],'Онлайн не проверен')
+        self.assertEqual(states[guest]['ktalk']['label'],'Трафик за 5 мин')
+        self.assertEqual(states[guest]['mtslink']['label'],'Онлайн не проверен')
+        self.assertEqual(payload['live']['users'],{owner:'305 Б'})
+        self.assertEqual(payload['live']['ktalk_users'],{guest:'34 Б'})
+        self.assertNotIn(self.owner['key'],json.dumps(payload));self.assertNotIn(self.guest['key'],json.dumps(payload))
+        self.assertIsNone(m.recent_activity(now+241,'ktalk'))
+        doc=m.load();doc['users'][1]['active']=False;m.save(doc)
+        with patch.object(m.time,'time',return_value=now+60):
+            self.assertNotIn(guest,m.combined_telemetry()['carrier_states'])
     def test_online_ui_uses_owner_fingerprint_not_key(self):
         kid=m.key_id(self.owner['key'])
         stats={'link':'up','keys':{},'total':{'up':0,'down':0},'sessions':{kid:1}}
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=stats):
             page=m.page('csrf')
-        self.assertIn('data-activity="'+kid+'"',page)
+        self.assertIn('data-carrier-state="mtslink" data-kid="'+kid+'"',page)
+        self.assertIn('data-carrier-state="ktalk" data-kid="'+kid+'"',page)
         self.assertNotIn('Онлайн · 1 сесс.',page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -581,11 +626,14 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(manifest['scope'],'/')
         self.assertEqual(manifest['display'],'standalone')
         self.assertEqual({i['sizes'] for i in manifest['icons']},{'192x192','512x512'})
+        self.assertEqual({i['purpose'] for i in manifest['icons']},{'any'})
         self.assertNotIn(self.owner['key'],json.dumps(manifest))
     def test_icon_png_dimensions(self):
-        import struct
+        import struct,hashlib
+        expected={192:'f0167640601e6f5e41927355dbc26db1c037a6bb26deae7d145cfe8c21d4667c',512:'ac97d132ea53eb22aca214bccd0c5f89ff0a52bdf61390550b52775c80d753bc'}
         for n in (192,512):
             icon=m.app_icon(n)
+            self.assertEqual(hashlib.sha256(icon).hexdigest(),expected[n])
             self.assertEqual(icon[:8],b'\x89PNG\r\n\x1a\n')
             self.assertEqual(struct.unpack('>II',icon[16:24]),(n,n))
     def test_installable_page_no_offline_cache(self):
@@ -871,8 +919,12 @@ class ManagerTests(unittest.TestCase):
         self.assertIn('<span>Добавить пользователя</span>',page)
         self.assertNotIn(self.owner['key'],page)
         self.assertIs(m.app_icon(192),m.app_icon(192))
-        self.assertTrue(m.inside_polygon(.5,.5,m.CAT_SHAPE))
-        self.assertFalse(m.inside_polygon(.05,.05,m.CAT_SHAPE))
+        self.assertIn('manager-switch-track',m.brand_svg())
+        self.assertIn('transform="rotate(-28 50 50)"',m.brand_svg())
+        self.assertIn('cx="65" cy="50" r="12.5" fill="#FFFFFF"',m.brand_svg())
+        self.assertNotIn('filter=',m.brand_svg())
+        self.assertNotIn('shadow',m.brand_svg())
+        self.assertIn('.brand{border-radius:50%;background:none;box-shadow:none}',page)
 
     def test_five_day_payment_banner_and_one_reminder(self):
         import telegram_alerts as a
@@ -923,8 +975,8 @@ class ManagerTests(unittest.TestCase):
             page=m.page('csrf')
         header=page.split('<header>',1)[1].split('</header>',1)[0]
         self.assertNotIn('MTS Link',header)
-        self.assertNotIn('1.3.5',header)
-        self.assertIn('Manager 1.3.5 · МТС Линк / Контур.Толк',page)
+        self.assertNotIn('1.3.6',header)
+        self.assertIn('Manager 1.3.6 · МТС Линк / Контур.Толк',page)
         self.assertIn('class="home-traffic"',page)
         self.assertNotIn('class="today-card"',page)
         self.assertIn('data-live="hist1"',m.today_panel())
@@ -940,7 +992,8 @@ class ManagerTests(unittest.TestCase):
             page=m.page('csrf')
         self.assertEqual(hist.call_count,2)
         self.assertEqual(hist.call_args_list[1].args[1],'ktalk')
-        self.assertEqual(recent.call_count,1)
+        self.assertEqual(recent.call_count,2)
+        self.assertEqual(recent.call_args_list[1].args[1],'ktalk')
         self.assertIn('querySelectorAll("main > div[data-screen]")',page)
         self.assertIn('document.documentElement.dataset.activeScreen=name',page)
         self.assertNotIn('document.documentElement.dataset.screen=name',page)
