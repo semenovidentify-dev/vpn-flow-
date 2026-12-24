@@ -52,9 +52,10 @@ else:
 assert "settingsFraction.floatValue" in part and "settleSettings" in part
 s=s[:a]+part+s[b:]
 a=s.index("    // Cache small blur-radius steps rather than allocating an effect on every frame.")
-b=s.index("\n    Box(Modifier.fillMaxSize().pointerInput(Unit)",a)
+b=s.index("\n    }",s.index("val blurSteps",a))+len("\n    }")
 old=s[a:b]
 assert "val blurSteps" in old and "BlurEffect(radius, radius)" in old
+print("OBHODUS_348_EFFECTIVE_PRIOR_BLUR_CACHE",old[:700])
 s=s[:a]+'''    // Nine immutable, cached effects. No per-frame RenderEffect construction.
     // The dashboard layer observes only the quantized step; sheet translation
     // remains smooth and independent, observing its original progress each frame.
@@ -71,8 +72,12 @@ s=s[:a]+'''    // Nine immutable, cached effects. No per-frame RenderEffect cons
         SettingsBackdropMotion348.step(settingsFraction.floatValue)
     } }
 '''+s[b:]
-s=one(s,'''                val step = ((1f - settingsFraction.floatValue) * 4f + 0.5f).toInt().coerceIn(0, 4)
-                renderEffect = blurSteps[step]''','''                renderEffect = blurSteps[blurStep348.value]''')
+# Preserve current layer/clip and only replace the quantized step expression.
+matches=list(re.finditer(r"(?m)^(\s*)val step = ([^\n]+)\n\s*renderEffect = blurSteps\[step\]",s))
+assert len(matches)==1,[(m.group(0)[:200]) for m in matches]
+m=matches[0]
+print("OBHODUS_348_EFFECTIVE_PRIOR_BLUR_STEP",m.group(2))
+s=s[:m.start()]+m.group(1)+"renderEffect = blurSteps[blurStep348.value]"+s[m.end():]
 assert "SettingsMotionPolicy.shouldCommit" in s and "settingsDismissFromContent.value" in s
 assert s.count("BlurEffect(radius, radius)")==1
 p.write_text(s)
