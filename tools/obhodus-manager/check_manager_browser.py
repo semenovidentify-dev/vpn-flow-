@@ -61,7 +61,8 @@ def main():
                     assert page.locator('[data-theme-choice]').count()==0
                     assert page.evaluate('document.documentElement.dataset.theme')=='light'
                     assert page.evaluate('getComputedStyle(document.body).backgroundColor')=='rgb(252, 252, 252)'
-                    assert page.locator('#home-payment').bounding_box()['y']<=26
+                    assert 20<=page.locator('#home-payment').bounding_box()['y']<=36
+                    assert page.locator('#home-payment').evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(215, 255, 62)'
                     def check_nav(width,section):
                         nav=page.locator('#dock .manager-nav')
                         expect(nav).to_be_visible()
@@ -76,10 +77,16 @@ def main():
                             box=link.bounding_box(); assert box['width']>=44 and box['height']>=44
                             assert abs(box['y']-links.first.bounding_box()['y'])<1
                             assert link.locator('svg').evaluate('e=>[e.getBoundingClientRect().width,e.getBoundingClientRect().height]')==[22,22]
+                            assert link.locator('svg').get_attribute('viewBox')=='0 0 24 24'
+                            assert link.locator('svg').evaluate('e=>{const b=e.getBBox();return b.x>=2&&b.y>=2&&b.x+b.width<=22&&b.y+b.height<=22&&Math.abs(b.width-b.height)<=3}')
+                            assert link.locator('svg').get_attribute('stroke-linecap')=='round'
+                            assert link.locator('svg').get_attribute('stroke-linejoin')=='round'
                             assert abs(float(link.locator('svg').evaluate('e=>parseFloat(getComputedStyle(e).strokeWidth)'))-(2.18 if key==section else 1.9))<.05
                         selected=nav.locator('a[aria-current=location]')
                         expect(selected).to_have_attribute('href','#'+section)
                         assert nav.locator('a[aria-current]').count()==1
+                        assert selected.evaluate('e=>getComputedStyle(e).color')=='rgb(36, 50, 15)'
+                        assert nav.locator('.nav-selection').evaluate('e=>getComputedStyle(e,"::before").backgroundColor')=='rgb(198, 230, 58)'
                         for _ in range(40):
                             x=selected.bounding_box(); y=nav.locator('.nav-selection').bounding_box()
                             if abs(x['x']+x['width']/2-y['x']-y['width']/2)<2: break
@@ -103,15 +110,50 @@ def main():
                         def style(node):
                             return node.evaluate('(e)=>{const s=getComputedStyle(e);return [s.color,s.fontSize,parseFloat(s.lineHeight),e.getBoundingClientRect().height,e.scrollWidth,e.clientWidth]}')
                         a,b=style(state1),style(state2)
-                        assert a[0]==b[0]=='rgb(177, 229, 75)' and a[1]==b[1]
+                        assert a[0]==b[0]=='rgb(53, 101, 29)' and a[1]==b[1]
                         assert a[3]<=a[2]+2 and b[3]<=b[2]+2 and a[4]<=a[5]+1 and b[4]<=b[5]+1, (width,a,b)
                         assert table.evaluate('e=>e.getBoundingClientRect().right<=innerWidth')
                         assert table.locator('td').evaluate_all('xs=>xs.every(e=>e.scrollWidth<=e.clientWidth+1)')
+                    def check_stats(width):
+                        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                        title=page.locator('#traffic .screen-title')
+                        expect(title).to_have_text('Статистика')
+                        assert 20<=title.bounding_box()['y']<=36
+                        cards=page.locator('#traffic .carrier-stat')
+                        assert cards.count()==2
+                        for provider,label,totals,periods in (
+                            ('mtslink','МТС Линк',['18,1 ГБ','50,0 ГБ'],['3,1 ГБ','53,3 ГБ','53,3 ГБ']),
+                            ('ktalk','Контур.Толк',['29,1 МБ','100,0 МБ'],['126,0 МБ','126,0 МБ','126,0 МБ'])):
+                            card=cards.filter(has=page.get_by_role('heading',name=label,exact=True))
+                            assert card.get_attribute('data-provider')==provider
+                            assert card.locator('.stats-grid.two strong').all_text_contents()==totals
+                            assert card.locator('.compact-history .stats-grid.three strong').all_text_contents()==periods
+                            assert card.locator('.history-fold').get_attribute('open') is None
+                            fold=card.locator('.history-fold')
+                            assert fold.locator('.history-row').count()==7
+                            fold.locator('summary').click()
+                            expect(fold.locator('.history-row').first).to_be_visible()
+                            assert 'Дни UTC' in fold.inner_text()
+                            fold.locator('summary').click()
+                            expect(fold.locator('.history-row').first).not_to_be_visible()
+                        network=page.locator('.network-stat')
+                        expect(network).to_be_visible()
+                        assert network.locator('.stats-grid.three strong').all_text_contents()==['—','—','—']
+                        expect(network.get_by_text('Месячный бюджет',exact=True)).to_be_visible()
+                        assert page.locator('#traffic .stats-metric').evaluate_all('xs=>xs.every(e=>e.scrollWidth<=e.clientWidth+1)')
                     check_home(390)
                     page.screenshot(path=str(out/'manager-home-forced-light.png'),full_page=True)
+                    page.locator('nav a[href="#traffic"]').click()
+                    check_nav(390,'traffic');check_stats(390)
+                    page.evaluate('window.scrollTo(0,0)')
+                    page.screenshot(path=str(out/'manager-traffic-390.png'),full_page=True)
+                    page.locator('.carrier-stat[data-provider=mtslink] .history-fold summary').click()
+                    page.evaluate('window.scrollTo(0,0)')
+                    page.screenshot(path=str(out/'manager-traffic-history-390.png'),full_page=True)
+                    page.locator('.carrier-stat[data-provider=mtslink] .history-fold summary').click()
                     page.locator('nav a[href="#access"]').click()
                     check_nav(390,'access')
-                    assert page.locator('#access h2').first.bounding_box()['y']<=26
+                    assert 20<=page.locator('#access h2').first.bounding_box()['y']<=36
                     status_card=page.locator('.carrier-status-card')
                     expect(status_card.get_by_text('Ключи не проверены',exact=True)).to_be_visible()
                     expect(status_card.get_by_text('Ключи подтверждены',exact=True)).to_be_visible()
@@ -137,6 +179,8 @@ def main():
                     page.locator('.create-user summary').click()
                     create=page.get_by_role('button',name='Создать ключ')
                     expect(create).to_be_visible(); expect(create).to_be_enabled()
+                    assert create.evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(215, 255, 62)'
+                    assert create.evaluate('e=>getComputedStyle(e).color')=='rgb(36, 50, 15)'
                     box=create.bounding_box(); assert box and box['height']>=44 and box['x']>=0 and box['x']+box['width']<=390
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                     assert owner['key'] not in page.content() and guest['key'] not in page.content()
@@ -209,6 +253,7 @@ def main():
                     assert rotated['key'] not in applied and len(m.load()['users'])==3
                     page.locator('nav a[href="#system"]').click()
                     check_nav(390,'system')
+                    assert 20<=page.locator('div[data-screen=system] > section').first.bounding_box()['y']<=36
                     assert page.locator('[data-theme-choice]').count()==0
                     assert page.evaluate('document.documentElement.dataset.theme')=='light'
                     page.locator('nav a[href="#home"]').click()
@@ -231,8 +276,8 @@ def main():
                     check_nav(320,'home')
                     page.locator('nav a[href="#traffic"]').click()
                     check_nav(320,'traffic')
-                    expect(page.get_by_text('История · Контур.Толк')).to_be_visible()
-                    expect(page.get_by_text('История · МТС Линк')).to_be_visible()
+                    check_stats(320)
+                    page.evaluate('window.scrollTo(0,0)')
                     page.screenshot(path=str(out/'manager-traffic-mobile.png'),full_page=True)
                     page.locator('nav a[href="#access"]').click()
                     page.set_viewport_size({'width':1024,'height':900})
