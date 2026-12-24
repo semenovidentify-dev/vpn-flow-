@@ -28,4 +28,5 @@ for step in steps[names.index("Fetch and verify upstream"):names.index("Enable R
     subprocess.run(["bash", "-euo", "pipefail", "-c", step["run"]], env=env,
                    cwd=REPO / step.get("working-directory", "."), check=True)
 subprocess.run([sys.executable, REPO / "ghostlane-ui/pixel3643_core/probe.py", REPO / "upstream"], env=env, check=True)
+subprocess.run([sys.executable, REPO / "ghostlane-ui/pixel3643_core/prepare_log_gate.py", REPO / "upstream"], env=env, check=True)
 subprocess.run(["git","diff","--check"], cwd=REPO / "upstream", check=True)
