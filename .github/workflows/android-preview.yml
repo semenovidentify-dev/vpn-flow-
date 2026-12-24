@@ -1,8 +1,8 @@
-name: Obhodus 35.6.341 side-by-side test ARM64
+name: Obhodus 35.6.342 side-by-side test ARM64
 on:
   # Isolated test APK. The production server and the installed 337 stay untouched.
   push:
-    branches: ['feature/obhodus-341-reserve-uri']
+    branches: ['feature/obhodus-342-account-detail']
     paths:
       - 'build/preview-request.txt'
   workflow_dispatch:
@@ -10,10 +10,10 @@ permissions:
   contents: read
 concurrency:
   group: vpnflow-theme-preview-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/feature/obhodus-341-reserve-uri' }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/feature/obhodus-342-account-detail' }}
 jobs:
   build:
-    if: github.ref == 'refs/heads/feature/obhodus-341-reserve-uri'
+    if: github.ref == 'refs/heads/feature/obhodus-342-account-detail'
     # Pin the host image; Android target NDK and Rust pins stay unchanged.
     runs-on: ubuntu-24.04
     timeout-minutes: 150
@@ -96,8 +96,8 @@ jobs:
           grep -Fx 'release_temporary=true' build/preview-request.txt
           grep -Fx 'native_candidate=vp8-mtslink-stability' build/preview-request.txt
           grep -Fx 'native_batch=332' build/preview-request.txt
-          grep -Fx 'app_batch=341' build/preview-request.txt
-          grep -Fx 'version_name=35.6.341' build/preview-request.txt
+          grep -Fx 'app_batch=342' build/preview-request.txt
+          grep -Fx 'version_name=35.6.342' build/preview-request.txt
           grep -Fx 'idle_keepalive_lab=true' build/preview-request.txt
           grep -Fx 'idle_keepalive_ms=250' build/preview-request.txt
       - name: Compare stock, V32 and V33 VP8 behavior before Android build
@@ -137,7 +137,7 @@ jobs:
         working-directory: upstream
         run: bash ../ghostlane-ui/native-candidates/check-mapped-udp.sh
       - name: Apply pinned V33 mapped UDP fix for V34
-        if: github.ref == 'refs/heads/feature/obhodus-341-reserve-uri'
+        if: github.ref == 'refs/heads/feature/obhodus-342-account-detail'
         working-directory: upstream
         run: |
           git apply --include='androidApp/src/main/jni/hev-socks5-tunnel/src/hev-socks5-session-udp.c' ../ghostlane-ui/native-candidates/hev-mapdns-udp.patch
@@ -154,7 +154,7 @@ jobs:
           s = p.read_text()
           old = 'applicationIdSuffix = ".vpnflowtheme"'
           assert s.count(old) == 1
-          p.write_text(s.replace(old, 'applicationIdSuffix = ".vpnflowpixel341"'))
+          p.write_text(s.replace(old, 'applicationIdSuffix = ".vpnflowpixel342"'))
           PY
       - name: Apply source-audited Obhodus presentation overlay
         run: |
@@ -1070,7 +1070,7 @@ jobs:
             "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs VPNFlow-theme-arm64.apk | tee signature.txt
           fi
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging VPNFlow-theme-arm64.apk > badging.txt
-          grep -F "package: name='org.proofkit.app.vpnflowpixel341'" badging.txt
+          grep -F "package: name='org.proofkit.app.vpnflowpixel342'" badging.txt
           grep -F "versionCode='$((100514 + GITHUB_RUN_NUMBER))'" badging.txt
           version_name="$(sed -n 's/^version_name=//p' ../build/preview-request.txt)"
           version_name="${version_name:-1.0.514}"
