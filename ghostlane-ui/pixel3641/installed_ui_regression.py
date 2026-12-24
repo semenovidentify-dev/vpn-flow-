@@ -128,21 +128,18 @@ def open_reserve():
     ensure(["Резервные комнаты", "Вставить ключ или ссылку"], True)
 
 def selected(label):
-    ns = nodes()
-    parents = {child:parent for parent in ns for child in list(parent)}
-    for n in ns:
-        if n.get("package") != PKG: continue
-        if n.get("text") == label or n.get("content-desc") == label:
-            while n is not None:
-                if n.get("checked") == "true" or n.get("selected") == "true": return
-                n = parents.get(n)
-    raise RuntimeError(f"Mode not selected: {label}")
+    # Check the effective persisted selection on the main settings row, rather
+    # than device-dependent radio accessibility flags inside a Compose Dialog.
+    tap("Закрыть")
+    ensure(["Способ подключения", label], True)
+    tap("Способ подключения", contains=True)
+    ensure(["Резервные комнаты", "Вставить ключ или ссылку"], True)
 
 def reserve_regression():
     clipboard_fixture()
     tap("Вставить ключ или ссылку")
     ensure(["Контур.Толк", "Комната добавлена"], True)
-    tap("Контур.Толк", contains=True)
+    tap("Контур.Толк")
     selected("Контур.Толк")
     room = "https://fixture.ktalk.ru/test-room-two"
     # Same key as the primary profile; use full Manager format.
@@ -150,14 +147,14 @@ def reserve_regression():
     set_clipboard(valid)
     tap("Вставить ключ или ссылку")
     ensure(["Ссылка заменена · Контур.Толк"], True)
-    selected("Контур.Толк")
     screenshot("02-import-full-key", ["Ссылка заменена · Контур.Толк"])
+    selected("Контур.Толк")
     mismatch = "olcrtc://ktalk?datachannel@" + room + "#" + "a"*64 + "$KTalk"
     set_clipboard(mismatch)
     tap("Вставить ключ или ссылку")
     ensure(["Ключ или ссылка не подходят к текущему подключению."], True)
-    selected("Контур.Толк")
     screenshot("03-rejected-other-key", ["Ключ или ссылка не подходят"])
+    selected("Контур.Толк")
     set_clipboard("https://dion.vc/event/qa-room")
     tap("Вставить ключ или ссылку")
     ensure(["Комната добавлена · DION"], True)
