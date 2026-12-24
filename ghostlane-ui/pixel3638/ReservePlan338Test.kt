@@ -10,16 +10,28 @@ class ReservePlan338Test {
     private val rooms = mapOf("ktalk" to "https://example.ktalk.ru/abc-12", "dion" to "https://dion.vc/event/test_room")
     @Test fun orderAndIsolation() {
         val plan = ReservePlan338.order(base, rooms, "auto", true)
-        assertEquals(listOf("ktalk", "dion", "mtslink"), plan.map { it.bypassProvider })
-        assertEquals(listOf("datachannel", "vp8channel", "vp8channel"), plan.map { it.transport })
+        assertEquals(listOf("mtslink", "ktalk", "dion"), plan.map { it.bypassProvider })
+        assertEquals(listOf("vp8channel", "datachannel", "vp8channel"), plan.map { it.transport })
         assertTrue(plan.all { it.key == base.key })
-        assertTrue(plan.take(2).all { it.failoverRoomIds.isEmpty() })
+        assertTrue(plan.drop(1).all { it.failoverRoomIds.isEmpty() })
         assertSame(base, ReservePlan338.order(base, rooms, "auto", false).first())
         assertEquals(listOf(base), ReservePlan338.order(base, emptyMap(), "auto", true))
         assertEquals("dion", ReservePlan338.order(base, rooms, "dion", false).single().bypassProvider)
         assertEquals(listOf(base), ReservePlan338.order(base, rooms, "mtslink", true))
         val other = base.copy(bypassProvider = "jitsi")
         assertEquals(listOf(other), ReservePlan338.order(other, rooms, "auto", true))
+    }
+    @Test fun managerUriMatchesAccountAndCarrier341() {
+        val room = rooms.getValue("ktalk")
+        val key = base.key
+        val prefix = "olcrtc://ktalk?datachannel@$room#"
+        assertEquals(room, ReservePlan338.roomFromClipboard(prefix + key + "$" + "KTalk", key))
+        assertEquals(room, ReservePlan338.roomFromClipboard(prefix + key.uppercase(), key))
+        assertEquals(room, ReservePlan338.roomFromClipboard("$room/", key))
+        assertNull(ReservePlan338.roomFromClipboard(prefix + "b".repeat(64), key))
+        assertNull(ReservePlan338.roomFromClipboard(prefix.replace("datachannel", "vp8channel") + key, key))
+        assertNull(ReservePlan338.roomFromClipboard(prefix.replace("ktalk?", "dion?") + key, key))
+        assertNull(ReservePlan338.roomFromClipboard(prefix + key + "\nextra", key))
     }
     @Test fun invalidRooms() {
         for (invalid in listOf("https://a.ktalk.ru.evil/abc", "https://u@a.ktalk.ru/abc", "http://dion.vc/event/abc",
@@ -41,7 +53,7 @@ class ReservePlan338Test {
         val plan = ReservePlan338.order(base, rooms, "auto", true)
         val calls = mutableListOf<Boolean>()
         assertTrue(ReservePlan338.start(plan, { true }) { p, last -> calls += last; p.bypassProvider == "dion" })
-        assertEquals(listOf(false, false), calls)
+        assertEquals(listOf(false, false, true), calls)
         calls.clear()
         assertFalse(ReservePlan338.start(plan, { true }) { _, last -> calls += last; false })
         assertEquals(listOf(false, false, true), calls)
