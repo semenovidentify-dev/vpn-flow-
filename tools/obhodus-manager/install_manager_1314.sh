@@ -11,7 +11,7 @@ esac
 D=$(mktemp -d)
 trap 'rm -rf -- "$D"' EXIT
 cd "$D"
-REF=a13c412c89cdc75c88436fade4a8e380d6ed0ed0
+REF=2f8d1d102c877068b1499c955da63fd6fff7fb58
 API=https://api.github.com/repos/semenovidentify-dev/vpn-flow-/contents/tools/obhodus-manager
 RAW=https://raw.githubusercontent.com/semenovidentify-dev/vpn-flow-/$REF/tools/obhodus-manager
 for F in manager.py telegram_alerts.py stage_core.py activate_core.py test_manager.py test_stage_core.py test_activate_core.py deploy_manager.sh; do
