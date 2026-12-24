@@ -808,7 +808,7 @@ class ManagerTests(unittest.TestCase):
             page=m.page('csrf')
         for screen in ('home','access','traffic','system'):
             self.assertEqual(page.count('data-screen="'+screen+'"'),1)
-        self.assertIn('n.hidden=n.dataset.screen!==name',page)
+        self.assertIn('liveSet(n,"hidden",n.dataset.screen!==name)',page)
         self.assertNotIn('data-session=',page)
 
     def test_browser_snapshot_reuses_minute_sample_without_core_calls(self):
