@@ -444,7 +444,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('1.3.18 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.3.19 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -1035,7 +1035,7 @@ class ManagerTests(unittest.TestCase):
             page=m.page('csrf')
         self.assertNotIn('<header>',page)
         self.assertNotIn('id="theme-toggle"',page)
-        self.assertIn('Manager 1.3.18 · МТС / Толк',page)
+        self.assertIn('Manager 1.3.19 · МТС / Толк',page)
         self.assertIn('class="home-traffic"',page)
         self.assertNotIn('class="today-card"',page)
         self.assertIn('data-live="hist1"',m.today_panel())
@@ -1165,7 +1165,10 @@ class ManagerTests(unittest.TestCase):
         self.assertIn('querySelectorAll("main > div[data-screen]")',page)
         self.assertIn('document.documentElement.dataset.activeScreen=name',page)
         self.assertNotIn('document.documentElement.dataset.screen=name',page)
-        self.assertIn('NAV_REFRESH_MS=10000',page)
+        self.assertNotIn('NAV_REFRESH_MS=10000',page)
+        self.assertIn('function queueSwipe(g,dx)',page)
+        self.assertIn('function flushDeferredLive()',page)
+        self.assertIn('liveAbort.abort()',page)
         self.assertIn('history.pushState(null,"",hash)',page)
         self.assertIn('window.addEventListener("popstate",navState)',page)
         self.assertIn(':root[data-active-screen=home] .payment-alert',page)
