@@ -15,3 +15,5 @@ idle_keepalive_lab=true
 idle_keepalive_ms=250
 
 344 verifier argument anchor correction; retry exact build
+
+344 verifier exact try/finally layout correction; retry build
