@@ -1,0 +1,23 @@
+name: Obhodus pinned installer preflight
+on:
+  push:
+    branches: [feature/obhodus-manager-dual-carrier]
+    paths:
+      - 'tools/obhodus-manager/install_manager_130.sh'
+      - 'tools/obhodus-manager/install_ktalk_stats_017.sh'
+      - '.github/workflows/obhodus-bootstrap-check.yml'
+permissions:
+  contents: read
+jobs:
+  manager-bootstrap:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash -n tools/obhodus-manager/install_manager_130.sh
+      - run: bash tools/obhodus-manager/install_manager_130.sh --verify-only
+  ktalk-bootstrap:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash -n tools/obhodus-manager/install_ktalk_stats_017.sh
+      - run: bash tools/obhodus-manager/install_ktalk_stats_017.sh --verify-only
