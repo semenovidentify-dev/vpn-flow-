@@ -238,6 +238,13 @@ if __name__ == "__main__":
     open_settings()
     ensure(["LTE-Permanent", "Автоматически"], True)
     screenshot("01-settings", ["LTE-Permanent", "Автоматически", "Настроить"])
+    if os.environ.get("OBHODUS_JOURNAL_ONLY") == "1":
+        clipboard_fixture()
+        journal_regression()
+        tap(["Маршруты", "Routing", "Bypass routes"], wait=8)
+        screenshot("05-routing", ["Маршруты", "Исключения", "Домен, IP или подсеть"])
+        print("OBHODUS_344_JOURNAL_AND_ROUTING PASS")
+        raise SystemExit(0)
     open_account("LTE-Permanent")
     screenshot("02-combined-account", ["Заменить", "МТС Линк", "Контур.Толк", "Автоматически"])
     tap("МТС Линк")
