@@ -185,7 +185,7 @@ def run(old,new,rollback=False):
             assert before.count('aria-label="Копировать ключ"')==2
             assert 'class="home-traffic"' in before
             assert '<header>' not in before and 'id="dock"' in before
-            assert 'class="carrier-stat"' not in before
+            assert before.count('class="carrier-stat"')==2 and before.count('class="history-fold"')==2 and 'class="shared-history"' not in before
             assert '333 Б' in before and '77 Б' in before
             assert OWNER not in before and request(p,auth=False)[0]==401
             result=subprocess.run(['bash',str(source/'deploy_manager.sh')],env=env,capture_output=True,text=True,timeout=90)
@@ -205,14 +205,14 @@ def run(old,new,rollback=False):
                 assert 'data-live="hist1">333 Б' in after and 'data-live="ktalk_hist1">77 Б' in after
                 assert 'data-live="ktalk_sync_short"' in after
                 data=json.loads(request(p,'/?view=snapshot')[1])['live']
-                assert data['transports'][kid(GUEST)]=='Онлайн · Контур.Толк'
+                assert data['transports'][kid(GUEST)]=='Онлайн · Толк'
                 assert data['values']['ktalk_sync']=='Ключи синхронизированы'
                 h=json.loads(request(p,'/?view=history')[1])
                 assert h['values']['hist1']=='333 Б' and h['values']['ktalk_hist1']=='77 Б'
                 assert all(x not in json.dumps(data) for x in (ROOM,OWNER,GUEST))
             assert GUEST not in after and ROOM not in after
             assert after.count('aria-label="Копировать ключ"')==2
-            if rollback: assert 'class="carrier-stat"' not in after and 'id="dock"' in after
+            if rollback: assert after.count('class="carrier-stat"')==2 and after.count('class="history-fold"')==2 and 'class="shared-history"' not in after and 'id="dock"' in after
             else:
                 assert 'Всего — с запуска ядра' not in after
                 assert 'data-carrier-state="mtslink"' in after and 'data-carrier-state="ktalk"' in after
