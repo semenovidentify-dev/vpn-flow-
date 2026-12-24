@@ -201,7 +201,7 @@ async def check():
                 # Remove one source only after explicit confirmation; cancel keeps it.
                 desktop.once('dialog',lambda d: asyncio.create_task(d.accept()))
                 await desktop.click('[data-act=remove][data-id=c]')
-                await desktop.wait_for_function("!document.querySelector('[data-act=remove][data-id=c]')")
+                await desktop.locator('[data-act=remove][data-id=c]').wait_for(state='detached')
                 assert len(c.s.sources)==2
                 await browser.close()
         finally:
