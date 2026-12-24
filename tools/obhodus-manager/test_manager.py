@@ -126,10 +126,13 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(m.apply_record()['result']['closed'],1)
         self.assertEqual(m.load()['users'][0],self.owner)
     def test_resync(self):
+        old=m.RING.read_bytes()
         m.record_pending()
-        with patch.object(m,'cmd',return_value=type('R',(),{'returncode':0})()), patch.object(m,'journal_entries',return_value=[ack(2,0,0,0)]), patch.object(m,'active',return_value=True):
+        with patch.object(m,'cmd',return_value=type('R',(),{'returncode':0})()) as command, patch.object(m,'journal_entries',return_value=[ack(2,0,0,0)]), patch.object(m,'active',return_value=True):
             m.mutate('sync','','')
         self.assertTrue(m.confirmed())
+        self.assertEqual(m.RING.read_bytes(),old)
+        self.assertEqual([c.args for c in command.call_args_list],[('systemctl','kill','--kill-whom=main','--signal=HUP',m.SERVICE)])
     def test_external_change_invalidates_confirmation(self):
         doc=m.load()
         doc['users'][1]['active']=False
@@ -150,7 +153,7 @@ class ManagerTests(unittest.TestCase):
         self.assertIn('Создать ключ',page)
         self.assertIn('Настройте обе комнаты',page)
         self.assertNotIn('class="quick-copy"',page)
-        self.assertIn('Ключи подтверждены',page)
+        self.assertIn('МТС подтверждены · Толк не настроен',page)
         self.assertIn('nonce="test"',page)
 
 
@@ -178,7 +181,7 @@ class ManagerTests(unittest.TestCase):
             self.assertEqual(m.bundle_link(m.load(),self.guest,room),self.expected_bundle(self.guest['key']))
             self.assertEqual(page.count('class="quick-copy"'),2)
             self.assertNotIn(self.owner['key'],page)
-            self.assertIn('Ключи не проверены',page)
+            self.assertIn('МТС подтверждены · Толк не проверен',page)
         self.assertEqual(m.RING.read_bytes(),old)
     def test_reserve_room_rejects_bad_links_permissions_symlink(self):
         path=m.STATE/'room'
@@ -394,18 +397,42 @@ class ManagerTests(unittest.TestCase):
         room=m.STATE/'ktalk.room'; room.write_text('https://fixture.ktalk.ru/test-room'); room.chmod(0o600)
         stats=self.reserve_stats(ids=[m.key_id(self.owner['key']),m.key_id(self.guest['key'])])
         with patch.object(m,'KTALK_ROOM',room),patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':False}),patch.object(m,'read_stats',return_value=stats):
-            for sync,label,cls in ((True,'Ключи подтверждены','good'),(False,'Ключи не совпадают','warn'),(None,'Ключи не проверены','muted')):
+            for sync,label,cls in ((True,'Ключи подтверждены','good'),(False,'Толк: ключи не совпадают','warn'),(None,'МТС подтверждены · Толк не проверен','muted')):
                 reserve={'configured':True,'running':True,'stats':stats,'sync':sync}
                 with patch.object(m,'reserve_snapshot',return_value=reserve):
                     page=m.page('csrf')
                 card=page.split('<section class="sync carrier-status-card">',1)[1].split('</section>',1)[0]
                 self.assertEqual(card.count('Доступен'),2)
-                self.assertIn('data-live="ktalk_sync_short" class="'+cls+'">'+label,card)
+                self.assertIn('data-live="bundle_sync" class="'+cls+'"',card)
+                self.assertIn('>'+label+'</strong>',card)
+                self.assertNotIn('data-live="ktalk_sync_short"',card)
                 self.assertNotIn('автоматически переподключается',card)
                 self.assertNotIn('раз в минуту',card)
-                self.assertIn('Синхронизировать ключи',card)
-                self.assertEqual(m.live_values(stats,{},True,reserve)['values']['ktalk_sync_short'],label)
+                self.assertEqual(card.count('Синхронизировать ключи'),1)
+                self.assertEqual(m.live_values(stats,{},True,reserve,True)['values']['bundle_sync'],label)
+                self.assertEqual(m.live_values(stats,{},True,reserve,True)['values']['bundle_sync_tone'],cls)
         self.assertEqual(m.reserve_sync_short(None),'Ключи: нет данных')
+    def test_shared_key_status_never_claims_unverified_reserve(self):
+        for mts in (True,False,None):
+            for ktalk in (True,False,None):
+                reserve={'configured':True,'sync':ktalk}
+                label,tone=m.shared_key_status(mts,reserve)
+                self.assertEqual(tone=='good',mts is True and ktalk is True,(mts,ktalk,label))
+                if mts is False or ktalk is False: self.assertEqual(tone,'warn',(mts,ktalk,label))
+        self.assertEqual(m.shared_key_status(True,{'configured':False,'sync':None}),('МТС подтверждены · Толк не настроен','muted'))
+        self.assertEqual(m.shared_key_status(True,None),('МТС подтверждены · Толк не проверен','muted'))
+        self.assertEqual(m.shared_key_status(None,None),('Ключи не проверены','muted'))
+    def test_pending_invalidates_cached_key_confirmation_without_losing_stats(self):
+        self.addCleanup(setattr,m,'SNAPSHOT',m.SNAPSHOT)
+        stats=self.reserve_stats(ids=[m.key_id(self.owner['key']),m.key_id(self.guest['key'])])
+        reserve={'configured':True,'running':True,'stats':stats,'sync':True}
+        m.publish_snapshot(stats,{},reserve=reserve,mts_sync=True)
+        self.assertEqual(m.telemetry()['values']['bundle_sync'],'Ключи подтверждены')
+        m.record_pending()
+        data=m.telemetry()
+        self.assertEqual(data['values']['bundle_sync'],'Ключи не проверены')
+        self.assertTrue(data['available'])
+        self.assertTrue(data['ktalk_available'])
     def test_resources_have_explicit_units(self):
         page=m.resource_panel({'ram_used':1000000000,'ram_total':4000000000,'load':0.5,'cores':2,'uptime':86400})
         self.assertIn('1,0 ГБ / 4,0 ГБ',page)
@@ -414,7 +441,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('1.3.11 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.3.12 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -933,6 +960,10 @@ class ManagerTests(unittest.TestCase):
         self.assertNotIn('id="install-app"',page)
         self.assertNotIn('Установить приложение',page)
         self.assertNotIn('class="user-chevron"',page)
+        self.assertNotIn('.user>details[open]>summary>span:last-child{transform:',page)
+        self.assertNotIn('.user>details>summary>span:last-child{flex:none}',page)
+        self.assertIn('.user>details>summary>.username{flex:1;min-width:0;width:100%}',page)
+        self.assertIn('<section class="create-user"><details><summary><span>Добавить пользователя</span>',page)
         self.assertNotIn('<span class="avatar">',page)
         self.assertIn('<span>Добавить пользователя</span>',page)
         self.assertNotIn(self.owner['key'],page)
@@ -999,7 +1030,7 @@ class ManagerTests(unittest.TestCase):
             page=m.page('csrf')
         self.assertNotIn('<header>',page)
         self.assertNotIn('id="theme-toggle"',page)
-        self.assertIn('Manager 1.3.11 · МТС / Толк',page)
+        self.assertIn('Manager 1.3.12 · МТС / Толк',page)
         self.assertIn('class="home-traffic"',page)
         self.assertNotIn('class="today-card"',page)
         self.assertIn('data-live="hist1"',m.today_panel())
@@ -1009,8 +1040,8 @@ class ManagerTests(unittest.TestCase):
         self.assertIn('backdrop-filter:blur(8px)',page)
         self.assertIn('prefers-reduced-transparency',page)
         self.assertIn('.home-payment:not(.payment-soon){background:#D7FF3E;color:#24320f;border:0;box-shadow:none}',page)
-        self.assertIn('--nav-active:#C6E63A',page)
-        self.assertIn('#dock .manager-nav a[aria-current]{color:#24320f}',page)
+        self.assertIn('--nav-active:#ECECEC',page)
+        self.assertIn('#dock .manager-nav a[aria-current]{color:#131313}',page)
         self.assertIn('#home [data-live=state].good,#home [data-live=ktalk_state].good{color:#558017}',page)
         self.assertIn('REFRESH_MS=60000',page)
         self.assertNotIn('<summary>О трафике VPS</summary>',page)
@@ -1095,9 +1126,10 @@ class ManagerTests(unittest.TestCase):
         self.assertGreaterEqual(contrast('5c821c','e8eddc'),3)
         self.assertGreaterEqual(contrast('6fa000','ffffff'),3)
         self.assertGreaterEqual(contrast('5f7c15','D7FF3E'),3)
-        self.assertGreaterEqual(contrast('73a200','ffffff'),3)
-        self.assertGreaterEqual(contrast('798b43','D7FF3E'),3)
+        self.assertGreaterEqual(contrast('7ea100','ffffff'),3)
+        self.assertGreaterEqual(contrast('818f56','D7FF3E'),3)
         self.assertGreaterEqual(contrast('3d591c','D7FF3E'),4.5)
+        self.assertGreaterEqual(contrast('131313','ececec'),4.5)
     def test_sales_flow_style_icon_only_dock_is_accessible(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
