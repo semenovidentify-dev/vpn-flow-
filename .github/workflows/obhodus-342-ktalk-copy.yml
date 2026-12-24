@@ -1,0 +1,33 @@
+name: Obhodus 342 KTalk authenticated payload ownership audit
+on:
+  push:
+    branches: ['audit/obhodus-342-verified-reserve']
+    paths:
+      - '.github/workflows/obhodus-342-ktalk-copy.yml'
+      - 'ghostlane-ui/pixel3643_ktalk/**'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Expand exact 342 native source and remove only redundant receive copy
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          .venv/bin/pip install --only-binary=:all: PyYAML==6.0.2
+          .venv/bin/python ghostlane-ui/pixel3643_ktalk/replay.py "$RUNNER_TEMP/actual"
+      - name: Test full Jitsi authenticated bridge and sequence suite
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.96.0 --profile minimal
+          (cd "$RUNNER_TEMP/actual/core" && cargo +1.96.0 test --locked -p olc-jitsi --lib) 2>&1 | tee tests.log
+          grep -E '^test ([[:alnum:]_]+::)*a_wait_on_a_connection_the_session_took_down_asks_for_no_rejoin [.][.][.] ok$' tests.log
+          grep -E '^test ([[:alnum:]_]+::)*a_gap_whose_record_does_not_open_does_not_restart_the_session [.][.][.] ok$' tests.log
+          grep -E '^test ([[:alnum:]_]+::)*a_reset_after_the_handshake_counts_only_from_the_welcomes_endpoint [.][.][.] ok$' tests.log
+          echo "OBHODUS_KTALK_COPY_JITSI_TESTS PASS"
