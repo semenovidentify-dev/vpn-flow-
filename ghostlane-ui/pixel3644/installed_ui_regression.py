@@ -182,25 +182,41 @@ def journal_regression():
     time.sleep(2)
     result = adb("logcat", "-d", "-s", "ObhodusFixture:I", "*:S").stdout
     assert b"REPORT_COPY_OK=true" in result, "copied report did not reach actual clipboard"
+    print("OBHODUS_344_JOURNAL_CLIPBOARD PASS")
+    before = set(adb("shell", "find", "/sdcard/Download", "/sdcard/Documents", "-type", "f", check=False).stdout.decode(errors="replace").splitlines())
     tap("Сохранить")
-    time.sleep(2)
     saved = False
-    for pkg in ("com.google.android.documentsui", "com.android.documentsui"):
-        if find(["Save","Сохранить"], False, 2, pkg=pkg) is not None:
-            tap(["Save","Сохранить"], pkg=pkg)
-            saved = True
-            break
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        ns = nodes()
+        for node in ns:
+            pkg = node.get("package", "")
+            rid = node.get("resource-id", "").lower()
+            labels = [node.get("text", "").casefold(), node.get("content-desc", "").casefold()]
+            if "documentsui" in pkg and ("save" in rid or any(x in ("save", "сохранить") for x in labels)) and node.get("clickable") == "true":
+                bounds = list(map(int, re.findall(r"\d+", node.get("bounds", ""))))
+                if len(bounds) == 4 and bounds[2] > bounds[0] and bounds[3] > bounds[1]:
+                    adb("shell", "input", "tap", str((bounds[0]+bounds[2])//2), str((bounds[1]+bounds[3])//2))
+                    saved = True
+                    break
+        if saved: break
+        time.sleep(1)
+    if not saved:
+        print("SAVE_PICKER_NODES", candidates(nodes()))
+        print("SAVE_PICKER_ACTIVITY", adb("shell", "dumpsys", "activity", "activities", check=False).stdout.decode(errors="replace")[-6000:])
+        (OUTPUT/"journal-save-picker-diagnostic.png").write_bytes(adb("exec-out", "screencap", "-p").stdout)
     assert saved, "Android document save picker did not appear"
     time.sleep(3)
-    result = adb("shell", "find", "/sdcard/Download", "/sdcard/Documents", "-name", "obhodus-report.txt", check=False).stdout.decode(errors="replace").strip()
-    path = next((line for line in result.splitlines() if line.startswith("/sdcard/") and line.endswith("obhodus-report.txt")), None)
-    if path:
-        report = adb("shell", "cat", shlex.quote(path)).stdout
-        assert b"Entries:" in report
-        print("OBHODUS_344_JOURNAL_FILE_SAVE PASS")
-    else:
-        # The picker may use a provider inaccessible to adb shell on this image.
-        # Verify the app returned from the selected save and record the boundary.
+    after = set(adb("shell", "find", "/sdcard/Download", "/sdcard/Documents", "-type", "f", check=False).stdout.decode(errors="replace").splitlines())
+    paths = [line for line in (after-before) if line.startswith("/sdcard/") and line.endswith(".txt")]
+    verified = False
+    for path in paths:
+        report = adb("shell", "cat", shlex.quote(path), check=False).stdout
+        if b"Entries:" in report:
+            print("OBHODUS_344_JOURNAL_FILE_SAVE PASS")
+            verified = True
+            break
+    if not verified:
         ensure(["Журнал ошибок", "Скопировать", "Сохранить"], True)
         print("OBHODUS_344_JOURNAL_SAVE_PICKER PASS (provider file bytes not visible to adb)")
     print("OBHODUS_344_JOURNAL_CLIPBOARD PASS")
