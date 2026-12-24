@@ -414,7 +414,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('1.3.9 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.3.10 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -997,7 +997,7 @@ class ManagerTests(unittest.TestCase):
             page=m.page('csrf')
         self.assertNotIn('<header>',page)
         self.assertNotIn('id="theme-toggle"',page)
-        self.assertIn('Manager 1.3.9 · МТС / Толк',page)
+        self.assertIn('Manager 1.3.10 · МТС / Толк',page)
         self.assertIn('class="home-traffic"',page)
         self.assertNotIn('class="today-card"',page)
         self.assertIn('data-live="hist1"',m.today_panel())
@@ -1042,6 +1042,8 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(sample.call_count,2)
         self.assertEqual(mp[1],[0,0,10,20,0,100,2])
         self.assertEqual(kp[1],[1,0,0,5,0,50,.1])
+        self.assertEqual(mp[0]['hist_scale_top'],'1,0 КБ')
+        self.assertEqual(mp[0]['hist_scale_mid'],'500 Б')
         self.assertEqual(mp[0]['hist_bytes0'],'—')
         self.assertEqual(mp[0]['hist_bytes1'],'0 Б')
         self.assertEqual(kp[0]['ktalk_hist_bytes1'],'—')
@@ -1052,6 +1054,13 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(html.count('data-live="hist_day'),7)
         self.assertNotIn('data-live="ktalk_hist_day',html)
         self.assertIn('— нет данных · 0 Б — замерен ноль',html)
+        self.assertEqual(html.count('data-chart-day='),7)
+        self.assertEqual(html.count('aria-pressed="true"'),1)
+        self.assertIn('data-kind="missing"',html)
+        self.assertIn('data-kind="zero"',html)
+        self.assertIn('data-kind="positive" style="height:100.0%"',html)
+        self.assertIn('data-chart-selected="mts">20 Б',html)
+        self.assertIn('data-chart-selected="ktalk">1 Б',html)
         self.assertIn('Дни UTC',html)
         self.assertIn('data-live="hist_stamp"',html)
         self.assertIn('data-live="ktalk_hist_stamp"',html)
@@ -1064,7 +1073,10 @@ class ManagerTests(unittest.TestCase):
             self.assertEqual(root.attrib['stroke-linecap'],'round')
             self.assertEqual(root.attrib['stroke-linejoin'],'round')
             self.assertNotIn('transform',m.nav_icon(name))
-        self.assertEqual(m.nav_icon('system').count('<circle'),3)
+        self.assertEqual(m.nav_icon('system').count('<circle'),1)
+        self.assertIn('cx="12" cy="12" r="3.4"',m.nav_icon('system'))
+        self.assertEqual(m.nav_icon('access').count('<circle'),1)
+        self.assertIn('cx="12" cy="7.5"',m.nav_icon('access'))
         self.assertEqual(m.nav_icon('home').count('<rect'),4)
         self.assertNotEqual(m.nav_icon('access'),m.ui_icon('access'))
     def test_lime_palette_contrast(self):
@@ -1077,6 +1089,8 @@ class ManagerTests(unittest.TestCase):
         for a,b in (('24320f','D7FF3E'),('24320f','C6E63A'),('385a12','ffffff'),('35651d','ffffff'),('558017','fcfcfc'),('555555','f2f2f2')):
             self.assertGreaterEqual(contrast(a,b),4.5)
         self.assertGreaterEqual(contrast('5c821c','e8eddc'),3)
+        self.assertGreaterEqual(contrast('6fa000','ffffff'),3)
+        self.assertGreaterEqual(contrast('5f7c15','D7FF3E'),3)
     def test_sales_flow_style_icon_only_dock_is_accessible(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
