@@ -72,7 +72,7 @@ jobs:
           adb shell wm size 1080x2424
           adb shell wm density 420
           adb shell getprop ro.product.cpu.abilist
-      - name: Install exact arm64 application and exercise settings
+      - name: Install exact arm64 application and exercise settings via manifest activity
         run: |
           set -euo pipefail
           # Never substitute a mock or another apk. If this image cannot load
