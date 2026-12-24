@@ -937,6 +937,9 @@ finally:
         self.assertEqual(d['ktalk_users'][other],'0 Б')
         self.assertEqual(d['values']['traffic'],'50 Б')
         self.assertEqual(d['values']['ktalk_traffic'],'10 Б')
+        independent=m.live_values(None,{},True,{'configured':True,'running':True,'stats':k,'sync':True})
+        self.assertFalse(independent['available']); self.assertTrue(independent['ktalk_available']); self.assertTrue(independent['ktalk_healthy'])
+        self.assertEqual(independent['ktalk_users'][kid],'10 Б')
         self.assertIsNone(m.key_traffic(dict(k,ring_key_ids=['bad']),other))
     def test_shared_key_rotate_block_enable_delete_consistency(self):
         room=m.STATE/'ktalk.room'; room.write_text('https://fixture.ktalk.ru/test-room'); room.chmod(0o600)
