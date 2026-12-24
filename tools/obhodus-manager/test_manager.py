@@ -399,7 +399,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('1.3.7 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.3.8 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -961,7 +961,7 @@ class ManagerTests(unittest.TestCase):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
         self.assertLess(page.index('id="home-payment"'),page.index('id="home"'))
-        self.assertIn('background:#c9f36b',page)
+        self.assertIn('.home-payment:not(.payment-soon){background:#D7FF3E;color:#24320f',page)
         self.assertIn('font-size:clamp(25px,6.6vw,32px)',page)
         self.assertNotIn('Оплатить ↗',page)
         self.assertNotIn('id="theme-toggle"',page)
@@ -977,7 +977,7 @@ class ManagerTests(unittest.TestCase):
             page=m.page('csrf')
         self.assertNotIn('<header>',page)
         self.assertNotIn('id="theme-toggle"',page)
-        self.assertIn('Manager 1.3.7 · МТС Линк / Контур.Толк',page)
+        self.assertIn('Manager 1.3.8 · МТС Линк / Контур.Толк',page)
         self.assertIn('class="home-traffic"',page)
         self.assertNotIn('class="today-card"',page)
         self.assertIn('data-live="hist1"',m.today_panel())
@@ -986,8 +986,55 @@ class ManagerTests(unittest.TestCase):
         self.assertIn('#home [data-live=state].good,#home [data-live=ktalk_state].good{display:block;align-self:auto;background:none;color:#b1e54b',page)
         self.assertIn('backdrop-filter:blur(8px)',page)
         self.assertIn('prefers-reduced-transparency',page)
-        self.assertIn('.home-payment{background:#c9f36b;color:#24320f;border:0;box-shadow:none}',page)
+        self.assertIn('.home-payment:not(.payment-soon){background:#D7FF3E;color:#24320f;border:0;box-shadow:none}',page)
+        self.assertIn('--nav-active:#C6E63A',page)
+        self.assertIn('#dock .manager-nav a[aria-current]{color:#24320f}',page)
+        self.assertIn('#home [data-live=state].good,#home [data-live=ktalk_state].good{color:var(--good)}',page)
         self.assertIn('REFRESH_MS=60000',page)
+    def test_compact_stats_preserve_distinct_carrier_totals_periods_and_history(self):
+        for provider,prefix,up,down in (('mtslink','',100,200),('ktalk','ktalk_',400,500)):
+            vals={prefix+'hist1':'11 Б',prefix+'hist7':'22 Б',prefix+'hist30':'33 Б',prefix+'hist_stamp':'Замер: 01.01 00:00 UTC'}
+            for i in range(7):
+                vals[prefix+'hist_day'+str(i)]='01-0'+str(i+1)
+                vals[prefix+'hist_bytes'+str(i)]='—' if i<6 else '11 Б'
+            pair=(vals,[0]*6+[100])
+            stats={'link':'up','keys':{},'total':{'up':up,'down':down}}
+            page=m.carrier_stats_panel(provider,stats,pair)
+            self.assertIn('data-provider="'+provider+'"',page)
+            self.assertIn('data-live="'+prefix+'up">'+str(up)+' Б',page)
+            self.assertIn('data-live="'+prefix+'down">'+str(down)+' Б',page)
+            for n,value in ((1,'11 Б'),(7,'22 Б'),(30,'33 Б')):
+                self.assertIn('data-live="'+prefix+'hist'+str(n)+'">'+value,page)
+            self.assertIn('<details class="history-fold">',page)
+            self.assertEqual(page.count('class="history-row"'),7)
+            self.assertIn('Дни UTC',page)
+            self.assertIn('>—</small>',page)
+            self.assertIn('data-live="'+prefix+'hist_stamp"',page)
+            unknown=m.carrier_stats_panel(provider,None,pair)
+            self.assertIn('data-live="'+prefix+'up">—',unknown)
+            self.assertIn('data-live="'+prefix+'down">—',unknown)
+    def test_nav_icons_use_shared_square_outline_and_avoid_squashed_gear(self):
+        import xml.etree.ElementTree as ET
+        for name in ('home','access','traffic','system'):
+            root=ET.fromstring(m.nav_icon(name))
+            self.assertEqual(root.attrib['viewBox'],'0 0 24 24')
+            self.assertEqual(root.attrib['stroke-width'],'1.9')
+            self.assertEqual(root.attrib['stroke-linecap'],'round')
+            self.assertEqual(root.attrib['stroke-linejoin'],'round')
+            self.assertNotIn('transform',m.nav_icon(name))
+        self.assertEqual(m.nav_icon('system').count('<circle'),3)
+        self.assertEqual(m.nav_icon('home').count('<rect'),4)
+        self.assertNotEqual(m.nav_icon('access'),m.ui_icon('access'))
+    def test_lime_palette_contrast(self):
+        def luminance(hexcolor):
+            rgb=[int(hexcolor[i:i+2],16)/255 for i in (0,2,4)]
+            linear=[v/12.92 if v<=.04045 else ((v+.055)/1.055)**2.4 for v in rgb]
+            return sum(c*k for c,k in zip(linear,(.2126,.7152,.0722)))
+        def contrast(a,b):
+            x,y=sorted((luminance(a),luminance(b)));return (y+.05)/(x+.05)
+        for a,b in (('24320f','D7FF3E'),('24320f','C6E63A'),('385a12','ffffff'),('35651d','ffffff')):
+            self.assertGreaterEqual(contrast(a,b),4.5)
+        self.assertGreaterEqual(contrast('5c821c','e8eddc'),3)
     def test_sales_flow_style_icon_only_dock_is_accessible(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
