@@ -50,10 +50,23 @@ jobs:
       - name: Compile isolated candidate with stats preserved
         working-directory: upstream
         run: CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ../olcrtc-${{ matrix.carrier }}-dns ./cmd/olcrtc
+      - uses: actions/checkout@v4
+        if: matrix.carrier == 'ktalk'
+        with:
+          repository: ghostlane-project/xray-rust
+          ref: 3c1e17bc4ce02035db23ed578fc81af73b8adbfb
+          path: interop
+          persist-credentials: false
       - name: Synthetic KTalk CLI stats lifecycle
         if: matrix.carrier == 'ktalk'
         working-directory: upstream
         run: |
+          diff -u <(printf '%s\n' '00189effcb03c7a3ca1f5a8d0dc46b8f64283b7e') <(sed -n 's/^OLC_PIN=//p' ../interop/olc/interop/lib.sh)
+          while IFS= read -r -d '' f; do
+            target="${f#../interop/olc/interop/go-overlay/}"
+            mkdir -p "$(dirname "$target")"
+            cp "$f" "$target"
+          done < <(find ../interop/olc/interop/go-overlay -type f -print0)
           cp ../stats-overlay/tools/obhodus-manager/ktalk_stats_lifecycle_test.go internal/engine/ktalkfake/zz_manager_stats_lifecycle_test.go
           gofmt -w internal/engine/ktalkfake/zz_manager_stats_lifecycle_test.go
           GOFLAGS=-mod=readonly go test -count=1 -timeout 8m -tags olcrtc_interop ./internal/engine/ktalkfake -run '^TestManagerKtalkStatsLifecycle$' -v
