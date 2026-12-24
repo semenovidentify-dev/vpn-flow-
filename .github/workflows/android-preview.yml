@@ -1,4 +1,4 @@
-name: Obhodus 35.6.342 side-by-side test ARM64
+name: Obhodus 35.6.343 side-by-side test ARM64
 on:
   # Isolated test APK. The production server and the installed 337 stay untouched.
   push:
@@ -96,8 +96,8 @@ jobs:
           grep -Fx 'release_temporary=true' build/preview-request.txt
           grep -Fx 'native_candidate=vp8-mtslink-stability' build/preview-request.txt
           grep -Fx 'native_batch=332' build/preview-request.txt
-          grep -Fx 'app_batch=342' build/preview-request.txt
-          grep -Fx 'version_name=35.6.342' build/preview-request.txt
+          grep -Fx 'app_batch=343' build/preview-request.txt
+          grep -Fx 'version_name=35.6.343' build/preview-request.txt
           grep -Fx 'idle_keepalive_lab=true' build/preview-request.txt
           grep -Fx 'idle_keepalive_ms=250' build/preview-request.txt
       - name: Compare stock, V32 and V33 VP8 behavior before Android build
@@ -154,7 +154,7 @@ jobs:
           s = p.read_text()
           old = 'applicationIdSuffix = ".vpnflowtheme"'
           assert s.count(old) == 1
-          p.write_text(s.replace(old, 'applicationIdSuffix = ".vpnflowpixel342"'))
+          p.write_text(s.replace(old, 'applicationIdSuffix = ".vpnflowpixel343"'))
           PY
       - name: Apply source-audited Obhodus presentation overlay
         run: |
@@ -558,6 +558,7 @@ jobs:
           python3 ghostlane-ui/pixel3640/prepare_release_ui.py upstream
           python3 ghostlane-ui/pixel3640/prepare_journal.py upstream
           python3 ghostlane-ui/pixel3641/prepare_settings.py upstream
+          python3 ghostlane-ui/pixel3643/prepare_bundle.py upstream
           git -C upstream diff --check
       - name: Enable R8 for consolidated preview
         run: |
@@ -1070,7 +1071,7 @@ jobs:
             "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs VPNFlow-theme-arm64.apk | tee signature.txt
           fi
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging VPNFlow-theme-arm64.apk > badging.txt
-          grep -F "package: name='org.proofkit.app.vpnflowpixel342'" badging.txt
+          grep -F "package: name='org.proofkit.app.vpnflowpixel343'" badging.txt
           grep -F "versionCode='$((100514 + GITHUB_RUN_NUMBER))'" badging.txt
           version_name="$(sed -n 's/^version_name=//p' ../build/preview-request.txt)"
           version_name="${version_name:-1.0.514}"
@@ -1186,7 +1187,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
-          for suite, expected in [('ReservePlan338Test', {'orderAndIsolation', 'invalidRooms', 'advanceOnceAndCancel', 'selectableModeMatchesAvailableRooms', 'managerUriMatchesAccountAndCarrier341'}), ('LocationsRepositoryImplTest', {'importsManagerKtalkFullRoomUri340'}), ('CompactJournalTest', {'directPrefixAndUdpOnlySampleRoutine340', 'directPrefixAndUdpSamplingKeepsFailures340'}), ('RustCarriersTest', {'ktalkIsCarriedAndRunsDatachannelAlone', 'dionIsCarriedAndRunsVp8Alone', 'ktalkStartupBudgetDoesNotChangeOtherCarriers'})]:
+          for suite, expected in [('ReservePlan338Test', {'orderAndIsolation', 'invalidRooms', 'advanceOnceAndCancel', 'selectableModeMatchesAvailableRooms', 'managerUriMatchesAccountAndCarrier341'}), ('LocationsRepositoryImplTest', {'importsManagerKtalkFullRoomUri340', 'combined343PersistsBothRoomsAndSharesOneAccount', 'combined343RejectsInvalidBundleWithoutMutation', 'combined343ReplaceIsAtomicAndNoOldRoomSurvives'}), ('JournalExportPrivacyTest', {'journalMasksCombinedKey343'}), ('CompactJournalTest', {'directPrefixAndUdpOnlySampleRoutine340', 'directPrefixAndUdpSamplingKeepsFailures340'}), ('RustCarriersTest', {'ktalkIsCarriedAndRunsDatachannelAlone', 'dionIsCarriedAndRunsVp8Alone', 'ktalkStartupBudgetDoesNotChangeOtherCarriers'})]:
               passed = set()
               for file in Path('upstream/sharedUI/build/test-results/jvmTest').rglob('TEST-*' + suite + '.xml'):
                   for c in ET.parse(file).getroot().iter('testcase'):
