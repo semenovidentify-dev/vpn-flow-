@@ -21,6 +21,12 @@ s=one(s,'''PdfSettingsRow("Панель управления",
                     ObhodusPdfIcons.Download, true)''')
 assert 'android.net.Uri.parse("https://31.77.12.17/")' in s
 assert 'android.content.Intent.CATEGORY_BROWSABLE' in s
+# Root settings must not contain the old section heading. Prior 342 overlay
+# removes it, this asserts the direct root source has not regained it.
+root_start=s.index("private fun ConnectionSettingsContent(")
+root_direct=s.index("if (directSettings)",root_start)
+root_end=s.index("return",root_direct)
+assert "obhodus_pdf_connection" not in s[root_direct:root_end]
 p.write_text(s)
 
 p=BASE/"ui/activities/AndroidMainScreen.kt"
@@ -28,10 +34,25 @@ s=p.read_text()
 a=s.index("    if (selected != null && accountOpen342)")
 b=s.index("    if (locations.isEmpty()) Column(",a)
 part=s[a:b]
-# A close X, same 56dp hit target and same callback/position as the root.
-part=one(part,'Icon(org.olcbox.app.ui.icons.ObhodusPdfIcons.Back, "Назад",',
-    'Icon(org.olcbox.app.ui.icons.ObhodusPdfIcons.Close, "Закрыть подключение",')
-assert 'IconButton(onClick = { accountOpen342 = false }, enabled = !importing, modifier = Modifier.offset(x = 4.dp).size(56.dp))' in part
+# Exact shared header used by Routes and Split Tunneling. Same top inset,
+# 48dp back target, centered bold title and 24dp content gap; no bespoke
+# chevron positioning. Prevent dismissal during the existing import transaction.
+part=one(part,'''                    .verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)) {''',
+    '''                    .verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {''')
+c=part.index("                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)")
+d=part.index("                    val bundleProfile343",c)
+old=part[c:d]
+assert 'Icon(org.olcbox.app.ui.icons.ObhodusPdfIcons.Back, "Назад",' in old
+assert 'onClick = { accountOpen342 = false }' in old and 'Modifier.offset(x = 4.dp).size(56.dp)' in old
+part=part[:c]+'''                    org.olcbox.app.ui.components.FlowSettingsDetailHeader(
+                        title = "Подключение",
+                        onBack = { if (!importing) accountOpen342 = false }
+                    )
+                    Spacer(Modifier.height(24.dp))
+'''+part[d:]
+part=one(part,"                    androidx.compose.material3.Button(",
+    "                    Spacer(Modifier.height(12.dp))\n                    androidx.compose.material3.Button(")
 assert part.index("BundleChoices343") < part.index('Text("Заменить"')
 s=s[:a]+part+s[b:]
 p.write_text(s)
