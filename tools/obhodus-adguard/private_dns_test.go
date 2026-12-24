@@ -7,6 +7,8 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -54,9 +56,17 @@ func dnsProbe() []byte {
 }
 
 func TestPrivateDNSPolicy(t *testing.T) {
-	t.Setenv("OBHODUS_PRIVATE_DNS","");if privateDNSOptIn(){t.Fatal("enabled by default")}
-	t.Setenv("OBHODUS_PRIVATE_DNS","true");if privateDNSOptIn(){t.Fatal("unexpected flag")}
-	t.Setenv("OBHODUS_PRIVATE_DNS","1");if !privateDNSOptIn(){t.Fatal("opt-in lost")}
+	dir:=t.TempDir();uid:=uint32(os.Getuid())
+	if privateDNSMarker(dir,"mtslink",uid){t.Fatal("enabled by default")}
+	marker:=filepath.Join(dir,"enable-mtslink")
+	if err:=os.WriteFile(marker,[]byte("1\n"),0644);err!=nil{t.Fatal(err)}
+	if !privateDNSMarker(dir,"mtslink",uid){t.Fatal("opt-in lost")}
+	if privateDNSMarker(dir,"ktalk",uid)||privateDNSMarker(dir,"dion",uid){t.Fatal("other carrier enabled")}
+	if err:=os.Chmod(marker,0666);err!=nil{t.Fatal(err)}
+	if privateDNSMarker(dir,"mtslink",uid){t.Fatal("writable marker accepted")}
+	if err:=os.Remove(marker);err!=nil{t.Fatal(err)}
+	if err:=os.Symlink(filepath.Join(dir,"enable-other"),marker);err!=nil{t.Fatal(err)}
+	if privateDNSMarker(dir,"mtslink",uid){t.Fatal("symlink accepted")}
 	for _,v:=range []struct{host string;port int;want bool}{
 		{"1.1.1.1",53,true},{"::ffff:1.1.1.1",53,true},{"1.1.1.1",443,false},
 		{"1.0.0.1",53,false},{"8.8.8.8",53,false},{"cloudflare-dns.com",53,false},
