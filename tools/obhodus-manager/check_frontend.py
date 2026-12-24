@@ -59,6 +59,35 @@ run().catch(e=>{console.error(e);process.exitCode=1});
         copy_test=state/'copy-test.js'
         copy_test.write_text(copy_harness.replace('__CONTROLLER__',json.dumps(copy[1])))
         subprocess.run(['node',str(copy_test)],check=True)
+        creation=re.search(r'/\* CREATE_CONTROLLER_START \*/(.*?)/\* CREATE_CONTROLLER_END \*/',scripts[0],re.S)
+        if not creation: raise SystemExit('Missing create controller')
+        creation_harness=r'''
+const assert=require("node:assert/strict"),vm=require("node:vm");
+const code=__CONTROLLER__;
+async function scenario(value,clipboardAllowed){
+ const requests=[],writes=[],timers=[];
+ const status={},input={hidden:true,focus(){this.focused=true},select(){this.selected=true}},
+ fallback={hidden:true,addEventListener(k,v){this[k]=v}};
+ const buttons=["create_mts","create_ktalk"].map(value=>({value,disabled:false}));
+ const form={querySelectorAll:()=>buttons,addEventListener(k,v){this[k]=v}};
+ const document={getElementById:k=>({"create-carrier":form,"create-copy-status":status,"create-copy-fallback":input,"create-copy-again":fallback}[k])};
+ class FormData {constructor(f){this.f=f} [Symbol.iterator](){return [["id","fixture"],["name","Guest"],["csrf","fixture"]][Symbol.iterator]()}}
+ const fixture="olcrtc://"+(value==="create_ktalk"?"ktalk?datachannel@https://fixture.ktalk.ru/test":"mtslink?vp8channel@fixture")+"#test";
+ class ClipboardItem {constructor(items){this.items=items}}
+ const navigator={clipboard:{async write(items){if(!clipboardAllowed)throw Error("denied");const blob=await items[0].items["text/plain"];writes.push(await blob.text())},async writeText(v){if(!clipboardAllowed)throw Error("denied");writes.push(v)}}};
+ vm.runInNewContext(code,{document,FormData,URLSearchParams,ClipboardItem,Blob,navigator,fetch:(url,opt)=>{requests.push([url,opt.body.get("action")]);return Promise.resolve({ok:true,json:async()=>({uri:fixture})})},setTimeout:f=>timers.push(f),location:{href:"",reload(){}}});
+ const b=buttons.find(b=>b.value===value);const event={submitter:b,preventDefault(){this.prevented=true}};
+ await form.submit(event);await form.submit(event);
+ assert.deepEqual(requests,[["/",value]]);
+ assert.equal(event.prevented,true);
+ if(clipboardAllowed){assert.deepEqual(writes,[fixture]);assert.equal(status.textContent,"Ключ создан · ссылка скопирована");assert.equal(timers.length,1)}
+ else{assert.equal(input.value,fixture);assert.equal(input.hidden,false);assert.equal(fallback.hidden,false);assert.ok(input.focused&&input.selected);assert.deepEqual(writes,[])}
+}
+Promise.all([scenario("create_mts",true),scenario("create_ktalk",true),scenario("create_ktalk",false)]).then(()=>console.log("CREATE AND COPY CONTROLLER PASS")).catch(e=>{console.error(e);process.exitCode=1});
+'''
+        creation_test=state/'creation-test.js'
+        creation_test.write_text(creation_harness.replace('__CONTROLLER__',json.dumps(creation[1])))
+        subprocess.run(['node',str(creation_test)],check=True)
         controller=re.search(r'/\* THEME_CONTROLLER_START \*/(.*?)/\* THEME_CONTROLLER_END \*/',scripts[0],re.S)
         if not controller: raise SystemExit('Missing theme controller')
         # Execute the shipped controller with simulated browser state and events.

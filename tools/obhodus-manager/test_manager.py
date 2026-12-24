@@ -99,6 +99,8 @@ class ManagerTests(unittest.TestCase):
                 page=m.page('csrf')
             self.assertIn('Копировать ссылку МТС Линк',page)
             self.assertIn('Копировать ссылку Контур.Толк',page)
+            self.assertIn('Создать ключ МТС Линк',page)
+            self.assertIn('Создать ключ Контур.Толк',page)
             self.assertIn('olcrtc://ktalk?datachannel@'+room+'#'+self.guest['key'],page)
             self.assertIn('olcrtc://mtslink?vp8channel@demo#'+self.guest['key'],page)
             self.assertEqual(page.count('class="quick-copy"'),2)
@@ -181,6 +183,55 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(live['values']['ktalk_sync'],'Ключи синхронизированы')
         for secret in (room,self.owner['key'],self.guest['key']): self.assertNotIn(secret,body)
 
+    def test_create_two_provider_links_one_profile_one_key(self):
+        path=m.STATE/'ktalk.room'; room='https://fixture.ktalk.ru/test-room'
+        path.write_text(room); path.chmod(0o600)
+        request_id='c'*32
+        with patch.object(m,'KTALK_ROOM',path), patch.object(m,'cmd',return_value=type('R',(),{'returncode':0})()), patch.object(m,'journal_entries',return_value=[ack(3,1,0,0)]), patch.object(m,'active',return_value=True):
+            mts=m.create_for_carrier('mtslink',request_id,'Fixture guest')
+            ktalk=m.create_for_carrier('ktalk',request_id,'Fixture guest')
+            self.assertEqual(mts,m.create_for_carrier('mtslink',request_id,'Fixture guest'))
+            with self.assertRaises(ValueError): m.create_for_carrier('ktalk',request_id,'Different')
+        doc=m.load()
+        self.assertEqual(len(doc['users']),3)
+        self.assertEqual(doc['users'][:2],[self.owner,self.guest])
+        key=doc['users'][2]['key']
+        self.assertEqual(mts,'olcrtc://mtslink?vp8channel@demo#'+key)
+        self.assertEqual(ktalk,'olcrtc://ktalk?datachannel@'+room+'#'+key)
+        self.assertTrue(m.confirmed())
+    def test_create_ktalk_without_room_is_no_mutation(self):
+        original=m.RING.read_bytes()
+        with patch.object(m,'KTALK_ROOM',m.STATE/'missing'):
+            with self.assertRaises(ValueError): m.create_for_carrier('ktalk','c'*32,'Fixture')
+        self.assertEqual(original,m.RING.read_bytes())
+    def test_http_create_carrier_requires_auth_and_csrf_and_is_idempotent(self):
+        import base64,http.client,threading
+        from urllib.parse import urlencode
+        path=m.STATE/'ktalk.room'; room='https://fixture.ktalk.ru/test-room'
+        path.write_text(room); path.chmod(0o600)
+        srv=m.ThreadingHTTPServer(('127.0.0.1',0),m.Handler); srv.password='fixture'; srv.csrf='csrf'
+        threading.Thread(target=srv.serve_forever,daemon=True).start()
+        self.addCleanup(srv.server_close); self.addCleanup(srv.shutdown)
+        def request(action='create_ktalk',auth=True,csrf='csrf'):
+            c=http.client.HTTPConnection('127.0.0.1',srv.server_port,timeout=3)
+            try:
+                headers={'Host':'127.0.0.1:8790','Accept':'application/json','Content-Type':'application/x-www-form-urlencoded'}
+                if auth: headers['Authorization']='Basic '+base64.b64encode(b'admin:fixture').decode()
+                c.request('POST','/',urlencode({'action':action,'csrf':csrf,'id':'c'*32,'name':'Fixture guest'}),headers)
+                r=c.getresponse(); return r.status,r.read().decode(),r.getheader('Cache-Control')
+            finally: c.close()
+        with patch.object(m,'KTALK_ROOM',path),patch.object(m,'cmd',return_value=type('R',(),{'returncode':0})()),patch.object(m,'journal_entries',return_value=[ack(3,1,0,0)]),patch.object(m,'active',return_value=True):
+            self.assertEqual(request(auth=False)[0],401)
+            self.assertEqual(request(csrf='wrong')[0],403)
+            self.assertEqual(len(m.load()['users']),2)
+            a=request(); b=request(); c=request('create_mts')
+            self.assertEqual((a[0],b[0],c[0]),(200,200,200))
+            self.assertEqual(a[1],b[1]); self.assertEqual(a[2],'no-store')
+            user=m.load()['users'][2]; self.assertEqual(len(m.load()['users']),3)
+            self.assertEqual(json.loads(a[1])['uri'],'olcrtc://ktalk?datachannel@'+room+'#'+user['key'])
+            self.assertEqual(json.loads(c[1])['uri'],'olcrtc://mtslink?vp8channel@demo#'+user['key'])
+            self.assertNotIn(self.owner['key'],a[1])
+            self.assertNotIn(self.guest['key'],a[1])
     def test_release_selection_excludes_drafts(self):
         rows=[{'tag_name':'v1.0.0','draft':False,'published_at':'2026-01-01T00:00:00Z'},{'tag_name':'v2.0.0','draft':True,'published_at':'2026-02-01T00:00:00Z'},{'tag_name':'v1.1.0-beta.1','draft':False,'prerelease':True,'published_at':'2026-01-15T00:00:00Z'}]
         self.assertEqual(m.choose_release(rows)['tag_name'],'v1.1.0-beta.1')
