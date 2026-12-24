@@ -1,0 +1,17 @@
+name: Private DNS isolated audit
+on:
+  push:
+    branches: [feature/adguard-private-dns]
+    paths: ['tools/obhodus-adguard/**', '.github/workflows/private-adguard.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m py_compile tools/obhodus-adguard/install_private.py
+      - name: Verify real pinned release and exercise DNS filter, cache, ACL, outage
+        run: python3 tools/obhodus-adguard/install_private.py --ci-discover-digest
