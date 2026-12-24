@@ -116,7 +116,7 @@ b.toggle.click();assert.equal(b.root.dataset.theme,"dark");
 assert.equal(b.storage["obhodus-manager-theme"],"dark");
 b.change(false);assert.equal(b.root.dataset.theme,"dark");
 b.buttons[1].click();assert.equal(b.root.dataset.theme,"light");
-assert.equal(b.meta.content,"#f3f2f5");
+assert.equal(b.meta.content,"#fcfcfc");
 assert.equal(browser("light",true).root.dataset.theme,"light");
 assert.equal(browser("dark",false).root.dataset.theme,"dark");
 b.buttons[0].click();b.change(true);assert.equal(b.root.dataset.theme,"dark");
@@ -140,26 +140,26 @@ async function scenario(){
  function elem(){return {textContent:"",className:"",style:{},dataset:{},attrs:{},hidden:false,classList:{toggle(){}},querySelector(){return elem()},setAttribute(k,v){this.attrs[k]=v},removeAttribute(k){delete this.attrs[k]},addEventListener(k,v){this[k]=v}}}
  const links=names.map(n=>Object.assign(elem(),{hash:"#"+n}));
  const nodes=Object.fromEntries(["live-status","payment-alert","payment-alert-text","billing-status","home-payment","home-payment-text","home-payment-caption"].map(k=>[k,elem()]));
- const state=elem();state.dataset.live="state";const ktalkState=elem();ktalkState.dataset.live="ktalk_state";const ktalkSync=elem();ktalkSync.dataset.live="ktalk_sync_short";const transport=elem();transport.dataset.transport="fixture-key";
+ const state=elem();state.dataset.live="state";const ktalkState=elem();ktalkState.dataset.live="ktalk_state";const ktalkSync=elem();ktalkSync.dataset.live="ktalk_sync_short";const mtsSignal=elem();mtsSignal.dataset={kid:"fixture-key",carrierState:"mtslink"};const ktalkSignal=elem();ktalkSignal.dataset={kid:"fixture-key",carrierState:"ktalk"};
  const doc={hidden:false,documentElement:root,getElementById:k=>nodes[k],addEventListener:(k,v)=>docListeners[k]=v,querySelectorAll(q){
     if(q==="main > div[data-screen]")return screens;
     if(q==="[data-screen]")return root.dataset.screen?[root,...screens]:screens;
     if(q==="nav a")return links;
     if(q==="[data-live]")return [state,ktalkState,ktalkSync];
     if(q==="[data-live=state]")return [state];
-    if(q==="[data-transport]")return [transport];
-    if(q==="[data-transport],[data-live=state],[data-live=ktalk_state],[data-live=ktalk_sync],[data-live=ktalk_sync_short]")return [transport,state,ktalkState,ktalkSync];
+    if(q==="[data-carrier-state]")return [mtsSignal,ktalkSignal];
+    if(q==="[data-transport],[data-live=state],[data-live=ktalk_state],[data-live=ktalk_sync],[data-live=ktalk_sync_short]")return [state,ktalkState,ktalkSync];
     return [];
  }};
  const loc={hash:"#home"};
- const context={document:doc,window:{addEventListener:(k,v)=>listeners[k]=v,scrollTo(){scrolls++}},location:loc,history:{pushState(a,b,hash){loc.hash=hash}},Date:{now:()=>time},AbortController:class{constructor(){this.signal={}}abort(){}},setTimeout(fn,ms){timers.set(++seq,{fn,ms});return seq},clearTimeout(k){timers.delete(k)},fetch(){calls++;return new Promise(resolve=>{resolveFetch=()=>resolve({ok:!fail,json:async()=>({live:{available:true,healthy:true,ktalk_healthy:true,values:{state:"Комната доступна",ktalk_state:"Комната доступна",ktalk_sync_short:"Ключи не проверены"},users:{},transports:{"fixture-key":"Онлайн · Контур.Толк"},transport_default:"Офлайн"},history:{values:{},widths:[],activity:{}},billing:{visible:false,text:"Через 18 дней",caption:"560 ₽",url:"https://play2go.cloud/"}})})})}};
+ const context={document:doc,window:{addEventListener:(k,v)=>listeners[k]=v,scrollTo(){scrolls++}},location:loc,history:{pushState(a,b,hash){loc.hash=hash}},Date:{now:()=>time},AbortController:class{constructor(){this.signal={}}abort(){}},setTimeout(fn,ms){timers.set(++seq,{fn,ms});return seq},clearTimeout(k){timers.delete(k)},fetch(){calls++;return new Promise(resolve=>{resolveFetch=()=>resolve({ok:!fail,json:async()=>({live:{available:true,healthy:true,ktalk_healthy:true,values:{state:"Доступен",ktalk_state:"Доступен",ktalk_sync_short:"Ключи не проверены"},users:{},transports:{"fixture-key":"Онлайн · Контур.Толк"},transport_default:"Офлайн"},history:{values:{},widths:[],activity:{}},carrier_states:{"fixture-key":{mtslink:{label:"Трафик за 5 мин",tone:"good",hint:"Recent traffic"},ktalk:{label:"Онлайн не проверен",tone:"muted",hint:"No sessions"}}},billing:{visible:false,text:"Через 18 дней",caption:"560 ₽",url:"https://play2go.cloud/"}})})})}};
  function visible(n){assert.equal(root.hidden,false);assert.equal(root.dataset.activeScreen,n);assert.deepEqual(screens.filter(s=>!s.hidden).map(s=>s.dataset.screen),[n]);assert.equal(links.filter(l=>l.attrs["aria-current"]==="location").length,1)}
  function click(n){let prevented=false;links[names.indexOf(n)].click({button:0,preventDefault(){prevented=true}});assert.ok(prevented);visible(n)}
  async function settle(){resolveFetch();await new Promise(r=>setImmediate(r));}
  vm.runInNewContext(code,context);
  visible("home");assert.equal(calls,1);
  click("access");click("traffic");click("system");assert.equal(calls,1);
- await settle();assert.equal(state.textContent,"Комната доступна");assert.equal(ktalkState.textContent,"Комната доступна");assert.equal(ktalkState.className,"good");assert.equal(ktalkSync.textContent,"Ключи не проверены");assert.equal(ktalkSync.className,"muted");assert.equal(transport.textContent,"Онлайн · Контур.Толк");
+ await settle();assert.equal(state.textContent,"Доступен");assert.equal(ktalkState.textContent,"Доступен");assert.equal(ktalkState.className,"good");assert.equal(ktalkSync.textContent,"Ключи не проверены");assert.equal(ktalkSync.className,"muted");assert.equal(mtsSignal.textContent,"Трафик за 5 мин");assert.match(mtsSignal.className,/good/);assert.equal(ktalkSignal.textContent,"Онлайн не проверен");assert.match(ktalkSignal.className,/muted/);
  time+=5000;click("home");assert.equal(calls,1);
  time+=5000;click("traffic");assert.equal(calls,2);
  loc.hash="#access";listeners.popstate();visible("access");assert.equal(calls,2);
@@ -167,10 +167,10 @@ async function scenario(){
  doc.hidden=true;docListeners.visibilitychange();assert.equal(timers.size,0);
  time+=60001;click("system");assert.equal(calls,2);
  doc.hidden=false;docListeners.visibilitychange();assert.equal(calls,3);
- fail=true;await settle();assert.equal(nodes["live-status"].textContent,"Нет связи · предыдущие данные");assert.equal(transport.textContent,"Нет свежих данных");assert.equal(state.textContent,"Нет свежих данных");assert.equal(ktalkState.textContent,"Нет свежих данных");assert.equal(ktalkSync.textContent,"Нет свежих данных");
+ fail=true;await settle();assert.equal(nodes["live-status"].textContent,"Нет связи · предыдущие данные");assert.equal(mtsSignal.textContent,"Нет свежих данных");assert.equal(ktalkSignal.textContent,"Нет свежих данных");assert.equal(state.textContent,"Нет свежих данных");assert.equal(ktalkState.textContent,"Нет свежих данных");assert.equal(ktalkSync.textContent,"Нет свежих данных");
  time+=10001;fail=false;click("home");assert.equal(calls,4);await settle();
  assert.equal(nodes["live-status"].textContent,"");
- assert.equal(state.textContent,"Комната доступна");
+ assert.equal(state.textContent,"Доступен");
  assert.equal(timers.size,1);assert.ok(scrolls>=4);
  console.log("NAVIGATION AND REFRESH PASS");
 }
