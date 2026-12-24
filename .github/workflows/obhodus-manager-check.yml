@@ -1,7 +1,7 @@
 name: Obhodus Manager checks
 on:
   push:
-    branches: [feature/obhodus-manager-web, feature/obhodus-manager-dual-carrier, feature/obhodus-manager-compact-131, feature/obhodus-manager-history-132, feature/obhodus-manager-branding-133, feature/obhodus-manager-bundle-134, feature/obhodus-manager-ui-135, feature/obhodus-manager-activity-136, feature/obhodus-manager-dock-137, feature/obhodus-manager-ui-138, feature/obhodus-manager-ui-139, feature/obhodus-manager-ui-1310, feature/obhodus-manager-ui-1311, feature/obhodus-manager-ui-1312, feature/obhodus-manager-ui-1313]
+    branches: [feature/obhodus-manager-web, feature/obhodus-manager-dual-carrier, feature/obhodus-manager-compact-131, feature/obhodus-manager-history-132, feature/obhodus-manager-branding-133, feature/obhodus-manager-bundle-134, feature/obhodus-manager-ui-135, feature/obhodus-manager-activity-136, feature/obhodus-manager-dock-137, feature/obhodus-manager-ui-138, feature/obhodus-manager-ui-139, feature/obhodus-manager-ui-1310, feature/obhodus-manager-ui-1311, feature/obhodus-manager-ui-1312, feature/obhodus-manager-ui-1313, feature/obhodus-manager-ui-1314]
     paths:
       - 'tools/obhodus-manager/**'
       - '.github/workflows/obhodus-manager-check.yml'
