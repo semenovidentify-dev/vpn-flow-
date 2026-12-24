@@ -115,6 +115,7 @@ public class Control extends BroadcastReceiver {
  }
  @Override public void onReceive(Context c,Intent i){
   if(i.hasExtra("date"))c.getSharedPreferences(PREF,0).edit().putString("inject",i.getStringExtra("date")).commit();
+  if("proof.store".equals(i.getAction())) { Log.i(TAG,"TEST_STORED_DATE="+now(c)); return; }
   if("proof.state".equals(i.getAction())){
     Log.i(TAG,"STATE pid="+android.os.Process.myPid()+" TUN_OPEN="+FixtureVpn.open());return;
   }
