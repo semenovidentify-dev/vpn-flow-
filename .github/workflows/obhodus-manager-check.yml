@@ -30,3 +30,14 @@ jobs:
         run: python3 check_frontend.py
       - name: Upgrade installed Manager 1.2.5 and exercise rollback via actual HTTP
         run: python3 check_manager_migration.py ../../manager-old/tools/obhodus-manager
+      - name: Real browser create, clipboard, and responsive layout
+        run: |
+          python3 -m venv "$RUNNER_TEMP/manager-browser"
+          "$RUNNER_TEMP/manager-browser/bin/pip" install playwright==1.52.0
+          "$RUNNER_TEMP/manager-browser/bin/python" -m playwright install --with-deps chromium
+          "$RUNNER_TEMP/manager-browser/bin/python" check_manager_browser.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: manager-browser-evidence
+          path: tools/obhodus-manager/browser-evidence/
+          if-no-files-found: error
