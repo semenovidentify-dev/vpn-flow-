@@ -17,3 +17,5 @@ idle_keepalive_ms=250
 344 verifier argument anchor correction; retry exact build
 
 344 verifier exact try/finally layout correction; retry build
+
+345 source compatibility: keep original row function overload
