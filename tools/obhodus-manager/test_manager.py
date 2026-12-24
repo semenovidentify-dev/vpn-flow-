@@ -621,7 +621,9 @@ class ManagerTests(unittest.TestCase):
         self.assertIsNone(m.network_month())
         self.assertFalse((m.STATE/'traffic.sqlite3').exists())
     def test_network_panel_disclaims_provider_quota(self):
-        self.assertIn('Не официальная квота хостинга',m.network_panel())
+        panel=m.network_panel()
+        self.assertIn('Локальный ориентир, не квота Play2Go',panel)
+        self.assertNotIn('<summary>О трафике VPS</summary>',panel)
 
     def test_pending_core_trial_blocks_key_mutations(self):
         old=m.RING.read_bytes()
@@ -1002,7 +1004,7 @@ class ManagerTests(unittest.TestCase):
         self.assertNotIn('class="today-card"',page)
         self.assertIn('data-live="hist1"',m.today_panel())
         self.assertIn('data-live="hist7"',m.today_panel())
-        self.assertIn('class="screen-info"',page)
+        self.assertIn('class="screen-info chart-info"',page)
         self.assertIn('#home [data-live=state].good,#home [data-live=ktalk_state].good{display:block;align-self:auto;background:none;color:#b1e54b',page)
         self.assertIn('backdrop-filter:blur(8px)',page)
         self.assertIn('prefers-reduced-transparency',page)
