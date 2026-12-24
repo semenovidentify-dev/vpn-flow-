@@ -236,16 +236,16 @@ def main():
                     assert 28<=page.locator('#access h2').first.bounding_box()['y']<=44
                     status_card=page.locator('.carrier-status-card')
                     expect(status_card.locator('.sync-result')).not_to_be_visible()
-                    expect(status_card.locator('.sync-explain [data-live=bundle_sync]')).to_have_text('МТС подтверждены · Толк не проверен')
-                    expect(status_card.locator('.sync-explain [data-live=bundle_sync]')).not_to_be_visible()
-                    assert status_card.locator('[data-live=bundle_sync]').count()==1
+                    system_sync=page.locator('div[data-screen=system] [data-live=bundle_sync]')
+                    expect(system_sync).to_have_text('МТС подтверждены · Толк не проверен')
+                    expect(system_sync).not_to_be_visible()
+                    assert status_card.locator('[data-live=bundle_sync]').count()==0
+                    assert status_card.get_by_text('Подробнее',exact=True).count()==0
                     assert status_card.locator('[data-live=ktalk_sync_short]').count()==0
                     assert status_card.locator('.carrier-status-row').count()==2
                     assert status_card.bounding_box()['height']<=180
                     assert 'раз в минуту' not in status_card.inner_text() and 'автоматически переподключается' not in status_card.inner_text()
-                    status_card.locator('.sync-explain summary').click()
-                    expect(status_card.locator('.sync-explain [data-live=bundle_sync]')).to_be_visible()
-                    status_card.locator('.sync-explain summary').click()
+
                     sync_button=status_card.get_by_role('button',name='Синхронизировать ключи')
                     expect(sync_button).to_have_count(1)
                     expect(sync_button).to_be_visible()
@@ -470,8 +470,55 @@ def main():
                     print('MOBILE CAPTURE CSS PIXELS',capture_scale(phone,390))
                     print('MOBILE CAPTURE PLATFORM FONTS',platform_fonts(phone,'#home-payment-text'))
                     phone.screenshot(path=str(out/'manager-home-mobile-100.png'),full_page=True,scale='css')
+                    def viewport_gap(tab):
+                        return tab.locator('#dock .manager-nav').evaluate("e=>visualViewport.offsetTop+visualViewport.height-e.getBoundingClientRect().bottom")
+                    expect(phone.locator('html')).to_have_attribute('data-home-fits','yes')
+                    assert phone.evaluate('document.scrollingElement.scrollHeight <= innerHeight+1')
+                    home_gap=viewport_gap(phone)
+                    phone.evaluate('window.scrollTo(0,200)')
+                    assert phone.evaluate('window.scrollY')==0
+                    assert abs(viewport_gap(phone)-home_gap)<1
+                    # Chrome's optional CDP safe-area override exercises the invariant maximum padding.
+                    safe=mobile.new_cdp_session(phone)
+                    try:
+                        safe.send('Emulation.setSafeAreaInsetsOverride',{'insets':{'bottom':24,'bottomMax':24,'top':0,'topMax':0,'left':0,'leftMax':0,'right':0,'rightMax':0}})
+                    except Exception as exc:
+                        print('CDP SAFE AREA OVERRIDE UNAVAILABLE',type(exc).__name__)
+                    else:
+                        phone.wait_for_function("parseFloat(getComputedStyle(document.querySelector('#dock')).paddingBottom)===36")
+                        full_pad=phone.locator('#dock').evaluate('e=>getComputedStyle(e).paddingBottom')
+                        full_gap=viewport_gap(phone)
+                        assert abs(full_gap-36)<1
+                        safe.send('Emulation.setSafeAreaInsetsOverride',{'insets':{'bottom':0,'bottomMax':24,'top':0,'topMax':0,'left':0,'leftMax':0,'right':0,'rightMax':0}})
+                        phone.wait_for_function("parseFloat(getComputedStyle(document.querySelector('#dock')).bottom)===-24")
+                        assert phone.locator('#dock').evaluate('e=>getComputedStyle(e).paddingBottom')==full_pad
+                        assert abs(viewport_gap(phone)-12)<1
+                        safe.send('Emulation.setSafeAreaInsetsOverride',{'insets':{'bottom':0,'bottomMax':0,'top':0,'topMax':0,'left':0,'leftMax':0,'right':0,'rightMax':0}})
+                        print('CDP SAFE AREA MAX PADDING PASS')
+                    safe.detach()
+                    phone.set_viewport_size({'width':320,'height':400})
+                    expect(phone.locator('html')).to_have_attribute('data-home-fits','no')
+                    assert phone.evaluate('document.scrollingElement.scrollHeight > innerHeight')
+                    short_gap=viewport_gap(phone)
+                    phone.evaluate('window.scrollTo(0,document.scrollingElement.scrollHeight)')
+                    assert phone.evaluate('window.scrollY')>0
+                    assert abs(viewport_gap(phone)-short_gap)<1
+                    assert phone.locator('.home-traffic').bounding_box()['y']+phone.locator('.home-traffic').bounding_box()['height']<=phone.locator('#dock .manager-nav').bounding_box()['y']+1
+                    phone.set_viewport_size({'width':390,'height':844})
+                    expect(phone.locator('html')).to_have_attribute('data-home-fits','yes')
+                    assert phone.evaluate('window.scrollY')==0
+
                     phone.locator('nav a[href="#access"]').click()
+                    expect(phone.locator('html')).not_to_have_attribute('data-home-fits','yes')
+                    phone.wait_for_function("""()=>{const a=document.querySelector('nav a[aria-current]'),p=document.querySelector('.nav-selection');if(!a||!p)return false;const x=a.getBoundingClientRect(),y=p.getBoundingClientRect();return Math.abs(x.x+x.width/2-y.x-y.width/2)<2}""")
                     phone.screenshot(path=str(out/'manager-access-mobile-100.png'),full_page=True,scale='css')
+                    phone.set_viewport_size({'width':390,'height':600})
+                    assert phone.evaluate('document.scrollingElement.scrollHeight > innerHeight')
+                    access_gap=viewport_gap(phone)
+                    phone.evaluate('window.scrollTo(0,document.scrollingElement.scrollHeight)')
+                    assert phone.evaluate('window.scrollY')>0
+                    assert abs(viewport_gap(phone)-access_gap)<1
+                    print('HOME FIT/SHORT SCROLL AND ACCESS FIXED DOCK PASS')
                     mobile.close()
                     context.close(); browser.close()
             finally: srv.shutdown(); srv.server_close()
