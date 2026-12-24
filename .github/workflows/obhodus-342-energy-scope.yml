@@ -1,0 +1,24 @@
+name: Obhodus 337 versus 342 source-level energy audit
+on:
+  push:
+    branches: ['audit/obhodus-342-verified-reserve']
+    paths:
+      - '.github/workflows/obhodus-342-energy-scope.yml'
+      - 'ghostlane-ui/pixel3643_energy/**'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Replay exact app and native source overlays and compare hot-path counts
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          .venv/bin/pip install --only-binary=:all: PyYAML==6.0.2
+          .venv/bin/python ghostlane-ui/pixel3643_energy/compare.py "$RUNNER_TEMP/actual"
