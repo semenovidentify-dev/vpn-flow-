@@ -11,7 +11,7 @@ esac
 D=$(mktemp -d)
 trap 'rm -rf -- "$D"' EXIT
 cd "$D"
-REF=ac037286a163f93c7598d032a1920f3f2d7896cd
+REF=8f7bf07c356cbe93c136f936f3b93c4a295a1b41
 API=https://api.github.com/repos/semenovidentify-dev/vpn-flow-/contents/tools/obhodus-manager
 RAW=https://raw.githubusercontent.com/semenovidentify-dev/vpn-flow-/$REF/tools/obhodus-manager
 for F in manager.py telegram_alerts.py stage_core.py activate_core.py test_manager.py test_stage_core.py test_activate_core.py deploy_manager.sh; do
@@ -20,7 +20,7 @@ for F in manager.py telegram_alerts.py stage_core.py activate_core.py test_manag
     fi
 done
 sha256sum -c - <<'SUMS'
-17e4a8c756bb3131d6b39f71fe1007c1c365d8c61569de8a6ef04499a5b252a9  manager.py
+028a4825c9291c3fdad27d56704bc63d831399d1030dde547b685b536d99e805  manager.py
 f79dbc21ed15cd92ff8e4db94e84322f9076c3e279788a585278c3ec4c075ff2  telegram_alerts.py
 a43c37463e54f6ff97b83bd5242d77c9d7eee9d4c08112d98c14ef5ed2544461  stage_core.py
 08a882cfb46873d434b80f5d1528bc17a1fb186bc4013f90fc7245e08f38d597  activate_core.py
