@@ -912,7 +912,7 @@ class ManagerTests(unittest.TestCase):
         self.assertIn('summary::-webkit-details-marker{display:none}',page)
         self.assertIn('.create-user summary::after,.user>details>summary::after{display:none}',page)
         self.assertIn('.quick-copy{border:0;padding:0;gap:2px}',page)
-        self.assertIn('<svg class="brand"',page)
+        self.assertIn('class="brand" aria-hidden="true"',page)
         self.assertNotIn('id="install-app"',page)
         self.assertNotIn('Установить приложение',page)
         self.assertIn('class="user-chevron"',page)
