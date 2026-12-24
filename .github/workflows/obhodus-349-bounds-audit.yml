@@ -1,0 +1,90 @@
+name: Obhodus 349 isolated upstream receive-bounds proof
+on:
+  push:
+    branches: ['audit/obhodus-349-upstream-bounds']
+    paths:
+      - '.github/workflows/obhodus-349-bounds-audit.yml'
+      - 'ghostlane-ui/pixel3649_bounds/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: obhodus-349-bounds-audit
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Reconstruct exact signed 348 native sources and fixture baseline
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          .venv/bin/pip install --only-binary=:all: PyYAML==6.0.2
+          .venv/bin/python ghostlane-ui/pixel3649_bounds/expand.py "$RUNNER_TEMP/actual"
+          root="$RUNNER_TEMP/actual/core"
+          git -C "$root" add -A
+          git -C "$root" -c user.email=fixture@example.invalid -c user.name=Fixture commit -qm "Effective 348 source"
+          python3 ghostlane-ui/pixel3649_bounds/prepare_bounds.py --fixtures-only "$root"
+      - name: Prove each pre-existing receive-bound defect against 348
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.96.0 --profile minimal
+          root="$RUNNER_TEMP/actual/core"
+          if (cd "$root" && cargo +1.96.0 test --locked -p olc-kcp --lib pixel349_ -- --nocapture) > before-kcp.log 2>&1; then
+            cat before-kcp.log; echo "Baseline KCP unexpectedly passed"; exit 1
+          fi
+          cat before-kcp.log
+          for case in pixel349_future_una_drops_nothing pixel349_future_una_wraps_correctly; do
+            grep -E "test .*$case .*FAILED" before-kcp.log
+          done
+          if (cd "$root" && cargo +1.96.0 test --locked -p olc-vp8channel --test pixel349_bounds -- --nocapture) > before-vp8.log 2>&1; then
+            cat before-vp8.log; echo "Baseline VP8 unexpectedly passed"; exit 1
+          fi
+          cat before-vp8.log
+          for case in pixel349_confirmed_control_peer_only pixel349_oversize_prefix_rejoins_once pixel349_oversize_frame_unread pixel349_datagram_batch_capped pixel349_transport_delivers_rejoin_to_provider; do
+            grep -E "test .*$case .*FAILED" before-vp8.log
+          done
+          echo "OBHODUS_349_BASELINE_FAILURES_7 REPRODUCED"
+      - name: Apply exact scoped 349 source, check changes and full suites
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/actual/core"
+          python3 ghostlane-ui/pixel3649_bounds/prepare_bounds.py "$root" | tee manifest.log
+          git -C "$root" add -N olc/olc-vp8channel/tests/pixel349_bounds.rs
+          git -C "$root" diff --check
+          git -C "$root" diff --name-only | sort > changed.log
+          printf '%s\n' \
+            olc/olc-kcp/src/kcp.rs olc/olc-kcp/src/message.rs olc/olc-kcp/src/tests.rs \
+            olc/olc-vp8channel/src/conn.rs olc/olc-vp8channel/src/channel.rs \
+            olc/olc-vp8channel/src/transport.rs olc/olc-vp8channel/src/wire.rs \
+            olc/olc-vp8channel/tests/pixel349_bounds.rs olc/olc-client/src/vp8link.rs | sort > expected.log
+          diff -u expected.log changed.log
+          git -C "$root" diff --binary > effective-349.patch
+          (cd "$root" && cargo +1.96.0 test --locked -p olc-kcp -p olc-vp8channel) 2>&1 | tee after-transport.log
+          (cd "$root" && cargo +1.96.0 test --locked -p olc-client --lib vp8link::tests) 2>&1 | tee after-client.log
+          (cd "$root" && cargo +1.96.0 test --locked -p olc-net --lib) 2>&1 | tee after-dns.log
+          (cd "$root" && cargo +1.96.0 test --locked -p olc-jitsi --lib) 2>&1 | tee after-ktalk.log
+          for case in pixel349_future_una_drops_nothing pixel349_future_una_wraps_correctly pixel349_confirmed_control_peer_only pixel349_oversize_prefix_rejoins_once pixel349_oversize_frame_unread pixel349_datagram_batch_capped pixel349_transport_delivers_rejoin_to_provider; do
+            grep -E "test .*$case [.][.][.] ok" after-transport.log
+          done
+          grep -E 'test .*pixel349_short_record_goes_no_further [.][.][.] ok' after-client.log
+          for case in pixel342_a_survives_silent_aaaa pixel342_aaaa_survives_silent_a pixel342_full_ipv4_first pixel342_empty_is_not_success pixel342_silence_stays_bounded pixel342_cancellation_no_detached_queries; do
+            grep -E "test .*$case [.][.][.] ok" after-dns.log
+          done
+          echo "OBHODUS_349_BOUNDS_AND_REGRESSION_TESTS PASS"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scoped-349-upstream-bounds-proof
+          path: |
+            before-*.log
+            after-*.log
+            manifest.log
+            changed.log
+            effective-349.patch
+          if-no-files-found: warn
