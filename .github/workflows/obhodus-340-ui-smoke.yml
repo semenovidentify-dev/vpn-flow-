@@ -1,0 +1,74 @@
+name: Obhodus 340 installed UI smoke
+on:
+  push:
+    branches: ['feature/obhodus-340-installed-ui']
+    paths: ['.github/workflows/obhodus-340-ui-smoke.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pixel-ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - uses: actions/download-artifact@v4
+        with:
+          name: VPNFlow-v35.6.340-temporary-test-arm64
+          path: candidate
+          github-token: ${{ github.token }}
+          run-id: 51569874609
+      - name: Confirm exact built APK
+        run: |
+          set -euo pipefail
+          cd candidate
+          sha256sum -c SHA256SUMS.txt
+          test -s VPNFlow-theme-arm64.apk
+      - name: Install Android emulator
+        run: |
+          set -euo pipefail
+          sdkmanager "emulator" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "system-images;android-35;google_apis;x86_64"
+          if ! test -e /dev/kvm; then echo 'No KVM on runner'; exit 1; fi
+          sudo chmod 666 /dev/kvm
+          echo no | avdmanager create avd --force --name obhodus340 --package 'system-images;android-35;google_apis;x86_64' --device pixel_7
+          nohup "$ANDROID_HOME/emulator/emulator" -avd obhodus340 -no-window -noaudio -no-boot-anim -no-snapshot -wipe-data -gpu swiftshader_indirect >emulator.log 2>&1 &
+          timeout 240 adb wait-for-device
+          for i in {1..120}; do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell wm size 1080x2424
+          adb shell wm density 420
+          adb shell getprop ro.product.cpu.abilist
+      - name: Install exact arm64 application and exercise settings
+        run: |
+          set -euo pipefail
+          # Never substitute a mock or another apk. If this image cannot load
+          # the release's arm64 binary, the real screenshot test fails openly.
+          adb install candidate/VPNFlow-theme-arm64.apk
+          adb shell pm grant org.proofkit.app.vpnflowpixel340 android.permission.POST_NOTIFICATIONS || :
+          mkdir -p ui-artifacts
+          python3 ghostlane-ui/pixel3640/installed_ui_smoke.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Obhodus-340-installed-ui
+          path: ui-artifacts/
+          if-no-files-found: ignore
+      - name: Stop emulator
+        if: always()
+        run: adb emu kill || :
