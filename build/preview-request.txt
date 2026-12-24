@@ -1,5 +1,5 @@
 reviewed_base=036b183e89cfadab88dc2728c9897436abe940cc
-batch=35.6.340 - verified docs and source-audited connection panel, routing editor, reserve preference and importer regression; native and live-proven carriers intact
+batch=35.6.340 - scoped route card and source-audited connection panel, routing editor, reserve preference and importer regression; native and live-proven carriers intact
 version_name=35.6.340
 app_batch=340
 native_batch=332

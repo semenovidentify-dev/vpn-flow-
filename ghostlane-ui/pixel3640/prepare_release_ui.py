@@ -23,7 +23,8 @@ def change_fn(text, signature, edit):
 
 def strip_card_border(part):
     part, n = re.subn(r"(?m)^\s*border = BorderStroke\(1\.dp, MaterialTheme\.colorScheme\.outlineVariant\),?\n", "", part)
-    assert n == 1, n
+    assert n <= 1, n
+    assert n or 'border =' not in part, [l for l in part.splitlines() if 'border =' in l]
     return part
 
 def rules(part):
