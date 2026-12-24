@@ -144,6 +144,8 @@ def selected_api_test(pin, case, expected_service):
     print("SELECTED_API_EXPLICIT_SAVE_VISIBLE",case)
 
 def open_vault_settings():
+    if any(n.get("package")==VAULT and n.get("text")=="Настройки" for n in nodes()):
+        return
     try:
         manage = wait_for(lambda ns: next((x for x in ns if x.get("content-desc","")=="Управление хранилищем"),None),5)
         tap(manage)
@@ -244,6 +246,140 @@ def backup_ui_test(pin):
     print("BACKUP_INVALID_NEW_SELECTION_CLEARS_PREVIOUS")
     shell("rm","-f",exported,broken)
 
+
+def ux_reset(pin):
+    shell("am","force-stop",VAULT)
+    shell("am","start","-W","-n",VAULT+"/.MainActivity")
+    enter_device_pin(pin)
+    wait_for(lambda ns: any(n.get("content-desc")=="Добавить запись" for n in ns),20)
+
+def ux_click(label, seconds=15):
+    tap(wait_for(lambda ns: next((n for n in ns if n.get("content-desc")==label or n.get("text")==label),None),seconds))
+
+def ux_input(label, value, replace=False):
+    n=wait_for(lambda ns: next((n for n in ns if n.get("class")=="android.widget.EditText" and n.get("content-desc")==label),None),15)
+    tap(n)
+    if replace:
+        shell("input","keyevent","KEYCODE_MOVE_END")
+        shell("input","keyevent", *["KEYCODE_DEL"] * 80)
+    shell("input","text",value)
+    shell("input","keyevent","KEYCODE_BACK")
+
+def ux_enabled(label, expected):
+    wait_for(lambda ns: any(n.get("text")==label and n.get("enabled")==str(expected).lower() for n in ns),10)
+
+def ux_marker(name):
+    print("UX_PASS",name,flush=True)
+
+def ux_manual(pin):
+    ux_click("Добавить запись")
+    wait_for(by_text("Новая запись"))
+    ux_enabled("Сохранить",False)
+    ux_marker("empty_editor_save_disabled")
+    ux_click("Пароли")
+    ux_input("Название","UX-dummy-password")
+    ux_enabled("Сохранить",False)
+    ux_marker("name_only_save_disabled")
+    ux_click("Сгенерировать")
+    ux_enabled("Сохранить",True)
+    ux_marker("generate_enables_save")
+    ux_input("Логин (необязательно)","ux-dummy-login")
+    ux_click("Сохранить")
+    wait_for(by_text("UX-dummy-password"))
+    ux_marker("manual_password_saved")
+    ux_click("UX-dummy-password")
+    wait_for(by_text("ux-dummy-login"))
+    ux_marker("login_visible")
+    ux_click("Раскрыть и скопировать: Пароль")
+    wait_for(by_text("Скопировано"),4)
+    ux_marker("manual_secret_reveal_copy")
+    ux_click("Изменить")
+    wait_for(by_text("Изменить запись"))
+    ux_input("Название","UX-dummy-edited",True)
+    ux_click("Сохранить")
+    wait_for(by_text("UX-dummy-edited"))
+    ux_marker("edit_saved")
+    ux_reset(pin)
+    wait_for(by_text("UX-dummy-edited"))
+    ux_marker("manual_edit_persisted")
+    ux_click("UX-dummy-edited")
+    ux_click("Удалить запись")
+    ux_click("Отмена")
+    wait_for(by_text("UX-dummy-edited"))
+    ux_marker("delete_cancel_keeps_record")
+    ux_click("Назад")
+    ux_click("Добавить запись")
+    ux_input("Название","UX-cancelled")
+    ux_click("Назад")
+    wait_for(lambda ns: any(n.get("text")=="UX-dummy-edited" for n in ns) and not any(n.get("text")=="UX-cancelled" for n in ns))
+    ux_marker("manual_cancel_discards")
+
+def ux_search(pin):
+    ux_click("Все")
+    ux_input("Поиск","UX-no-such-entry")
+    wait_for(by_text("Ничего не найдено"))
+    ux_marker("search_empty")
+    ux_click("Очистить поиск")
+    wait_for(by_text("Яндекс"))
+    ux_marker("search_clear")
+    ux_click("API-ключи")
+    wait_for(by_text("Яндекс"))
+    ux_click("Пароли")
+    wait_for(lambda ns: not any(x.get("text")=="Яндекс" for x in ns))
+    ux_marker("category_filters")
+    ux_click("Все")
+    wait_for(by_text("Яндекс"))
+
+def ux_history(pin):
+    open_vault_settings()
+    for _ in range(5):
+        n=next((x for x in nodes() if x.get("text")=="История действий"),None)
+        if n is not None: break
+        size=tuple(map(int,re.findall(r"\\d+",shell("wm","size").splitlines()[-1])))
+        w,h=size[-2:]
+        shell("input","swipe",str(w//2),str(h*3//4),str(w//2),str(h//3),"450")
+    ux_click("История действий")
+    wait_for(lambda ns: any("Добавление" in n.get("text","") and "Удаление" in n.get("text","") for n in ns),15)
+    ux_marker("history_expand")
+    ux_click("История действий")
+    wait_for(lambda ns: not any("Добавление" in n.get("text","") and "Удаление" in n.get("text","") for n in ns),10)
+    ux_marker("history_collapse")
+
+def ux_settings(pin):
+    open_vault_settings()
+    for label in ("30 с","1 мин","Сразу"):
+        ux_click(label)
+        wait_for(lambda ns: any(n.get("text")==label and n.get("selected")=="true" for n in ns),8)
+        ux_marker("timeout_option_"+label.replace(" ","_"))
+    ux_click("Заблокировать сейчас")
+    wait_for(by_text("Разблокировать"))
+    ux_marker("explicit_lock")
+    ux_click("Разблокировать")
+    wait_for(pin_action,35)
+    shell("input","keyevent","KEYCODE_BACK")
+    wait_for(by_text("Разблокировать"))
+    ux_marker("auth_cancel_remains_locked")
+    ux_click("Разблокировать")
+    enter_device_pin(pin)
+    wait_for(lambda ns: any(n.get("content-desc")=="Добавить запись" for n in ns),20)
+    ux_marker("explicit_unlock")
+    shell("input","keyevent","KEYCODE_HOME")
+    time.sleep(2)
+    shell("am","start","-W","-n",VAULT+"/.MainActivity")
+    enter_device_pin(pin)
+    wait_for(lambda ns: any(n.get("content-desc")=="Добавить запись" for n in ns),20)
+    ux_marker("background_immediate_reauth")
+
+def ux_matrix(pin):
+    for name, case in (("manual",ux_manual),("search",ux_search),("settings",ux_settings),("history",ux_history)):
+        try:
+            ux_reset(pin)
+            case(pin)
+            print("UX_SCENARIO_COMPLETE",name,flush=True)
+        except (RuntimeError,sp.CalledProcessError) as e:
+            # Marker names and exception type only; no field contents or XML dumps.
+            print("UX_SCENARIO_INCOMPLETE",name,type(e).__name__,flush=True)
+
 # Deliberately refuse to run outside a job-owned Android emulator.
 if os.environ.get("CI") != "true":
     raise RuntimeError("CI only")
@@ -340,6 +476,7 @@ try:
         print("BACKUP_UI_DIAGNOSTIC_INCOMPLETE",str(e))
     except sp.CalledProcessError:
         print("BACKUP_UI_DIAGNOSTIC_INCOMPLETE adb command failed")
+    ux_matrix(pin)
 finally:
     if previous in ("null",""):
         shell("settings","delete","secure","autofill_service")
