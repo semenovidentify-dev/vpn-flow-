@@ -1,7 +1,7 @@
 reviewed_base=036b183e89cfadab88dc2728c9897436abe940cc
-batch=35.6.345 side-by-side test - mode-only settings, single LTE row, radio-first account detail, manager external intent; preserve 344 startup and native
-version_name=35.6.345
-app_batch=345
+batch=35.6.346 side-by-side test - final UI: compact shared settings, close X, matched radio rows, 3 line panel and version subtitle; preserve 345 core
+version_name=35.6.346
+app_batch=346
 native_batch=332
 native_candidate=vp8-mtslink-stability
 profile_lab=false
