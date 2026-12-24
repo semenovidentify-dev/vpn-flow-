@@ -12,14 +12,16 @@ manifest='''<manifest xmlns:android="http://schemas.android.com/apk/res/android"
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED"/>
 <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 <application android:label="Seasonal Proof" android:icon="@drawable/normal" android:theme="@android:style/Theme.Material.Light.NoActionBar">
- <activity android:name=".Main" android:exported="true"/>
- <activity-alias android:name=".Normal" android:targetActivity=".Main" android:enabled="true" android:exported="true" android:label="Seasonal Proof" android:icon="@drawable/normal">
+ <activity android:name=".Main" android:exported="true" android:launchMode="singleTop"/>
+ <activity android:name=".Entry" android:exported="false" android:theme="@android:style/Theme.NoDisplay" android:taskAffinity="test.obhodus.seasonal.launcher" android:noHistory="true" android:excludeFromRecents="true"/>
+ <activity-alias android:name=".Normal" android:targetActivity=".Entry" android:enabled="true" android:exported="true" android:label="Seasonal Proof" android:icon="@drawable/normal">
   <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
  </activity-alias>
- <activity-alias android:name=".Holiday" android:targetActivity=".Main" android:enabled="false" android:exported="true" android:label="Seasonal Proof" android:icon="@drawable/holiday">
+ <activity-alias android:name=".Holiday" android:targetActivity=".Entry" android:enabled="false" android:exported="true" android:label="Seasonal Proof" android:icon="@drawable/holiday">
   <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
  </activity-alias>
- <receiver android:name=".Control" android:exported="true">
+ <receiver android:name=".Control" android:exported="true"/>
+ <receiver android:name=".Cutoff" android:exported="false">
   <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter>
  </receiver>
  <service android:name=".FixtureVpn" android:exported="true" android:permission="android.permission.BIND_VPN_SERVICE" android:foregroundServiceType="systemExempted">
@@ -33,6 +35,34 @@ for name,color in [("normal","#C6FF4D"),("holiday","#C92132")]:
         <path android:fillColor="#111318" android:pathData="M21 65 Q21 53 38 51 L43 33 54 46 65 33 70 51 Q87 53 87 65 Q87 77 54 77 Q21 77 21 65Z"/>
         <path android:fillColor="#FFFFFF" android:pathData="M39 65 L44 43 54 51 64 43 69 65 Q54 72 39 65Z"/>
     </vector>''')
+(src/"Entry.java").write_text('''package test.obhodus.seasonal;
+import android.app.Activity;
+import android.content.Intent;
+import android.os.Bundle;
+import android.util.Log;
+public class Entry extends Activity {
+ @Override public void onCreate(Bundle b) {super.onCreate(b);
+  Log.i("SeasonalProof","ENTRY_FORWARD "+getComponentName().flattenToShortString());
+  // Stable Main has the package task affinity. The launcher proxy has an
+  // isolated task affinity so disabling its alias cannot remove Main's task.
+  startActivity(new Intent(this,Main.class).setAction(Intent.ACTION_MAIN)
+      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP));
+  finish();
+ }
+}''')
+(src/"Cutoff.java").write_text('''package test.obhodus.seasonal;
+import android.content.*;
+import android.util.Log;
+public class Cutoff extends BroadcastReceiver {
+ @Override public void onReceive(Context c,Intent i) {
+  // A delayed BOOT_COMPLETED can arrive at first launch after force-stop.
+  // Never disable an alias in this boot/start race: only restore the one shot.
+  if(Intent.ACTION_BOOT_COMPLETED.equals(i.getAction())){
+    Log.i("SeasonalProof","BOOT_SCHEDULE "+Control.now(c));
+    Control.schedule(c,true);
+  } else Control.reconcile(c,"actual_cutoff_event");
+ }
+}''')
 (src/"Main.java").write_text('''package test.obhodus.seasonal;
 import android.app.*;
 import android.content.*;
@@ -85,6 +115,17 @@ public class Control extends BroadcastReceiver {
    .setIcon(Icon.createWithResource(c,holiday(c)?R.drawable.holiday:R.drawable.normal))
    .setIntent(new Intent(c,Main.class).setAction(Intent.ACTION_VIEW)).build();
  }
+ static void schedule(Context c,boolean boot){
+  AlarmManager alarms=c.getSystemService(AlarmManager.class);
+  PendingIntent alarm=PendingIntent.getBroadcast(c,10,new Intent(c,Cutoff.class).setAction("proof.cutoff"),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
+  alarms.cancel(alarm);
+  if(holiday(c)||boot) {
+   long realCutoff=CUTOFF.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
+   long when=Math.max(realCutoff,System.currentTimeMillis()+60000L);
+   alarms.set(AlarmManager.RTC,when,alarm);
+   Log.i(TAG,"ONE_SHOT_RTC="+when);
+  }
+ }
  static void reconcile(Context c,String why){
   PackageManager pm=c.getPackageManager();
   boolean change=holiday(c);
@@ -100,15 +141,12 @@ public class Control extends BroadcastReceiver {
   if(sm.getPinnedShortcuts().stream().anyMatch(x->x.getId().equals("stable-proof"))){
    boolean ok=sm.updateShortcuts(List.of(shortcut(c)));Log.i(TAG,"UPDATE_PINNED="+ok);
   }
-  AlarmManager alarms=c.getSystemService(AlarmManager.class);
-  PendingIntent alarm=PendingIntent.getBroadcast(c,10,new Intent(c,Control.class).setAction("proof.cutoff"),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
-  alarms.cancel(alarm);
-  if(change) {
-   long realCutoff=CUTOFF.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
-   long when=Math.max(realCutoff,System.currentTimeMillis()+60000L); // injection only, never adjust device clock
-   alarms.set(AlarmManager.RTC,when,alarm);
-   Log.i(TAG,"ONE_SHOT_RTC="+when);
-  }
+  ComponentName cutoffReceiver=new ComponentName(PKG,PKG+".Cutoff");
+  int wantReceiver=change?PackageManager.COMPONENT_ENABLED_STATE_ENABLED:PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
+  if(pm.getComponentEnabledSetting(cutoffReceiver)!=wantReceiver)
+   pm.setComponentEnabledSetting(cutoffReceiver,wantReceiver,PackageManager.DONT_KILL_APP);
+  schedule(c,false);
+  Log.i(TAG,"CUTOFF_RECEIVER="+(change?"enabled":"disabled"));
   Intent launcher=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(PKG);
   List<ResolveInfo> enabled=pm.queryIntentActivities(launcher,0);
   Log.i(TAG,"RECONCILE date="+now(c)+" reason="+why+" pid="+android.os.Process.myPid()+" mode="+(change?"holiday":"normal")+" enabled="+enabled.size()+" component="+(enabled.isEmpty()?"none":enabled.get(0).activityInfo.name));
@@ -117,7 +155,7 @@ public class Control extends BroadcastReceiver {
   if(i.hasExtra("date"))c.getSharedPreferences(PREF,0).edit().putString("inject",i.getStringExtra("date")).commit();
   if("proof.store".equals(i.getAction())) { Log.i(TAG,"TEST_STORED_DATE="+now(c)); return; }
   if("proof.state".equals(i.getAction())){
-    Log.i(TAG,"STATE pid="+android.os.Process.myPid()+" TUN_OPEN="+FixtureVpn.open());return;
+    Log.i(TAG,"STATE pid="+android.os.Process.myPid()+" TUN_OPEN="+FixtureVpn.open()+" receiver="+c.getPackageManager().getComponentEnabledSetting(new ComponentName(PKG,PKG+".Cutoff")));return;
   }
   if("proof.alarm".equals(i.getAction())) Log.i(TAG,"TEST_ALARM_CALLBACK");
   reconcile(c,i.getAction());
