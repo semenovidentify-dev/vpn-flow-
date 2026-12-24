@@ -1,0 +1,16 @@
+name: Obhodus Manager 1.3.14 pinned installer preflight
+on:
+  push:
+    branches: [feature/obhodus-manager-ui-1314]
+    paths:
+      - 'tools/obhodus-manager/install_manager_1314.sh'
+      - '.github/workflows/obhodus-manager-1314-bootstrap.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash -n tools/obhodus-manager/install_manager_1314.sh
+      - run: bash tools/obhodus-manager/install_manager_1314.sh --verify-only
