@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Gate only the duplicate raw-engine VERBOSE sink; never gate the journal or health callback."""
+"""Verify the earlier duplicate raw-engine VERBOSE sink cleanup survived 342. Read-only."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -9,35 +9,24 @@ import tempfile
 ENGINE = "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/RustEngineSession.kt"
 STATE = "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnState.kt"
 ROUTING = "sharedUI/src/commonMain/kotlin/org/olcbox/app/data/model/RoutingSettings.kt"
-ANCHOR = '                Log.v("olcrtc", LogScrubber.default.scrub(line))'
-NEW = '                if (verboseDebugLogs) Log.v("olcrtc", LogScrubber.default.scrub(line))'
-
 def callback(s):
-    i = s.index('Log.v("olcrtc", LogScrubber.default.scrub(line))')
-    a = s.rindex("            log = { msg ->", 0, i)
-    b = s.index("\n            },", i)
+    # Effective apply_polish has already removed upstream's duplicate Log.v.
+    a = s.index("            log = { msg ->")
+    b = s.index("\n            },", a)
     part = s[a:b] + "\n            }"
     assert part.count("addLog(") == 1 and part.count("handleRtcLine(") == 1
+    assert "Log.v(" not in part and "LogScrubber." not in part
     return part.replace("            log = ", "", 1)
 
-def apply(root):
+def check(root):
     root = Path(root)
-    p = root / ENGINE
-    state = root / STATE
-    oldstate = state.read_bytes()
-    s = p.read_text()
-    assert s.count(ANCHOR) == 1
+    state = (root / STATE).read_text()
     assert "val verboseDebugLogs: Boolean = false" in (root / ROUTING).read_text()
-    assert "LogScrubber.default.scrub(msg)" in oldstate.decode()
-    assert "RoutineRtcJournal.keep(" in oldstate.decode()
-    t = s.replace(ANCHOR, NEW, 1)
-    assert t.count("handleRtcLine(") == s.count("handleRtcLine(")
-    assert t.count("addLog(") == s.count("addLog(")
-    assert t.count("LogScrubber.default.scrub(line)") == s.count("LogScrubber.default.scrub(line)")
-    assert callback(s).replace(ANCHOR.strip(), NEW.strip(), 1) == callback(t)
-    p.write_text(t)
-    assert state.read_bytes() == oldstate
-    print("OBHODUS_LOG_DUPLICATE_SCOPE PASS")
+    assert state.count("LogScrubber.default.scrub(msg)") == 1
+    assert state.count("Log.d(TAG, safe)") == 1
+    assert "RoutineRtcJournal.keep(" in state
+    callback((root / ENGINE).read_text())
+    print("OBHODUS_LOG_DUPLICATE_ALREADY_REMOVED PASS")
 
 FIXTURE = r"""object LogScrubber {
     var calls = 0
@@ -67,17 +56,16 @@ fun main() {
         sample.forEach(s.cb)
         check(s.journal == sample.map { "rtc: $it" })
         check(s.health == sample)
-        val additional = if (UPDATED && !verbose) 0 else sample.size
+        val additional = 0
         check(LogScrubber.calls == additional)
         check(Log.lines.size == additional)
         check(Log.lines.none { "DUMMY_SECRET" in it })
     }
-    println(if (UPDATED) "OBHODUS_LOG_DUPLICATE_GATE PASS" else "OBHODUS_LOG_DUPLICATE_BEFORE_REPRODUCED")
+    println("OBHODUS_LOG_CALLBACK_JOURNAL_HEALTH PASS")
 }
 """
-def exercise(root, updated):
+def exercise(root):
     code = FIXTURE.replace("EXACT_CALLBACK", callback((root / ENGINE).read_text()))
-    code = code.replace("UPDATED", str(updated).lower())
     with tempfile.TemporaryDirectory() as work:
         d=Path(work)
         (d/"Test.kt").write_text(code)
@@ -87,6 +75,5 @@ def exercise(root, updated):
 if __name__=="__main__":
     assert len(sys.argv)==2 and not sys.flags.optimize
     root=Path(sys.argv[1]).resolve()
-    exercise(root,False)
-    apply(root)
-    exercise(root,True)
+    check(root)
+    exercise(root)
