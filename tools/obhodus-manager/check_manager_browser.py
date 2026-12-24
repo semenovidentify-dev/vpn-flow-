@@ -478,6 +478,8 @@ def main():
                     expect(phone.locator('html')).to_have_attribute('data-home-fits','yes')
                     assert phone.evaluate('document.scrollingElement.scrollHeight <= innerHeight+1')
                     home_gap=viewport_gap(phone)
+                    dock_glass=phone.locator('#dock .manager-nav').evaluate("e=>({bg:getComputedStyle(e).backgroundColor,blur:getComputedStyle(e).backdropFilter})")
+                    assert dock_glass['bg']=='rgba(255, 255, 255, 0.86)' and dock_glass['blur']=='blur(8px)',dock_glass
                     phone.evaluate('window.scrollTo(0,200)')
                     assert phone.evaluate('window.scrollY')<=1
                     assert abs(viewport_gap(phone)-home_gap)<1
