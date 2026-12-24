@@ -1104,8 +1104,10 @@ grep -E '^test ([[:alnum:]_]+::)*a_reset_after_the_handshake_counts_only_from_th
 (cd "$src" && $cargo_ test --locked -p olc-client --lib lane::tests) 2>&1 | tee -a "$cargo_log"
 (cd "$src" && $cargo_ test --locked -p olc-muxconn --lib) 2>&1 | tee -a "$cargo_log"
 # Official offline Go fake uses exactly the 0.17.0 pin and synthetic rooms.
-(cd "$src" && $cargo_ build --locked -p olc-client --features shaped-tls) 2>&1 | tee -a "$cargo_log"
-(cd "$src" && bash olc/interop/ktalk.sh "$src/target/debug/olc-client" rust) 2>&1 | tee -a "$cargo_log"
+# Match shipped native optimization: the CLI declares a 512 KiB worker stack;
+# unoptimized reconnect futures overflowed that fixed stack in the host probe.
+(cd "$src" && $cargo_ build --release --locked -p olc-client --features shaped-tls) 2>&1 | tee -a "$cargo_log"
+(cd "$src" && bash olc/interop/ktalk.sh "$src/target/release/olc-client" rust) 2>&1 | tee -a "$cargo_log"
 say "OBHODUS_339_KTALK_BACKPORT SHA339"
 say "OBHODUS_339_KTALK_TESTS PASS"
 '''.replace("SHA339", digest339)
