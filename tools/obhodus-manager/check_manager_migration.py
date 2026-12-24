@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise actual 1.3.1 -> 1.3.2 Manager HTTP entrypoint and deploy/rollback.
+"""Exercise actual 1.3.2 -> 1.3.3 Manager HTTP entrypoint and deploy/rollback.
 
 Only fixture paths/ports and the systemctl boundary are substituted. Both
 Manager processes, HTTP authentication, templates, SQLite and deploy shell
@@ -10,7 +10,7 @@ import sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-OLD_SHA='473be1bbcaf6f4aec8b5c41ba98fa0c5913bbde1'
+OLD_SHA='1d0bab2c85f6611fbebbcd6b617906babdda9c20'
 INV='a'*32
 KIN='b'*32
 OWNER='a'*64
@@ -142,7 +142,7 @@ def run(old,new,rollback=False):
                  FIX_CORE_PID=str(core.pid),FIX_KTALK_PID=str(ktalk.pid),FIX_MTS_INV=INV,FIX_KTALK_INV=KIN,
                  FIX_MTS_STATS='http://127.0.0.1:'+str(mts_stats.server_port)+'/stats',
                  FIX_KTALK_STATS='http://127.0.0.1:'+str(ktalk_stats.server_port)+'/stats')
-        doc={'prefix':'olcrtc://mtslink?vp8channel@fixture#','suffix':'','users':[
+        doc={'prefix':'olcrtc://mtslink?vp8channel@fixture#','suffix':'$LTE-MTS-Permanent','users':[
             {'id':'1'*32,'name':'Owner','key':OWNER,'owner':True,'active':True},
             {'id':'2'*32,'name':'Guest','key':GUEST,'owner':False,'active':True}]}
         ring=('# obhodus-manager/v2\n# '+json.dumps(doc,separators=(',',':'))+'\n'+OWNER+'\n'+GUEST+'\n').encode()
@@ -175,27 +175,27 @@ def run(old,new,rollback=False):
         # Keep the real health request's Host matching the exact production allowance.
         script=script.replace("headers={'Authorization':'Basic '+token}","headers={'Authorization':'Basic '+token,'Host':'127.0.0.1:8790'}")
         if rollback:
-            script=script.replace('Manager 1.3.2 · МТС Линк / Контур.Толк','fixture intentional health mismatch')
+            script=script.replace('Manager 1.3.3 · МТС Линк / Контур.Толк','fixture intentional health mismatch')
         (source/'deploy_manager.sh').write_text(script)
         def ctl(*args): return subprocess.run(['systemctl',*args],env=env,check=True)
         try:
             ctl('start','obhodus-manager.service')
-            before=await_page(p,'Manager 1.3.1 · МТС Линк / Контур.Толк')
-            assert 'olcrtc://mtslink?vp8channel@fixture#'+GUEST in before
-            assert 'olcrtc://ktalk?datachannel@'+ROOM+'#'+GUEST in before
+            before=await_page(p,'Manager 1.3.2 · МТС Линк / Контур.Толк')
+            assert 'olcrtc://mtslink?vp8channel@fixture#'+GUEST+'$LTE-MTS-Permanent' in before
+            assert 'olcrtc://ktalk?datachannel@'+ROOM+'#'+GUEST+'$LTE-MTS-Permanent' in before
             assert '333 Б' in before and '77 Б' in before
             assert OWNER not in before and request(p,auth=False)[0]==401
             result=subprocess.run(['bash',str(source/'deploy_manager.sh')],env=env,capture_output=True,text=True,timeout=90)
             if rollback:
                 assert result.returncode!=0,'Unexpected success'
-                after=await_page(p,'Manager 1.3.1 · МТС Линк / Контур.Толк')
+                after=await_page(p,'Manager 1.3.2 · МТС Линк / Контур.Толк')
                 assert 'Manager deployment failed; restoring previous files' in result.stderr
                 assert (app/'manager.py').read_bytes()==(old/'manager.py').read_bytes()
             else:
                 assert result.returncode==0,result.stdout[-3000:]+result.stderr[-3000:]
                 assert 'MANAGER READY' in result.stdout
-                after=await_page(p,'Manager 1.3.2 · МТС Линк / Контур.Толк')
-                assert 'olcrtc://ktalk?datachannel@'+ROOM+'#'+GUEST in after
+                after=await_page(p,'Manager 1.3.3 · МТС Линк / Контур.Толк')
+                assert 'olcrtc://ktalk?datachannel@'+ROOM+'#'+GUEST+'$LTE-KTalk-Permanent' in after
                 assert 'Создать ключ МТС Линк' in after and 'Создать ключ Контур.Толк' in after
                 data=json.loads(request(p,'/?view=snapshot')[1])['live']
                 assert data['transports'][kid(GUEST)]=='Онлайн · Контур.Толк'
@@ -203,7 +203,7 @@ def run(old,new,rollback=False):
                 h=json.loads(request(p,'/?view=history')[1])
                 assert h['values']['hist1']=='333 Б' and h['values']['ktalk_hist1']=='77 Б'
                 assert all(x not in json.dumps(data) for x in (ROOM,OWNER,GUEST))
-            assert 'olcrtc://mtslink?vp8channel@fixture#'+GUEST in after
+            assert 'olcrtc://mtslink?vp8channel@fixture#'+GUEST+'$LTE-MTS-Permanent' in after
             assert OWNER not in after and request(p,auth=False)[0]==401
             for f,b in originals.items(): assert (state/f).read_bytes()==b,f
             h=json.loads(request(p,'/?view=history')[1])
@@ -223,5 +223,5 @@ def run(old,new,rollback=False):
 
 if __name__=='__main__':
     old=Path(sys.argv[1]).resolve(); new=Path(__file__).resolve().parent
-    assert 'Manager 1.3.1' in (old/'manager.py').read_text()
+    assert 'Manager 1.3.2' in (old/'manager.py').read_text()
     run(old,new); run(old,new,rollback=True)

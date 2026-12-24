@@ -36,6 +36,17 @@ class ManagerTests(unittest.TestCase):
         self.guest={'id':'2'*32,'name':'Guest','key':'b'*64,'owner':False,'active':True}
         m.save({'prefix':'olcrtc://mtslink?vp8channel@demo#','suffix':'','users':[self.owner,self.guest]})
         m.atomic(state/'apply.json',json.dumps({'status':'confirmed','digest':m.ring_digest(),'identity':IDENT,'result':{'count':2,'closed':0}}))
+    def test_provider_specific_links_do_not_reuse_display_suffix(self):
+        doc=m.load()
+        doc['suffix']='$LTE-MTS-Permanent'
+        m.save(doc)
+        guest=doc['users'][1]; key=guest['key']
+        room='https://fixture.ktalk.ru/test-room'
+        self.assertEqual(m.mts_link(doc,guest),'olcrtc://mtslink?vp8channel@demo#'+key+'$LTE-MTS-Permanent')
+        self.assertEqual(m.ktalk_link(doc,guest,room),'olcrtc://ktalk?datachannel@'+room+'#'+key+'$LTE-KTalk-Permanent')
+        self.assertEqual(m.load()['suffix'],'$LTE-MTS-Permanent')
+        self.assertIsNone(m.mts_link(doc,dict(guest,active=False)))
+        self.assertIsNone(m.ktalk_link(doc,dict(guest,active=False),room))
     def test_ack_exact(self):
         self.assertEqual(m.read_ack([ack(1,0,1,1)],CHECK,1,(0,1))['closed'],1)
     def test_wrong_pid(self):
@@ -205,8 +216,8 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(len(doc['users']),3)
         self.assertEqual(doc['users'][:2],[self.owner,self.guest])
         key=doc['users'][2]['key']
-        self.assertEqual(mts,'olcrtc://mtslink?vp8channel@demo#'+key)
-        self.assertEqual(ktalk,'olcrtc://ktalk?datachannel@'+room+'#'+key)
+        self.assertEqual(mts,'olcrtc://mtslink?vp8channel@demo#'+key+'$LTE-MTS-Permanent')
+        self.assertEqual(ktalk,'olcrtc://ktalk?datachannel@'+room+'#'+key+'$LTE-KTalk-Permanent')
         self.assertTrue(m.confirmed())
     def test_create_ktalk_without_room_is_no_mutation(self):
         original=m.RING.read_bytes()
@@ -237,8 +248,8 @@ class ManagerTests(unittest.TestCase):
             self.assertEqual((a[0],b[0],c[0]),(200,200,200))
             self.assertEqual(a[1],b[1]); self.assertEqual(a[2],'no-store')
             user=m.load()['users'][2]; self.assertEqual(len(m.load()['users']),3)
-            self.assertEqual(json.loads(a[1])['uri'],'olcrtc://ktalk?datachannel@'+room+'#'+user['key'])
-            self.assertEqual(json.loads(c[1])['uri'],'olcrtc://mtslink?vp8channel@demo#'+user['key'])
+            self.assertEqual(json.loads(a[1])['uri'],'olcrtc://ktalk?datachannel@'+room+'#'+user['key']+'$LTE-KTalk-Permanent')
+            self.assertEqual(json.loads(c[1])['uri'],'olcrtc://mtslink?vp8channel@demo#'+user['key']+'$LTE-MTS-Permanent')
             self.assertNotIn(self.owner['key'],a[1])
             self.assertNotIn(self.guest['key'],a[1])
     def test_release_selection_excludes_drafts(self):
@@ -308,7 +319,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('1.3.2 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.3.3 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -831,8 +842,8 @@ class ManagerTests(unittest.TestCase):
             page=m.page('csrf')
         header=page.split('<header>',1)[1].split('</header>',1)[0]
         self.assertNotIn('MTS Link',header)
-        self.assertNotIn('1.3.2',header)
-        self.assertIn('Manager 1.3.2 · МТС Линк / Контур.Толк',page)
+        self.assertNotIn('1.3.3',header)
+        self.assertIn('Manager 1.3.3 · МТС Линк / Контур.Толк',page)
         self.assertIn('class="today-card"',page)
         self.assertIn('data-live="hist1"',m.today_panel())
         self.assertIn('data-live="hist7"',m.today_panel())
@@ -975,8 +986,8 @@ finally:
         self.assertNotEqual(new,original); self.assertEqual(m.load()['users'][0],self.owner)
         self.assertNotIn(original,m.RING.read_text().splitlines()[2:])
         with patch.object(m,'KTALK_ROOM',room),patch.object(m,'active',return_value=True),patch.object(m,'read_stats_at',return_value=self.reserve_stats()):
-            self.assertEqual(m.create_for_carrier('mtslink',uid,user['name']),'olcrtc://mtslink?vp8channel@demo#'+new)
-            self.assertEqual(m.create_for_carrier('ktalk',uid,user['name']),'olcrtc://ktalk?datachannel@https://fixture.ktalk.ru/test-room#'+new)
+            self.assertEqual(m.create_for_carrier('mtslink',uid,user['name']),'olcrtc://mtslink?vp8channel@demo#'+new+'$LTE-MTS-Permanent')
+            self.assertEqual(m.create_for_carrier('ktalk',uid,user['name']),'olcrtc://ktalk?datachannel@https://fixture.ktalk.ru/test-room#'+new+'$LTE-KTalk-Permanent')
         action('block',ack(1,0,1,0))
         self.assertFalse(m.load()['users'][1]['active']); self.assertNotIn(new,m.RING.read_text().splitlines()[2:])
         self.assertIsNone(m.ktalk_link(m.load(),m.load()['users'][1],'https://fixture.ktalk.ru/test-room'))
