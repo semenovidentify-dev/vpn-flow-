@@ -27,7 +27,7 @@ import urllib.request
 
 VERSION = "v1.0.3"
 # Filled from the official release asset digest after the isolated CI gate.
-PINNED_ARCHIVE_SHA256 = {}
+PINNED_ARCHIVE_SHA256 = {"amd64": "a0c599480f511178abec1fe1c05a7a7656a9772611618f1968243bd62ccabd2e"}
 REPO = "https://api.github.com/repos/AdguardTeam/AdGuardHome/releases/tags/"
 FILTER_URL = "https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt"
 DNS_PORT = 53535
@@ -84,7 +84,10 @@ def get_binary(work, allow_unpinned=False):
     print("OFFICIAL_ARCHIVE_SHA256", arch, actual, flush=True)
     target = work / "AdGuardHome"
     with tarfile.open(archive, "r:gz") as tf:
-        member = tf.getmember("AdGuardHome/AdGuardHome")
+        members = [m for m in tf.getmembers() if pathlib.PurePosixPath(m.name).name == "AdGuardHome" and m.isfile()]
+        if len(members) != 1:
+            raise ValueError("unexpected archive layout")
+        member = members[0]
         if not member.isfile() or not (1_000_000 < member.size < 100*1024*1024):
             raise ValueError("unexpected binary member")
         target.write_bytes(tf.extractfile(member).read())
