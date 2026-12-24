@@ -130,6 +130,9 @@ def main():
                         expect(activity.locator('[data-live=ktalk_recent_count]')).to_have_text('2')
                         assert page.locator('.home-availability').count()==1
                         assert page.locator('.home-availability-row').count()==2
+                        for card in page.locator('#home .tile,#home .home-activity,#home .home-availability').all():
+                            assert card.evaluate('e=>getComputedStyle(e).borderTopColor')=='rgba(0, 0, 0, 0)'
+
                         state1=page.locator('#home [data-live=state]')
                         state2=page.locator('#home [data-live=ktalk_state]')
                         expect(state1).to_have_text('Доступен'); expect(state2).to_have_text('Доступен')
