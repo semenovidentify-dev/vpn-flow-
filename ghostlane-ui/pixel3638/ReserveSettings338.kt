@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.dp
 import org.olcbox.app.data.model.LocationConfig
 import org.olcbox.app.ui.theme.ObhodusInk
 import org.olcbox.app.ui.theme.ObhodusLime
-import org.olcbox.app.ui.theme.obhodusControlAccent
+import org.olcbox.app.ui.theme.ObhodusChoiceIndicator
 import org.olcbox.app.ui.theme.obhodusActionGreen
 import java.security.MessageDigest
 
@@ -161,10 +161,7 @@ internal fun ReserveCard338(base: LocationConfig, enabled: Boolean) {
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                RadioButton(
-                                    selected = selected, onClick = null, enabled = enabled,
-                                    colors = RadioButtonDefaults.colors(selectedColor = obhodusControlAccent()),
-                                )
+                                ObhodusChoiceIndicator(selected = selected, enabled = enabled)
                                 Text(title, modifier = Modifier.weight(1f), color = scheme.onSurface,
                                     style = MaterialTheme.typography.bodyLarge)
                             }

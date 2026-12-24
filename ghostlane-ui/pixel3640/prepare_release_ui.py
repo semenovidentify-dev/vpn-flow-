@@ -69,11 +69,10 @@ s = route.read_text()
 before = s
 s = add_import(s, "org.olcbox.app.ui.theme.ObhodusLime")
 s = add_import(s, "org.olcbox.app.ui.theme.ObhodusInk")
-s = add_import(s, "org.olcbox.app.ui.theme.obhodusControlAccent")
 s = change_fn(s, "fun RoutingSettingsScreen(", strip_card_border)
 try:
     s = change_fn(s, "private fun CustomRulesCard(", rules)
-    s = change_fn(s, "private fun RoutingChoiceRow(", lambda p: one(p, "selectedColor = scheme.onSurface", "selectedColor = obhodusControlAccent()"))
+    assert "org.olcbox.app.ui.theme.ObhodusChoiceIndicator(selected = selected, enabled = enabled)" in s
 except AssertionError:
     for sig in ("private fun CustomRulesCard(", "private fun RoutingChoiceRow("):
         start = before.index(sig)
