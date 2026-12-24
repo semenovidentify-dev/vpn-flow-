@@ -1,0 +1,65 @@
+name: Private DNS core candidate audit
+on:
+  push:
+    branches: [feature/adguard-private-dns]
+    paths: ['tools/obhodus-adguard/prepare_egress_dns.py', 'tools/obhodus-adguard/private_dns*.go', '.github/workflows/private-adguard-core.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - carrier: mts
+            upstream: ae7455145c62294094c551569fae4165823b6ed2
+            overlay_ref: f84728a9a41518195e4506062354e4bf45284c0b
+            overlay: prepare_online_core.py
+          - carrier: ktalk
+            upstream: 00189effcb03c7a3ca1f5a8d0dc46b8f64283b7e
+            overlay_ref: ab294d6ccb3aaf296316a5e2f45e755f3811d889
+            overlay: prepare_reserve_stats.py
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ghostlane-project/olcrtc
+          ref: ${{ matrix.upstream }}
+          path: upstream
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.overlay_ref }}
+          path: stats-overlay
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.5'
+          cache-dependency-path: upstream/go.sum
+      - name: Apply exact existing stats overlay, then optional DNS-only egress change
+        working-directory: upstream
+        run: |
+          python3 ../stats-overlay/tools/obhodus-manager/${{ matrix.overlay }}
+          python3 ../tools/obhodus-adguard/prepare_egress_dns.py ../tools/obhodus-adguard/private_dns.go ../tools/obhodus-adguard/private_dns_test.go
+          gofmt -w internal/server/{server,egress,udp,private_dns,private_dns_test}.go
+          git diff --check
+      - name: Real egress DNS and all server regression tests
+        working-directory: upstream
+        run: go test -race -count=1 -v ./internal/server
+      - name: Compile isolated candidate with stats preserved
+        working-directory: upstream
+        run: CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ../olcrtc-${{ matrix.carrier }}-dns ./cmd/olcrtc
+      - name: Synthetic KTalk CLI stats lifecycle
+        if: matrix.carrier == 'ktalk'
+        working-directory: upstream
+        run: |
+          cp ../stats-overlay/tools/obhodus-manager/ktalk_stats_lifecycle_test.go internal/engine/ktalkfake/zz_manager_stats_lifecycle_test.go
+          gofmt -w internal/engine/ktalkfake/zz_manager_stats_lifecycle_test.go
+          GOFLAGS=-mod=readonly go test -count=1 -timeout 8m -tags olcrtc_interop ./internal/engine/ktalkfake -run '^TestManagerKtalkStatsLifecycle$' -v
+      - name: Report candidate checksum (not production)
+        run: sha256sum olcrtc-${{ matrix.carrier }}-dns
+      - uses: actions/upload-artifact@v4
+        with:
+          name: isolated-${{ matrix.carrier }}-egress-dns
+          path: olcrtc-${{ matrix.carrier }}-dns
