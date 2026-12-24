@@ -27,3 +27,5 @@ idle_keepalive_ms=250
 347 isolated proof #3 and #7: true pinned Pixel launcher row persists, TUN process safe, automatic one-shot callback, OS job survives actual reboot, first launch after force-stop, job canceled/service disabled
 
 347 same approved source, reused verified native cache from 346 release branch
+
+347 strict manifest allowlist updated for approved aliases and BIND_JOB_SERVICE only; runtime unchanged
