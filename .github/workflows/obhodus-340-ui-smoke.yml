@@ -71,4 +71,5 @@ jobs:
           if-no-files-found: ignore
       - name: Stop emulator
         if: always()
-        run: adb emu kill || :
+        run: |
+          adb emu kill || true
