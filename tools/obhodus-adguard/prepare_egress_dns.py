@@ -30,7 +30,7 @@ patch("server.go",
       "\tresolver       protect.Lookup\n\tprivateEgressDNS bool\n")
 patch("server.go",
       "\t\tdnsServer: cfg.DNSServer, resolver: tunnelcore.Resolver(cfg.Resolver, cfg.DNSServer),\n",
-      "\t\tdnsServer: cfg.DNSServer, resolver: tunnelcore.Resolver(cfg.Resolver, cfg.DNSServer),\n\t\tprivateEgressDNS: privateDNSOptIn(),\n")
+      "\t\tdnsServer: cfg.DNSServer, resolver: tunnelcore.Resolver(cfg.Resolver, cfg.DNSServer),\n\t\tprivateEgressDNS: privateDNSOptIn(cfg.Provider),\n")
 patch("egress.go",
       "func (s *Server) lookup() protect.Lookup {\n",
       "func (s *Server) lookup() protect.Lookup {\n\tif s.privateEgressDNS && s.socksProxyAddr == \"\" { return privateDNSLookup }\n")
