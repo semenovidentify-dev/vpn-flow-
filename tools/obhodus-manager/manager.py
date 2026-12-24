@@ -1565,9 +1565,9 @@ def ui_icon(name):
 def nav_icon(name):
     paths={
         'home':'<rect x="3.5" y="3.5" width="6.8" height="6.8" rx="1.7"/><rect x="13.7" y="3.5" width="6.8" height="6.8" rx="1.7"/><rect x="3.5" y="13.7" width="6.8" height="6.8" rx="1.7"/><rect x="13.7" y="13.7" width="6.8" height="6.8" rx="1.7"/>',
-        'access':'<circle cx="12" cy="7.5" r="3.5"/><path d="M4.5 20v-1.6a7.5 7.5 0 0 1 15 0V20"/>',
+        'access':'<circle cx="12" cy="7.5" r="3.5"/><path d="M4.5 21v-1.5a7.5 7.5 0 0 1 15 0V21"/>',
         'traffic':'<path d="M4 4v15q0 1 1 1h15M7.5 15l4-4 3.2 2.4L20 7.7"/>',
-        'system':'<path d="M9.8 2.8a1 1 0 0 1 1-.8h2.4a1 1 0 0 1 1 .8l.44 1.62q1.23.43 2.24 1.28l1.68-.45a1 1 0 0 1 1.15.47l1.26 2.16a1 1 0 0 1-.17 1.24l-1.23 1.19a8.8 8.8 0 0 1 0 3.38l1.23 1.19a1 1 0 0 1 .17 1.24l-1.26 2.16a1 1 0 0 1-1.15.47l-1.68-.45q-1.01.85-2.24 1.28l-.44 1.62a1 1 0 0 1-1 .8h-2.4a1 1 0 0 1-1-.8l-.44-1.62Q8.13 19.15 7.12 18.3l-1.68.45a1 1 0 0 1-1.15-.47L3.03 16.1a1 1 0 0 1 .17-1.24l1.23-1.19a8.8 8.8 0 0 1 0-3.38L3.2 9.12a1 1 0 0 1-.17-1.24l1.26-2.16a1 1 0 0 1 1.15-.47l1.68.45Q8.13 4.85 9.36 4.42Z"/><circle cx="12" cy="12" r="3.4"/>',
+        'system':'<path d="M10 3H14L14.7 5.6 17 6.9 19.6 6.2 21.6 9.7 19.7 11.6 19.7 12.4 21.6 14.3 19.6 17.8 17 17.1 14.7 18.4 14 21H10L9.3 18.4 7 17.1 4.4 17.8 2.4 14.3 4.3 12.4 4.3 11.6 2.4 9.7 4.4 6.2 7 6.9 9.3 5.6Z"/><circle cx="12" cy="12" r="3.4"/>',
     }
     return '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+paths[name]+'</svg>'
 def page(csrf,message='',nonce=''):
