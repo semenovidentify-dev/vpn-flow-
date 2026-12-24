@@ -69,7 +69,9 @@ def main():
                     expect(payment).to_have_attribute('title','Оплатить VPS')
                     expect(payment).to_have_attribute('href',m.PLAY2GO_SERVICE_PREFIX+'123456')
                     assert payment.locator('.home-payment-link').inner_text()==''
-                    assert payment.locator('.payment-chevron').evaluate('e=>[e.getBoundingClientRect().width,e.getBoundingClientRect().height]')==[24,24]
+                    assert payment.locator('.payment-chevron').evaluate('e=>[e.getBoundingClientRect().width,e.getBoundingClientRect().height]')==[36,36]
+                    assert payment.locator('.home-payment-link').evaluate('e=>getComputedStyle(e).backgroundColor')=='rgba(0, 0, 0, 0)'
+                    assert payment.locator('.home-payment-link').evaluate('e=>getComputedStyle(e).color')=='rgb(95, 124, 21)'
                     assert payment.bounding_box()['height']>=44
                     assert payment.locator('a,button').count()==0
                     assert payment.evaluate("""e=>{const b=e.getBoundingClientRect();const title=e.querySelector('.payment-info strong').getBoundingClientRect();
@@ -139,7 +141,7 @@ def main():
                         def style(node):
                             return node.evaluate('(e)=>{const s=getComputedStyle(e);return [s.color,s.fontSize,parseFloat(s.lineHeight),e.getBoundingClientRect().height,e.scrollWidth,e.clientWidth]}')
                         a,b=style(state1),style(state2)
-                        assert a[0]==b[0]=='rgb(85, 128, 23)' and a[1]==b[1]
+                        assert a[0]==b[0]=='rgb(111, 160, 0)' and a[1]==b[1]=='20px'
                         assert a[3]<=a[2]+2 and b[3]<=b[2]+2 and a[4]<=a[5]+1 and b[4]<=b[5]+1, (width,a,b)
                         assert table.evaluate('e=>e.getBoundingClientRect().right<=innerWidth')
                         assert table.locator('td').evaluate_all('xs=>xs.every(e=>e.scrollWidth<=e.clientWidth+1)')
@@ -167,8 +169,22 @@ def main():
                         assert chart.locator('[data-live=hist_bytes6]').inner_text()=='3,1 ГБ'
                         assert chart.locator('[data-live=ktalk_hist_bytes6]').inner_text()=='126,0 МБ'
                         assert chart.locator('[data-live=hist_bytes0]').inner_text()=='—'
-                        assert chart.locator('[data-history-bar="5"]').evaluate('e=>parseFloat(e.style.width)')==100
-                        assert 0<chart.locator('[data-ktalk-history-bar="6"]').evaluate('e=>parseFloat(e.style.width)')<1
+                        assert chart.locator('[data-history-bar="5"]').evaluate('e=>parseFloat(e.style.height)')==100
+                        assert 0<chart.locator('[data-ktalk-history-bar="6"]').evaluate('e=>parseFloat(e.style.height)')<1
+                        assert chart.locator('[data-chart-day="6"]').get_attribute('aria-pressed')=='true'
+                        expect(chart.locator('[data-chart-selected=mts]')).to_have_text('3,1 ГБ')
+                        expect(chart.locator('[data-chart-selected=ktalk]')).to_have_text('126,0 МБ')
+                        chart.locator('[data-chart-day="5"]').click()
+                        expect(chart.locator('[data-chart-selected=mts]')).to_have_text('50,2 ГБ')
+                        expect(chart.locator('[data-chart-selected=ktalk]')).to_have_text('0 Б')
+                        chart.locator('[data-chart-day="0"]').click()
+                        expect(chart.locator('[data-chart-selected=mts]')).to_have_text('—')
+                        expect(chart.locator('[data-chart-selected=ktalk]')).to_have_text('—')
+                        chart.locator('[data-chart-day="6"]').click()
+                        assert chart.locator('[aria-pressed=true]').count()==1
+                        assert chart.locator('[data-history-bar="0"]').get_attribute('data-kind')=='missing'
+                        assert chart.locator('[data-ktalk-history-bar="5"]').get_attribute('data-kind')=='zero'
+                        assert chart.locator('.chart-vertical').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
                         assert chart.locator('.chart-series-row').evaluate_all('xs=>xs.every(e=>e.scrollWidth<=e.clientWidth+1)')
                         chart.locator('.chart-info summary').click()
                         expect(chart.get_by_text('Общий масштаб',exact=False)).to_be_visible()
@@ -184,6 +200,9 @@ def main():
                     check_nav(390,'traffic');check_stats(390)
                     page.evaluate('window.scrollTo(0,0)')
                     page.screenshot(path=str(out/'manager-traffic-390.png'),full_page=True)
+                    page.locator('.shared-history').evaluate("e=>e.scrollIntoView({block:'center',behavior:'instant'})")
+                    page.locator('.shared-history').screenshot(path=str(out/'manager-traffic-chart-390.png'))
+                    page.evaluate('window.scrollTo(0,0)')
                     page.locator('.shared-history .chart-info summary').click()
                     page.evaluate('window.scrollTo(0,0)')
                     page.screenshot(path=str(out/'manager-traffic-history-390.png'),full_page=True)
