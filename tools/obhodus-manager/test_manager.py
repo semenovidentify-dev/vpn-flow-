@@ -467,7 +467,11 @@ class ManagerTests(unittest.TestCase):
             page=m.page('csrf')
         for fragment in ('/?view=snapshot','document.hidden','60000','data-live="traffic"','data-user=','visibilitychange'):
             self.assertIn(fragment,page)
-        self.assertNotIn('location.reload()',page)
+        self.assertEqual(page.count('location.reload()'),1)
+        pull=page.split('/* HOME_PULL_START */',1)[1].split('/* HOME_PULL_END */',1)[0]
+        self.assertIn('homePullRefreshing=true',pull)
+        self.assertIn('location.reload()',pull)
+        self.assertNotIn('location.reload()',page.replace(pull,''))
 
 
     def sample(self,up,down,stamp,epoch='a'*32):
