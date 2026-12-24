@@ -36,20 +36,17 @@ one(test, "class RustCarriersTest {\n", """class RustCarriersTest {
     }
 """)
 one(engine,
-    """        try {
-            rt.start()
-            rt.waitReady(RustOlcParams.READY_TIMEOUT_MS)
-        } catch (e: Exception) {
-            // A half-started engine would hold the SOCKS port against the next attempt.""",
-    """        val readyBudget = RustCarriers.startupTimeoutMs(testCarrier ?: params.provider, RustOlcParams.READY_TIMEOUT_MS)
-        val extended = readyBudget > RustOlcParams.READY_TIMEOUT_MS
-        val readyStartedAt = android.os.SystemClock.elapsedRealtime()
-        if (extended) log("ktalk: readiness budget ms=$readyBudget")
-        try {
-            rt.start()
-            rt.waitReady(readyBudget)
-            if (extended) log("ktalk: ready elapsed ms=${android.os.SystemClock.elapsedRealtime() - readyStartedAt}")
-        } catch (e: Exception) {
-            if (extended) log("ktalk: readiness failed elapsed ms=${android.os.SystemClock.elapsedRealtime() - readyStartedAt}")
-            // A half-started engine would hold the SOCKS port against the next attempt.""")
+    "                rt.waitReady(RustOlcParams.READY_TIMEOUT_MS)\n",
+    """                val readyBudget = RustCarriers.startupTimeoutMs(testCarrier ?: params.provider, RustOlcParams.READY_TIMEOUT_MS)
+                val extended = readyBudget > RustOlcParams.READY_TIMEOUT_MS
+                val readyStartedAt = android.os.SystemClock.elapsedRealtime()
+                if (extended) log("ktalk: readiness budget ms=$readyBudget")
+                try {
+                    rt.waitReady(readyBudget)
+                    if (extended) log("ktalk: ready elapsed ms=${android.os.SystemClock.elapsedRealtime() - readyStartedAt}")
+                } catch (e: Exception) {
+                    if (extended) log("ktalk: readiness failed elapsed ms=${android.os.SystemClock.elapsedRealtime() - readyStartedAt}")
+                    throw e
+                }
+""")
 print("OBHODUS_339_STARTUP_SOURCE PASS")
