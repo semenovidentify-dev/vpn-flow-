@@ -98,7 +98,16 @@ def main():
                             drag(300,-160,'access')
                             drag(90,160,'home')
                     samples=[segment('swipe_batch_'+str(i+1),batch) for i in range(3)]
-                    result={'version':sys.argv[1] if len(sys.argv)>1 else 'unknown','idle':idle,'samples':samples,'note':'Desktop Chromium/CDP CPU timings are a controlled proxy; not Pixel thermal/power or GPU measurements. Trace event times inclusive, not additive.'}
+                    def burst(x,dx,screen):
+                        page.evaluate("""({x,dx})=>{const y=185,target=document.elementFromPoint(x,y);function send(type,px){const t=new Touch({identifier:81,target,clientX:px,clientY:y,pageX:px,pageY:y,screenX:px,screenY:y});target.dispatchEvent(new TouchEvent(type,{bubbles:true,cancelable:true,touches:type==='touchend'?[]:[t],changedTouches:[t],targetTouches:type==='touchend'?[]:[t]}))}send('touchstart',x);for(let i=1;i<=40;i++)send('touchmove',x+dx*i/40);window.fixturePerfEnd=()=>send('touchend',x+dx)}""",{'x':x,'dx':dx})
+                        expect(page.locator('[data-swipe-preview]')).to_be_visible()
+                        page.evaluate('()=>{window.fixturePerfEnd();delete window.fixturePerfEnd}')
+                        expect(page.locator('html')).to_have_attribute('data-active-screen',screen)
+                        expect(page.locator('[data-swipe-moving]')).to_have_count(0)
+                    def burst_batch():
+                        for _ in range(3): burst(300,-160,'access');burst(90,160,'home')
+                    burst_sample=segment('high_rate_same_task_burst',burst_batch)
+                    result={'version':sys.argv[1] if len(sys.argv)>1 else 'unknown','idle':idle,'samples':samples,'burst':burst_sample,'note':'Desktop Chromium/CDP CPU timings are a controlled proxy; not Pixel thermal/power or GPU measurements. Trace event times inclusive, not additive.'}
                     output=Path(sys.argv[2]) if len(sys.argv)>2 else Path('perf.json')
                     output.write_text(json.dumps(result,indent=2))
                     print(json.dumps(result))
