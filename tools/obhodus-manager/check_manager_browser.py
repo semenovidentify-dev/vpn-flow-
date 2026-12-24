@@ -110,7 +110,7 @@ def main():
                         def style(node):
                             return node.evaluate('(e)=>{const s=getComputedStyle(e);return [s.color,s.fontSize,parseFloat(s.lineHeight),e.getBoundingClientRect().height,e.scrollWidth,e.clientWidth]}')
                         a,b=style(state1),style(state2)
-                        assert a[0]==b[0]=='rgb(53, 101, 29)' and a[1]==b[1]
+                        assert a[0]==b[0]=='rgb(85, 128, 23)' and a[1]==b[1]
                         assert a[3]<=a[2]+2 and b[3]<=b[2]+2 and a[4]<=a[5]+1 and b[4]<=b[5]+1, (width,a,b)
                         assert table.evaluate('e=>e.getBoundingClientRect().right<=innerWidth')
                         assert table.locator('td').evaluate_all('xs=>xs.every(e=>e.scrollWidth<=e.clientWidth+1)')
@@ -122,20 +122,28 @@ def main():
                         cards=page.locator('#traffic .carrier-stat')
                         assert cards.count()==2
                         for provider,label,totals,periods in (
-                            ('mtslink','МТС Линк',['18,1 ГБ','50,0 ГБ'],['3,1 ГБ','53,3 ГБ','53,3 ГБ']),
-                            ('ktalk','Контур.Толк',['29,1 МБ','100,0 МБ'],['126,0 МБ','126,0 МБ','126,0 МБ'])):
+                            ('mtslink','МТС',['18,1 ГБ','50,0 ГБ'],['3,1 ГБ','53,3 ГБ','53,3 ГБ']),
+                            ('ktalk','Толк',['29,1 МБ','100,0 МБ'],['126,0 МБ','126,0 МБ','126,0 МБ'])):
                             card=cards.filter(has=page.get_by_role('heading',name=label,exact=True))
                             assert card.get_attribute('data-provider')==provider
                             assert card.locator('.stats-grid.two strong').all_text_contents()==totals
                             assert card.locator('.compact-history .stats-grid.three strong').all_text_contents()==periods
-                            assert card.locator('.history-fold').get_attribute('open') is None
-                            fold=card.locator('.history-fold')
-                            assert fold.locator('.history-row').count()==7
-                            fold.locator('summary').click()
-                            expect(fold.locator('.history-row').first).to_be_visible()
-                            assert 'Дни UTC' in fold.inner_text()
-                            fold.locator('summary').click()
-                            expect(fold.locator('.history-row').first).not_to_be_visible()
+                            assert card.locator('.history-fold').count()==0
+                        chart=page.locator('.shared-history')
+                        expect(chart).to_be_visible()
+                        assert chart.locator('.chart-legend span').all_text_contents()==['МТС','Толк']
+                        assert chart.locator('.shared-day-row').count()==7
+                        assert chart.locator('.chart-series-row').count()==14
+                        assert chart.locator('[data-live=hist_bytes5]').inner_text()=='50,2 ГБ'
+                        assert chart.locator('[data-live=hist_bytes6]').inner_text()=='3,1 ГБ'
+                        assert chart.locator('[data-live=ktalk_hist_bytes6]').inner_text()=='126,0 МБ'
+                        assert chart.locator('[data-live=hist_bytes0]').inner_text()=='—'
+                        assert chart.locator('[data-history-bar="5"]').evaluate('e=>parseFloat(e.style.width)')==100
+                        assert 0<chart.locator('[data-ktalk-history-bar="6"]').evaluate('e=>parseFloat(e.style.width)')<1
+                        assert chart.locator('.chart-series-row').evaluate_all('xs=>xs.every(e=>e.scrollWidth<=e.clientWidth+1)')
+                        chart.locator('.chart-info summary').click()
+                        expect(chart.get_by_text('Общий масштаб',exact=False)).to_be_visible()
+                        chart.locator('.chart-info summary').click()
                         network=page.locator('.network-stat')
                         expect(network).to_be_visible()
                         assert network.locator('.stats-grid.three strong').all_text_contents()==['—','—','—']
@@ -147,10 +155,10 @@ def main():
                     check_nav(390,'traffic');check_stats(390)
                     page.evaluate('window.scrollTo(0,0)')
                     page.screenshot(path=str(out/'manager-traffic-390.png'),full_page=True)
-                    page.locator('.carrier-stat[data-provider=mtslink] .history-fold summary').click()
+                    page.locator('.shared-history .chart-info summary').click()
                     page.evaluate('window.scrollTo(0,0)')
                     page.screenshot(path=str(out/'manager-traffic-history-390.png'),full_page=True)
-                    page.locator('.carrier-stat[data-provider=mtslink] .history-fold summary').click()
+                    page.locator('.shared-history .chart-info summary').click()
                     page.locator('nav a[href="#access"]').click()
                     check_nav(390,'access')
                     assert 20<=page.locator('#access h2').first.bounding_box()['y']<=36
@@ -174,7 +182,20 @@ def main():
                     assert guest_card.locator('[data-ktalk-user]').inner_text()=='129,1 МБ'
                     assert owner_card.locator('[data-user]').inner_text()=='—'
                     assert owner_card.locator('[data-ktalk-user]').inner_text()=='—'
-                    assert 'Нет данных · МТС Линк, Контур.Толк' not in guest_card.inner_text()
+                    assert 'Нет данных · МТС, Толк' not in guest_card.inner_text()
+                    def assert_copy_neutral(card):
+                        button=card.get_by_role('button',name='Копировать ключ')
+                        for node in (button,button.locator('.ui-icon')):
+                            assert node.evaluate('e=>getComputedStyle(e).color')=='rgb(85, 85, 85)'
+                        assert button.evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(240, 240, 240)'
+                    for card in (owner_card,guest_card):
+                        assert_copy_neutral(card)
+                        button=card.get_by_role('button',name='Копировать ключ')
+                        button.hover()
+                        assert_copy_neutral(card)
+                        button.focus()
+                        assert_copy_neutral(card)
+                    page.locator('#access h2').first.click()
                     page.screenshot(path=str(out/'manager-access-forced-light.png'),full_page=True)
                     page.locator('.create-user summary').click()
                     create=page.get_by_role('button',name='Создать ключ')
