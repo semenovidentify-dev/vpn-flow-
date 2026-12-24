@@ -85,13 +85,13 @@ def main():
                         selected=nav.locator('a[aria-current=location]')
                         expect(selected).to_have_attribute('href','#'+section)
                         assert nav.locator('a[aria-current]').count()==1
-                        assert selected.evaluate('e=>getComputedStyle(e).color')=='rgb(36, 50, 15)'
                         assert nav.locator('.nav-selection').evaluate('e=>getComputedStyle(e,"::before").backgroundColor')=='rgb(198, 230, 58)'
                         for _ in range(40):
                             x=selected.bounding_box(); y=nav.locator('.nav-selection').bounding_box()
-                            if abs(x['x']+x['width']/2-y['x']-y['width']/2)<2: break
+                            color=selected.evaluate('e=>getComputedStyle(e).color')
+                            if abs(x['x']+x['width']/2-y['x']-y['width']/2)<2 and color=='rgb(36, 50, 15)': break
                             time.sleep(.025)
-                        else: raise AssertionError(('selection pill not aligned',section,x,y))
+                        else: raise AssertionError(('selection pill not aligned or color unsettled',section,x,y,color))
                     check_nav(390,'home')
                     def check_home(width):
                         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
