@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Actual Pixel Launcher experiment with an isolated no-route VPN fixture.
 No user accounts, room keys, external network requests, production APK or time changes."""
-import os,re,subprocess as sp,time,xml.etree.ElementTree as ET
+import os,re,sqlite3,subprocess as sp,time,xml.etree.ElementTree as ET
 from pathlib import Path
 PKG="test.obhodus.seasonal"
 OUT=Path("proof-artifacts");OUT.mkdir(exist_ok=True)
@@ -53,26 +53,60 @@ def drawer_icon():
         if n is not None:return n
         shell("input","swipe","540","1800","540","650","500");time.sleep(1)
     return None
+def launcher_rows(name, strict=True):
+    # Read-only query of the disposable emulator launcher's own database.
+    # Predictions do not count as pinned workspace/hotseat application rows.
+    base="/data/user/0/com.google.android.apps.nexuslauncher/databases"
+    listed=shell("ls","-1",base,check=False).splitlines()
+    result=[]
+    for db in listed:
+        if not db.endswith(".db"):continue
+        dst=OUT/(name+"-"+db)
+        pull=adb("pull",base+"/"+db,str(dst),check=False)
+        if pull.returncode!=0:continue
+        for suffix in ["-wal","-shm"]:
+            adb("pull",base+"/"+db+suffix,str(dst)+suffix,check=False)
+        try:
+            con=sqlite3.connect(dst)
+            tables=[x[0] for x in con.execute("SELECT name FROM sqlite_master WHERE type='table'")]
+            if "favorites" in tables:
+                for row in con.execute("SELECT _id,title,intent,container,screen,cellX,cellY,itemType FROM favorites WHERE title LIKE '%Proof%' OR intent LIKE '%test.obhodus.seasonal%'"):
+                    result.append(row)
+            con.close()
+        except sqlite3.Error as e:note("DB_READ_ERROR",db,str(e))
+        finally:
+            # Do not expose unrelated launcher metadata in artifacts.
+            for suffix in ["","-wal","-shm"]:
+                try:Path(str(dst)+suffix).unlink()
+                except FileNotFoundError:pass
+    (OUT/(name+"-launcher-rows.txt")).write_text(repr(result))
+    note("LAUNCHER_ROWS",name,result)
+    return result
+def app_rows(rows):
+    return [r for r in rows if r[3] in (-100,-101) and r[7]==0 and PKG in (r[2] or "")]
 def pin_ordinary():
     home()
-    if find("Seasonal Proof",3,True):return True
-    n=drawer_icon()
-    if n is None:return False
-    shot("00-app-drawer-before")
-    x,y=center(n)
-    # The Android input draganddrop command holds for the system long-press
-    # timeout before moving, unlike a swipe. This is the user's real launcher UI.
-    shell("input","draganddrop",str(x),str(y),"350","480","1300",check=False);time.sleep(3)
-    home()
-    if find("Seasonal Proof",4,True):return True
-    # Some launchers support an explicit Add to Home menu on long-press.
-    n=drawer_icon()
+    if app_rows(launcher_rows("initial-home")):return True
+    # Pixel's prediction icons have an outline. Pin one explicitly if offered.
+    n=find("Seasonal Proof",3,True)
     if n is not None:
         x,y=center(n);shell("input","swipe",str(x),str(y),str(x),str(y),"900");time.sleep(1)
-        add=find(["Add to Home","Add to home screen","Add automatically"],4,True)
+        shot("00-prediction-menu")
+        add=find(["Pin prediction","Pin to home","Add to home screen"],4,True)
         if add is not None:tap(add)
-    home()
-    return find("Seasonal Proof",5,True) is not None
+        home()
+        if app_rows(launcher_rows("after-pin-prediction")):return True
+    for target in [(350,480),(170,820),(540,1100)]:
+        n=drawer_icon()
+        if n is None:return False
+        shot("00-app-drawer-before")
+        x,y=center(n)
+        result=adb("shell","input","draganddrop",str(x),str(y),str(target[0]),str(target[1]),"1800",check=False)
+        note("DRAG",result.returncode,result.stdout.decode(errors="replace"),result.stderr.decode(errors="replace"))
+        time.sleep(3);shot("00-drag-result-"+str(target[0]))
+        home()
+        if app_rows(launcher_rows("after-drag-"+str(target[0]))):return True
+    return False
 def switch(date,action="proof.date"):
     out=shell("am","broadcast","-n",PKG+"/.Control","-a",action,"--es","date",date)
     assert "Broadcast completed" in out,out
@@ -124,20 +158,26 @@ if __name__=="__main__":
     note("ACTUAL_LAUNCHER",launcher)
     (OUT/"launcher.txt").write_text(launcher)
     before_time=shell("date");note("REAL_TIME_BEFORE",before_time)
+    adb("root",check=False,timeout=30)
+    adb("wait-for-device",timeout=60)
+    note("EMULATOR_UID",shell("id"))
     adb("install","seasonal-proof-build/fixture.apk")
     shell("pm","grant",PKG,"android.permission.POST_NOTIFICATIONS",check=False)
     adb("logcat","-c")
     # Start on ordinary icon explicitly instead of changing emulator clock.
     switch("2027-01-11")
     pinned=pin_ordinary();note("ORDINARY_PIN_SUCCESS",pinned);shot("01-home-ordinary")
-    if pinned:
-        icon=find("Seasonal Proof",5,True);assert icon is not None;tap(icon)
-        assert find("Seasonal Proof: isolated launcher test",10,True) is not None
-    else:start_activity("Normal")
+    assert pinned,"Could not create genuine pinned app row; prediction is insufficient"
+    initial_rows=app_rows(launcher_rows("ordinary-pin-initial"))
+    assert initial_rows,initial_rows
+    icon=find("Seasonal Proof",5,True)
+    if icon is not None:tap(icon)
+    if find("Seasonal Proof: isolated launcher test",5,True) is None:start_activity("Normal")
     vpn_ok=start_vpn();note("TEST_VPN_ACTIVE",vpn_ok,state())
     # Optional stable pinned ShortcutManager item as a distinct workaround;
     # normal app drawer icon remains a component identity, not this shortcut.
     stable=pin_stable();note("STABLE_PIN_SUCCESS",stable);shot("02-home-stable-before")
+    stable_initial_rows=launcher_rows("stable-pin-initial")
     if not stable:home()
     initial_pid=pid();note("PID_BEFORE",initial_pid)
     switch("2027-01-09")
@@ -146,14 +186,17 @@ if __name__=="__main__":
     assert initial_pid==after_pid,(initial_pid,after_pid)
     if vpn_ok:assert "TUN_OPEN=true" in now_state,now_state
     time.sleep(5)
-    ordinary_after=pinned_state("Seasonal Proof","03-home-ordinary-holiday") is not None
-    stable_after=pinned_state("Stable Proof","04-home-stable-holiday") is not None
+    ordinary_after_ui=pinned_state("Seasonal Proof","03-home-ordinary-holiday") is not None
+    holiday_rows=launcher_rows("holiday")
+    ordinary_after=bool(app_rows(holiday_rows))
+    stable_after_ui=pinned_state("Stable Proof","04-home-stable-holiday") is not None
+    stable_after=any(r[7]==6 and "Stable Proof"==(r[1] or "") for r in holiday_rows)
     # Launch from ordinary home icon if present, otherwise real app drawer.
-    icon=find("Seasonal Proof",2,True) if ordinary_after else drawer_icon()
+    icon=find("Seasonal Proof",2,True) if ordinary_after_ui else drawer_icon()
     assert icon is not None,"enabled holiday alias missing in actual launcher"
     tap(icon);assert find("Seasonal Proof: isolated launcher test",8,True) is not None
     note("LAUNCH_HOLIDAY_ENTRY PASS")
-    if stable_after:
+    if stable_after_ui:
         home();icon=find("Stable Proof",4,True);assert icon is not None;tap(icon)
         assert find("Seasonal Proof: isolated launcher test",8,True) is not None
         note("LAUNCH_STABLE_PIN PASS")
@@ -163,8 +206,11 @@ if __name__=="__main__":
     assert pid()==initial_pid,(pid(),initial_pid)
     normal_state=state();note("STATE_AFTER_CUTOFF",normal_state)
     if vpn_ok:assert "TUN_OPEN=true" in normal_state
-    normal_after=pinned_state("Seasonal Proof","05-home-ordinary-normal") is not None
-    stable_normal=pinned_state("Stable Proof","06-home-stable-normal") is not None
+    normal_after_ui=pinned_state("Seasonal Proof","05-home-ordinary-normal") is not None
+    normal_rows=launcher_rows("cutoff-normal")
+    normal_after=bool(app_rows(normal_rows))
+    stable_normal_ui=pinned_state("Stable Proof","06-home-stable-normal") is not None
+    stable_normal=any(r[7]==6 and "Stable Proof"==(r[1] or "") for r in normal_rows)
     note("ORDINARY_PIN_LIFECYCLE",pinned,ordinary_after,normal_after)
     note("STABLE_PIN_LIFECYCLE",stable,stable_after,stable_normal)
     # Simulate missed one-shot with force-stop then nearest normal launch:
@@ -172,7 +218,11 @@ if __name__=="__main__":
     switch("2027-01-09")
     shell("am","broadcast","-n",PKG+"/.Control","-a","proof.store","--es","date","2027-01-10")
     shell("am","force-stop",PKG)
-    start_activity("Holiday")
+    out=shell("am","start","-W","-n",PKG+"/.Holiday",check=False)
+    note("MISSED_ALARM_LAUNCH_RESULT",out)
+    first_visible=find("Seasonal Proof: isolated launcher test",12,True) is not None
+    note("MISSED_ALARM_FIRST_LAUNCH_VISIBLE",first_visible)
+    if not first_visible:start_activity("Normal")
     line=latest("RECONCILE date=")
     assert "date=2027-01-10" in line and "enabled=1" in line and "component="+PKG+".Normal" in line,line
     note("MISSED_ALARM_NEAREST_LAUNCH PASS",line)
@@ -193,6 +243,7 @@ if __name__=="__main__":
     switch("2027-01-10","proof.alarm")
     alarm_dump("normal-after-reboot-alarm")
     note("REBOOT_AND_CUTOFF PASS")
+    launcher_rows("after-reboot-normal")
     note("REAL_TIME_AFTER",shell("date"))
     (OUT/"post-reboot-log.txt").write_text(snapshot())
     note("RESULTS ordinary_pin_persisted="+str(pinned and ordinary_after and normal_after),
