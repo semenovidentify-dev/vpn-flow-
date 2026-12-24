@@ -538,8 +538,76 @@ def ux_timed(pin):
         open_vault_settings()
     ux_click("Сразу")
 
+
+def ux_template_pick(label):
+    header=wait_for(by_text("Шаблон"),10)
+    _,_,_,bottom=map(int,re.findall(r"\d+",header.get("bounds","")))
+    size=tuple(map(int,re.findall(r"\d+",shell("wm","size").splitlines()[-1])))
+    w,h=size[-2:]
+    y=bottom+int(w*.07)
+    for direction in (1,-1):
+        for _ in range(7):
+            found=next((n for n in nodes() if n.get("text")==label and n.get("class")!="android.widget.EditText"),None)
+            if found is not None:
+                tap(found)
+                time.sleep(.5)
+                return
+            a,b=(w*8//10,w*2//10) if direction==1 else (w*2//10,w*8//10)
+            shell("input","swipe",str(a),str(y),str(b),str(y),"450")
+    raise RuntimeError("Template label unavailable")
+
+def ux_assert_title(expected):
+    def matches(ns):
+        field=next((n for n in ns if n.get("class")!="android.widget.TextView" and n.get("content-desc")=="Название"),None)
+        if field is None: return False
+        if field.get("text","")==expected: return True
+        x1,y1,x2,y2=map(int,re.findall(r"\d+",field.get("bounds","")))
+        if expected=="": return not any(n.get("text","") and n.get("class")=="android.widget.EditText" and n.get("content-desc")=="Название" for n in ns)
+        for n in ns:
+            if n.get("text","")!=expected: continue
+            a,b,c,d=map(int,re.findall(r"\d+",n.get("bounds","")))
+            if a>=x1 and b>=y1 and c<=x2 and d<=y2: return True
+        return False
+    wait_for(matches,10)
+
+def ux_template_titles(pin):
+    ux_click("Добавить запись")
+    ux_click("API-ключи")
+    for label in ("GitHub","OpenAI","Яндекс","Claude"):
+        print("UX_STEP template",label,flush=True)
+        ux_template_pick(label)
+        ux_assert_title(label)
+        ux_marker("template_auto_title_"+label)
+    ux_template_pick("Без шаблона")
+    ux_assert_title("")
+    ux_marker("template_clear_auto_title")
+    ux_template_pick("GitHub")
+    ux_input("Название","UX-custom-name",True)
+    ux_input("Секрет","dummy-template-keep-secret")
+    ux_template_pick("OpenAI")
+    ux_assert_title("UX-custom-name")
+    ux_template_pick("Без шаблона")
+    ux_assert_title("UX-custom-name")
+    ux_click("Пароли")
+    ux_assert_title("UX-custom-name")
+    ux_marker("template_custom_title_preserved")
+    ux_click("API-ключи")
+    ux_template_pick("Яндекс")
+    ux_assert_title("UX-custom-name")
+    ux_click("Сохранить")
+    wait_for(by_text("UX-custom-name"))
+    ux_click("UX-custom-name")
+    ux_click("Раскрыть и скопировать: Секрет")
+    wait_for(by_text("dummy-template-keep-secret"),5)
+    ux_marker("template_switch_secret_preserved")
+    ux_click("Изменить")
+    ux_template_pick("Claude")
+    ux_assert_title("UX-custom-name")
+    ux_marker("template_existing_title_preserved")
+    ux_click("Назад")
+
 def ux_matrix(pin):
-    for name, case in (("advanced",ux_advanced),("paste",ux_paste),("unknown",ux_unknown),("timed",ux_timed)):
+    for name, case in (("template_titles",ux_template_titles),("advanced",ux_advanced),("paste",ux_paste),("unknown",ux_unknown),("timed",ux_timed)):
         try:
             print("UX_STEP reset",name,flush=True)
             ux_reset(pin)

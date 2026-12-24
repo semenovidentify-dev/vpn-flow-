@@ -636,6 +636,14 @@ class MainActivity : FragmentActivity() {
             var showAdvanced by remember(start.id) { mutableStateOf(!validDate(start.expires) || !validWebsite(start.website)) }
             val nameFocus = remember(start.id) { FocusRequester() }
             val newRecord = all.none { it.id == start.id }
+            var autoTitle by remember(start.id) {
+                mutableStateOf(newRecord && start.title.isNotBlank() && start.title == start.type && templates[start.type]?.first == start.category)
+            }
+            fun updateTemplateTitle(name: String?) : String {
+                val decision = templateTitle(item.title, autoTitle, newRecord, name)
+                autoTitle = decision.automatic
+                return decision.title
+            }
             val suggestion = remember(newRecord, reviewSource, item.secret) { if (newRecord && reviewSource == null) QuickImport.suggest(item.secret) else null }
             val canSave = item.title.isNotBlank() && item.secret.isNotEmpty() && validDate(item.expires) && validWebsite(item.website)
             val editorAccent = MaterialTheme.colorScheme.primary
@@ -714,8 +722,9 @@ class MainActivity : FragmentActivity() {
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     items(categories) { name ->
                                         VaultChip(name, item.category == name) {
-                                            item = item.copy(category = name,
-                                                type = item.type.takeIf { templates[it]?.first == name } ?: "Своя")
+                                            val nextType = item.type.takeIf { templates[it]?.first == name } ?: "Своя"
+                                            item = item.copy(category = name, type = nextType,
+                                                title = if (nextType != item.type) updateTemplateTitle(null) else item.title)
                                         }
                                     }
                                 }
@@ -727,17 +736,17 @@ class MainActivity : FragmentActivity() {
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     items(availableTemplates) { name ->
                                         VaultTextPill(if (name == "Своя") "Без шаблона" else name, item.type == name) {
-                                            if (name == "Своя") item = item.copy(type = name)
+                                            if (name == "Своя") item = item.copy(type = name, title = updateTemplateTitle(null))
                                             else templates[name]?.let { (cat, names) ->
                                                 item = item.copy(type = name, category = cat,
-                                                    title = if (newRecord && item.title.isBlank()) name else item.title,
+                                                    title = updateTemplateTitle(name),
                                                     extra = names.associateWith { item.extra[it] ?: "" } + item.extra)
                                             }
                                         }
                                     }
                                 }
                             }
-                            VaultEditorField("Название", item.title, { item = item.copy(title = it) }, focusRequester = nameFocus)
+                            VaultEditorField("Название", item.title, { autoTitle = false; item = item.copy(title = it) }, focusRequester = nameFocus)
                             VaultEditorField("Секрет", item.secret,
                                 { item = item.copy(secret = it, sourceApp = item.sourceApp?.takeIf { _ -> it == item.secret }); pasteError = false },
                                 secret = true)
@@ -760,7 +769,7 @@ class MainActivity : FragmentActivity() {
                                                     (item.category == "Прочее" || item.category == it.category)
                                             }
                                             item = item.copy(secret = text, sourceApp = item.sourceApp?.takeIf { text == item.secret },
-                                                title = guess?.service ?: item.title, category = guess?.category ?: item.category,
+                                                title = if (guess != null) updateTemplateTitle(guess.service) else item.title, category = guess?.category ?: item.category,
                                                 type = guess?.service ?: item.type)
                                             if (reviewId != start.id || reviewViaPaste) {
                                                 reviewId = start.id
@@ -786,7 +795,7 @@ class MainActivity : FragmentActivity() {
                             if (pasteError) Text("Нет подходящего текста в буфере.", fontSize = 14.sp, color = MaterialTheme.colorScheme.error)
                             suggestion?.takeIf { it.category != item.category || it.service != item.type }?.let { guess ->
                                 AssistChip(onClick = {
-                                    item = item.copy(title = item.title.ifBlank { guess.service }, category = guess.category, type = guess.service)
+                                    item = item.copy(title = updateTemplateTitle(guess.service), category = guess.category, type = guess.service)
                                 }, label = { Text("Похоже на ключ ${guess.service}") })
                             }
                             // Rare metadata and all pre-existing custom fields remain intact but
