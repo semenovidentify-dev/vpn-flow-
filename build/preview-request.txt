@@ -1,7 +1,7 @@
 reviewed_base=036b183e89cfadab88dc2728c9897436abe940cc
-batch=35.6.338 - KTALK and DION guest rooms; core 3c1e17bc, 332 patches, verify Kotlin JVM test names including the platform suffix
-version_name=35.6.338
-app_batch=338
+batch=35.6.339 - reviewed KTalk session/authenticated receive backport; 338 source and 332 MTS patches kept; offline KTalk interop
+version_name=35.6.339
+app_batch=339
 native_batch=332
 native_candidate=vp8-mtslink-stability
 profile_lab=false

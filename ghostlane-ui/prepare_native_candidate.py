@@ -1080,4 +1080,37 @@ say "VPNFLOW_PIXEL_CORE_BATCH_332_TESTS PASS"
     ):
         raise SystemExit("332 native overlay/test order invalid")
 
+
+# 339: backport only the three reviewed Kontur/Jitsi upstream changes after
+# all existing 332 overlays. The shared sink keeps push()'s original interface;
+# only Jitsi consumes the authenticated result. No MTS/VP8/KCP source patch.
+if os.environ.get("VPNFLOW_KTALK339") == "1":
+    if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH_332") != "1":
+        raise SystemExit("339 requires the tested 332 stack")
+    backport339 = Path(__file__).parent / "pixel3639/ktalk-backport.patch"
+    digest339 = hashlib.sha256(backport339.read_bytes()).hexdigest()
+    anchor339 = 'python3 "$preflight332" "$src"\ngit -C "$src" diff --check\n'
+    install339 = '''patch339="$candidate_dir/../pixel3639/ktalk-backport.patch"
+test "$(sha256sum "$patch339" | cut -d ' ' -f 1)" = "DIGEST339"
+git -C "$src" apply --check "$patch339"
+git -C "$src" apply "$patch339"
+git -C "$src" diff --check
+'''.replace("DIGEST339", digest339)
+    replace(anchor339, anchor339 + install339)
+    gate339 = '''(cd "$src" && $cargo_ test --locked -p olc-jitsi --lib) 2>&1 | tee -a "$cargo_log"
+grep -E '^test ([[:alnum:]_]+::)*a_wait_on_a_connection_the_session_took_down_asks_for_no_rejoin [.][.][.] ok$' "$cargo_log"
+grep -E '^test ([[:alnum:]_]+::)*a_gap_whose_record_does_not_open_does_not_restart_the_session [.][.][.] ok$' "$cargo_log"
+grep -E '^test ([[:alnum:]_]+::)*a_reset_after_the_handshake_counts_only_from_the_welcomes_endpoint [.][.][.] ok$' "$cargo_log"
+(cd "$src" && $cargo_ test --locked -p olc-client --lib lane::tests) 2>&1 | tee -a "$cargo_log"
+(cd "$src" && $cargo_ test --locked -p olc-muxconn --lib) 2>&1 | tee -a "$cargo_log"
+# Official offline Go fake uses exactly the 0.17.0 pin and synthetic rooms.
+(cd "$src" && $cargo_ build --locked -p olc-client --features shaped-tls) 2>&1 | tee -a "$cargo_log"
+(cd "$src" && bash olc/interop/ktalk.sh "$src/target/debug/olc-client" rust) 2>&1 | tee -a "$cargo_log"
+say "OBHODUS_339_KTALK_BACKPORT SHA339"
+say "OBHODUS_339_KTALK_TESTS PASS"
+'''.replace("SHA339", digest339)
+    replace('say "OBHODUS_338_CARRIERS PASS"\n', 'say "OBHODUS_338_CARRIERS PASS"\n' + gate339)
+    if not s.index('git -C "$src" apply "$patch339"') < s.index('$cargo_ test --locked -p olc-jitsi --lib'):
+        raise SystemExit("339 patch/test order invalid")
+
 p.write_text(s)
