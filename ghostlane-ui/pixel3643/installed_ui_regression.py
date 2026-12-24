@@ -123,14 +123,27 @@ def set_clipboard(payload):
 def bundle(key_char, suffix, name):
     return "olcrtc-bundle://v1?mts=" + urllib.parse.quote("https://my.mts-link.ru/j/100/"+suffix, safe="") +         "&ktalk=" + urllib.parse.quote("https://fixture.ktalk.ru/room-"+suffix, safe="") +         "&key=" + key_char*64 + "&name=" + urllib.parse.quote(name, safe="")
 
+def launch_app():
+    # Direct package launch avoids the Pixel Launcher/monkey dependency.
+    result = adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
+                 "-c", "android.intent.category.LAUNCHER", "-p", PKG)
+    assert b"Error:" not in result.stdout, result.stdout
+    time.sleep(3)
+
 def open_settings():
-    tap(["Настройки", "Параметры", "Settings"], wait=10)
+    if find(["Pixel Launcher isn't responding"], True, 2, pkg="android") is not None:
+        # Only the emulator launcher system ANR is recoverable; never suppress
+        # an ANR/crash from the Obhodus app being tested.
+        tap("Close app", pkg="android")
+        launch_app()
+    tap(["Настройки", "Параметры", "Settings"], wait=15)
     ensure(["Только мобильная сеть", "Настроить"], True)
 
 def open_account(name):
     tap("Настроить")
-    ensure(["Подключение", "Заменить ключ", name, "МТС Линк", "Контур.Толк", "Автоматически"], True)
+    ensure(["Подключение", "Заменить", name, "МТС Линк", "Контур.Толк", "Автоматически"], True)
     assert find(["Вставить ключ или ссылку", "Резервные комнаты"], False, 2) is None
+    assert find(["Скопируйте новый ключ", "Копируйте новый ключ"], True, 2) is None
 
 def choose_account(name, mode):
     open_account(name)
@@ -145,8 +158,7 @@ def import_bundle(uri):
     tap(["Импортировать", "Import"], optional=True, wait=2)
 
 if __name__ == "__main__":
-    adb("shell", "monkey", "-p", PKG, "-c", "android.intent.category.LAUNCHER", "1")
-    time.sleep(3)
+    launch_app()
     for _ in range(2):
         tap(["Продолжить", "Принять", "Согласен", "Continue", "Accept"], optional=True, wait=1)
     first = bundle("f", "101", "LTE-Permanent")
@@ -155,14 +167,13 @@ if __name__ == "__main__":
     ensure(["LTE-Permanent", "Автоматически"], True)
     screenshot("01-settings", ["LTE-Permanent", "Автоматически", "Настроить"])
     open_account("LTE-Permanent")
-    screenshot("02-combined-account", ["Заменить ключ", "МТС Линк", "Контур.Толк", "Автоматически"])
+    screenshot("02-combined-account", ["Заменить", "МТС Линк", "Контур.Толк", "Автоматически"])
     tap("МТС Линк")
     tap("Закрыть подключение")
     ensure(["Настройки", "Способ подключения", "МТС Линк"], True)
     choose_account("LTE-Permanent", "Контур.Толк")
     adb("shell", "am", "force-stop", PKG)
-    adb("shell", "monkey", "-p", PKG, "-c", "android.intent.category.LAUNCHER", "1")
-    time.sleep(3)
+    launch_app()
     open_settings()
     ensure(["LTE-Permanent", "Контур.Толк"], True)
     tap("Способ подключения", contains=True)
@@ -174,19 +185,19 @@ if __name__ == "__main__":
     clipboard_fixture()
     open_account("LTE-Permanent")
     set_clipboard(first.replace("&ktalk=", "&bad="))
-    tap("Заменить ключ")
+    tap("Заменить")
     time.sleep(2)
-    ensure(["Заменить ключ", "LTE-Permanent", "Контур.Толк"], True)
+    ensure(["Заменить", "LTE-Permanent", "Контур.Толк"], True)
     tap("Закрыть подключение")
     ensure(["Настройки", "LTE-Permanent", "Автоматически"], True)
     next_uri = bundle("e", "202", "Updated account")
     open_account("LTE-Permanent")
     set_clipboard(next_uri)
-    tap("Заменить ключ")
+    tap("Заменить")
     ensure(["Настройки", "Updated account", "Автоматически"], True)
     assert find(["LTE-Permanent"], False, 2) is None
     open_account("Updated account")
-    screenshot("03-combined-replaced", ["Updated account", "Заменить ключ", "МТС Линк", "Контур.Толк", "Автоматически"])
+    screenshot("03-combined-replaced", ["Updated account", "Заменить", "МТС Линк", "Контур.Толк", "Автоматически"])
     tap("Контур.Толк")
     tap("Закрыть подключение")
     ensure(["Настройки", "Updated account", "Контур.Толк"], True)
