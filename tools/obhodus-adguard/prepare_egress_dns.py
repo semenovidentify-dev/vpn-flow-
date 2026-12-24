@@ -37,12 +37,13 @@ patch("egress.go",
 patch("egress.go",
       "func (s *Server) dialDirect(ctx context.Context, request ConnectRequest) (net.Conn, error) {\n",
       "func (s *Server) dialDirect(ctx context.Context, request ConnectRequest) (net.Conn, error) {\n\tif s.privateEgressDNS && isTunDNS(request.Addr, request.Port) {\n\t\treturn privateDNSDial(ctx, \"tcp4\")\n\t}\n")
+patch("udp.go", "\tnetwork  string\n\thost     string\n\tendpoint udpwire.Endpoint\n", "\tnetwork  string\n\thost     string\n\tendpoint udpwire.Endpoint\n\tprivateDNS bool\n")
 patch("udp.go",
       "\tif viaProxy && !isLiteral(endpoint.Host) {\n",
       """\t// Only the documented Android TUN resolver literal is redirected.
 \t// The wire endpoint remains unchanged in serverUDPFlow (and reply).
 \tif s.privateEgressDNS && !viaProxy && isTunDNS(endpoint.Host, int(endpoint.Port)) {
-\t\treturn udpDialTarget{network: "udp4", host: "127.0.0.1", endpoint: udpwire.Endpoint{Host: "127.0.0.1", Port: privateDNSPort}}, nil
+\t\treturn udpDialTarget{network: "udp4", host: "127.0.0.1", endpoint: udpwire.Endpoint{Host: "127.0.0.1", Port: privateDNSPort}, privateDNS: true}, nil
 \t}
 \tif viaProxy && !isLiteral(endpoint.Host) {
 """)
@@ -50,7 +51,7 @@ patch("udp.go",
 # endpoint. Client-supplied loopback targets still pass original egress guard.
 patch("udp.go",
       "\taddr := net.JoinHostPort(target.host, strconv.Itoa(int(target.endpoint.Port)))\n",
-      """\tif s.privateEgressDNS && target.host == "127.0.0.1" && target.endpoint.Port == privateDNSPort {
+      """\tif s.privateEgressDNS && target.privateDNS {
 \t\treturn privateDNSDial(s.udpBaseCtx(), "udp4")
 \t}
 \taddr := net.JoinHostPort(target.host, strconv.Itoa(int(target.endpoint.Port)))
