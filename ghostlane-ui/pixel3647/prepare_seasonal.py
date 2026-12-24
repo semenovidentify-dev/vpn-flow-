@@ -130,8 +130,8 @@ p.write_text(s)
 # No other exported components or widened automation receiver permissions.
 p=ROOT/"sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/AutomationReceiverSourceTest.kt"
 s=p.read_text()
-s=one(s,'setOf(".AppActivity", ".QuickSettingsTileService", ".AutomationReceiver"),',
-    '''setOf(".AppActivity", ".QuickSettingsTileService", ".AutomationReceiver",
+s=one(s,'setOf(".AppActivity", ".QuickSettingsTileService"),',
+    '''setOf(".AppActivity", ".QuickSettingsTileService",
                 "org.olcbox.app.SeasonalLauncherNormal347",
                 "org.olcbox.app.SeasonalLauncherHoliday347",
                 "org.olcbox.app.SeasonalLauncherCutoffJob347"),''')
