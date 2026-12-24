@@ -124,6 +124,13 @@ def run(old,new,rollback=False):
         for f in ('manager.py','stage_core.py','activate_core.py','telegram_alerts.py'):
             shutil.copyfile(old/f,app/f)
         room=root/'ktalk.room'; room.write_text(ROOM+'\n'); room.chmod(0o600)
+        # Reproduce the actual VPS failure condition: the candidate source
+        # sees a configured ambient KTalk room during its deploy self-tests.
+        candidate=source/'manager.py'
+        original=candidate.read_text()
+        anchor="KTALK_ROOM=Path('/opt/obhodus-reserve338/ktalk.room')"
+        assert original.count(anchor)==1
+        candidate.write_text(original.replace(anchor,"KTALK_ROOM=Path("+repr(str(room))+")"))
         cfg=root/'mts.yaml'; cfg.write_text('crypto:\n  keys_file: /var/lib/obhodus-manager/keys.txt\n')
         core=subprocess.Popen([sys.executable,'-c','import time; time.sleep(120)',str(cfg)])
         ktalk=subprocess.Popen([sys.executable,'-c','import time; time.sleep(120)',str(room)])

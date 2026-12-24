@@ -20,6 +20,15 @@ class ManagerTests(unittest.TestCase):
         self.addCleanup(patch.stopall)
         patch.object(m,'STATE',state).start()
         patch.object(m,'RING',state/'keys.txt').start()
+        # A deployment runs these tests on a real VPS, where both carriers
+        # and a valid room may already exist. Never read or poll that state.
+        patch.object(m,'KTALK_ROOM',state/'isolated-no-ktalk.room').start()
+        patch.object(m,'STATS_URL','http://127.0.0.1:1/stats').start()
+        patch.object(m,'KTALK_STATS','http://127.0.0.1:1/stats').start()
+        patch.object(m,'CONFIG',state/'unused-mts.yaml').start()
+        patch.object(m,'BIN',state/'unused-olcrtc').start()
+        patch.object(m,'read_stats',return_value=None).start()
+        patch.object(m,'cmd',return_value=type('FixtureCommand',(),{'returncode':1,'stdout':'','stderr':''})()).start()
         patch.object(m,'ready',return_value=True).start()
         patch.object(m,'identity',return_value=IDENT).start()
         patch.object(m,'checkpoint',return_value=CHECK).start()
@@ -699,6 +708,17 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(page.count('class="quick-copy"'),1)
         self.assertNotIn(self.owner['key'],page)
         self.assertIn('user_'+m.key_id(self.guest['key'])+'_7',page)
+        room=m.STATE/'configured-ktalk.room'
+        room.write_text('https://fixture.ktalk.ru/test-room')
+        room.chmod(0o600)
+        with patch.object(m,'KTALK_ROOM',room), patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'active',return_value=True), patch.object(m,'read_stats_at',return_value=self.reserve_stats()):
+            configured=m.page('csrf')
+        self.assertIn('</details><div class="quick-copy">',configured)
+        self.assertEqual(configured.count('class="quick-copy"'),2)
+        self.assertIn('Копировать ссылку МТС Линк',configured)
+        self.assertIn('Копировать ссылку Контур.Толк',configured)
+        self.assertNotIn(self.owner['key'],configured)
+        self.assertIn('user_'+m.key_id(self.guest['key'])+'_7',configured)
     def test_alerts_disabled_without_local_secret(self):
         import telegram_alerts as a
         with patch.object(a,'api') as api:
