@@ -80,14 +80,11 @@ aliases='''
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity-alias>
-        <receiver
-            android:name="org.olcbox.app.SeasonalLauncherCutoff347"
+        <service
+            android:name="org.olcbox.app.SeasonalLauncherCutoffJob347"
             android:enabled="@bool/seasonal_supported_347"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED"/>
-            </intent-filter>
-        </receiver>
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="true" />
 '''
 s=s[:a]+part+aliases+s[b:]
 if 'android:name="android.permission.RECEIVE_BOOT_COMPLETED"' not in s:
