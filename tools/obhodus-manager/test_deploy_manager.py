@@ -50,6 +50,8 @@ exit 0
         calls=(self.root/'calls').read_text()
         self.assertNotIn('restart ghostlane-mts',calls)
         self.assertNotIn('stop ghostlane-mts',calls)
+        self.assertNotIn('restart obhodus-reserve-ktalk',calls)
+        self.assertNotIn('stop obhodus-reserve-ktalk',calls)
         self.assertEqual((self.state/'keys.txt').read_text(),'unchanged key state')
     def test_successful_manager_deployment(self):
         result=self.deploy()

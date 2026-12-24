@@ -82,6 +82,105 @@ class ManagerTests(unittest.TestCase):
         self.assertIn('nonce="test"',page)
 
 
+    def reserve_stats(self,sessions=None,ids=None,link='up'):
+        d={'link':link,'keys':{},'total':{'up':0,'down':0}}
+        if sessions is not None: d['sessions']=sessions
+        if ids is not None: d['ring_key_ids']=ids
+        return d
+    def test_reserve_room_and_dual_links_keep_original_key_ring(self):
+        path=m.STATE/'ktalk.room'
+        room='https://fixture.ktalk.ru/test-room'
+        path.write_text(room+'\n')
+        path.chmod(0o600)
+        old=m.RING.read_bytes()
+        with patch.object(m,'KTALK_ROOM',path), patch.object(m,'active',return_value=True), patch.object(m,'read_stats_at',return_value=self.reserve_stats()):
+            self.assertEqual(m.read_reserve_room(),room)
+            with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':False}), patch.object(m,'read_stats',return_value=self.reserve_stats()):
+                page=m.page('csrf')
+            self.assertIn('Копировать ссылку МТС Линк',page)
+            self.assertIn('Копировать ссылку Контур.Толк',page)
+            self.assertIn('olcrtc://ktalk?datachannel@'+room+'#'+self.guest['key'],page)
+            self.assertIn('olcrtc://mtslink?vp8channel@demo#'+self.guest['key'],page)
+            self.assertEqual(page.count('class="quick-copy"'),2)
+            self.assertNotIn(self.owner['key'],page)
+            self.assertIn('Синхронизация не подтверждена',page)
+        self.assertEqual(m.RING.read_bytes(),old)
+    def test_reserve_room_rejects_bad_links_permissions_symlink(self):
+        path=m.STATE/'room'
+        with patch.object(m,'KTALK_ROOM',path):
+            for bad in ('https://evil.invalid/x','https://fixture.ktalk.ru/test-room?x=1','https://fixture.ktalk.ru/test-room/','x'*520):
+                path.write_text(bad)
+                path.chmod(0o600)
+                self.assertIsNone(m.read_reserve_room())
+            path.write_text('https://fixture.ktalk.ru/test-room')
+            path.chmod(0o666)
+            self.assertIsNone(m.read_reserve_room())
+            path.unlink()
+            target=m.STATE/'target'
+            target.write_text('https://fixture.ktalk.ru/test-room')
+            path.symlink_to(target)
+            self.assertIsNone(m.read_reserve_room())
+    def test_transport_status_exact_unknown_and_dual(self):
+        kid=m.key_id(self.owner['key'])
+        off=self.reserve_stats({})
+        for mts,ktalk,want in (
+            (self.reserve_stats({kid:1}),off,'Онлайн · МТС Линк'),
+            (off,self.reserve_stats({kid:1}),'Онлайн · Контур.Толк'),
+            (self.reserve_stats({kid:1}),self.reserve_stats({kid:2}),'Онлайн · МТС Линк + Контур.Толк'),
+            (off,off,'Офлайн'),
+            (off,self.reserve_stats(),'Нет данных · Контур.Толк'),
+            (self.reserve_stats({kid:1}),self.reserve_stats(),'Онлайн · МТС Линк · Контур.Толк: нет данных')):
+            data=m.live_values(mts,{},True,{'configured':True,'running':True,'stats':ktalk,'sync':None})
+            self.assertEqual(data['transports'].get(kid,data['transport_default']),want)
+        self.assertEqual(m.live_values(off,{},True,{'configured':True,'running':False,'stats':None,'sync':None})['transport_default'],'Офлайн')
+    def test_reserve_sync_only_with_exact_actual_ring(self):
+        path=m.STATE/'ktalk.room'
+        path.write_text('https://fixture.ktalk.ru/test-room')
+        path.chmod(0o600)
+        ids=[m.key_id(x['key']) for x in (self.owner,self.guest)]
+        with patch.object(m,'KTALK_ROOM',path), patch.object(m,'active',return_value=True):
+            for actual,link,expected in ((ids,'up',True),(ids[:1],'up',False),(None,'up',None),(ids,'down',None),(ids*2,'up',None),(['bad'],'up',None)):
+                with patch.object(m,'read_stats_at',return_value=self.reserve_stats(ids=actual,link=link)):
+                    self.assertIs(m.reserve_snapshot()['sync'],expected)
+    def test_ktalk_copy_not_available_for_blocked_profile(self):
+        self.assertIsNone(m.ktalk_link(m.load(),dict(self.guest,active=False),'https://fixture.ktalk.ru/test-room'))
+    def test_reserve_http_entry_and_snapshot_never_leak_room_or_raw_keys(self):
+        import base64,http.client,threading
+        from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+        kid=m.key_id(self.guest['key'])
+        ids=[m.key_id(x['key']) for x in (self.owner,self.guest)]
+        data=self.reserve_stats({kid:1},ids=ids)
+        class Stats(BaseHTTPRequestHandler):
+            def log_message(self,*a): pass
+            def do_GET(self):
+                self.send_response(200); self.end_headers(); self.wfile.write(json.dumps(data).encode())
+        stats_server=ThreadingHTTPServer(('127.0.0.1',0),Stats)
+        thread=threading.Thread(target=stats_server.serve_forever,daemon=True); thread.start()
+        self.addCleanup(stats_server.server_close); self.addCleanup(stats_server.shutdown)
+        path=m.STATE/'ktalk.room'; room='https://fixture.ktalk.ru/test-room'; path.write_text(room); path.chmod(0o600)
+        with patch.object(m,'KTALK_ROOM',path),patch.object(m,'KTALK_STATS','http://127.0.0.1:'+str(stats_server.server_port)+'/stats'),patch.object(m,'active',return_value=True):
+            reserve=m.reserve_snapshot()
+        self.assertIs(reserve['sync'],True)
+        self.addCleanup(setattr,m,'SNAPSHOT',m.SNAPSHOT)
+        m.publish_snapshot(self.reserve_stats({}),{},reserve=reserve)
+        srv=m.ThreadingHTTPServer(('127.0.0.1',0),m.Handler); srv.password='fixture'; srv.csrf='csrf'
+        threading.Thread(target=srv.serve_forever,daemon=True).start()
+        self.addCleanup(srv.server_close); self.addCleanup(srv.shutdown)
+        def request(auth):
+            c=http.client.HTTPConnection('127.0.0.1',srv.server_port,timeout=3)
+            try:
+                headers={'Host':'127.0.0.1:8790'}
+                if auth: headers['Authorization']='Basic '+base64.b64encode(b'admin:fixture').decode()
+                c.request('GET','/?view=snapshot',headers=headers)
+                r=c.getresponse(); return r.status,r.read().decode()
+            finally: c.close()
+        self.assertEqual(request(False)[0],401)
+        code,body=request(True); self.assertEqual(code,200)
+        live=json.loads(body)['live']
+        self.assertEqual(live['transports'][kid],'Онлайн · Контур.Толк')
+        self.assertEqual(live['values']['ktalk_sync'],'Ключи синхронизированы')
+        for secret in (room,self.owner['key'],self.guest['key']): self.assertNotIn(secret,body)
+
     def test_release_selection_excludes_drafts(self):
         rows=[{'tag_name':'v1.0.0','draft':False,'published_at':'2026-01-01T00:00:00Z'},{'tag_name':'v2.0.0','draft':True,'published_at':'2026-02-01T00:00:00Z'},{'tag_name':'v1.1.0-beta.1','draft':False,'prerelease':True,'published_at':'2026-01-15T00:00:00Z'}]
         self.assertEqual(m.choose_release(rows)['tag_name'],'v1.1.0-beta.1')
@@ -149,7 +248,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('1.2.5 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.3.0 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -661,8 +760,8 @@ class ManagerTests(unittest.TestCase):
             page=m.page('csrf')
         header=page.split('<header>',1)[1].split('</header>',1)[0]
         self.assertNotIn('MTS Link',header)
-        self.assertNotIn('1.2.5',header)
-        self.assertIn('Manager 1.2.5 · MTS Link / olcRTC',page)
+        self.assertNotIn('1.3.0',header)
+        self.assertIn('Manager 1.3.0 · МТС Линк / Контур.Толк',page)
         self.assertIn('class="today-card"',page)
         self.assertIn('data-live="hist1"',m.today_panel())
         self.assertIn('data-live="hist7"',m.today_panel())

@@ -14,6 +14,11 @@ FILES=(manager.py stage_core.py activate_core.py telegram_alerts.py)
 systemctl is-active --quiet "$UNIT"
 systemctl is-active --quiet ghostlane-mts.service
 CORE_ID=$(systemctl show ghostlane-mts.service -p InvocationID --value)
+KTALK_ID=''
+if systemctl is-active --quiet obhodus-reserve-ktalk.service; then
+    KTALK_ID=$(systemctl show obhodus-reserve-ktalk.service -p InvocationID --value)
+    [[ "$KTALK_ID" =~ ^[0-9a-f]{32}$ && "$KTALK_ID" != 00000000000000000000000000000000 ]] || exit 1
+fi
 [[ "$CORE_ID" =~ ^[0-9a-f]{32}$ && "$CORE_ID" != 00000000000000000000000000000000 ]] || exit 1
 python3 -m py_compile manager.py telegram_alerts.py stage_core.py activate_core.py test_manager.py test_stage_core.py test_activate_core.py
 python3 -m unittest -v test_manager test_stage_core test_activate_core
@@ -52,6 +57,7 @@ trap 'exit 143' TERM
 # Quiesce even an older Manager that does not know the cross-process lock.
 # Do not stop or restart the VPN service.
 systemctl stop "$UNIT"
+RING_SHA=$(sha256sum "$STATE/keys.txt" | cut -d ' ' -f 1)
 for f in "${FILES[@]}"; do
     temp=$(mktemp "$APP/.manager-deploy.XXXXXX")
     install -m 0644 -- "$f" "$temp"
@@ -69,11 +75,13 @@ def fetch(path):
         return r.read()
 for attempt in range(10):
     try:
-        assert 'Manager 1.2.5 · MTS Link'.encode() in fetch('')
+        assert 'Manager 1.3.0 · МТС Линк / Контур.Толк'.encode() in fetch('')
         assert json.loads(fetch('?view=manifest'))['display']=='standalone'
         assert 'values' in json.loads(fetch('?view=telemetry'))
         assert 'widths' in json.loads(fetch('?view=history'))
         snapshot=json.loads(fetch('?view=snapshot'))
+        assert 'transports' in snapshot['live'] and 'transport_default' in snapshot['live']
+        assert 'ktalk_sync' in snapshot['live']['values']
         assert 'values' in snapshot['live'] and 'widths' in snapshot['history'] and 'visible' in snapshot['billing']
         break
     except (OSError,ValueError,AssertionError,KeyError):
@@ -82,6 +90,11 @@ for attempt in range(10):
 PY
 systemctl is-active --quiet ghostlane-mts.service
 [[ "$(systemctl show ghostlane-mts.service -p InvocationID --value)" == "$CORE_ID" ]]
+[[ "$(sha256sum "$STATE/keys.txt" | cut -d ' ' -f 1)" == "$RING_SHA" ]]
+if [[ -n "$KTALK_ID" ]]; then
+    systemctl is-active --quiet obhodus-reserve-ktalk.service
+    [[ "$(systemctl show obhodus-reserve-ktalk.service -p InvocationID --value)" == "$KTALK_ID" ]]
+fi
 trap - EXIT HUP INT TERM
 echo "MANAGER READY; backup: $BACKUP"
 echo "VPN core, configuration and access keys were not changed."

@@ -1,7 +1,7 @@
 name: Obhodus Manager checks
 on:
   push:
-    branches: [feature/obhodus-manager-web]
+    branches: [feature/obhodus-manager-web, feature/obhodus-manager-dual-carrier]
     paths:
       - 'tools/obhodus-manager/**'
       - '.github/workflows/obhodus-manager-check.yml'

@@ -26,6 +26,39 @@ def main():
         for removed in ('id="install-app"','value="set_billing"','Установить приложение'):
             if removed in page: raise SystemExit('Removed UI returned: '+removed)
         print('FRONTEND SYNTAX PASS')
+        copy=re.search(r'/\* COPY_CONTROLLER_START \*/(.*?)/\* COPY_CONTROLLER_END \*/',scripts[0],re.S)
+        if not copy: raise SystemExit('Missing copy controller')
+        copy_harness=r'''
+const assert=require("node:assert/strict"),vm=require("node:vm");
+const code=__CONTROLLER__;
+async function run(){
+ const writes=[];
+ let denied=false;
+ function item(value){
+  const input={value,hidden:true,focus(){this.focused=true},select(){this.selected=true}};
+  const status={textContent:""};
+  const button={parentElement:{querySelector(k){return k==="input"?input:status}},addEventListener(k,v){this[k]=v}};
+  return {input,status,button};
+ }
+ const a=item("olcrtc://mtslink?vp8channel@fixture#test"),b=item("olcrtc://ktalk?datachannel@https://fixture.ktalk.ru/test#test");
+ const document={querySelectorAll:()=>[a.button,b.button]};
+ const navigator={clipboard:{async writeText(v){if(denied)throw Error("denied"); writes.push(v)}}};
+ vm.runInNewContext(code,{document,navigator});
+ await a.button.click(); await b.button.click();
+ assert.deepEqual(writes,[a.input.value,b.input.value]);
+ assert.equal(a.status.textContent,"Ссылка скопирована");
+ assert.equal(b.status.textContent,"Ссылка скопирована");
+ denied=true;await b.button.click();
+ assert.equal(b.input.hidden,false);assert.ok(b.input.focused&&b.input.selected);
+ assert.equal(a.input.hidden,true);
+ console.log("DUAL COPY CONTROLLER PASS");
+}
+run().catch(e=>{console.error(e);process.exitCode=1});
+'''
+        import json
+        copy_test=state/'copy-test.js'
+        copy_test.write_text(copy_harness.replace('__CONTROLLER__',json.dumps(copy[1])))
+        subprocess.run(['node',str(copy_test)],check=True)
         controller=re.search(r'/\* THEME_CONTROLLER_START \*/(.*?)/\* THEME_CONTROLLER_END \*/',scripts[0],re.S)
         if not controller: raise SystemExit('Missing theme controller')
         # Execute the shipped controller with simulated browser state and events.
@@ -74,23 +107,24 @@ async function scenario(){
  function elem(){return {textContent:"",className:"",style:{},dataset:{},attrs:{},hidden:false,classList:{toggle(){}},querySelector(){return elem()},setAttribute(k,v){this.attrs[k]=v},removeAttribute(k){delete this.attrs[k]},addEventListener(k,v){this[k]=v}}}
  const links=names.map(n=>Object.assign(elem(),{hash:"#"+n}));
  const nodes=Object.fromEntries(["live-status","payment-alert","payment-alert-text","billing-status","home-payment","home-payment-text","home-payment-caption"].map(k=>[k,elem()]));
- const state=elem();state.dataset.live="state";
+ const state=elem();state.dataset.live="state";const transport=elem();transport.dataset.transport="fixture-key";
  const doc={hidden:false,documentElement:root,getElementById:k=>nodes[k],addEventListener:(k,v)=>docListeners[k]=v,querySelectorAll(q){
     if(q==="main > div[data-screen]")return screens;
     if(q==="[data-screen]")return root.dataset.screen?[root,...screens]:screens;
     if(q==="nav a")return links;
     if(q==="[data-live]"||q==="[data-live=state]")return [state];
+    if(q==="[data-transport]"||q==="[data-transport],[data-live=ktalk_state],[data-live=ktalk_sync]")return [transport];
     return [];
  }};
  const loc={hash:"#home"};
- const context={document:doc,window:{addEventListener:(k,v)=>listeners[k]=v,scrollTo(){scrolls++}},location:loc,history:{pushState(a,b,hash){loc.hash=hash}},Date:{now:()=>time},AbortController:class{constructor(){this.signal={}}abort(){}},setTimeout(fn,ms){timers.set(++seq,{fn,ms});return seq},clearTimeout(k){timers.delete(k)},fetch(){calls++;return new Promise(resolve=>{resolveFetch=()=>resolve({ok:!fail,json:async()=>({live:{available:true,healthy:true,values:{state:"Комната доступна"},users:{}},history:{values:{},widths:[],activity:{}},billing:{visible:false,text:"Через 18 дней",caption:"560 ₽",url:"https://play2go.cloud/"}})})})}};
+ const context={document:doc,window:{addEventListener:(k,v)=>listeners[k]=v,scrollTo(){scrolls++}},location:loc,history:{pushState(a,b,hash){loc.hash=hash}},Date:{now:()=>time},AbortController:class{constructor(){this.signal={}}abort(){}},setTimeout(fn,ms){timers.set(++seq,{fn,ms});return seq},clearTimeout(k){timers.delete(k)},fetch(){calls++;return new Promise(resolve=>{resolveFetch=()=>resolve({ok:!fail,json:async()=>({live:{available:true,healthy:true,values:{state:"Комната доступна"},users:{},transports:{"fixture-key":"Онлайн · Контур.Толк"},transport_default:"Офлайн"},history:{values:{},widths:[],activity:{}},billing:{visible:false,text:"Через 18 дней",caption:"560 ₽",url:"https://play2go.cloud/"}})})})}};
  function visible(n){assert.equal(root.hidden,false);assert.equal(root.dataset.activeScreen,n);assert.deepEqual(screens.filter(s=>!s.hidden).map(s=>s.dataset.screen),[n]);assert.equal(links.filter(l=>l.attrs["aria-current"]==="location").length,1)}
  function click(n){let prevented=false;links[names.indexOf(n)].click({button:0,preventDefault(){prevented=true}});assert.ok(prevented);visible(n)}
  async function settle(){resolveFetch();await new Promise(r=>setImmediate(r));}
  vm.runInNewContext(code,context);
  visible("home");assert.equal(calls,1);
  click("access");click("traffic");click("system");assert.equal(calls,1);
- await settle();assert.equal(state.textContent,"Комната доступна");
+ await settle();assert.equal(state.textContent,"Комната доступна");assert.equal(transport.textContent,"Онлайн · Контур.Толк");
  time+=5000;click("home");assert.equal(calls,1);
  time+=5000;click("traffic");assert.equal(calls,2);
  loc.hash="#access";listeners.popstate();visible("access");assert.equal(calls,2);
@@ -98,7 +132,7 @@ async function scenario(){
  doc.hidden=true;docListeners.visibilitychange();assert.equal(timers.size,0);
  time+=60001;click("system");assert.equal(calls,2);
  doc.hidden=false;docListeners.visibilitychange();assert.equal(calls,3);
- fail=true;await settle();assert.equal(nodes["live-status"].textContent,"Нет связи · предыдущие данные");
+ fail=true;await settle();assert.equal(nodes["live-status"].textContent,"Нет связи · предыдущие данные");assert.equal(transport.textContent,"Нет свежих данных");
  time+=10001;fail=false;click("home");assert.equal(calls,4);await settle();
  assert.equal(nodes["live-status"].textContent,"");
  assert.equal(state.textContent,"Комната доступна");
