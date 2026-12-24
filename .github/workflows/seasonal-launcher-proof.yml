@@ -62,3 +62,5 @@ jobs:
 # Repeat with read-only favorites database proof for genuine pinned app row.
 
 # Stable proxy task and genuine pinned row proof; no separate shortcut.
+
+# Reboot only after the actual pinned Holiday row persists; inspect unlocked launcher state.
