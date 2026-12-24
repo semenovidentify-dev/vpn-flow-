@@ -885,7 +885,7 @@ class ManagerTests(unittest.TestCase):
         stats={'link':'up','keys':{kid:{'up':500,'down':700}},'total':{'up':500,'down':700}}
         room=m.STATE/'configured-ktalk.room'; room.write_text('https://fixture.ktalk.ru/test-room'); room.chmod(0o600)
         reserve={'configured':True,'running':True,'stats':stats,'sync':True}
-        with patch.object(m,'KTALK_ROOM',room),patch.object(m,'reserve_snapshot',return_value=reserve),patch.object(m,'reserve_worker_epoch',side_effect=['a'*32,'b'*32']):
+        with patch.object(m,'KTALK_ROOM',room),patch.object(m,'reserve_snapshot',return_value=reserve),patch.object(m,'reserve_worker_epoch',side_effect=['a'*32,'b'*32]):
             self.assertIsNone(m.collect_reserve_history()['stats'])
         self.assertFalse(m.history_path('ktalk').exists())
         with patch.object(m,'KTALK_ROOM',room),patch.object(m,'reserve_snapshot',return_value=reserve),patch.object(m,'reserve_worker_epoch',return_value=None):
