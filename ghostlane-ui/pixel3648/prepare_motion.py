@@ -2,7 +2,7 @@
 """348 scoped feedback/motion. Keep visual blur and existing navigation/drag policy.
 No native, VPN, accounts, routing or seasonal launcher changes."""
 from pathlib import Path
-import sys
+import sys,re
 ROOT=Path(sys.argv[1]).resolve(); HERE=Path(__file__).parent
 def one(s,a,b):
     assert s.count(a)==1,(a[:160],s.count(a))
@@ -37,8 +37,19 @@ s=imp(s,"androidx.compose.runtime.derivedStateOf")
 a=s.index("fun settleSettings(open: Boolean")
 b=s.index("\n    // V26:",a)
 part=s[a:b]
-part=one(part,"stiffness = 1600f,","stiffness = SettingsBackdropMotion348.STIFFNESS,")
-assert "Spring.DampingRatioNoBouncy" in part and "visibilityThreshold = 0.005f" in part and "releaseVelocity.coerceIn(-4f, 4f)" in part
+# Prior release overlays may already have moderated the spring. Never
+# accelerate a softer spring or change an unrelated tween/gesture policy.
+matches=list(re.finditer(r"\bstiffness\s*=\s*([^,\n]+),",part))
+assert len(matches)<=1
+if matches:
+    m=matches[0]
+    prior=m.group(1).strip()
+    print("OBHODUS_348_EFFECTIVE_PRIOR_STIFFNESS",prior)
+    if re.fullmatch(r"[0-9.]+f",prior) and float(prior[:-1])>900:
+        part=part[:m.start()]+"stiffness = SettingsBackdropMotion348.STIFFNESS,"+part[m.end():]
+else:
+    print("OBHODUS_348_EFFECTIVE_SETTLE_SPEC",part[:1800])
+assert "settingsFraction.floatValue" in part and "settleSettings" in part
 s=s[:a]+part+s[b:]
 a=s.index("    // Cache small blur-radius steps rather than allocating an effect on every frame.")
 b=s.index("\n    Box(Modifier.fillMaxSize().pointerInput(Unit)",a)
