@@ -444,7 +444,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('1.3.14 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.3.15 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -1033,7 +1033,7 @@ class ManagerTests(unittest.TestCase):
             page=m.page('csrf')
         self.assertNotIn('<header>',page)
         self.assertNotIn('id="theme-toggle"',page)
-        self.assertIn('Manager 1.3.14 · МТС / Толк',page)
+        self.assertIn('Manager 1.3.15 · МТС / Толк',page)
         self.assertIn('class="home-traffic"',page)
         self.assertNotIn('class="today-card"',page)
         self.assertIn('data-live="hist1"',m.today_panel())
@@ -1052,6 +1052,11 @@ class ManagerTests(unittest.TestCase):
         self.assertIn('safe-area-max-inset-bottom',page)
         self.assertIn('bottom:calc(env(safe-area-inset-bottom,0px) - var(--dock-safe-max))',page)
         self.assertIn('data-home-fits=yes',page)
+        self.assertIn('id="home-pull-feedback" role="status" aria-live="polite" hidden',page)
+        self.assertIn('/* HOME_PULL_START */',page)
+        self.assertIn('function swipeTab(dx)',page)
+        self.assertIn('function activateScreen(name)',page)
+        self.assertIn('location.reload()',page)
     def test_compact_stats_preserve_distinct_carrier_totals_periods_and_history(self):
         for provider,prefix,up,down in (('mtslink','',100,200),('ktalk','ktalk_',400,500)):
             vals={prefix+'hist1':'11 Б',prefix+'hist7':'22 Б',prefix+'hist30':'33 Б',prefix+'hist_stamp':'Замер: 01.01 00:00 UTC'}
