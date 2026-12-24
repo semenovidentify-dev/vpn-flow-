@@ -28,10 +28,10 @@ s=p.read_text()
 a=s.index("    if (selected != null && accountOpen342)")
 b=s.index("    if (locations.isEmpty()) Column(",a)
 part=s[a:b]
-# A close X, same 48dp hit target and same callback/position as the root.
+# A close X, same 56dp hit target and same callback/position as the root.
 part=one(part,'Icon(org.olcbox.app.ui.icons.ObhodusPdfIcons.Back, "Назад",',
     'Icon(org.olcbox.app.ui.icons.ObhodusPdfIcons.Close, "Закрыть подключение",')
-assert 'IconButton(onClick = { accountOpen342 = false }, enabled = !importing, modifier = Modifier.size(48.dp))' in part
+assert 'IconButton(onClick = { accountOpen342 = false }, enabled = !importing, modifier = Modifier.offset(x = 4.dp).size(56.dp))' in part
 assert part.index("BundleChoices343") < part.index('Text("Заменить"')
 s=s[:a]+part+s[b:]
 p.write_text(s)
