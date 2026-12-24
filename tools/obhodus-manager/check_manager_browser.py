@@ -510,7 +510,13 @@ def main():
 
                     phone.locator('nav a[href="#access"]').click()
                     expect(phone.locator('html')).not_to_have_attribute('data-home-fits','yes')
-                    phone.wait_for_function("""()=>{const a=document.querySelector('nav a[aria-current]'),p=document.querySelector('.nav-selection');if(!a||!p)return false;const x=a.getBoundingClientRect(),y=p.getBoundingClientRect();return Math.abs(x.x+x.width/2-y.x-y.width/2)<2}""")
+                    expect(phone.locator('nav a[href="#access"]')).to_have_attribute('aria-current','location',timeout=5000)
+                    print('POST RESIZE CAPTURE',capture_scale(phone,390))
+                    for _ in range(50):
+                        geometry=phone.evaluate("""()=>{const a=document.querySelector('nav a[aria-current]'),p=document.querySelector('.nav-selection'),d=document.querySelector('#dock .manager-nav');const x=a.getBoundingClientRect(),y=p.getBoundingClientRect(),z=d.getBoundingClientRect();return {screen:document.documentElement.dataset.activeScreen,href:a.getAttribute('href'),active:[x.x,x.width],pill:[y.x,y.width],dock:[z.x,z.width],transform:getComputedStyle(p).transform,viewport:innerWidth,scale:visualViewport.scale}}""")
+                        if abs(geometry['active'][0]+geometry['active'][1]/2-geometry['pill'][0]-geometry['pill'][1]/2)<2: break
+                        time.sleep(.03)
+                    else: raise AssertionError(('mobile dock selection after resize',geometry))
                     phone.screenshot(path=str(out/'manager-access-mobile-100.png'),full_page=True,scale='css')
                     phone.set_viewport_size({'width':390,'height':600})
                     assert phone.evaluate('document.scrollingElement.scrollHeight > innerHeight')
