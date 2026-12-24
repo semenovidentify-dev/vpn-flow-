@@ -1,0 +1,62 @@
+name: Private DNS Amnezia attachment audit
+on:
+  push:
+    branches: [feature/adguard-private-dns]
+    paths: ['tools/obhodus-adguard/attach_amnezia.py', '.github/workflows/private-adguard-amnezia.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  attachment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 -m py_compile tools/obhodus-adguard/attach_amnezia.py
+          sudo python3 -c 'import yaml'
+          sudo nft --version
+      - name: Install same loopback-only resolver on disposable runner
+        run: sudo python3 tools/obhodus-adguard/install_private.py --install
+      - name: Create isolated synthetic AWG2 Docker network fixture (not production)
+        run: |
+          sudo docker network create --driver bridge --subnet 172.29.172.0/24 --gateway 172.29.172.1 -o com.docker.network.bridge.name=amn0 amnezia-dns-fixture
+          sudo docker run -d --name amnezia-awg2 --network amnezia-dns-fixture --ip 172.29.172.2 alpine:3.22 sleep 600
+          sudo docker run -d --name forbidden-dns-fixture --network amnezia-dns-fixture --ip 172.29.172.3 alpine:3.22 sleep 600
+          sudo python3 tools/obhodus-adguard/attach_amnezia.py --verify-only
+      - name: Real failure rollback, original resolver and fixture container survive
+        run: |
+          sudo nft -f - <<'NFT'
+          table inet fixture_dns_failure {
+            chain deny_tcp {
+              type filter hook input priority -200; policy accept;
+              ip daddr 172.29.172.1 tcp dport 53535 drop
+            }
+          }
+          NFT
+          if sudo python3 tools/obhodus-adguard/attach_amnezia.py --install; then
+            echo "unexpected success on forced TCP denial"; exit 1
+          fi
+          sudo nft delete table inet fixture_dns_failure
+          systemctl is-active obhodus-adguard
+          if sudo nft list table inet obhodus_adguard_amn; then exit 1; fi
+          test ! -e /etc/systemd/system/obhodus-adguard.service.d/10-amnezia-guard.conf
+          sudo ss -H -lntu | grep '127.0.0.1:53535'
+          echo AMNEZIA_ATTACHMENT_REAL_ROLLBACK_PASS
+      - name: Real guarded private attachment and unauthorized source denial
+        run: |
+          sudo python3 tools/obhodus-adguard/attach_amnezia.py --install
+          systemctl is-active obhodus-adguard obhodus-adguard-amnezia-guard
+          systemctl is-enabled obhodus-adguard-amnezia-guard
+          PID=$(sudo docker inspect --format '{{.State.Pid}}' forbidden-dns-fixture)
+          if sudo nsenter -t "$PID" -n python3 tools/obhodus-adguard/attach_amnezia.py --probe 172.29.172.1; then
+            echo "unexpected outsider DNS success"; exit 1
+          fi
+          sudo systemctl restart obhodus-adguard
+          PID=$(sudo docker inspect --format '{{.State.Pid}}' amnezia-awg2)
+          sudo nsenter -t "$PID" -n python3 tools/obhodus-adguard/attach_amnezia.py --probe 172.29.172.1
+          sudo nft list table inet obhodus_adguard_amn
+          echo AMNEZIA_ATTACHMENT_REAL_SUCCESS_AND_RESTART_PASS
+      - name: Service logs on failure
+        if: failure()
+        run: sudo journalctl -u obhodus-adguard -u obhodus-adguard-amnezia-guard --no-pager -n 50 || true
