@@ -70,7 +70,7 @@ def main():
                             return node.evaluate('(e)=>{const s=getComputedStyle(e);return [s.color,s.fontSize,parseFloat(s.lineHeight),e.getBoundingClientRect().height,e.scrollWidth,e.clientWidth]}')
                         a,b=style(state1),style(state2)
                         assert a[0]==b[0]=='rgb(177, 229, 75)' and a[1]==b[1]
-                        assert a[3]<=a[2]+2 and b[3]<=b[2]+2 and a[4]<=a[5]+1 and b[4]<=b[5]+1
+                        assert a[3]<=a[2]+2 and b[3]<=b[2]+2 and a[4]<=a[5]+1 and b[4]<=b[5]+1, (width,a,b)
                         assert table.evaluate('e=>e.getBoundingClientRect().right<=innerWidth')
                         assert table.locator('td').evaluate_all('xs=>xs.every(e=>e.scrollWidth<=e.clientWidth+1)')
                     check_home(390)
