@@ -76,8 +76,6 @@ main.write_text(s)
 
 sheet = base / "AndroidAppSettingsSheets.kt"
 s = sheet.read_text()
-if "import androidx.compose.material3.HorizontalDivider\n" not in s and "import androidx.compose.material3.*\n" not in s:
-    s = s.replace("package org.olcbox.app.ui.activities\n", "package org.olcbox.app.ui.activities\nimport androidx.compose.material3.HorizontalDivider\n", 1)
 s = one(s, "    serverContent: @Composable () -> Unit = {},",
     "    serverContent: @Composable () -> Unit = {},\n    reserveContent: @Composable () -> Unit = {},")
 s = one(s, "                        serverContent = { if (directSettings) serverContent() },",
@@ -101,6 +99,6 @@ s = one(s, """            serverContent()
                 SmartConnectionSettingsRow334()
             }""")
 s = one(s, "                PdfSettingsRow(stringResource(Res.string.settings_routing), routingMode.localizedTitle(), ObhodusPdfIcons.Route, enabled, onRoutingClick)",
-    "                reserveContent()\n                HorizontalDivider(color = scheme.outlineVariant)\n                PdfSettingsRow(stringResource(Res.string.settings_routing), routingMode.localizedTitle(), ObhodusPdfIcons.Route, enabled, onRoutingClick)")
+    "                reserveContent()\n                PdfSettingsRow(stringResource(Res.string.settings_routing), routingMode.localizedTitle(), ObhodusPdfIcons.Route, enabled, onRoutingClick)")
 sheet.write_text(s)
 print("OBHODUS_341_LAYOUT_SOURCE PASS")
