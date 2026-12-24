@@ -147,7 +147,7 @@ def main():
                         assert table.evaluate('e=>e.getBoundingClientRect().right<=innerWidth')
                         assert table.locator('td').evaluate_all('xs=>xs.every(e=>e.scrollWidth<=e.clientWidth+1)')
                     def check_stats(width):
-                        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),(width,page.evaluate("""()=>[...document.querySelectorAll('#traffic *')].map(e=>[e,e.getBoundingClientRect()]).filter(([e,b])=>b.width&&b.right>innerWidth+1).slice(0,15).map(([e,b])=>[e.tagName,e.className,b.x,b.width,b.right])"""))
                         title=page.locator('#traffic .screen-title')
                         expect(title).to_have_text('Статистика')
                         assert 20<=title.bounding_box()['y']<=36
