@@ -43,7 +43,7 @@ jobs:
       - name: Build temporary fixture only
         run: python3 experiments/seasonal-launcher-proof/build_fixture.py
       - name: Exercise actual launcher, pin, process, cutoff and reboot
-        run: python3 -u experiments/seasonal-launcher-proof/installed_proof.py
+        run: python3 -u experiments/seasonal-launcher-proof/boot_proof.py
       - name: Capture diagnostic proof log
         if: always()
         run: |
