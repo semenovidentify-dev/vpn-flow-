@@ -125,9 +125,11 @@ def bundle(key_char, suffix, name):
 
 def launch_app():
     # Direct package launch avoids the Pixel Launcher/monkey dependency.
-    result = adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
-                 "-c", "android.intent.category.LAUNCHER", "-p", PKG)
-    assert b"Error:" not in result.stdout, result.stdout
+    result = adb("shell", "am", "start", "-W", "-n", PKG + "/org.olcbox.app.AppActivity", check=False)
+    if result.returncode != 0:
+        print("Explicit app launch:", result.stdout.decode(errors="replace"), result.stderr.decode(errors="replace"))
+        result = adb("shell", "monkey", "-p", PKG, "-c", "android.intent.category.LAUNCHER", "1", check=False)
+    assert result.returncode == 0 and b"Error:" not in result.stdout, (result.stdout, result.stderr)
     time.sleep(3)
 
 def open_settings():
