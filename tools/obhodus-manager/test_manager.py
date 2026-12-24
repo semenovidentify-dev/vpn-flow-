@@ -399,7 +399,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('1.3.6 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.3.7 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -625,6 +625,8 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(manifest['start_url'],'/')
         self.assertEqual(manifest['scope'],'/')
         self.assertEqual(manifest['display'],'standalone')
+        self.assertEqual(manifest['background_color'],'#fcfcfc')
+        self.assertEqual(manifest['theme_color'],'#fcfcfc')
         self.assertEqual({i['sizes'] for i in manifest['icons']},{'192x192','512x512'})
         self.assertEqual({i['purpose'] for i in manifest['icons']},{'any'})
         self.assertNotIn(self.owner['key'],json.dumps(manifest))
@@ -642,12 +644,9 @@ class ManagerTests(unittest.TestCase):
         for fragment in ('/?view=manifest','crossorigin="use-credentials"','beforeinstallprompt','viewport-fit=cover','aria-current'):
             self.assertIn(fragment,page)
         self.assertNotIn('serviceWorker.register',page)
-        # Only the nonsensitive appearance preference is persisted; no keys, credentials or offline page.
-        self.assertEqual(page.count('localStorage'),2)
-        self.assertIn('localStorage.getItem(themeKey)',page)
-        self.assertIn('localStorage.setItem(themeKey,choice)',page)
-        self.assertIn('themeKey="obhodus-manager-theme"',page)
-        self.assertIn('if(!themeChoices.includes(choice))return',page)
+        # Light appearance is fixed; no stale preference is read and no offline data is persisted.
+        self.assertNotIn('localStorage',page)
+        self.assertIn('<html lang="ru" data-theme="light">',page)
         self.assertNotIn('caches.open',page)
 
     def test_http_manifest_icons_and_telemetry_require_auth(self):
@@ -912,7 +911,8 @@ class ManagerTests(unittest.TestCase):
         self.assertIn('summary::-webkit-details-marker{display:none}',page)
         self.assertIn('.create-user summary::after,.user>details>summary::after{display:none}',page)
         self.assertIn('.quick-copy{border:0;padding:0;gap:2px}',page)
-        self.assertIn('class="brand" aria-hidden="true"',page)
+        self.assertNotIn('class="brand" aria-hidden="true"',page)
+        self.assertNotIn('<header>',page)
         self.assertNotIn('id="install-app"',page)
         self.assertNotIn('Установить приложение',page)
         self.assertIn('class="user-chevron"',page)
@@ -964,19 +964,20 @@ class ManagerTests(unittest.TestCase):
         self.assertIn('background:#c9f36b',page)
         self.assertIn('font-size:clamp(25px,6.6vw,32px)',page)
         self.assertNotIn('Оплатить ↗',page)
-        self.assertIn('id="theme-toggle"',page)
-        for choice in ('system','light','dark'):
-            self.assertIn('data-theme-choice="'+choice+'"',page)
-        self.assertIn(':root[data-theme=light]',page)
-        self.assertIn('obhodus-manager-theme',page)
+        self.assertNotIn('id="theme-toggle"',page)
+        self.assertNotIn('data-theme-choice=',page)
+        self.assertNotIn('<header>',page)
+        self.assertIn('<html lang="ru" data-theme="light">',page)
+        self.assertIn('name="theme-color" content="#fcfcfc"',page)
+        self.assertIn('document.documentElement.dataset.theme="light"',page)
+        self.assertNotIn('obhodus-manager-theme',page)
         self.assertIn('REFRESH_MS=60000',page)
     def test_release_layout_and_hidden_technical_copy(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        header=page.split('<header>',1)[1].split('</header>',1)[0]
-        self.assertNotIn('MTS Link',header)
-        self.assertNotIn('1.3.6',header)
-        self.assertIn('Manager 1.3.6 · МТС Линк / Контур.Толк',page)
+        self.assertNotIn('<header>',page)
+        self.assertNotIn('id="theme-toggle"',page)
+        self.assertIn('Manager 1.3.7 · МТС Линк / Контур.Толк',page)
         self.assertIn('class="home-traffic"',page)
         self.assertNotIn('class="today-card"',page)
         self.assertIn('data-live="hist1"',m.today_panel())
@@ -987,6 +988,18 @@ class ManagerTests(unittest.TestCase):
         self.assertIn('prefers-reduced-transparency',page)
         self.assertIn('.home-payment{background:#c9f36b;color:#24320f;border:0;box-shadow:none}',page)
         self.assertIn('REFRESH_MS=60000',page)
+    def test_sales_flow_style_icon_only_dock_is_accessible(self):
+        with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
+            page=m.page('csrf')
+        nav=page.split('<nav class="manager-nav" aria-label="Разделы">',1)[1].split('</nav>',1)[0]
+        self.assertEqual(nav.count('<a href='),4)
+        self.assertNotIn('<small>',nav)
+        for key,label in (('home','Главная'),('access','Доступ'),('traffic','Статистика'),('system','Система')):
+            self.assertIn('href="#'+key+'" aria-label="'+label+'" title="'+label+'"',nav)
+        self.assertIn('width:min(100%,264px)',page)
+        self.assertIn('min-height:44px;border-radius:24px',page)
+        self.assertIn('width:22px;height:22px;stroke-width:1.9',page)
+        self.assertIn('nav-selection',nav)
     def test_navigation_scoped_to_screens_and_shared_page_history(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None), patch.object(m,'history_summary',wraps=m.history_summary) as hist, patch.object(m,'recent_activity',wraps=m.recent_activity) as recent:
             page=m.page('csrf')
