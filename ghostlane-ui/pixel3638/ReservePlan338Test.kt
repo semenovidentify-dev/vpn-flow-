@@ -28,6 +28,15 @@ class ReservePlan338Test {
         }
         assertEquals(listOf(base), ReservePlan338.order(base, mapOf("dion" to rooms.getValue("ktalk")), "auto", true))
     }
+    @Test fun selectableModeMatchesAvailableRooms() {
+        assertEquals("auto", ReservePlan338.availableMode(null, rooms))
+        assertEquals("mtslink", ReservePlan338.availableMode("mtslink", rooms))
+        assertEquals("ktalk", ReservePlan338.availableMode("ktalk", rooms))
+        assertEquals("dion", ReservePlan338.availableMode("dion", rooms))
+        assertEquals("auto", ReservePlan338.availableMode("ktalk", emptyMap()))
+        assertEquals("auto", ReservePlan338.availableMode("dion", mapOf("dion" to rooms.getValue("ktalk"))))
+        assertEquals("auto", ReservePlan338.availableMode("unknown", rooms))
+    }
     @Test fun advanceOnceAndCancel() = runTest {
         val plan = ReservePlan338.order(base, rooms, "auto", true)
         val calls = mutableListOf<Boolean>()

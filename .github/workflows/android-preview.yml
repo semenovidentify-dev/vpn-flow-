@@ -1,8 +1,8 @@
-name: Obhodus 35.6.339 KTalk reviewed backport ARM64
+name: Obhodus 35.6.340 release audit ARM64
 on:
   # Isolated test APK. The production server and the installed 337 stay untouched.
   push:
-    branches: ['feature/obhodus-339-ktalk']
+    branches: ['feature/obhodus-340-release-audit']
     paths:
       - 'build/preview-request.txt'
   workflow_dispatch:
@@ -10,10 +10,10 @@ permissions:
   contents: read
 concurrency:
   group: vpnflow-theme-preview-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/feature/obhodus-339-ktalk' }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/feature/obhodus-340-release-audit' }}
 jobs:
   build:
-    if: github.ref == 'refs/heads/feature/obhodus-339-ktalk'
+    if: github.ref == 'refs/heads/feature/obhodus-340-release-audit'
     # Pin the host image; Android target NDK and Rust pins stay unchanged.
     runs-on: ubuntu-24.04
     timeout-minutes: 150
@@ -96,8 +96,8 @@ jobs:
           grep -Fx 'release_temporary=true' build/preview-request.txt
           grep -Fx 'native_candidate=vp8-mtslink-stability' build/preview-request.txt
           grep -Fx 'native_batch=332' build/preview-request.txt
-          grep -Fx 'app_batch=339' build/preview-request.txt
-          grep -Fx 'version_name=35.6.339' build/preview-request.txt
+          grep -Fx 'app_batch=340' build/preview-request.txt
+          grep -Fx 'version_name=35.6.340' build/preview-request.txt
           grep -Fx 'idle_keepalive_lab=true' build/preview-request.txt
           grep -Fx 'idle_keepalive_ms=250' build/preview-request.txt
       - name: Compare stock, V32 and V33 VP8 behavior before Android build
@@ -137,7 +137,7 @@ jobs:
         working-directory: upstream
         run: bash ../ghostlane-ui/native-candidates/check-mapped-udp.sh
       - name: Apply pinned V33 mapped UDP fix for V34
-        if: github.ref == 'refs/heads/feature/obhodus-339-ktalk'
+        if: github.ref == 'refs/heads/feature/obhodus-340-release-audit'
         working-directory: upstream
         run: |
           git apply --include='androidApp/src/main/jni/hev-socks5-tunnel/src/hev-socks5-session-udp.c' ../ghostlane-ui/native-candidates/hev-mapdns-udp.patch
@@ -154,7 +154,7 @@ jobs:
           s = p.read_text()
           old = 'applicationIdSuffix = ".vpnflowtheme"'
           assert s.count(old) == 1
-          p.write_text(s.replace(old, 'applicationIdSuffix = ".vpnflowpixel339"'))
+          p.write_text(s.replace(old, 'applicationIdSuffix = ".vpnflowpixel340"'))
           PY
       - name: Apply source-audited Obhodus presentation overlay
         run: |
@@ -551,6 +551,11 @@ jobs:
         run: |
           set -euo pipefail
           python3 ghostlane-ui/pixel3639/prepare_startup.py upstream
+          git -C upstream diff --check
+      - name: Apply scoped 340 presentation and importer regression
+        run: |
+          set -euo pipefail
+          python3 ghostlane-ui/pixel3640/prepare_release_ui.py upstream
           git -C upstream diff --check
       - name: Enable R8 for consolidated preview
         run: |
@@ -1063,7 +1068,7 @@ jobs:
             "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs VPNFlow-theme-arm64.apk | tee signature.txt
           fi
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging VPNFlow-theme-arm64.apk > badging.txt
-          grep -F "package: name='org.proofkit.app.vpnflowpixel339'" badging.txt
+          grep -F "package: name='org.proofkit.app.vpnflowpixel340'" badging.txt
           grep -F "versionCode='$((100514 + GITHUB_RUN_NUMBER))'" badging.txt
           version_name="$(sed -n 's/^version_name=//p' ../build/preview-request.txt)"
           version_name="${version_name:-1.0.514}"
@@ -1179,7 +1184,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
-          for suite, expected in [('ReservePlan338Test', {'orderAndIsolation', 'invalidRooms', 'advanceOnceAndCancel'}), ('RustCarriersTest', {'ktalkIsCarriedAndRunsDatachannelAlone', 'dionIsCarriedAndRunsVp8Alone', 'ktalkStartupBudgetDoesNotChangeOtherCarriers'})]:
+          for suite, expected in [('ReservePlan338Test', {'orderAndIsolation', 'invalidRooms', 'advanceOnceAndCancel', 'selectableModeMatchesAvailableRooms'}), ('LocationsRepositoryImplTest', {'importsManagerKtalkFullRoomUri340'}), ('RustCarriersTest', {'ktalkIsCarriedAndRunsDatachannelAlone', 'dionIsCarriedAndRunsVp8Alone', 'ktalkStartupBudgetDoesNotChangeOtherCarriers'})]:
               passed = set()
               for file in Path('upstream/sharedUI/build/test-results/jvmTest').rglob('TEST-*' + suite + '.xml'):
                   for c in ET.parse(file).getroot().iter('testcase'):

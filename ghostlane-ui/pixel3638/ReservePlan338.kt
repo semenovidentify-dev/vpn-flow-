@@ -23,6 +23,16 @@ internal object ReservePlan338 {
         base.kind == LocationKind.Olcrtc && base.bypassProvider == MTS &&
             base.isComplete() && base.key.length == 64 && base.key.all { it in "0123456789abcdefABCDEF" }
 
+    // Stale or invalid settings should fall back visibly to automatic selection.
+    fun availableMode(mode: String?, rooms: Map<String, String>): String {
+        val value = mode ?: AUTO
+        return when (value) {
+            AUTO, MTS -> value
+            TALK, DION -> if (rooms[value]?.let(::provider) == value) value else AUTO
+            else -> AUTO
+        }
+    }
+
     fun order(base: LocationConfig, rooms: Map<String, String>, mode: String, mobile: Boolean): List<LocationConfig> {
         if (!eligible(base) || mode == MTS) return listOf(base)
         val backups = listOf(TALK, DION).mapNotNull { carrier ->
