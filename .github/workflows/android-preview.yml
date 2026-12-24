@@ -671,7 +671,7 @@ jobs:
               echo "VPNFLOW_332_NATIVE_MANIFEST=$beta332" >> "$GITHUB_ENV"
               identity="$(printf '%s\n' "$digest" "$extra" "$pixel" "$next" "$responsive" "$energy" "$active" "$refine" "$beta" "$beta312" "$beta313" "$beta314" "$beta315" "$beta318" "$beta324" "$beta326" "$beta327" "$beta328" "$beta330" "$beta331" "$beta332" | sha256sum | cut -d ' ' -f 1)"
               [[ "$identity" =~ ^[0-9a-f]{64}$ ]]
-              patch339="$(sha256sum ghostlane-ui/pixel3639/ktalk-backport.patch | cut -d ' ' -f 1)"
+              patch339="$(sha256sum ghostlane-ui/pixel3639/ktalk-backport.json | cut -d ' ' -f 1)"
               echo "cache_suffix=-339-3c1e17bc-v1-$identity-$patch339-arm64" >> "$GITHUB_OUTPUT"
               python3 ghostlane-ui/prepare_native_candidate.py upstream
               bash -n upstream/scripts/build-ghostlane-core-android.sh
@@ -772,7 +772,7 @@ jobs:
           grep -F 'PIN 3c1e17bc4ce02035db23ed578fc81af73b8adbfb ' out/core/report.txt
           grep -Fx 'OBHODUS_338_CARRIERS PASS' out/core/report.txt
           grep -Fx 'OBHODUS_339_KTALK_TESTS PASS' out/core/report.txt
-          grep -Fx "OBHODUS_339_KTALK_BACKPORT $(sha256sum ../ghostlane-ui/pixel3639/ktalk-backport.patch | cut -d ' ' -f 1)" out/core/report.txt
+          grep -Fx "OBHODUS_339_KTALK_BACKPORT $(sha256sum ../ghostlane-ui/pixel3639/ktalk-backport.json | cut -d ' ' -f 1)" out/core/report.txt
           # Core 3c1e17bc adds exactly set_provider_base (metadata, checksum, wrapper).
           # Strip these three entries and re-check the real 337 exports as well.
           nm="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"

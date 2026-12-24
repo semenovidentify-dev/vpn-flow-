@@ -1087,13 +1087,13 @@ say "VPNFLOW_PIXEL_CORE_BATCH_332_TESTS PASS"
 if os.environ.get("VPNFLOW_KTALK339") == "1":
     if os.environ.get("VPNFLOW_PIXEL_CORE_BATCH_332") != "1":
         raise SystemExit("339 requires the tested 332 stack")
-    backport339 = Path(__file__).parent / "pixel3639/ktalk-backport.patch"
+    backport339 = Path(__file__).parent / "pixel3639/ktalk-backport.json"
     digest339 = hashlib.sha256(backport339.read_bytes()).hexdigest()
     anchor339 = 'python3 "$preflight332" "$src"\ngit -C "$src" diff --check\n'
-    install339 = '''patch339="$candidate_dir/../pixel3639/ktalk-backport.patch"
+    install339 = '''patch339="$candidate_dir/../pixel3639/ktalk-backport.json"
 test "$(sha256sum "$patch339" | cut -d ' ' -f 1)" = "DIGEST339"
-git -C "$src" apply --check "$patch339"
-git -C "$src" apply "$patch339"
+python3 -c 'import json,sys; sys.stdout.write(json.load(open(sys.argv[1])))' "$patch339" | git -C "$src" apply --check -
+python3 -c 'import json,sys; sys.stdout.write(json.load(open(sys.argv[1])))' "$patch339" | git -C "$src" apply -
 git -C "$src" diff --check
 '''.replace("DIGEST339", digest339)
     replace(anchor339, anchor339 + install339)
@@ -1110,7 +1110,7 @@ say "OBHODUS_339_KTALK_BACKPORT SHA339"
 say "OBHODUS_339_KTALK_TESTS PASS"
 '''.replace("SHA339", digest339)
     replace('say "OBHODUS_338_CARRIERS PASS"\n', 'say "OBHODUS_338_CARRIERS PASS"\n' + gate339)
-    if not s.index('git -C "$src" apply "$patch339"') < s.index('$cargo_ test --locked -p olc-jitsi --lib'):
+    if not s.index('"$patch339" | git -C "$src" apply -') < s.index('$cargo_ test --locked -p olc-jitsi --lib'):
         raise SystemExit("339 patch/test order invalid")
 
 p.write_text(s)

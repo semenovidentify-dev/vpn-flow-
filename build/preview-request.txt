@@ -1,5 +1,5 @@
 reviewed_base=036b183e89cfadab88dc2728c9897436abe940cc
-batch=35.6.339 - reviewed KTalk session/authenticated receive backport; 338 source and 332 MTS patches kept; offline KTalk interop
+batch=35.6.339 - reviewed KTalk session/authenticated receive backport; 338 source and 332 MTS patches kept; offline KTalk interop; patch container JSON
 version_name=35.6.339
 app_batch=339
 native_batch=332
