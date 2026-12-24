@@ -98,12 +98,12 @@ def main():
                         table=page.locator('.home-traffic')
                         expect(table).to_be_visible()
                         assert table.locator('tbody tr').count()==2
-                        assert table.locator('thead th').all_text_contents()==['Подключение','Всего','Сегодня','7 дней']
+                        assert table.locator('thead th').all_text_contents()==['Подключение','Сегодня','7 дней','Всего']
                         assert table.locator('.traffic-caption').count()==0
                         assert page.locator('.today-card').count()==0
                         rows=table.locator('tbody tr')
-                        assert rows.nth(0).locator('td').all_text_contents()==['68,1 ГБ','3,1 ГБ','53,3 ГБ']
-                        assert rows.nth(1).locator('td').all_text_contents()==['129,1 МБ','126,0 МБ','126,0 МБ']
+                        assert rows.nth(0).locator('td').all_text_contents()==['3,1 ГБ','53,3 ГБ','68,1 ГБ']
+                        assert rows.nth(1).locator('td').all_text_contents()==['126,0 МБ','126,0 МБ','129,1 МБ']
                         state1=page.locator('#home [data-live=state]')
                         state2=page.locator('#home [data-live=ktalk_state]')
                         expect(state1).to_have_text('Доступен'); expect(state2).to_have_text('Доступен')
