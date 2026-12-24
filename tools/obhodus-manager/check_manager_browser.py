@@ -57,6 +57,20 @@ def main():
                     page=context.new_page()
                     page.on('dialog',lambda dialog:dialog.accept())
                     page.goto('http://127.0.0.1:8790/#home')
+                    def capture_scale(tab,width):
+                        m=tab.evaluate("""()=>{const s=getComputedStyle(document.body),h=getComputedStyle(document.documentElement);return {viewport:innerWidth,client:document.documentElement.clientWidth,ratio:devicePixelRatio,scale:visualViewport.scale,bodyFont:s.fontSize,bodyWeight:s.fontWeight,family:s.fontFamily,textAdjust:h.webkitTextSizeAdjust,zoom:h.zoom}}""")
+                        assert m['viewport']==m['client']==width and m['ratio']==1 and abs(m['scale']-1)<.01,(width,m)
+                        assert m['bodyFont']=='16px' and m['bodyWeight']=='400' and m['zoom'] in ('1','normal'),m
+                        return m
+                    print('CAPTURE CSS PIXELS',capture_scale(page,390))
+                    def platform_fonts(tab,selector):
+                        session=tab.context.new_cdp_session(tab)
+                        session.send('DOM.enable'); session.send('CSS.enable')
+                        node=session.send('DOM.querySelector',{'nodeId':session.send('DOM.getDocument')['root']['nodeId'],'selector':selector})['nodeId']
+                        fonts=session.send('CSS.getPlatformFontsForNode',{'nodeId':node})['fonts']
+                        session.detach()
+                        return sorted({f['familyName'] for f in fonts})
+                    print('CAPTURE PLATFORM FONTS',platform_fonts(page,'#home-payment-text'))
                     assert page.locator('header').count()==0
                     assert page.locator('#theme-toggle').count()==0
                     assert page.locator('[data-theme-choice]').count()==0
@@ -72,6 +86,7 @@ def main():
                     assert payment.locator('.payment-chevron').evaluate('e=>[e.getBoundingClientRect().width,e.getBoundingClientRect().height]')==[36,36]
                     assert payment.locator('.home-payment-link').evaluate('e=>getComputedStyle(e).backgroundColor')=='rgba(0, 0, 0, 0)'
                     assert payment.locator('.home-payment-link').evaluate('e=>getComputedStyle(e).color')=='rgb(129, 143, 86)'
+                    assert payment.locator('.payment-chevron').evaluate('e=>getComputedStyle(e).opacity')=='0.5'
                     assert payment.bounding_box()['height']>=44
                     assert payment.locator('a,button').count()==0
                     assert payment.evaluate("""e=>{const b=e.getBoundingClientRect();const title=e.querySelector('.payment-info strong').getBoundingClientRect();
@@ -133,6 +148,7 @@ def main():
                         expect(activity.locator('[data-live=ktalk_recent_count]')).to_have_text('2')
                         assert page.locator('.home-availability').count()==1
                         assert page.locator('.home-availability-row').count()==2
+                        assert page.locator('.home-availability-row').last.evaluate('e=>parseFloat(getComputedStyle(e).borderTopWidth)')==0
                         for card in page.locator('#home .tile,#home .home-activity,#home .home-availability').all():
                             assert card.evaluate('e=>getComputedStyle(e).borderTopColor')=='rgba(0, 0, 0, 0)'
 
@@ -140,9 +156,11 @@ def main():
                         state2=page.locator('#home [data-live=ktalk_state]')
                         expect(state1).to_have_text('Доступен'); expect(state2).to_have_text('Доступен')
                         def style(node):
-                            return node.evaluate('(e)=>{const s=getComputedStyle(e);return [s.color,s.fontSize,parseFloat(s.lineHeight),e.getBoundingClientRect().height,e.scrollWidth,e.clientWidth]}')
+                            return node.evaluate('(e)=>{const s=getComputedStyle(e);return [s.color,s.fontSize,parseFloat(s.lineHeight),e.getBoundingClientRect().height,e.scrollWidth,e.clientWidth,s.fontWeight]}')
                         a,b=style(state1),style(state2)
-                        assert a[0]==b[0]=='rgb(126, 161, 0)' and a[1]==b[1]=='19px'
+                        assert a[0]==b[0]=='rgb(89, 130, 0)' and a[1]==b[1]==('11px' if width<=360 else '12px')
+                        access_style=page.locator('.carrier-status-card .carrier-readings strong').first.evaluate('e=>{const s=getComputedStyle(e);return [s.fontSize,parseFloat(s.lineHeight),s.fontWeight]}')
+                        assert [a[1],a[2],a[6]]==[b[1],b[2],b[6]]==access_style,(width,a,b,access_style)
                         assert a[3]<=a[2]+2 and b[3]<=b[2]+2 and a[4]<=a[5]+1 and b[4]<=b[5]+1, (width,a,b)
                         assert table.evaluate('e=>e.getBoundingClientRect().right<=innerWidth')
                         assert table.locator('td').evaluate_all('xs=>xs.every(e=>e.scrollWidth<=e.clientWidth+1)')
@@ -217,23 +235,46 @@ def main():
                     check_nav(390,'access')
                     assert 28<=page.locator('#access h2').first.bounding_box()['y']<=44
                     status_card=page.locator('.carrier-status-card')
-                    expect(status_card.get_by_text('МТС подтверждены · Толк не проверен',exact=True)).to_be_visible()
+                    expect(status_card.locator('.sync-result')).not_to_be_visible()
+                    expect(status_card.locator('.sync-explain [data-live=bundle_sync]')).to_have_text('МТС подтверждены · Толк не проверен')
+                    expect(status_card.locator('.sync-explain [data-live=bundle_sync]')).not_to_be_visible()
                     assert status_card.locator('[data-live=bundle_sync]').count()==1
                     assert status_card.locator('[data-live=ktalk_sync_short]').count()==0
                     assert status_card.locator('.carrier-status-row').count()==2
                     assert status_card.bounding_box()['height']<=180
                     assert 'раз в минуту' not in status_card.inner_text() and 'автоматически переподключается' not in status_card.inner_text()
+                    status_card.locator('.sync-explain summary').click()
+                    expect(status_card.locator('.sync-explain [data-live=bundle_sync]')).to_be_visible()
+                    status_card.locator('.sync-explain summary').click()
                     sync_button=status_card.get_by_role('button',name='Синхронизировать ключи')
                     expect(sync_button).to_have_count(1)
                     expect(sync_button).to_be_visible()
                     ring_before=m.RING.read_bytes()
+                    with patch.object(m,'reload_confirm',side_effect=ValueError('fixture rejected ACK')):
+                        with page.expect_response(lambda response: response.request.method=='POST' and response.status==400):
+                            sync_button.click()
+                        page.wait_for_url('**/?synced=*#access',timeout=8000)
+                        expect(status_card.locator('#sync-feedback')).to_have_text('Синхронизация не подтверждена')
+                        expect(status_card.locator('.sync-result')).to_be_visible()
                     calls_before=len(mocked_cmd.call_args_list)
+                    failed_url=page.url
                     with page.expect_response(lambda response: response.request.method=='POST' and response.status==303):
                         sync_button.click()
-                    page.wait_for_load_state('domcontentloaded')
-                    expect(status_card.get_by_text('МТС подтверждены · Толк не проверен',exact=True)).to_be_visible()
+                    page.wait_for_url(lambda url:url!=failed_url and '?synced=' in url and url.endswith('#access'),timeout=8000)
+                    expect(status_card.locator('#sync-feedback')).to_have_text('Ключи МТС синхронизированы')
+                    expect(status_card.locator('#sync-feedback')).to_be_visible()
+                    expect(status_card.locator('.sync-result')).not_to_be_visible()
+                    expect(status_card.locator('#sync-feedback')).not_to_be_visible(timeout=6500)
                     assert m.RING.read_bytes()==ring_before
                     assert [c.args for c in mocked_cmd.call_args_list[calls_before:] if c.args[:2]==('systemctl','kill')]==[('systemctl','kill','--kill-whom=main','--signal=HUP',m.SERVICE)]
+                    def assert_actions_aligned(width):
+                        nodes=(page.locator('.sync-action button'),page.locator('.create-user summary'),page.locator('.copy-grid button.copy').first)
+                        boxes=[node.bounding_box() for node in nodes]
+                        assert all(box and abs(box['height']-44)<=1 for box in boxes),(width,boxes)
+                        assert max(box['x'] for box in boxes)-min(box['x'] for box in boxes)<=1,(width,boxes)
+                        assert max(box['width'] for box in boxes)-min(box['width'] for box in boxes)<=1,(width,boxes)
+                        assert page.locator('.carrier-status-card>.carrier-status-row').evaluate_all('xs=>xs.every(e=>parseFloat(getComputedStyle(e).borderTopWidth)===0)')
+                    assert_actions_aligned(390)
                     owner_card=page.locator('section.user').filter(has_text='Владелец')
                     guest_card=page.locator('section.user').filter(has_text='Тестовый пользователь')
                     def expect_signals(card,mts,ktalk):
@@ -396,6 +437,8 @@ def main():
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                     page.screenshot(path=str(out/'manager-mobile-light.png'),full_page=True)
                     page.set_viewport_size({'width':320,'height':800})
+                    print('CAPTURE CSS PIXELS',capture_scale(page,320))
+                    assert_actions_aligned(320)
                     long_card=page.locator('section.user').filter(has_text='Новый тестовый пользователь')
                     check_user_expand(long_card,320,'manager-expanded-user-320.png')
                     compact=long_card.locator('.copy-grid button.copy')
@@ -414,11 +457,22 @@ def main():
                     page.screenshot(path=str(out/'manager-traffic-mobile.png'),full_page=True)
                     page.locator('nav a[href="#access"]').click()
                     page.set_viewport_size({'width':1024,'height':900})
+                    print('CAPTURE CSS PIXELS',capture_scale(page,1024))
                     check_nav(1024,'access')
+                    assert_actions_aligned(1024)
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                     long_card=page.locator('section.user').filter(has_text='Новый тестовый пользователь')
                     check_user_expand(long_card,1024,'manager-expanded-user-1024.png')
                     page.screenshot(path=str(out/'manager-desktop-light.png'),full_page=True)
+                    # Compare an Android-like mobile viewport at exactly 100% CSS-pixel scale.
+                    mobile=browser.new_context(viewport={'width':390,'height':844},device_scale_factor=1,is_mobile=True,has_touch=True,color_scheme='light',http_credentials={'username':'admin','password':'fixture'})
+                    phone=mobile.new_page(); phone.goto('http://127.0.0.1:8790/#home')
+                    print('MOBILE CAPTURE CSS PIXELS',capture_scale(phone,390))
+                    print('MOBILE CAPTURE PLATFORM FONTS',platform_fonts(phone,'#home-payment-text'))
+                    phone.screenshot(path=str(out/'manager-home-mobile-100.png'),full_page=True,scale='css')
+                    phone.locator('nav a[href="#access"]').click()
+                    phone.screenshot(path=str(out/'manager-access-mobile-100.png'),full_page=True,scale='css')
+                    mobile.close()
                     context.close(); browser.close()
             finally: srv.shutdown(); srv.server_close()
         print('MANAGER REAL CHROMIUM CREATE/COPY, 320/390/1024 LAYOUT PASS')
