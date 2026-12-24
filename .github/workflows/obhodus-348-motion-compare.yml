@@ -1,0 +1,99 @@
+name: Obhodus 347 vs 348 exact motion regression
+on:
+  push:
+    branches: ['feature/obhodus-342-account-detail']
+    paths: ['.github/workflows/obhodus-348-motion-compare.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pixel-ui:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: 347
+            run: 51676437274
+            commit: e7a454fbf8664b5b5bc44b1bae6143112261861a
+          - version: 348
+            run: 51681109082
+            commit: 9a8486f1cc54214ca10e3585edf44e9fdbf23dd4
+    env:
+      OBHODUS_TEST_PACKAGE: org.proofkit.app.vpnflowpixel${{ matrix.version }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - uses: actions/download-artifact@v4
+        with:
+          name: VPNFlow-v35.6.${{ matrix.version }}-temporary-test-arm64
+          path: candidate
+          github-token: ${{ github.token }}
+          run-id: ${{ matrix.run }}
+      - name: Confirm exact built APK
+        run: |
+          set -euo pipefail
+          cd candidate
+          sha256sum -c SHA256SUMS.txt
+          grep -Fx 'app_commit=${{ matrix.commit }}' build-revisions.txt
+          test -s VPNFlow-theme-arm64.apk
+      - name: Install Android emulator
+        run: |
+          set -euo pipefail
+          sdkmanager "emulator" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "system-images;android-35;google_apis;x86_64"
+          if ! test -e /dev/kvm; then echo 'No KVM on runner'; exit 1; fi
+          sudo chmod 666 /dev/kvm
+          echo no | avdmanager create avd --force --name obhodus348 --package 'system-images;android-35;google_apis;x86_64' --device pixel_7
+          nohup "$ANDROID_HOME/emulator/emulator" -avd obhodus348 -no-window -noaudio -no-boot-anim -no-snapshot -wipe-data -gpu swiftshader_indirect >emulator.log 2>&1 &
+          timeout 240 adb wait-for-device
+          for i in {1..120}; do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell wm size 1080x2424
+          adb shell wm density 420
+          adb shell getprop ro.product.cpu.abilist
+      - name: Install exact arm64 application and exercise settings via manifest activity
+        run: |
+          set -euo pipefail
+          # Never substitute a mock or another apk. If this image cannot load
+          # the release's arm64 binary, the real screenshot test fails openly.
+          adb install candidate/VPNFlow-theme-arm64.apk
+          adb shell pm grant $OBHODUS_TEST_PACKAGE android.permission.POST_NOTIFICATIONS || :
+          adb shell cmd locale set-app-locales $OBHODUS_TEST_PACKAGE --user 0 --locales ru-RU || true
+          mkdir -p ui-artifacts
+          python3 -u ghostlane-ui/pixel3648/motion_compare.py
+      - name: Full exact 348 installed application regression after independent motion comparison
+        if: matrix.version == 348
+        run: |
+          set -euo pipefail
+          adb shell pm clear "$OBHODUS_TEST_PACKAGE"
+          adb shell pm grant "$OBHODUS_TEST_PACKAGE" android.permission.POST_NOTIFICATIONS || :
+          adb shell cmd locale set-app-locales "$OBHODUS_TEST_PACKAGE" --user 0 --locales ru-RU || true
+          python3 -u ghostlane-ui/pixel3648/installed_ui_regression.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Obhodus-${{ matrix.version }}-motion-compare
+          path: ui-artifacts/
+          if-no-files-found: ignore
+      - name: Stop emulator
+        if: always()
+        run: |
+          adb emu kill || true
+
+# Repeat exact APK with corrected clickable ancestor measurement.
