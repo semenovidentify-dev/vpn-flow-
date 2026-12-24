@@ -31,7 +31,7 @@ def main():
             count=len(keys); added=len(keys-applied); removed=len(applied-keys)
             applied=keys
             return [{'_PID':'123','_SYSTEMD_INVOCATION_ID':'a'*32,'MESSAGE':f'key ring reloaded: {count} keys (added {added}, removed {removed}), closed {removed} peers'}]
-        with patch.object(m,'STATE',state),patch.object(m,'RING',state/'keys.txt'),patch.object(m,'KTALK_ROOM',room),patch.object(m,'ready',return_value=True),patch.object(m,'identity',return_value=ident),patch.object(m,'checkpoint',return_value={**ident,'cursor':'test'}),patch.object(m,'active',return_value=True),patch.object(m,'cmd',return_value=type('R',(),{'returncode':0})()),patch.object(m,'journal_entries',side_effect=ack),patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':False}),patch.object(m,'read_stats',return_value=stats),patch.object(m,'reserve_snapshot',return_value=reserve),patch.object(m,'installed_revision',return_value=''):
+        with patch.object(m,'STATE',state),patch.object(m,'RING',state/'keys.txt'),patch.object(m,'KTALK_ROOM',room),patch.object(m,'ready',return_value=True),patch.object(m,'identity',return_value=ident),patch.object(m,'checkpoint',return_value={**ident,'cursor':'test'}),patch.object(m,'active',return_value=True),patch.object(m,'cmd',return_value=type('R',(),{'returncode':0})()) as mocked_cmd,patch.object(m,'journal_entries',side_effect=ack),patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':False}),patch.object(m,'read_stats',return_value=stats),patch.object(m,'reserve_snapshot',return_value=reserve),patch.object(m,'installed_revision',return_value=''):
             m.save({'prefix':'olcrtc://mtslink?vp8channel@https://my.mts-link.ru/j/123/456#','suffix':'','users':[owner,guest]})
             m.atomic(state/'apply.json',json.dumps({'status':'confirmed','digest':m.ring_digest(),'identity':ident,'result':{'count':2,'closed':0}}))
             now=int(time.time())
@@ -71,7 +71,7 @@ def main():
                     assert payment.locator('.home-payment-link').inner_text()==''
                     assert payment.locator('.payment-chevron').evaluate('e=>[e.getBoundingClientRect().width,e.getBoundingClientRect().height]')==[36,36]
                     assert payment.locator('.home-payment-link').evaluate('e=>getComputedStyle(e).backgroundColor')=='rgba(0, 0, 0, 0)'
-                    assert payment.locator('.home-payment-link').evaluate('e=>getComputedStyle(e).color')=='rgb(121, 139, 67)'
+                    assert payment.locator('.home-payment-link').evaluate('e=>getComputedStyle(e).color')=='rgb(129, 143, 86)'
                     assert payment.bounding_box()['height']>=44
                     assert payment.locator('a,button').count()==0
                     assert payment.evaluate("""e=>{const b=e.getBoundingClientRect();const title=e.querySelector('.payment-info strong').getBoundingClientRect();
@@ -107,11 +107,11 @@ def main():
                         selected=nav.locator('a[aria-current=location]')
                         expect(selected).to_have_attribute('href','#'+section)
                         assert nav.locator('a[aria-current]').count()==1
-                        assert nav.locator('.nav-selection').evaluate('e=>getComputedStyle(e,"::before").backgroundColor')=='rgb(198, 230, 58)'
+                        assert nav.locator('.nav-selection').evaluate('e=>getComputedStyle(e,"::before").backgroundColor')=='rgb(236, 236, 236)'
                         for _ in range(40):
                             x=selected.bounding_box(); y=nav.locator('.nav-selection').bounding_box()
                             color=selected.evaluate('e=>getComputedStyle(e).color')
-                            if abs(x['x']+x['width']/2-y['x']-y['width']/2)<2 and color=='rgb(36, 50, 15)': break
+                            if abs(x['x']+x['width']/2-y['x']-y['width']/2)<2 and color=='rgb(19, 19, 19)': break
                             time.sleep(.025)
                         else: raise AssertionError(('selection pill not aligned or color unsettled',section,x,y,color))
                     check_nav(390,'home')
@@ -142,7 +142,7 @@ def main():
                         def style(node):
                             return node.evaluate('(e)=>{const s=getComputedStyle(e);return [s.color,s.fontSize,parseFloat(s.lineHeight),e.getBoundingClientRect().height,e.scrollWidth,e.clientWidth]}')
                         a,b=style(state1),style(state2)
-                        assert a[0]==b[0]=='rgb(115, 162, 0)' and a[1]==b[1]=='19px'
+                        assert a[0]==b[0]=='rgb(126, 161, 0)' and a[1]==b[1]=='19px'
                         assert a[3]<=a[2]+2 and b[3]<=b[2]+2 and a[4]<=a[5]+1 and b[4]<=b[5]+1, (width,a,b)
                         assert table.evaluate('e=>e.getBoundingClientRect().right<=innerWidth')
                         assert table.locator('td').evaluate_all('xs=>xs.every(e=>e.scrollWidth<=e.clientWidth+1)')
@@ -217,30 +217,65 @@ def main():
                     check_nav(390,'access')
                     assert 28<=page.locator('#access h2').first.bounding_box()['y']<=44
                     status_card=page.locator('.carrier-status-card')
-                    expect(status_card.get_by_text('Ключи не проверены',exact=True)).to_be_visible()
-                    expect(status_card.get_by_text('Ключи подтверждены',exact=True)).to_be_visible()
-                    assert status_card.bounding_box()['height']<=120
+                    expect(status_card.get_by_text('МТС подтверждены · Толк не проверен',exact=True)).to_be_visible()
+                    assert status_card.locator('[data-live=bundle_sync]').count()==1
+                    assert status_card.locator('[data-live=ktalk_sync_short]').count()==0
+                    assert status_card.locator('.carrier-status-row').count()==2
+                    assert status_card.bounding_box()['height']<=180
                     assert 'раз в минуту' not in status_card.inner_text() and 'автоматически переподключается' not in status_card.inner_text()
-                    status_card.locator('summary').click()
-                    expect(status_card.get_by_role('button',name='Синхронизировать ключи')).to_be_visible()
-                    status_card.locator('summary').click()
+                    sync_button=status_card.get_by_role('button',name='Синхронизировать ключи')
+                    expect(sync_button).to_have_count(1)
+                    expect(sync_button).to_be_visible()
+                    ring_before=m.RING.read_bytes()
+                    calls_before=len(mocked_cmd.call_args_list)
+                    with page.expect_response(lambda response: response.request.method=='POST' and response.status==303):
+                        sync_button.click()
+                    page.wait_for_load_state('domcontentloaded')
+                    expect(status_card.get_by_text('МТС подтверждены · Толк не проверен',exact=True)).to_be_visible()
+                    assert m.RING.read_bytes()==ring_before
+                    assert [c.args for c in mocked_cmd.call_args_list[calls_before:] if c.args[:2]==('systemctl','kill')]==[('systemctl','kill','--kill-whom=main','--signal=HUP',m.SERVICE)]
                     owner_card=page.locator('section.user').filter(has_text='Владелец')
                     guest_card=page.locator('section.user').filter(has_text='Тестовый пользователь')
                     def expect_signals(card,mts,ktalk):
                         expect(card.locator('[data-carrier-state=mtslink]')).to_have_text(mts)
                         expect(card.locator('[data-carrier-state=ktalk]')).to_have_text(ktalk)
                         assert card.locator('[data-carrier-state]').count()==2
-                    for card in (owner_card,guest_card):
+                    def assert_user_geometry(card,width,opened):
                         summary=card.locator('details > summary').first
+                        name=summary.locator('.username')
                         assert summary.locator('.user-chevron,.avatar').count()==0
-                        row_box=summary.bounding_box(); name_box=summary.locator('.username').bounding_box()
-                        assert abs(row_box['x']-name_box['x'])<=1 and name_box['width']>=row_box['width']-2,(row_box,name_box)
+                        assert summary.evaluate('e=>e.parentElement.open')==opened
                         assert summary.evaluate('e=>getComputedStyle(e,"::after").display')=='none'
+                        assert name.evaluate('e=>getComputedStyle(e).transform')=='none'
+                        assert summary.evaluate('e=>getComputedStyle(e).transform')=='none'
+                        assert summary.locator('.username *').evaluate_all('xs=>xs.every(e=>getComputedStyle(e).transform==="none")')
+                        rb=summary.bounding_box(); nb=name.bounding_box(); cb=card.bounding_box()
+                        assert abs(rb['x']-nb['x'])<=1 and nb['width']>=rb['width']-2,(rb,nb)
+                        assert nb['x']>=cb['x'] and nb['x']+nb['width']<=cb['x']+cb['width']+1,(cb,nb)
+                        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),width
+                        assert card.evaluate('e=>e.scrollWidth<=e.clientWidth+1'),width
+                    def check_user_expand(card,width,capture=None):
+                        summary=card.locator('details > summary').first
+                        assert_user_geometry(card,width,False)
                         summary.focus()
                         summary.press('Enter')
-                        assert summary.evaluate('e=>e.parentElement.open')
+                        assert_user_geometry(card,width,True)
                         summary.press('Enter')
-                        assert not summary.evaluate('e=>e.parentElement.open')
+                        assert_user_geometry(card,width,False)
+                        summary.click()
+                        assert_user_geometry(card,width,True)
+                        key=card.locator('.key-details summary')
+                        key.click()
+                        expect(card.get_by_text('Отпечаток:',exact=False)).to_be_visible()
+                        assert_user_geometry(card,width,True)
+                        if capture:
+                            card.evaluate("e=>e.scrollIntoView({block:'center',behavior:'instant'})")
+                            card.screenshot(path=str(out/capture))
+                        key.click()
+                        summary.click()
+                        assert_user_geometry(card,width,False)
+                    for card in (owner_card,guest_card):
+                        check_user_expand(card,390)
                     expect_signals(owner_card,'Онлайн не проверен','Трафик за 5 мин')
                     expect_signals(guest_card,'Трафик за 5 мин','Онлайн')
                     assert guest_card.locator('[data-user]').inner_text()=='68,1 ГБ'
@@ -265,6 +300,8 @@ def main():
                     add=page.locator('.create-user summary')
                     assert add.evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(215, 255, 62)'
                     assert add.evaluate('e=>getComputedStyle(e).color')=='rgb(61, 89, 28)'
+                    assert add.locator('svg').count()==0
+                    assert add.locator('span').evaluate('e=>getComputedStyle(e).textAlign')=='center'
                     ab=add.bounding_box(); label=add.locator('span').bounding_box()
                     assert abs(ab['x']+ab['width']/2-label['x']-label['width']/2)<1,(ab,label)
                     assert add.bounding_box()['height']>=44
@@ -298,14 +335,16 @@ def main():
                     page.screenshot(path=str(out/'manager-mobile-dark-expanded.png'),full_page=True)
                     guest_card.locator('details > summary').first.click()
                     page.screenshot(path=str(out/'manager-mobile-dark.png'),full_page=True)
-                    page.locator('#create-carrier input[name=name]').fill('Новый тестовый пользователь')
+                    long_name=('Новый тестовый пользователь '+('ОченьДлинноеИмя'*5))[:80]
+                    page.locator('#create-carrier input[name=name]').fill(long_name)
                     create.click()
                     expect(page.get_by_text('Ключ создан · ссылка скопирована')).to_be_visible(timeout=5000)
                     page.wait_for_url('**/?created=*#access',timeout=8000)
-                    created=next(u for u in m.load()['users'] if u['name']=='Новый тестовый пользователь')
+                    created=next(u for u in m.load()['users'] if u['name']==long_name)
                     assert len(m.load()['users'])==3
                     assert page.evaluate('navigator.clipboard.readText()')==bundle(created['key'])
                     card=page.locator('section.user').filter(has_text='Новый тестовый пользователь')
+                    check_user_expand(card,390,'manager-expanded-user-390.png')
                     card.get_by_role('button',name='Копировать ключ').click()
                     expect(card.get_by_text('Ключ скопирован')).to_be_visible()
                     assert page.evaluate('navigator.clipboard.readText()')==bundle(created['key'])
@@ -357,7 +396,9 @@ def main():
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                     page.screenshot(path=str(out/'manager-mobile-light.png'),full_page=True)
                     page.set_viewport_size({'width':320,'height':800})
-                    compact=page.locator('section.user').filter(has_text='Новый тестовый пользователь').locator('.copy-grid button.copy')
+                    long_card=page.locator('section.user').filter(has_text='Новый тестовый пользователь')
+                    check_user_expand(long_card,320,'manager-expanded-user-320.png')
+                    compact=long_card.locator('.copy-grid button.copy')
                     assert compact.count()==1
                     assert page.locator('.user-carrier-row').evaluate_all('xs=>xs.every(e=>e.scrollWidth<=e.clientWidth+1)')
                     box=compact.first.bounding_box(); assert box and box['height']>=44 and box['x']>=0 and box['x']+box['width']<=320
@@ -375,6 +416,8 @@ def main():
                     page.set_viewport_size({'width':1024,'height':900})
                     check_nav(1024,'access')
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                    long_card=page.locator('section.user').filter(has_text='Новый тестовый пользователь')
+                    check_user_expand(long_card,1024,'manager-expanded-user-1024.png')
                     page.screenshot(path=str(out/'manager-desktop-light.png'),full_page=True)
                     context.close(); browser.close()
             finally: srv.shutdown(); srv.server_close()
