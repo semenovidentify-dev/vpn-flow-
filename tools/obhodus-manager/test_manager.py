@@ -308,7 +308,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('1.3.0 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.3.1 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -403,7 +403,7 @@ class ManagerTests(unittest.TestCase):
         m.history_summary(stamp+60)
         self.assertEqual((m.STATE/'traffic.sqlite3').read_bytes(),before)
         self.assertNotIn(self.owner['key'].encode(),before)
-        self.assertIn('История трафика',m.history_panel())
+        self.assertIn('История · МТС Линк',m.history_panel())
 
 
     def test_online_legacy_is_unknown_not_offline(self):
@@ -704,7 +704,7 @@ class ManagerTests(unittest.TestCase):
     def test_quick_copy_is_outside_details_and_owner_key_hidden(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        self.assertIn('</details><div class="quick-copy">',page)
+        self.assertIn('</details><div class="copy-grid"><div class="quick-copy">',page)
         self.assertEqual(page.count('class="quick-copy"'),1)
         self.assertNotIn(self.owner['key'],page)
         self.assertIn('user_'+m.key_id(self.guest['key'])+'_7',page)
@@ -713,7 +713,7 @@ class ManagerTests(unittest.TestCase):
         room.chmod(0o600)
         with patch.object(m,'KTALK_ROOM',room), patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'active',return_value=True), patch.object(m,'read_stats_at',return_value=self.reserve_stats()):
             configured=m.page('csrf')
-        self.assertIn('</details><div class="quick-copy">',configured)
+        self.assertIn('</details><div class="copy-grid"><div class="quick-copy">',configured)
         self.assertEqual(configured.count('class="quick-copy"'),2)
         self.assertIn('Копировать ссылку МТС Линк',configured)
         self.assertIn('Копировать ссылку Контур.Толк',configured)
@@ -831,8 +831,8 @@ class ManagerTests(unittest.TestCase):
             page=m.page('csrf')
         header=page.split('<header>',1)[1].split('</header>',1)[0]
         self.assertNotIn('MTS Link',header)
-        self.assertNotIn('1.3.0',header)
-        self.assertIn('Manager 1.3.0 · МТС Линк / Контур.Толк',page)
+        self.assertNotIn('1.3.1',header)
+        self.assertIn('Manager 1.3.1 · МТС Линк / Контур.Толк',page)
         self.assertIn('class="today-card"',page)
         self.assertIn('data-live="hist1"',m.today_panel())
         self.assertIn('data-live="hist7"',m.today_panel())
@@ -845,7 +845,8 @@ class ManagerTests(unittest.TestCase):
     def test_navigation_scoped_to_screens_and_shared_page_history(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None), patch.object(m,'history_summary',wraps=m.history_summary) as hist, patch.object(m,'recent_activity',wraps=m.recent_activity) as recent:
             page=m.page('csrf')
-        self.assertEqual(hist.call_count,1)
+        self.assertEqual(hist.call_count,2)
+        self.assertEqual(hist.call_args_list[1].args[1],'ktalk')
         self.assertEqual(recent.call_count,1)
         self.assertIn('querySelectorAll("main > div[data-screen]")',page)
         self.assertIn('document.documentElement.dataset.activeScreen=name',page)
@@ -854,6 +855,111 @@ class ManagerTests(unittest.TestCase):
         self.assertIn('history.pushState(null,"",a.hash)',page)
         self.assertIn('window.addEventListener("popstate",navState)',page)
         self.assertIn(':root[data-active-screen=home] .payment-alert',page)
+    def test_separate_carrier_history_preserves_original_database(self):
+        stamp=1796990400
+        kid=m.key_id(self.owner['key'])
+        def stats(up,down): return {'link':'up','keys':{kid:{'up':up,'down':down}},'total':{'up':up,'down':down}}
+        m.history_sample(stats(100,200),'a'*32,stamp)
+        m.history_sample(stats(120,250),'a'*32,stamp+60)
+        old=m.history_path().read_bytes()
+        m.history_sample(stats(500,700),'b'*32,stamp,'ktalk')
+        self.assertEqual(m.history_summary(stamp,'ktalk')['periods'][1]['up'],0)
+        m.history_sample(stats(510,740),'b'*32,stamp+60,'ktalk')
+        m.history_sample(stats(2,3),'c'*32,stamp+120,'ktalk')
+        m.history_sample(stats(8,9),'c'*32,stamp+180,'ktalk')
+        self.assertFalse(m.history_sample(stats(8,9),'c'*32,stamp+180,'ktalk'))
+        self.assertEqual(m.history_path().read_bytes(),old)
+        self.assertEqual(m.history_summary(stamp+180)['periods'][1]['up'],20)
+        result=m.history_summary(stamp+180,'ktalk')['periods'][1]
+        self.assertEqual((result['up'],result['down']),(18,49))
+        self.assertEqual(m.personal_history(m.load(),stamp+180)[kid][1],70)
+        self.assertEqual(m.personal_history(m.load(),stamp+180,'ktalk')[kid][1],67)
+        with patch.object(m.time,'time',return_value=stamp+180):
+            payload=m.history_telemetry()
+        self.assertEqual(payload['values']['hist1'],'70 Б')
+        self.assertEqual(payload['values']['ktalk_hist1'],'67 Б')
+        self.assertEqual(payload['values']['ktalk_user_'+kid+'_1'],'67 Б')
+        self.assertEqual(len(payload['ktalk_widths']),7)
+    def test_ktalk_history_invalid_epoch_never_invents_traffic(self):
+        kid=m.key_id(self.owner['key'])
+        stats={'link':'up','keys':{kid:{'up':500,'down':700}},'total':{'up':500,'down':700}}
+        room=m.STATE/'configured-ktalk.room'; room.write_text('https://fixture.ktalk.ru/test-room'); room.chmod(0o600)
+        reserve={'configured':True,'running':True,'stats':stats,'sync':True}
+        with patch.object(m,'KTALK_ROOM',room),patch.object(m,'reserve_snapshot',return_value=reserve),patch.object(m,'reserve_worker_epoch',side_effect=['a'*32,'b'*32']):
+            self.assertIsNone(m.collect_reserve_history()['stats'])
+        self.assertFalse(m.history_path('ktalk').exists())
+        with patch.object(m,'KTALK_ROOM',room),patch.object(m,'reserve_snapshot',return_value=reserve),patch.object(m,'reserve_worker_epoch',return_value=None):
+            self.assertEqual(m.collect_reserve_history()['stats'],stats)
+        self.assertFalse(m.history_path('ktalk').exists())
+        with patch.object(m,'KTALK_ROOM',room),patch.object(m,'reserve_snapshot',return_value=reserve),patch.object(m,'reserve_worker_epoch',return_value='c'*32),patch.object(m.time,'time',return_value=1796990400):
+            self.assertEqual(m.collect_reserve_history()['stats'],stats)
+        self.assertEqual(m.history_summary(1796990400,'ktalk')['periods'][1]['up'],0)
+    def test_actual_reserve_worker_epoch_tracks_child_replacement(self):
+        import subprocess,sys,time
+        program='''import ctypes,subprocess,sys
+def child():
+    code="import ctypes,time; ctypes.CDLL(None).prctl(15,ctypes.c_char_p(b'olcrtc-ktalk-st'),0,0,0); time.sleep(20)"
+    return subprocess.Popen([sys.executable,'-c',code])
+p=child()
+try:
+    print(p.pid,flush=True)
+    for line in sys.stdin:
+        if line.strip()!='next': break
+        p.terminate(); p.wait(); p=child(); print(p.pid,flush=True)
+finally:
+    p.terminate(); p.wait()
+'''
+        supervisor=subprocess.Popen([sys.executable,'-c',program],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+        try:
+            self.assertTrue(supervisor.stdout.readline().strip().isdigit())
+            value=type('R',(),{'returncode':0,'stdout':f'MainPID={supervisor.pid}\nInvocationID='+('a'*32)+'\n'})()
+            with patch.object(m,'cmd',return_value=value):
+                def wait_epoch():
+                    for _ in range(80):
+                        result=m.reserve_worker_epoch()
+                        if result: return result
+                        time.sleep(.025)
+                    self.fail('Worker epoch unavailable')
+                first=wait_epoch(); self.assertEqual(m.reserve_worker_epoch(),first)
+                supervisor.stdin.write('next\n'); supervisor.stdin.flush()
+                self.assertTrue(supervisor.stdout.readline().strip().isdigit())
+                second=wait_epoch(); self.assertNotEqual(first,second)
+        finally:
+            supervisor.stdin.write('stop\n'); supervisor.stdin.flush(); supervisor.wait(timeout=5)
+            supervisor.stdin.close(); supervisor.stdout.close()
+    def test_per_key_traffic_separate_and_known_zero(self):
+        kid=m.key_id(self.owner['key']); other=m.key_id(self.guest['key'])
+        mts={'link':'up','keys':{kid:{'up':20,'down':30}},'total':{'up':20,'down':30}}
+        k={'link':'up','keys':{kid:{'up':7,'down':3}},'total':{'up':7,'down':3},'ring_key_ids':[kid,other]}
+        d=m.live_values(mts,{},True,{'configured':True,'running':True,'stats':k,'sync':True})
+        self.assertEqual(d['users'][kid],'50 Б')
+        self.assertEqual(d['ktalk_users'][kid],'10 Б')
+        self.assertEqual(d['ktalk_users'][other],'0 Б')
+        self.assertEqual(d['values']['traffic'],'50 Б')
+        self.assertEqual(d['values']['ktalk_traffic'],'10 Б')
+        self.assertIsNone(m.key_traffic(dict(k,ring_key_ids=['bad']),other))
+    def test_shared_key_rotate_block_enable_delete_consistency(self):
+        room=m.STATE/'ktalk.room'; room.write_text('https://fixture.ktalk.ru/test-room'); room.chmod(0o600)
+        uid=self.guest['id']; original=self.guest['key']
+        def action(name,ack_row):
+            with patch.object(m,'cmd',return_value=type('R',(),{'returncode':0})()),patch.object(m,'journal_entries',return_value=[ack_row]),patch.object(m,'active',return_value=True):
+                m.mutate(name,uid,'')
+        action('rotate',ack(2,1,1,0))
+        user=m.load()['users'][1]; new=user['key']
+        self.assertNotEqual(new,original); self.assertEqual(m.load()['users'][0],self.owner)
+        self.assertNotIn(original,m.RING.read_text().splitlines()[2:])
+        with patch.object(m,'KTALK_ROOM',room),patch.object(m,'active',return_value=True),patch.object(m,'read_stats_at',return_value=self.reserve_stats()):
+            self.assertEqual(m.create_for_carrier('mtslink',uid,user['name']),'olcrtc://mtslink?vp8channel@demo#'+new)
+            self.assertEqual(m.create_for_carrier('ktalk',uid,user['name']),'olcrtc://ktalk?datachannel@https://fixture.ktalk.ru/test-room#'+new)
+        action('block',ack(1,0,1,0))
+        self.assertFalse(m.load()['users'][1]['active']); self.assertNotIn(new,m.RING.read_text().splitlines()[2:])
+        self.assertIsNone(m.ktalk_link(m.load(),m.load()['users'][1],'https://fixture.ktalk.ru/test-room'))
+        action('enable',ack(2,1,0,0))
+        self.assertEqual(m.load()['users'][1]['key'],new)
+        action('delete',ack(1,0,1,0))
+        self.assertEqual(m.load()['users'],[self.owner])
+        self.assertEqual(m.RING.read_text().splitlines()[2:],[self.owner['key']])
+        self.assertTrue(m.confirmed())
     def test_calendar_renewal_and_stale_form(self):
         import telegram_alerts as alerts
         from datetime import date

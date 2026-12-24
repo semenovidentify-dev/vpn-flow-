@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise actual 1.2.5 -> 1.3.0 Manager HTTP entrypoint and deploy/rollback.
+"""Exercise actual 1.3.0 -> 1.3.1 Manager HTTP entrypoint and deploy/rollback.
 
 Only fixture paths/ports and the systemctl boundary are substituted. Both
 Manager processes, HTTP authentication, templates, SQLite and deploy shell
@@ -10,7 +10,7 @@ import sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-OLD_SHA='f84728a9a41518195e4506062354e4bf45284c0b'
+OLD_SHA='1aeb1a140df571913113a335bb6a29aca316aebe'
 INV='a'*32
 KIN='b'*32
 OWNER='a'*64
@@ -151,6 +151,14 @@ def run(old,new,rollback=False):
                    'vps-billing.json':json.dumps({'service':'123456','due':'2027-01-02','amount':'560'}).encode()}
         for f,b in originals.items():
             (state/f).write_bytes(b); (state/f).chmod(0o600)
+        # Existing MTS usage must survive update and rollback without migration.
+        import sqlite3,datetime
+        day=datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+        with sqlite3.connect(state/'traffic.sqlite3') as db:
+            db.execute('CREATE TABLE daily (day TEXT NOT NULL,kid TEXT NOT NULL,up INTEGER NOT NULL,down INTEGER NOT NULL,PRIMARY KEY(day,kid))')
+            db.execute('CREATE TABLE coverage (day TEXT PRIMARY KEY,samples INTEGER NOT NULL,gaps INTEGER NOT NULL)')
+            db.execute('INSERT INTO daily VALUES(?,?,?,?)',(day,kid(GUEST),111,222))
+            db.execute('INSERT INTO coverage VALUES(?,?,?)',(day,1,0))
         (root/'bootstrap.py').write_text(BOOTSTRAP)
         (fake/'systemctl').write_text(SYSTEMCTL); (fake/'systemctl').chmod(0o755)
         script=(source/'deploy_manager.sh').read_text()
@@ -163,33 +171,40 @@ def run(old,new,rollback=False):
         # Keep the real health request's Host matching the exact production allowance.
         script=script.replace("headers={'Authorization':'Basic '+token}","headers={'Authorization':'Basic '+token,'Host':'127.0.0.1:8790'}")
         if rollback:
-            script=script.replace('Manager 1.3.0 · МТС Линк / Контур.Толк','fixture intentional health mismatch')
+            script=script.replace('Manager 1.3.1 · МТС Линк / Контур.Толк','fixture intentional health mismatch')
         (source/'deploy_manager.sh').write_text(script)
         def ctl(*args): return subprocess.run(['systemctl',*args],env=env,check=True)
         try:
             ctl('start','obhodus-manager.service')
-            before=await_page(p,'Manager 1.2.5 · MTS Link')
+            before=await_page(p,'Manager 1.3.0 · МТС Линк / Контур.Толк')
             assert 'olcrtc://mtslink?vp8channel@fixture#'+GUEST in before
+            assert 'olcrtc://ktalk?datachannel@'+ROOM+'#'+GUEST in before
+            assert '333 Б' in before
             assert OWNER not in before and request(p,auth=False)[0]==401
             result=subprocess.run(['bash',str(source/'deploy_manager.sh')],env=env,capture_output=True,text=True,timeout=90)
             if rollback:
                 assert result.returncode!=0,'Unexpected success'
-                after=await_page(p,'Manager 1.2.5 · MTS Link')
+                after=await_page(p,'Manager 1.3.0 · МТС Линк / Контур.Толк')
                 assert 'Manager deployment failed; restoring previous files' in result.stderr
                 assert (app/'manager.py').read_bytes()==(old/'manager.py').read_bytes()
             else:
                 assert result.returncode==0,result.stdout[-3000:]+result.stderr[-3000:]
                 assert 'MANAGER READY' in result.stdout
-                after=await_page(p,'Manager 1.3.0 · МТС Линк / Контур.Толк')
+                after=await_page(p,'Manager 1.3.1 · МТС Линк / Контур.Толк')
                 assert 'olcrtc://ktalk?datachannel@'+ROOM+'#'+GUEST in after
                 assert 'Создать ключ МТС Линк' in after and 'Создать ключ Контур.Толк' in after
                 data=json.loads(request(p,'/?view=snapshot')[1])['live']
                 assert data['transports'][kid(GUEST)]=='Онлайн · Контур.Толк'
                 assert data['values']['ktalk_sync']=='Ключи синхронизированы'
+                h=json.loads(request(p,'/?view=history')[1])
+                assert h['values']['hist1']=='333 Б' and h['values']['ktalk_hist1']=='—'
                 assert all(x not in json.dumps(data) for x in (ROOM,OWNER,GUEST))
             assert 'olcrtc://mtslink?vp8channel@fixture#'+GUEST in after
             assert OWNER not in after and request(p,auth=False)[0]==401
             for f,b in originals.items(): assert (state/f).read_bytes()==b,f
+            with sqlite3.connect(state/'traffic.sqlite3') as db:
+                assert db.execute('SELECT up,down FROM daily WHERE day=? AND kid=?',(day,kid(GUEST))).fetchone()==(111,222)
+            assert not (state/'ktalk-traffic.sqlite3').exists()
             assert core.poll() is None and ktalk.poll() is None
             calls=(root/'systemctl.log').read_text().splitlines()
             assert not any(x.startswith(('stop ghostlane-mts','restart ghostlane-mts','stop obhodus-reserve','restart obhodus-reserve')) for x in calls)
@@ -202,5 +217,5 @@ def run(old,new,rollback=False):
 
 if __name__=='__main__':
     old=Path(sys.argv[1]).resolve(); new=Path(__file__).resolve().parent
-    assert 'Manager 1.2.5' in (old/'manager.py').read_text()
+    assert 'Manager 1.3.0' in (old/'manager.py').read_text()
     run(old,new); run(old,new,rollback=True)

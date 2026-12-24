@@ -40,6 +40,20 @@ def main():
                     for button in (mts,ktalk):
                         box=button.bounding_box(); assert box and box['height']>=44 and box['x']>=0 and box['x']+box['width']<=390
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                    guest_card=page.locator('section.user').filter(has_text='Тестовый пользователь')
+                    copies=guest_card.locator('.copy-grid button.copy')
+                    assert copies.count()==2
+                    left,right=[copies.nth(i).bounding_box() for i in (0,1)]
+                    assert abs(left['y']-right['y'])<2 and left['x']<right['x'] and min(left['height'],right['height'])>=44
+                    guest_card.locator('details > summary').first.click()
+                    delete=guest_card.get_by_role('button',name='Удалить')
+                    block=guest_card.get_by_role('button',name='Заблокировать')
+                    rotate=guest_card.get_by_role('button',name='Новый ключ')
+                    db,bb,rb=[x.bounding_box() for x in (delete,block,rotate)]
+                    assert abs(bb['y']-rb['y'])<2 and db['y']>bb['y'] and db['width']>=bb['width']+rb['width']
+                    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+                    page.screenshot(path=str(out/'manager-mobile-dark-expanded.png'),full_page=True)
+                    guest_card.locator('details > summary').first.click()
                     page.screenshot(path=str(out/'manager-mobile-dark.png'),full_page=True)
                     page.locator('#create-carrier input[name=name]').fill('Новый тестовый пользователь')
                     ktalk.click()
@@ -59,9 +73,17 @@ def main():
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                     page.screenshot(path=str(out/'manager-mobile-light.png'),full_page=True)
                     page.set_viewport_size({'width':320,'height':800})
+                    compact=page.locator('section.user').filter(has_text='Новый тестовый пользователь').locator('.copy-grid button.copy')
+                    l,r=[compact.nth(i).bounding_box() for i in (0,1)]
+                    assert abs(l['y']-r['y'])<2 and l['height']>=44 and r['height']>=44
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                     for button in (page.get_by_role('button',name='Создать ключ МТС Линк'),page.get_by_role('button',name='Создать ключ Контур.Толк')):
                         box=button.bounding_box(); assert box and box['height']>=44 and box['x']>=0 and box['x']+box['width']<=320
+                    page.locator('nav a[href="#traffic"]').click()
+                    expect(page.get_by_text('История · Контур.Толк')).to_be_visible()
+                    expect(page.get_by_text('История · МТС Линк')).to_be_visible()
+                    page.screenshot(path=str(out/'manager-traffic-mobile.png'),full_page=True)
+                    page.locator('nav a[href="#access"]').click()
                     page.set_viewport_size({'width':1024,'height':900})
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                     page.screenshot(path=str(out/'manager-desktop-light.png'),full_page=True)

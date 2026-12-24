@@ -75,13 +75,14 @@ def fetch(path):
         return r.read()
 for attempt in range(10):
     try:
-        assert 'Manager 1.3.0 · МТС Линк / Контур.Толк'.encode() in fetch('')
+        assert 'Manager 1.3.1 · МТС Линк / Контур.Толк'.encode() in fetch('')
         assert json.loads(fetch('?view=manifest'))['display']=='standalone'
         assert 'values' in json.loads(fetch('?view=telemetry'))
         assert 'widths' in json.loads(fetch('?view=history'))
         snapshot=json.loads(fetch('?view=snapshot'))
         assert 'transports' in snapshot['live'] and 'transport_default' in snapshot['live']
-        assert 'ktalk_sync' in snapshot['live']['values']
+        assert 'ktalk_sync' in snapshot['live']['values'] and 'ktalk_users' in snapshot['live']
+        assert 'ktalk_widths' in snapshot['history'] and 'ktalk_hist1' in snapshot['history']['values']
         assert 'values' in snapshot['live'] and 'widths' in snapshot['history'] and 'visible' in snapshot['billing']
         break
     except (OSError,ValueError,AssertionError,KeyError):
