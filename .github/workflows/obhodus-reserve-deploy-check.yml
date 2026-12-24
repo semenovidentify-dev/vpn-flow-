@@ -1,0 +1,27 @@
+name: Obhodus KTalk stats deployment transaction
+on:
+  push:
+    branches: [feature/obhodus-manager-reserve-stats]
+    paths:
+      - 'tools/obhodus-manager/deploy_reserve_stats.py'
+      - 'tools/obhodus-manager/test_deploy_reserve_stats.py'
+      - '.github/workflows/obhodus-reserve-deploy-check.yml'
+permissions:
+  contents: read
+jobs:
+  transaction:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: a79ff466ffebbf8f68fd82b29bbcccb172f22331
+          path: old-reserve
+          persist-credentials: false
+      - name: Confirm audited stock wrapper
+        run: test "$(git -C old-reserve hash-object tools/obhodus-reserve/reserve.py)" = af3cc61d14edc3997588a965d281a319462711f9
+      - name: Test real deployment transaction against fake systemd
+        working-directory: tools/obhodus-manager
+        run: |
+          sudo env AUDITED_RESERVE_WRAPPER="$GITHUB_WORKSPACE/old-reserve/tools/obhodus-reserve/reserve.py" python3 -m unittest -v test_deploy_reserve_stats
