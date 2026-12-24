@@ -125,6 +125,44 @@ gear='''    val Settings by lazy {
     }'''
 s=s[:a]+gear+s[b:]
 p.write_text(s)
+# Preserve the strict manifest exposure audit. Exactly three newly approved
+# exported components: two launch-only aliases, and a system-bound JobService.
+# No other exported components or widened automation receiver permissions.
+p=ROOT/"sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/AutomationReceiverSourceTest.kt"
+s=p.read_text()
+s=one(s,'setOf(".AppActivity", ".QuickSettingsTileService", ".AutomationReceiver"),',
+    '''setOf(".AppActivity", ".QuickSettingsTileService", ".AutomationReceiver",
+                "org.olcbox.app.SeasonalLauncherNormal347",
+                "org.olcbox.app.SeasonalLauncherHoliday347",
+                "org.olcbox.app.SeasonalLauncherCutoffJob347"),''')
+anchor="    @Test\n    fun theReceiverReadsTheSettingBeforeAnythingElse()"
+extra=r'''    @Test
+    fun seasonalLauncherExposureIsPurposeLimited() {
+        val text = manifest()
+        val tags = startTags(text)
+        val entry = tags.single { nameOf(it) == "org.olcbox.app.SeasonalLauncherEntry347" }
+        assertTrue("android:exported=\"false\"" in entry)
+        for (alias in listOf("org.olcbox.app.SeasonalLauncherNormal347", "org.olcbox.app.SeasonalLauncherHoliday347")) {
+            val tag = tags.single { nameOf(it) == alias }
+            assertTrue("android:targetActivity=\"org.olcbox.app.SeasonalLauncherEntry347\"" in tag)
+            assertTrue("android:exported=\"true\"" in tag)
+            val block = text.substring(text.indexOf(tag)).substringBefore("</activity-alias>")
+            val actions = Regex("<action\\s+android:name=\"([^\"]+)\"").findAll(block).map { it.groupValues[1] }.toList()
+            val categories = Regex("<category\\s+android:name=\"([^\"]+)\"").findAll(block).map { it.groupValues[1] }.toList()
+            assertEquals(listOf("android.intent.action.MAIN"), actions)
+            assertEquals(listOf("android.intent.category.LAUNCHER"), categories)
+        }
+        val job = tags.single { nameOf(it) == "org.olcbox.app.SeasonalLauncherCutoffJob347" }
+        assertTrue("android:exported=\"true\"" in job)
+        assertTrue("android:permission=\"android.permission.BIND_JOB_SERVICE\"" in job)
+        assertTrue(job.trimEnd().endsWith("/>"))
+        assertFalse("android.permission.SCHEDULE_EXACT_ALARM" in text || "android.permission.USE_EXACT_ALARM" in text)
+    }
+
+'''
+s=one(s,anchor,extra+anchor)
+p.write_text(s)
+
 # The approved 346 management icon remains exactly 3 horizontal paths.
 for file in ("obhodus_menu_updates.xml","obhodus_menu_updates_dark.xml"):
     assert 'M8 9H24 M8 16H24 M8 23H24' in (ROOT/"sharedUI/src/commonMain/composeResources/drawable"/file).read_text()
