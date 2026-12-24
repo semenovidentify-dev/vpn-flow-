@@ -144,6 +144,7 @@ def launch_app():
     time.sleep(3)
 
 root_title_y = None
+detail_title_y = None
 
 def center_y(node):
     bounds = list(map(int, re.findall(r"\d+", node.get("bounds", ""))))
@@ -160,14 +161,21 @@ def open_settings():
     root_title_y = center_y(find(["Настройки"], False, 5))
 
 def open_account(mode):
+    global detail_title_y
     # Click chosen mode text on the whole account row, not just its right action.
     tap(mode, contains=True)
     ensure(["Подключение", "Заменить", "МТС Линк", "Контур.Толк", "Автоматически"], True)
     assert find(["LTE-Permanent", "Updated account", "Вставить ключ или ссылку", "Резервные комнаты"], True, 2) is None
     assert find(["Скопируйте новый ключ", "Копируйте новый ключ"], True, 2) is None
     assert abs(center_y(find(["Подключение"], False, 5)) - root_title_y) <= 64
-    ensure(["Закрыть подключение"])
-    assert find(["Назад"], False, 2) is None
+    ensure(["Назад"])
+    assert find(["Закрыть подключение"], False, 2) is None
+    h = find(["Подключение"], False, 5)
+    b = find(["Назад"], False, 5)
+    hb = list(map(int, re.findall(r"\d+", h.get("bounds",""))))
+    bb = list(map(int, re.findall(r"\d+", b.get("bounds",""))))
+    assert abs((hb[0]+hb[2])//2-540) <= 8 and (bb[0]+bb[2])//2 < 200, (hb,bb)
+    detail_title_y = center_y(h)
     points = [center_y(find([label], False, 5)) for label in ("МТС Линк","Контур.Толк","Автоматически")]
     gaps = [points[1]-points[0],points[2]-points[1]]
     assert abs(gaps[0]-gaps[1]) <= 4 and 145 <= min(gaps) <= 190, gaps
@@ -188,7 +196,7 @@ def open_account(mode):
 def choose_account(old_mode, mode):
     open_account(old_mode)
     tap(mode)
-    tap("Закрыть подключение")
+    tap("Назад")
     ensure(["Настройки", mode], True)
 
 def manager_regression():
@@ -274,6 +282,7 @@ if __name__ == "__main__":
     open_settings()
     ensure(["Автоматически", "Панель управления", "Версия 35.6.346"], True)
     assert find(["LTE-Permanent", "VPN автоматически на LTE", "Обновления"], True, 2) is None
+    assert find(["Подключение"], False, 2) is None
     root_mode = center_y(find(["Автоматически"], True, 5))
     root_lte = center_y(find(["Только на LTE"], True, 5))
     row1 = center_y(find(["Маршруты"], True, 5))
@@ -285,7 +294,7 @@ if __name__ == "__main__":
     open_account("Автоматически")
     screenshot("02-connection", ["Заменить", "МТС Линк", "Контур.Толк", "Автоматически"])
     tap("МТС Линк")
-    tap("Закрыть подключение")
+    tap("Назад")
     ensure(["Настройки", "МТС Линк"], True)
     choose_account("МТС Линк", "Контур.Толк")
     adb("shell", "am", "force-stop", PKG)
@@ -307,7 +316,7 @@ if __name__ == "__main__":
     tap("Заменить")
     time.sleep(2)
     ensure(["Заменить", "Контур.Толк"], True)
-    tap("Закрыть подключение")
+    tap("Назад")
     ensure(["Настройки", "Автоматически"], True)
     choose_account("Автоматически", "МТС Линк")
     next_uri = bundle("e", "202", "Updated account")
@@ -319,10 +328,13 @@ if __name__ == "__main__":
     open_account("Автоматически")
     screenshot("03-replaced", ["Заменить", "МТС Линк", "Контур.Толк", "Автоматически"])
     tap("Контур.Толк")
-    tap("Закрыть подключение")
+    tap("Назад")
     ensure(["Настройки", "Контур.Толк"], True)
     manager_regression()
     journal_regression()
     tap(["Маршруты", "Routing", "Bypass routes"], wait=8)
     screenshot("05-routing", ["Маршруты", "Исключения", "Домен, IP или подсеть"])
+    routes_title_y = center_y(find(["Маршруты"], False, 5))
+    assert abs(routes_title_y-detail_title_y) <= 8, (routes_title_y, detail_title_y)
+    print("OBHODUS_346_SHARED_DETAIL_HEADER", routes_title_y,detail_title_y)
     print("OBHODUS_346_PRESENTATION_INSTALLED_UI PASS")
