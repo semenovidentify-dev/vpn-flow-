@@ -209,7 +209,7 @@ def main():
                         summary=card.locator('details > summary').first
                         assert summary.locator('.user-chevron,.avatar').count()==0
                         row_box=summary.bounding_box(); name_box=summary.locator('.username').bounding_box()
-                        assert abs(row_box['x']-name_box['x'])<=1 and name_box['width']>=row_box['width']-2
+                        assert abs(row_box['x']-name_box['x'])<=1 and name_box['width']>=row_box['width']-2,(row_box,name_box)
                         assert summary.evaluate('e=>getComputedStyle(e,"::after").display')=='none'
                         summary.focus()
                         summary.press('Enter')
