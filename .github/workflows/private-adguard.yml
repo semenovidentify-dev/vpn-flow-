@@ -17,7 +17,8 @@ jobs:
         run: python3 tools/obhodus-adguard/install_private.py --verify-only
       - name: Exercise actual systemd install and upstream DNS on disposable runner
         run: |
-          sudo python3 tools/obhodus-adguard/install_private.py --install
+          f=$(mktemp) && curl -4 -fsSL --retry 2 --connect-timeout 10 --max-time 60 https://raw.githubusercontent.com/semenovidentify-dev/vpn-flow-/d4bbcce9cd570e69906b904c630bdafc6c0e4269/tools/obhodus-adguard/install_private.py -o "$f" && printf '%s  %s\n' bcf0209be363087d7099259967dc29d022f442018b5daae2b613fd3901aa346f "$f" | sha256sum -c - && sudo python3 "$f" --install
+          rm -f -- "$f"
           systemctl is-active obhodus-adguard
           sudo ss -H -lntu | grep -E '127.0.0.1:(53535|13000)'
           sudo systemctl disable --now obhodus-adguard
