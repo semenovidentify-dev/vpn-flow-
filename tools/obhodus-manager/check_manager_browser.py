@@ -20,7 +20,7 @@ def main():
         out=Path('browser-evidence'); out.mkdir(exist_ok=True)
         def ack(*args):
             count=sum(u['active'] for u in m.load()['users'])
-            return [{'_PID':'123','_SYSTEMD_INVOCATION_ID':'a'*32','MESSAGE':f'key ring reloaded: {count} keys (added 1, removed 0), closed 0 peers'}]
+            return [{'_PID':'123','_SYSTEMD_INVOCATION_ID':'a'*32,'MESSAGE':f'key ring reloaded: {count} keys (added 1, removed 0), closed 0 peers'}]
         with patch.object(m,'STATE',state),patch.object(m,'RING',state/'keys.txt'),patch.object(m,'KTALK_ROOM',room),patch.object(m,'ready',return_value=True),patch.object(m,'identity',return_value=ident),patch.object(m,'checkpoint',return_value={**ident,'cursor':'test'}),patch.object(m,'active',return_value=True),patch.object(m,'cmd',return_value=type('R',(),{'returncode':0})()),patch.object(m,'journal_entries',side_effect=ack),patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':False}),patch.object(m,'read_stats',return_value=stats),patch.object(m,'reserve_snapshot',return_value=reserve),patch.object(m,'installed_revision',return_value=''):
             m.save({'prefix':'olcrtc://mtslink?vp8channel@fixture#','suffix':'','users':[owner,guest]})
             m.atomic(state/'apply.json',json.dumps({'status':'confirmed','digest':m.ring_digest(),'identity':ident,'result':{'count':2,'closed':0}}))

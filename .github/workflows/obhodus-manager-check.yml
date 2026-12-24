@@ -21,7 +21,7 @@ jobs:
           path: manager-old
           persist-credentials: false
       - name: Syntax check
-        run: python3 -m py_compile manager.py test_manager.py stage_core.py test_stage_core.py activate_core.py test_activate_core.py
+        run: python3 -m py_compile manager.py test_manager.py stage_core.py test_stage_core.py activate_core.py test_activate_core.py check_manager_migration.py check_manager_browser.py
       - name: Deployment script syntax
         run: bash -n deploy_manager.sh
       - name: Unit tests
