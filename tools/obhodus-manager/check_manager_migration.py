@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise actual 1.3.8 -> 1.3.9 Manager HTTP entrypoint and deploy/rollback.
+"""Exercise actual 1.3.9 -> 1.3.10 Manager HTTP entrypoint and deploy/rollback.
 
 Only fixture paths/ports and the systemctl boundary are substituted. Both
 Manager processes, HTTP authentication, templates, SQLite and deploy shell
@@ -10,7 +10,7 @@ import sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-OLD_SHA='430c6799494e1f5407a118584003e97423f7e185'
+OLD_SHA='0ad1a6590d5f48210e3454ca4d98b6d5a160ce00'
 INV='a'*32
 KIN='b'*32
 OWNER='a'*64
@@ -175,29 +175,29 @@ def run(old,new,rollback=False):
         # Keep the real health request's Host matching the exact production allowance.
         script=script.replace("headers={'Authorization':'Basic '+token}","headers={'Authorization':'Basic '+token,'Host':'127.0.0.1:8790'}")
         if rollback:
-            script=script.replace('Manager 1.3.9 · МТС / Толк','fixture intentional health mismatch')
+            script=script.replace('Manager 1.3.10 · МТС / Толк','fixture intentional health mismatch')
         (source/'deploy_manager.sh').write_text(script)
         def ctl(*args): return subprocess.run(['systemctl',*args],env=env,check=True)
         try:
             ctl('start','obhodus-manager.service')
-            before=await_page(p,'Manager 1.3.8 · МТС Линк / Контур.Толк')
+            before=await_page(p,'Manager 1.3.9 · МТС / Толк')
             assert GUEST not in before and ROOM not in before
             assert before.count('aria-label="Копировать ключ"')==2
             assert 'class="home-traffic"' in before
             assert '<header>' not in before and 'id="dock"' in before
-            assert before.count('class="carrier-stat"')==2 and before.count('class="history-fold"')==2 and 'class="shared-history"' not in before
+            assert before.count('class="carrier-stat"')==2 and before.count('class="shared-day-row"')==7 and 'data-chart-selected="mts"' not in before
             assert '333 Б' in before and '77 Б' in before
             assert OWNER not in before and request(p,auth=False)[0]==401
             result=subprocess.run(['bash',str(source/'deploy_manager.sh')],env=env,capture_output=True,text=True,timeout=90)
             if rollback:
                 assert result.returncode!=0,'Unexpected success'
-                after=await_page(p,'Manager 1.3.8 · МТС Линк / Контур.Толк')
+                after=await_page(p,'Manager 1.3.9 · МТС / Толк')
                 assert 'Manager deployment failed; restoring previous files' in result.stderr
                 assert (app/'manager.py').read_bytes()==(old/'manager.py').read_bytes()
             else:
                 assert result.returncode==0,result.stdout[-3000:]+result.stderr[-3000:]
                 assert 'MANAGER READY' in result.stdout
-                after=await_page(p,'Manager 1.3.9 · МТС / Толк')
+                after=await_page(p,'Manager 1.3.10 · МТС / Толк')
                 assert GUEST not in after and ROOM not in after
                 assert after.count('aria-label="Копировать ключ"')==2
                 assert 'aria-label="Создать ключ"' in after
@@ -212,7 +212,7 @@ def run(old,new,rollback=False):
                 assert all(x not in json.dumps(data) for x in (ROOM,OWNER,GUEST))
             assert GUEST not in after and ROOM not in after
             assert after.count('aria-label="Копировать ключ"')==2
-            if rollback: assert after.count('class="carrier-stat"')==2 and after.count('class="history-fold"')==2 and 'class="shared-history"' not in after and 'id="dock"' in after
+            if rollback: assert after.count('class="carrier-stat"')==2 and after.count('class="shared-day-row"')==7 and 'data-chart-selected="mts"' not in after and 'id="dock"' in after
             else:
                 assert 'Всего — с запуска ядра' not in after
                 assert 'data-carrier-state="mtslink"' in after and 'data-carrier-state="ktalk"' in after
@@ -223,6 +223,7 @@ def run(old,new,rollback=False):
                 assert 'aria-label="Главная"' in after
                 assert after.count('class="carrier-stat"')==2
                 assert after.count('class="shared-history"')==1 and after.count('class="shared-day-row"')==7
+                assert 'data-chart-selected="mts"' in after and 'data-chart-selected="ktalk"' in after
                 assert '--primary:#D7FF3E' in after and '--nav-active:#C6E63A' in after
             assert OWNER not in after and request(p,auth=False)[0]==401
             for f,b in originals.items(): assert (state/f).read_bytes()==b,f
@@ -243,5 +244,5 @@ def run(old,new,rollback=False):
 
 if __name__=='__main__':
     old=Path(sys.argv[1]).resolve(); new=Path(__file__).resolve().parent
-    assert 'Manager 1.3.8' in (old/'manager.py').read_text()
+    assert 'Manager 1.3.9' in (old/'manager.py').read_text()
     run(old,new); run(old,new,rollback=True)
