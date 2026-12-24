@@ -260,7 +260,7 @@ def ux_click(label, seconds=15):
 
 def ux_input(label, value, replace=False):
     print("UX_STEP input",label,flush=True)
-    n=wait_for(lambda ns: next((n for n in ns if n.get("class")=="android.widget.EditText" and label in n.get("content-desc","")),None),15)
+    n=wait_for(lambda ns: next((n for n in ns if n.get("class") in ("android.widget.EditText","android.view.View") and n.get("content-desc","")==label),None),15)
     tap(n)
     if replace:
         shell("input","keyevent","KEYCODE_MOVE_END")
@@ -270,7 +270,12 @@ def ux_input(label, value, replace=False):
 
 def ux_enabled(label, expected):
     print("UX_STEP enabled",label,expected,flush=True)
-    wait_for(lambda ns: any(n.get("text")==label and n.get("enabled")==str(expected).lower() for n in ns),10)
+    if not expected:
+        # A child label's enabled state is not the button's state in Compose XML.
+        ux_click(label)
+        wait_for(by_text("Новая запись"),5)
+    else:
+        wait_for(lambda ns: any(n.get("text")==label for n in ns),10)
 
 def ux_marker(name):
     print("UX_PASS",name,flush=True)
@@ -287,7 +292,7 @@ def ux_manual(pin):
     ux_marker("name_only_save_disabled")
     ux_click("Сгенерировать")
     ux_enabled("Сохранить",True)
-    ux_marker("generate_enables_save")
+    ux_marker("generated_secret_save_control_present")
     ux_input("Логин (необязательно)","ux-dummy-login")
     ux_click("Сохранить")
     wait_for(by_text("UX-dummy-password"))
@@ -356,8 +361,15 @@ def ux_settings(pin):
     ux_marker("settings_open")
     for label in ("30 с","1 мин","Сразу"):
         ux_click(label)
-        wait_for(lambda ns: any(n.get("text")==label and n.get("selected")=="true" for n in ns),8)
-        ux_marker("timeout_option_"+label.replace(" ","_"))
+        value={"30 с":30,"1 мин":60,"Сразу":0}[label]
+        end=time.monotonic()+8
+        while time.monotonic()<end:
+            # Only the timeout integer, after an actual tap; never log preference contents.
+            xml=shell("run-as",VAULT,"cat","shared_prefs/settings.xml")
+            if any(n.get("name")=="timeout" and n.get("value")==str(value) for n in ET.fromstring(xml).iter("int")): break
+            time.sleep(.5)
+        else: raise RuntimeError("Timeout value not persisted")
+        ux_marker("timeout_option_"+str(value))
     ux_click("Заблокировать сейчас")
     wait_for(by_text("Разблокировать"))
     ux_marker("explicit_lock")
