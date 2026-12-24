@@ -1,5 +1,5 @@
 reviewed_base=036b183e89cfadab88dc2728c9897436abe940cc
-batch=35.6.343 side-by-side test - strict atomic combined key and shared mode choices, preserve validated routing/core
+batch=35.6.343 side-by-side test - strict atomic combined key and shared mode choices; audited AUTO verified exit and bounded dual-family DNS preservation; unchanged core providers/routing
 version_name=35.6.343
 app_batch=343
 native_batch=332
