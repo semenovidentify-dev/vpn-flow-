@@ -1,7 +1,7 @@
 reviewed_base=036b183e89cfadab88dc2728c9897436abe940cc
-batch=35.6.342 side-by-side test - owner-requested gray configure action and transactional key replacement in detail screen, inherited 341 transport and routing tests
-version_name=35.6.342
-app_batch=342
+batch=35.6.343 side-by-side test - strict atomic combined key and shared mode choices, preserve validated routing/core
+version_name=35.6.343
+app_batch=343
 native_batch=332
 native_candidate=vp8-mtslink-stability
 profile_lab=false
