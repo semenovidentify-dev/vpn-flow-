@@ -61,15 +61,33 @@ def main():
                     assert page.locator('#theme-toggle').count()==0
                     assert page.locator('[data-theme-choice]').count()==0
                     assert page.evaluate('document.documentElement.dataset.theme')=='light'
-                    assert page.evaluate('getComputedStyle(document.body).backgroundColor')=='rgb(252, 252, 252)'
+                    assert page.evaluate('getComputedStyle(document.body).backgroundColor')=='rgb(246, 246, 246)'
                     assert 20<=page.locator('#home-payment').bounding_box()['y']<=36
                     assert page.locator('#home-payment').evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(215, 255, 62)'
+                    payment=page.get_by_role('link',name='Оплатить VPS')
+                    expect(payment).to_be_visible()
+                    expect(payment).to_have_attribute('title','Оплатить VPS')
+                    expect(payment).to_have_attribute('href',m.PLAY2GO_SERVICE_PREFIX+'123456')
+                    assert payment.locator('.home-payment-link').inner_text()==''
+                    assert payment.locator('.payment-chevron').evaluate('e=>[e.getBoundingClientRect().width,e.getBoundingClientRect().height]')==[24,24]
+                    assert payment.bounding_box()['height']>=44
+                    assert payment.locator('a,button').count()==0
+                    assert payment.evaluate("""e=>{const b=e.getBoundingClientRect();const title=e.querySelector('.payment-info strong').getBoundingClientRect();
+                        return [[title.x+3,title.y+3],[b.left+8,b.top+8]].every(([x,y])=>document.elementFromPoint(x,y).closest('a')===e)}""")
+
                     def check_nav(width,section):
                         nav=page.locator('#dock .manager-nav')
                         expect(nav).to_be_visible()
                         box=nav.bounding_box()
                         assert abs(box['width']-264)<1 and abs(box['height']-52)<2, (width,box)
                         assert abs(box['x']+box['width']/2-width/2)<1
+                        screen=page.locator('main > div[data-screen="'+section+'"]')
+                        sb=screen.bounding_box()
+                        cards=screen.locator(':scope > section')
+                        for card in cards.all():
+                            cb=card.bounding_box()
+                            assert abs(cb['x']-sb['x'])<=1 and abs(cb['width']-sb['width'])<=1
+                            assert card.evaluate('e=>{const s=getComputedStyle(e); return parseFloat(s.borderTopWidth)===0 || s.borderTopColor==="rgba(0, 0, 0, 0)"}')
                         links=nav.locator('a'); assert links.count()==4 and nav.locator('small').count()==0
                         for i,(key,label) in enumerate((('home','Главная'),('access','Доступ'),('traffic','Статистика'),('system','Система'))):
                             link=nav.get_by_role('link',name=label)
@@ -184,6 +202,17 @@ def main():
                         expect(card.locator('[data-carrier-state=mtslink]')).to_have_text(mts)
                         expect(card.locator('[data-carrier-state=ktalk]')).to_have_text(ktalk)
                         assert card.locator('[data-carrier-state]').count()==2
+                    for card in (owner_card,guest_card):
+                        summary=card.locator('details > summary').first
+                        assert summary.locator('.user-chevron,.avatar').count()==0
+                        row_box=summary.bounding_box(); name_box=summary.locator('.username').bounding_box()
+                        assert abs(row_box['x']-name_box['x'])<=1 and name_box['width']>=row_box['width']-2
+                        assert summary.evaluate('e=>getComputedStyle(e,"::after").display')=='none'
+                        summary.focus()
+                        summary.press('Enter')
+                        assert summary.evaluate('e=>e.parentElement.open')
+                        summary.press('Enter')
+                        assert not summary.evaluate('e=>e.parentElement.open')
                     expect_signals(owner_card,'Онлайн не проверен','Трафик за 5 мин')
                     expect_signals(guest_card,'Трафик за 5 мин','Онлайн')
                     assert guest_card.locator('[data-user]').inner_text()=='68,1 ГБ'
@@ -205,7 +234,11 @@ def main():
                         assert_copy_neutral(card)
                     page.locator('#access h2').first.click()
                     page.screenshot(path=str(out/'manager-access-forced-light.png'),full_page=True)
-                    page.locator('.create-user summary').click()
+                    add=page.locator('.create-user summary')
+                    assert add.evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(215, 255, 62)'
+                    assert add.evaluate('e=>getComputedStyle(e).color')=='rgb(36, 50, 15)'
+                    assert add.bounding_box()['height']>=44
+                    add.click()
                     create=page.get_by_role('button',name='Создать ключ')
                     expect(create).to_be_visible(); expect(create).to_be_enabled()
                     assert create.evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(215, 255, 62)'
