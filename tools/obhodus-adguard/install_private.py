@@ -5,9 +5,7 @@ No VPN, existing resolver, Docker, firewall or routes are changed. This stage
 does not yet connect client VPN traffic to the new resolver.
 """
 import argparse
-import contextlib
 import hashlib
-import http.client
 import json
 import os
 import pathlib
@@ -23,7 +21,6 @@ import tarfile
 import tempfile
 import threading
 import time
-import urllib.request
 
 VERSION = "v1.0.3"
 # Filled from the official release asset digest after the isolated CI gate.
@@ -45,12 +42,19 @@ def run(*args, check=True, **kwargs):
 def fetch(url, limit, destination=None):
     if not url.startswith("https://"):
         raise ValueError("HTTPS required")
-    req = urllib.request.Request(url, headers={"User-Agent": "Obhodus-DNS-Installer/1"})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        if not resp.geturl().startswith("https://"):
-            raise ValueError("redirect downgraded HTTPS")
-        data = resp.read(limit+1)
-    if len(data) > limit:
+    # Same bounded IPv4 fetch path used by the user-facing bootstrap. GitHub
+    # asset redirects may stall on some VPS IPv6/TLS paths; preserve HTTPS
+    # validation and refuse all non-HTTPS redirects.
+    result=run("curl","-4","--fail","--silent","--show-error","--location",
+               "--proto","=https","--proto-redir","=https","--max-redirs","5",
+               "--retry","3","--retry-all-errors","--retry-delay","1",
+               "--retry-max-time","120","--connect-timeout","8","--max-time","60",
+               "--max-filesize",str(limit),"-A","Obhodus-DNS-Installer/1",url,
+               capture_output=True,check=False,timeout=185)
+    if result.returncode:
+        raise OSError("HTTPS fetch failed after bounded retry: curl exit "+str(result.returncode))
+    data=result.stdout
+    if len(data)>limit:
         raise ValueError("download too large")
     if destination:
         destination.write_bytes(data)
@@ -61,23 +65,34 @@ def get_binary(work, allow_unpinned=False):
     if not arch:
         raise ValueError("unsupported CPU architecture")
     filename = "AdGuardHome_linux_" + arch + ".tar.gz"
-    metadata = json.loads(fetch(REPO+VERSION, 2_000_000))
-    if metadata.get("tag_name") != VERSION or metadata.get("draft") or metadata.get("prerelease"):
-        raise ValueError("not a stable pinned release")
-    assets = [a for a in metadata["assets"] if a["name"] == filename]
-    if len(assets) != 1:
-        raise ValueError("expected release asset missing")
-    asset = assets[0]
-    expected = asset.get("digest", "")
-    if not expected.startswith("sha256:") or len(expected) != 71:
-        raise ValueError("official GitHub release digest missing")
-    expected = expected[7:].lower()
     pin = PINNED_ARCHIVE_SHA256.get(arch)
-    if pin != expected and not allow_unpinned:
-        raise ValueError("release SHA not pinned or changed")
+    if allow_unpinned:
+        metadata = json.loads(fetch(REPO+VERSION, 2_000_000))
+        if metadata.get("tag_name") != VERSION or metadata.get("draft") or metadata.get("prerelease"):
+            raise ValueError("not a stable pinned release")
+        assets = [a for a in metadata["assets"] if a["name"] == filename]
+        if len(assets) != 1:
+            raise ValueError("expected release asset missing")
+        asset = assets[0]
+        expected = asset.get("digest", "")
+        if not expected.startswith("sha256:") or len(expected) != 71:
+            raise ValueError("official GitHub release digest missing")
+        expected = expected[7:].lower()
+        if pin is not None and pin != expected:
+            raise ValueError("official release digest changed")
+    else:
+        if not pin or len(pin)!=64:
+            raise ValueError("release SHA not pinned for this architecture")
+        expected=pin
     archive = work / filename
     url = "https://github.com/AdguardTeam/AdGuardHome/releases/download/" + VERSION + "/" + filename
-    raw = fetch(url, 100*1024*1024, archive)
+    try:
+        raw = fetch(url, 100*1024*1024, archive)
+    except (OSError,subprocess.TimeoutExpired):
+        # Official AdGuard release distribution, not a third-party mirror.
+        # It may have newer bytes; the exact pinned hash below is mandatory.
+        print("GitHub release asset unavailable; trying official AdGuard CDN",flush=True)
+        raw = fetch("https://static.adtidy.org/adguardhome/release/"+filename,100*1024*1024,archive)
     actual = hashlib.sha256(raw).hexdigest()
     if expected != actual:
         raise ValueError("archive SHA mismatch")
