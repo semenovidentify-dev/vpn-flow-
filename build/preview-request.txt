@@ -1,7 +1,7 @@
 reviewed_base=036b183e89cfadab88dc2728c9897436abe940cc
-batch=35.6.346 side-by-side test - final UI: compact shared settings, exact shared Routes detail header, matched radio rows, 3 line panel and version subtitle; preserve 345 core
-version_name=35.6.346
-app_batch=346
+batch=35.6.347 side-by-side test - owner approved small-cap seasonal icon, stable launcher proxy, persisted one-shot JobScheduler tested, exact Keys settings gear; preserve 346 core
+version_name=35.6.347
+app_batch=347
 native_batch=332
 native_candidate=vp8-mtslink-stability
 profile_lab=false
@@ -23,3 +23,5 @@ idle_keepalive_ms=250
 346 corrected preflight hit-target assertion (existing 56dp offset remains)
 
 346 latest owner-confirmed left Back centered title identical to Routes; root has no connection section heading
+
+347 isolated proof #3 and #7: true pinned Pixel launcher row persists, TUN process safe, automatic one-shot callback, OS job survives actual reboot, first launch after force-stop, job canceled/service disabled
