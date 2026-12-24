@@ -490,7 +490,8 @@ def main():
                     expect(phone.locator('#home-pull-feedback')).to_have_count(0)
                     assert 0<phone.evaluate('document.scrollingElement.scrollHeight-innerHeight')<=1
                     phone.evaluate('scrollTo(0,0)')
-                    document_gets=[]; posts=[]
+                    document_gets=[]; posts=[]; snapshot_requests=[]; gesture_start=time.monotonic()
+                    phone.on('request',lambda req: snapshot_requests.append(req.url) if '?view=snapshot' in req.url else None)
                     phone.on('request',lambda req: document_gets.append(req.url) if req.is_navigation_request() and req.method=='GET' and req.url.startswith('http://127.0.0.1:8790/') else None)
                     phone.on('request',lambda req: posts.append(req.method) if req.method=='POST' else None)
                     swipe=mobile.new_cdp_session(phone)
@@ -518,6 +519,14 @@ def main():
                         assert shade['shadow']=='none' and shade['width']=='32px' and 'linear-gradient' in shade['feather'] and shade['filter']=='none' and 0<shade['opacity']<1 and abs(shade['opacity']-shade['progress'])<.035,shade
                         origin=phone.locator('html').get_attribute('data-active-screen')
                         phone.screenshot(path=str(out/('manager-swipe-'+origin+'-to-'+name+'.png')),scale='css')
+                    # Burst of moves in a single JS task: layout writes wait for one frame and use latest x.
+                    burst=phone.evaluate("""()=>{const target=document.elementFromPoint(300,185);function send(type,x){const t=new Touch({identifier:91,target,clientX:x,clientY:185,pageX:x,pageY:185,screenX:x,screenY:185});target.dispatchEvent(new TouchEvent(type,{bubbles:true,cancelable:true,touches:type==="touchend"?[]:[t],changedTouches:[t],targetTouches:type==="touchend"?[]:[t]}))}send("touchstart",300);for(let x=290;x>=150;x-=10)send("touchmove",x);window.fixtureSwipeEnd=()=>send("touchend",150);return {transform:document.querySelector('[data-screen=home]').style.transform,preview:!!document.querySelector('[data-swipe-preview]'),moving:!!document.querySelector('[data-swipe-moving]')}}""")
+                    assert not burst['transform'] and not burst['preview'] and burst['moving'],burst
+                    expect(phone.locator('[data-screen=access][data-swipe-preview]')).to_be_visible()
+                    assert phone.locator('[data-screen=home]').evaluate("e=>new DOMMatrixReadOnly(getComputedStyle(e).transform).m41") <= -149
+                    phone.evaluate("()=>{window.fixtureSwipeEnd(); delete window.fixtureSwipeEnd}")
+                    active_screen('access')
+                    drag(swipe,90,42,150,0); active_screen('home')
                     drag(swipe,180,75,0,125); active_screen('home')
                     assert len(document_gets)==0
                     drag(swipe,380,185,-160,0); active_screen('home')
@@ -641,6 +650,14 @@ def main():
                     phone.evaluate('window.scrollTo(0,document.scrollingElement.scrollHeight)')
                     assert phone.evaluate('window.scrollY')>0
                     assert abs(viewport_gap(phone)-access_gap)<1
+                    assert len(snapshot_requests)<=int((time.monotonic()-gesture_start+5)//60),(snapshot_requests,time.monotonic()-gesture_start)
+                    before_snapshot=len(snapshot_requests);before_doc=len(document_gets)
+                    phone.reload(wait_until='domcontentloaded')
+                    for _ in range(50):
+                        if len(snapshot_requests)>before_snapshot: break
+                        phone.wait_for_timeout(50)
+                    assert len(document_gets)==before_doc+1 and len(snapshot_requests)>before_snapshot,(document_gets,snapshot_requests)
+                    print('FRAME COALESCING / TAB REQUEST CADENCE / NATIVE RELOAD FRESH SNAPSHOT PASS')
                     print('HOME FIT/SHORT SCROLL AND ACCESS FIXED DOCK PASS')
                     mobile.close()
                     context.close(); browser.close()
