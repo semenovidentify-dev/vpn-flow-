@@ -706,7 +706,7 @@ def network_panel(csrf=''):
     s+='<details class="budget"'+(' open' if budget else '')+'><summary>Месячный бюджет'+(' · не задан' if not budget else '')+'</summary><div class="metrics triple">'
     for key,label in (('budget','Заданный бюджет'),('budget_remaining','Остаток по учтённому расходу'),('budget_percent','Учтено от бюджета')):
         s+=metric(label,v[key],live=key)
-    s+='</div><form method="post"><input type="hidden" name="csrf" value="'+html.escape(csrf,quote=True)+'"><input type="number" min="1" max="100000" step="1" name="name" aria-label="Бюджет в ГБ" placeholder="ГБ в месяц" value="'+(str(budget) if budget else '')+'"><button name="action" value="set_budget">Сохранить</button></form>'
+    s+='</div><form method="post" action="/"><input type="hidden" name="csrf" value="'+html.escape(csrf,quote=True)+'"><input type="number" min="1" max="100000" step="1" name="name" aria-label="Бюджет в ГБ" placeholder="ГБ в месяц" value="'+(str(budget) if budget else '')+'"><button name="action" value="set_budget">Сохранить</button></form>'
     s+='<p class="muted">Локальный ориентир, не квота Play2Go. Пустое поле отключает бюджет.</p></details></div>'
     return s
 def history_worker(stop):
@@ -901,7 +901,7 @@ def billing_panel(csrf=''):
         s+='<div class="metrics duo">'+metric('Оплачен до',date,live='billing_due')+metric('Аренда',price)+'</div>'
     s+='<p id="billing-status" class="'+cls+'">'+html.escape(label)+'</p>'
     s+='<a class="billing-pay" href="'+billing_url(d)+'" target="_blank" rel="noopener noreferrer">Открыть оплату</a>'
-    s+='<form class="renew-form" method="post" id="renew-billing"'+('' if d['due'] and d['service'] else ' hidden')+'><input type="hidden" name="csrf" value="'+html.escape(csrf,quote=True)+'"><input type="hidden" name="id" value="'+html.escape(d['due'],quote=True)+'"><button type="submit" name="action" value="renew_billing" data-renew-to="'+(next_billing_due(d['due']) if d['due'] and d['service'] else '')+'">Продлено</button></form>'
+    s+='<form class="renew-form" method="post" action="/" id="renew-billing"'+('' if d['due'] and d['service'] else ' hidden')+'><input type="hidden" name="csrf" value="'+html.escape(csrf,quote=True)+'"><input type="hidden" name="id" value="'+html.escape(d['due'],quote=True)+'"><button type="submit" name="action" value="renew_billing" data-renew-to="'+(next_billing_due(d['due']) if d['due'] and d['service'] else '')+'">Продлено</button></form>'
     return s+'</section>'
 def alerts_panel():
     import telegram_alerts as alerts
@@ -1002,7 +1002,7 @@ def ui_icon(name):
 def page(csrf,message='',nonce=''):
     e=html.escape
     def button(uid,action,label):
-        return '<form method="post"'+(' class="delete-form"' if action=='delete' else '')+'><input type="hidden" name="csrf" value="'+csrf+'"><input type="hidden" name="id" value="'+uid+'"><button name="action" value="'+action+'">'+label+'</button></form>'
+        return '<form method="post" action="/"'+(' class="delete-form"' if action=='delete' else '')+'><input type="hidden" name="csrf" value="'+csrf+'"><input type="hidden" name="id" value="'+uid+'"><button name="action" value="'+action+'">'+label+'</button></form>'
     d=diagnostic()
     stats=read_stats() if d['vpn_active'] else None
     reserve=reserve_snapshot()
@@ -1033,7 +1033,7 @@ def page(csrf,message='',nonce=''):
             res=rec['result']; s+='<p>Ключей: '+str(res['count'])+' · закрыто сессий при последнем обновлении: '+str(res['closed'])+'</p>'
         s+=button('','sync','Синхронизировать ключи')+'</details><p class="muted carrier-status">Контур.Толк: <span data-live="ktalk_state">'+e(reserve_label(reserve))+'</span> · <span data-live="ktalk_sync">'+e(reserve_sync_label(reserve))+'</span></p><small class="muted">Толк обновляет ключи при переподключении. Статусы · раз в минуту.</small></section>'
         if ok:
-            s+='<section class="create-user"><details><summary>'+ui_icon('plus')+'<span>Добавить пользователя</span></summary><form method="post" id="create-carrier"><input type="hidden" name="csrf" value="'+csrf+'"><input type="hidden" name="id" value="'+uuid.uuid4().hex+'"><input name="name" maxlength="80" required placeholder="Имя пользователя"><small class="muted">Один ключ доступа · две ссылки</small><div class="create-carrier-actions"><button name="action" value="create_mts" aria-label="Создать ключ МТС Линк">'+ui_icon('plus')+' <span>МТС Линк</span></button><button name="action" value="create_ktalk" aria-label="Создать ключ Контур.Толк"'+('' if room else ' disabled')+'>'+ui_icon('plus')+' <span>Контур.Толк</span></button></div><small id="create-copy-status" aria-live="polite"></small><input type="text" id="create-copy-fallback" hidden readonly aria-label="Созданная ссылка"><button type="button" id="create-copy-again" hidden>Копировать ссылку</button></form></details></section>'
+            s+='<section class="create-user"><details><summary>'+ui_icon('plus')+'<span>Добавить пользователя</span></summary><form method="post" action="/" id="create-carrier"><input type="hidden" name="csrf" value="'+csrf+'"><input type="hidden" name="id" value="'+uuid.uuid4().hex+'"><input name="name" maxlength="80" required placeholder="Имя пользователя"><small class="muted">Один ключ доступа · две ссылки</small><div class="create-carrier-actions"><button name="action" value="create_mts" aria-label="Создать ключ МТС Линк">'+ui_icon('plus')+' <span>МТС Линк</span></button><button name="action" value="create_ktalk" aria-label="Создать ключ Контур.Толк"'+('' if room else ' disabled')+'>'+ui_icon('plus')+' <span>Контур.Толк</span></button></div><small id="create-copy-status" aria-live="polite"></small><input type="text" id="create-copy-fallback" hidden readonly aria-label="Созданная ссылка"><button type="button" id="create-copy-again" hidden>Копировать ссылку</button></form></details></section>'
         recent=activity
         history=personal_values(doc,now)
         khistory=personal_values(doc,now,'ktalk')
