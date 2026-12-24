@@ -163,6 +163,7 @@ if __name__=="__main__":
     note("EMULATOR_UID",shell("id"))
     adb("install","seasonal-proof-build/fixture.apk")
     shell("pm","grant",PKG,"android.permission.POST_NOTIFICATIONS",check=False)
+    note("FIXTURE_VPN_CONSENT",shell("appops","set",PKG,"ACTIVATE_VPN","allow",check=False))
     adb("logcat","-c")
     # Start on ordinary icon explicitly instead of changing emulator clock.
     switch("2027-01-11")
@@ -174,11 +175,11 @@ if __name__=="__main__":
     if icon is not None:tap(icon)
     if find("Seasonal Proof: isolated launcher test",5,True) is None:start_activity("Normal")
     vpn_ok=start_vpn();note("TEST_VPN_ACTIVE",vpn_ok,state())
-    # Optional stable pinned ShortcutManager item as a distinct workaround;
-    # normal app drawer icon remains a component identity, not this shortcut.
-    stable=pin_stable();note("STABLE_PIN_SUCCESS",stable);shot("02-home-stable-before")
-    stable_initial_rows=launcher_rows("stable-pin-initial")
-    if not stable:home()
+    if not vpn_ok:
+        shot("vpn-consent-diagnostic");note("VPN_DIALOG_NODES",[(n.get("text"),n.get("content-desc")) for n in nodes()]);assert vpn_ok,"No-route test VPN fixture did not establish"
+    # Prior proof established deep shortcuts disappear with alias changes.
+    # Do not create any shortcut this run: only genuine ordinary app pin.
+    home()
     initial_pid=pid();note("PID_BEFORE",initial_pid)
     switch("2027-01-09")
     alarm_dump("holiday-alarm")
@@ -189,17 +190,12 @@ if __name__=="__main__":
     ordinary_after_ui=pinned_state("Seasonal Proof","03-home-ordinary-holiday") is not None
     holiday_rows=launcher_rows("holiday")
     ordinary_after=bool(app_rows(holiday_rows))
-    stable_after_ui=pinned_state("Stable Proof","04-home-stable-holiday") is not None
-    stable_after=any(r[7]==6 and "Stable Proof"==(r[1] or "") for r in holiday_rows)
+    assert ordinary_after and [(r[0],r[3:]) for r in app_rows(holiday_rows)]==[(r[0],r[3:]) for r in initial_rows], (initial_rows,holiday_rows)
     # Launch from ordinary home icon if present, otherwise real app drawer.
     icon=find("Seasonal Proof",2,True) if ordinary_after_ui else drawer_icon()
     assert icon is not None,"enabled holiday alias missing in actual launcher"
     tap(icon);assert find("Seasonal Proof: isolated launcher test",8,True) is not None
     note("LAUNCH_HOLIDAY_ENTRY PASS")
-    if stable_after_ui:
-        home();icon=find("Stable Proof",4,True);assert icon is not None;tap(icon)
-        assert find("Seasonal Proof: isolated launcher test",8,True) is not None
-        note("LAUNCH_STABLE_PIN PASS")
     # Inject cutoff through the exact same receiver as the production one-shot.
     home();switch("2027-01-10","proof.alarm")
     alarm_dump("normal-alarm")
@@ -209,22 +205,25 @@ if __name__=="__main__":
     normal_after_ui=pinned_state("Seasonal Proof","05-home-ordinary-normal") is not None
     normal_rows=launcher_rows("cutoff-normal")
     normal_after=bool(app_rows(normal_rows))
-    stable_normal_ui=pinned_state("Stable Proof","06-home-stable-normal") is not None
-    stable_normal=any(r[7]==6 and "Stable Proof"==(r[1] or "") for r in normal_rows)
+    assert normal_after and [(r[0],r[3:]) for r in app_rows(normal_rows)]==[(r[0],r[3:]) for r in initial_rows], (initial_rows,normal_rows)
+    assert "receiver=2" in normal_state,normal_state
     note("ORDINARY_PIN_LIFECYCLE",pinned,ordinary_after,normal_after)
-    note("STABLE_PIN_LIFECYCLE",stable,stable_after,stable_normal)
     # Simulate missed one-shot with force-stop then nearest normal launch:
     # write only injected date, no device clock, no polling.
     switch("2027-01-09")
     shell("am","broadcast","-n",PKG+"/.Control","-a","proof.store","--es","date","2027-01-10")
     shell("am","force-stop",PKG)
-    out=shell("am","start","-W","-n",PKG+"/.Holiday",check=False)
-    note("MISSED_ALARM_LAUNCH_RESULT",out)
-    first_visible=find("Seasonal Proof: isolated launcher test",12,True) is not None
+    home(); icon=find("Seasonal Proof",8,True);assert icon is not None
+    tap(icon)
+    first_visible=find("Seasonal Proof: isolated launcher test",15,True) is not None
     note("MISSED_ALARM_FIRST_LAUNCH_VISIBLE",first_visible)
-    if not first_visible:start_activity("Normal")
+    if not first_visible:shot("missed-alarm-launch-diagnostic")
+    assert first_visible,"First ordinary tap must open stable Activity"
     line=latest("RECONCILE date=")
     assert "date=2027-01-10" in line and "enabled=1" in line and "component="+PKG+".Normal" in line,line
+    assert "receiver=2" in state()
+    fallback_rows=launcher_rows("missed-alarm-fallback")
+    assert [(r[0],r[3:]) for r in app_rows(fallback_rows)]==[(r[0],r[3:]) for r in initial_rows]
     note("MISSED_ALARM_NEAREST_LAUNCH PASS",line)
     # Reboot is intentionally tested separately (VPN expected to stop at reboot).
     switch("2027-01-09")
@@ -235,17 +234,23 @@ if __name__=="__main__":
         if shell("getprop","sys.boot_completed")=="1":break
         time.sleep(2)
     assert shell("getprop","sys.boot_completed")=="1"
-    shell("input","keyevent","82");time.sleep(8)
-    boot_line=latest("RECONCILE date=");note("BOOT_RECONCILE",boot_line)
-    assert "reason=android.intent.action.BOOT_COMPLETED" in boot_line and "component="+PKG+".Holiday" in boot_line,boot_line
+    shell("input","keyevent","82");shell("wm","dismiss-keyguard",check=False)
+    boot_line=""
+    for _ in range(60):
+        boot_line=latest("BOOT_SCHEDULE");
+        if boot_line:break
+        time.sleep(2)
+    note("BOOT_RECONCILE",boot_line)
+    assert "BOOT_SCHEDULE 2027-01-09" in boot_line,boot_line
     alarm_dump("holiday-after-reboot-alarm")
     start_activity("Holiday")
     switch("2027-01-10","proof.alarm")
     alarm_dump("normal-after-reboot-alarm")
     note("REBOOT_AND_CUTOFF PASS")
-    launcher_rows("after-reboot-normal")
+    adb("root",check=False,timeout=30);adb("wait-for-device",timeout=60)
+    after_reboot=launcher_rows("after-reboot-normal")
+    assert [(r[0],r[3:]) for r in app_rows(after_reboot)]==[(r[0],r[3:]) for r in initial_rows]
     note("REAL_TIME_AFTER",shell("date"))
     (OUT/"post-reboot-log.txt").write_text(snapshot())
     note("RESULTS ordinary_pin_persisted="+str(pinned and ordinary_after and normal_after),
-         "stable_shortcut_persisted="+str(stable and stable_after and stable_normal),
          "vpn_tun_open_through_switch="+str(vpn_ok))
