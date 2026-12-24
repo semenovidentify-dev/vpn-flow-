@@ -4,6 +4,10 @@ import android.content.Context
 import android.content.ClipboardManager
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.window.Dialog
@@ -84,8 +88,12 @@ internal fun ReserveCard338(base: LocationConfig, enabled: Boolean, expanded: Bo
             .heightIn(min = 40.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-            Icon(ObhodusPdfIcons.Globe, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
+        val dark = scheme.background.luminance() <= .5f
+        val badge = if (dark) Color(0xFF3C4B66) else Color(0xFFDCE6FC)
+        val ink = if (dark) Color(0xFFCFDDFA) else Color(0xFF415B8D)
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(badge),
+            contentAlignment = Alignment.Center) {
+            Icon(ObhodusPdfIcons.Globe, null, tint = ink, modifier = Modifier.size(24.dp))
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
