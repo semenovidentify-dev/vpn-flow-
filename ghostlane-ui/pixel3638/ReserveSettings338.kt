@@ -3,6 +3,13 @@ package org.olcbox.app.vpn
 import android.content.Context
 import android.content.ClipboardManager
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.text.font.FontWeight
+import org.olcbox.app.ui.icons.ObhodusPdfIcons
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,14 +61,13 @@ private val transportTitles = linkedMapOf(
 )
 
 @Composable
-internal fun ReserveCard338(base: LocationConfig, enabled: Boolean) {
+internal fun ReserveCard338(base: LocationConfig, enabled: Boolean, expanded: Boolean, onOpen: () -> Unit, onClose: () -> Unit) {
     val profile = remember(base) { base.normalized() }
     if (!ReservePlan338.eligible(profile)) return
     val context = LocalContext.current
     val store = remember(context, profile) { ReserveSettings338(context, profile) }
     var rooms by remember(store) { mutableStateOf(store.rooms()) }
     var mode by remember(store) { mutableStateOf(store.mode) }
-    var expanded by remember(store) { mutableStateOf(false) }
     var message by remember(store) { mutableStateOf<String?>(null) }
     var invalid by remember(store) { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
@@ -72,39 +78,39 @@ internal fun ReserveCard338(base: LocationConfig, enabled: Boolean) {
             ?.bypassProvider?.let { transportTitles[it] }
     else null
 
-    Surface(
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-        shape = RoundedCornerShape(20.dp),
-        color = scheme.surfaceContainerLow,
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.Button, onClick = onOpen)
+            .padding(start = 8.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
+            .heightIn(min = 40.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Способ подключения", style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
-                    Text(
-                        active?.let { "Подключено · $it" }
-                            ?: if (rooms.isEmpty()) "МТС Линк" else "Выбрано · ${transportTitles.getValue(mode)}",
-                        style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
-                    )
+        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            Icon(ObhodusPdfIcons.Globe, null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(24.dp))
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Способ подключения",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = scheme.onSurface)
+            Text(active?.let { "Подключено · $it" } ?: if (rooms.isEmpty()) "МТС Линк" else transportTitles.getValue(mode),
+                style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+        }
+    }
+
+    if (expanded) Dialog(onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)) {
+        Surface(modifier = Modifier.fillMaxSize(), color = scheme.background) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Способ подключения", modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = scheme.onSurface)
+                    IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
+                        Icon(ObhodusPdfIcons.Close, "Закрыть", tint = scheme.onSurface, modifier = Modifier.size(24.dp))
+                    }
                 }
-                TextButton(
-                    onClick = { expanded = !expanded; message = null },
-                    enabled = enabled,
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    colors = ButtonDefaults.textButtonColors(contentColor = obhodusActionGreen()),
-                ) { Text(if (expanded) "Готово" else "Настроить") }
-            }
-            if (expanded) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Резервные комнаты", style = MaterialTheme.typography.titleSmall, color = scheme.onSurface)
-                    Text("Вставьте ссылку на подключённую комнату.",
+                    Text("Вставьте ключ или ссылку на комнату.",
                         style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
                 }
                 Button(
@@ -116,15 +122,16 @@ internal fun ReserveCard338(base: LocationConfig, enabled: Boolean) {
                         val raw = runCatching {
                             val clip = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             clip.primaryClip?.takeIf { it.itemCount == 1 }?.getItemAt(0)?.text
-                                ?.takeIf { it.length <= 320 }?.toString()
-                        }.getOrNull()?.trim()?.removeSuffix("/").orEmpty()
-                        val provider = ReservePlan338.provider(raw)
-                        if (provider == null) {
+                                ?.takeIf { it.length <= 1024 }?.toString()
+                        }.getOrNull().orEmpty()
+                        val room = ReservePlan338.roomFromClipboard(raw, profile.key)
+                        val provider = room?.let(ReservePlan338::provider)
+                        if (provider == null || room == null) {
                             invalid = true
-                            message = "В буфере нет действительной HTTPS-ссылки на комнату Толка или DION."
+                            message = "Ключ или ссылка не подходят к текущему подключению."
                         } else {
                             val replaced = provider in rooms
-                            store.save(provider, raw)
+                            store.save(provider, room)
                             rooms = store.rooms()
                             mode = store.mode
                             invalid = false
@@ -132,7 +139,7 @@ internal fun ReserveCard338(base: LocationConfig, enabled: Boolean) {
                                 else "Комната добавлена · ${transportTitles.getValue(provider)}"
                         }
                     },
-                ) { Text("Вставить ссылку на комнату") }
+                ) { Text("Вставить ключ или ссылку") }
                 message?.let {
                     Text(it, style = MaterialTheme.typography.bodyMedium,
                         color = if (invalid) scheme.error else scheme.onSurfaceVariant)
@@ -180,16 +187,10 @@ internal fun ReserveCard338(base: LocationConfig, enabled: Boolean) {
                     }
                 }
                 }
-                val priority = listOf(ReservePlan338.TALK, ReservePlan338.DION)
-                    .filter { it in rooms }.joinToString(" → ") { transportTitles.getValue(it) }
-                Text(
-                    when {
-                        rooms.isEmpty() -> "МТС Линк остаётся доступен."
-                        mode == ReservePlan338.AUTO -> "LTE: $priority → МТС Линк.\nWi-Fi: МТС Линк → $priority."
-                        else -> "Применится при следующем подключении."
-                    },
-                    style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant,
-                )
+                if (rooms.isNotEmpty()) Text("Применится при следующем подключении.",
+                    style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                else Text("МТС Линк остаётся доступен.", style = MaterialTheme.typography.bodyMedium,
+                    color = scheme.onSurfaceVariant)
             }
         }
     }
