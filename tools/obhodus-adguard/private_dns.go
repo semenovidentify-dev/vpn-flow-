@@ -5,6 +5,8 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"path/filepath"
+	"syscall"
 	"time"
 )
 
@@ -14,7 +16,26 @@ import (
 const privateDNSPort uint16 = 53535
 const privateDNSEndpoint = "127.0.0.1:53535"
 
-func privateDNSOptIn() bool { return os.Getenv("OBHODUS_PRIVATE_DNS") == "1" }
+// A root-owned, read-only operator marker is checked once at process startup.
+// The reserve wrapper deliberately sanitizes the environment, and old binaries
+// can safely ignore this marker if a Manager trial rolls back.
+func privateDNSOptIn(provider string) bool {
+	return privateDNSMarker("/etc/obhodus-adguard-optin", provider, 0)
+}
+func privateDNSMarker(dir, provider string, uid uint32) bool {
+	if provider != "mtslink" && provider != "ktalk" { return false }
+	owned := func(info os.FileInfo) bool {
+		st, ok := info.Sys().(*syscall.Stat_t)
+		return ok && st.Uid == uid && info.Mode().Perm()&022 == 0
+	}
+	d, err := os.Lstat(dir)
+	if err != nil || !d.IsDir() || !owned(d) { return false }
+	p := filepath.Join(dir, "enable-"+provider)
+	f, err := os.Lstat(p)
+	if err != nil || !f.Mode().IsRegular() || !owned(f) || f.Size() != 2 { return false }
+	b, err := os.ReadFile(p)
+	return err == nil && string(b) == "1\n"
+}
 
 // The pinned Android HEV TUN advertises 1.1.1.1:53. Only this public
 // literal/port pair is intercepted. No other resolver, hostname, DoT/DoH or
