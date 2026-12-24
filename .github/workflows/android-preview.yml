@@ -1117,6 +1117,17 @@ jobs:
           grep -F "drawable/obhodus_monochrome" resources.txt
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree VPNFlow-theme-arm64.apk AndroidManifest.xml > manifest.txt
           grep -F 'QuickSettingsTileService' manifest.txt
+          grep -F 'SeasonalLauncherNormal347' manifest.txt
+          grep -F 'SeasonalLauncherHoliday347' manifest.txt
+          grep -F 'SeasonalLauncherCutoffJob347' manifest.txt
+          ! grep -E 'SCHEDULE_EXACT_ALARM|USE_EXACT_ALARM' manifest.txt
+          python3 - <<'PY'
+          import zipfile,hashlib
+          with zipfile.ZipFile("VPNFlow-theme-arm64.apk") as z:
+              hits=[n for n in z.namelist() if n.lower().endswith(".jpg") and hashlib.sha256(z.read(n)).hexdigest()=="e4982ebaab3b16700d61d47d21ebbf91985d2ae366bfe9970ef566d271c6f752"]
+          assert len(hits)==1,hits
+          print("OBHODUS_347_EXACT_ASSET_IN_APK PASS",hits[0])
+          PY
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump --values resources VPNFlow-theme-arm64.apk > resource-values.txt
           python3 - <<'PY'
           import re
