@@ -254,10 +254,13 @@ def ux_reset(pin):
     wait_for(lambda ns: any(n.get("content-desc")=="Добавить запись" for n in ns),20)
 
 def ux_click(label, seconds=15):
+    print("UX_STEP click",label,flush=True)
     tap(wait_for(lambda ns: next((n for n in ns if n.get("content-desc")==label or n.get("text")==label),None),seconds))
+    time.sleep(.5)
 
 def ux_input(label, value, replace=False):
-    n=wait_for(lambda ns: next((n for n in ns if n.get("class")=="android.widget.EditText" and n.get("content-desc")==label),None),15)
+    print("UX_STEP input",label,flush=True)
+    n=wait_for(lambda ns: next((n for n in ns if n.get("class")=="android.widget.EditText" and label in n.get("content-desc","")),None),15)
     tap(n)
     if replace:
         shell("input","keyevent","KEYCODE_MOVE_END")
@@ -266,6 +269,7 @@ def ux_input(label, value, replace=False):
     shell("input","keyevent","KEYCODE_BACK")
 
 def ux_enabled(label, expected):
+    print("UX_STEP enabled",label,expected,flush=True)
     wait_for(lambda ns: any(n.get("text")==label and n.get("enabled")==str(expected).lower() for n in ns),10)
 
 def ux_marker(name):
@@ -274,6 +278,7 @@ def ux_marker(name):
 def ux_manual(pin):
     ux_click("Добавить запись")
     wait_for(by_text("Новая запись"))
+    ux_marker("manual_editor_open")
     ux_enabled("Сохранить",False)
     ux_marker("empty_editor_save_disabled")
     ux_click("Пароли")
@@ -316,6 +321,7 @@ def ux_manual(pin):
 
 def ux_search(pin):
     ux_click("Все")
+    ux_marker("all_filter_tapped")
     ux_input("Поиск","UX-no-such-entry")
     wait_for(by_text("Ничего не найдено"))
     ux_marker("search_empty")
@@ -347,6 +353,7 @@ def ux_history(pin):
 
 def ux_settings(pin):
     open_vault_settings()
+    ux_marker("settings_open")
     for label in ("30 с","1 мин","Сразу"):
         ux_click(label)
         wait_for(lambda ns: any(n.get("text")==label and n.get("selected")=="true" for n in ns),8)
@@ -373,12 +380,24 @@ def ux_settings(pin):
 def ux_matrix(pin):
     for name, case in (("manual",ux_manual),("search",ux_search),("settings",ux_settings),("history",ux_history)):
         try:
+            print("UX_STEP reset",name,flush=True)
             ux_reset(pin)
+            print("UX_STEP start",name,flush=True)
             case(pin)
             print("UX_SCENARIO_COMPLETE",name,flush=True)
         except (RuntimeError,sp.CalledProcessError) as e:
             # Marker names and exception type only; no field contents or XML dumps.
             print("UX_SCENARIO_INCOMPLETE",name,type(e).__name__,flush=True)
+            # Fixed allowlist only, never dump arbitrary contents or secret field values.
+            safe={"Добавить запись","Новая запись","Сохранить","Название","Секрет","Поиск","Очистить поиск","Все","Пароли","API-ключи","Настройки","Разблокировать","Сразу","30 с","1 мин","Сгенерировать","Назад","Изменить","Изменить запись","Управление хранилищем"}
+            try:
+                for n in nodes():
+                    labels=[n.get("text",""),n.get("content-desc","")]
+                    for label in labels:
+                        if label in safe:
+                            print("UX_NODE",label,n.get("class"),"enabled="+n.get("enabled",""),"selected="+n.get("selected",""),"bounds="+n.get("bounds",""),flush=True)
+            except Exception:
+                pass
 
 # Deliberately refuse to run outside a job-owned Android emulator.
 if os.environ.get("CI") != "true":
