@@ -375,6 +375,21 @@ class ManagerTests(unittest.TestCase):
         self.assertNotIn('<small>UTC</small>',table)
         empty=m.home_traffic_panel(None,None,({'hist1':'—','hist7':'—'},[]),({'ktalk_hist1':'—','ktalk_hist7':'—'},[]))
         self.assertEqual(empty.count('>—</strong>'),6)
+    def test_home_two_independent_activity_counts_and_room_states(self):
+        doc=m.load()
+        owner=m.key_id(self.owner['key'])
+        stats={'link':'up','keys':{},'total':{'up':0,'down':0}}
+        reserve={'configured':True,'running':True,'stats':stats,'sync':None}
+        page=m.dashboard(doc,stats,{'vpn_active':True},lambda:{owner},reserve,lambda:set())
+        self.assertIn('data-live="recent_count">1',page)
+        self.assertIn('data-live="ktalk_recent_count">0',page)
+        self.assertEqual(page.count('class="home-availability"'),1)
+        self.assertEqual(page.count('class="home-availability-row"'),2)
+        self.assertEqual(page.count('Доступен'),2)
+        page=m.dashboard(doc,None,{'vpn_active':True},lambda:None,None,lambda:{owner})
+        self.assertIn('data-live="recent_count">—',page)
+        self.assertIn('data-live="ktalk_recent_count">1',page)
+        self.assertNotIn('Доступен',page)
     def test_compact_access_distinguishes_room_and_key_confirmation(self):
         room=m.STATE/'ktalk.room'; room.write_text('https://fixture.ktalk.ru/test-room'); room.chmod(0o600)
         stats=self.reserve_stats(ids=[m.key_id(self.owner['key']),m.key_id(self.guest['key'])])
@@ -989,7 +1004,7 @@ class ManagerTests(unittest.TestCase):
         self.assertIn('.home-payment:not(.payment-soon){background:#D7FF3E;color:#24320f;border:0;box-shadow:none}',page)
         self.assertIn('--nav-active:#C6E63A',page)
         self.assertIn('#dock .manager-nav a[aria-current]{color:#24320f}',page)
-        self.assertIn('#home [data-live=state].good,#home [data-live=ktalk_state].good{color:var(--good)}',page)
+        self.assertIn('#home [data-live=state].good,#home [data-live=ktalk_state].good{color:#558017}',page)
         self.assertIn('REFRESH_MS=60000',page)
     def test_compact_stats_preserve_distinct_carrier_totals_periods_and_history(self):
         for provider,prefix,up,down in (('mtslink','',100,200),('ktalk','ktalk_',400,500)):
@@ -1054,7 +1069,7 @@ class ManagerTests(unittest.TestCase):
             return sum(c*k for c,k in zip(linear,(.2126,.7152,.0722)))
         def contrast(a,b):
             x,y=sorted((luminance(a),luminance(b)));return (y+.05)/(x+.05)
-        for a,b in (('24320f','D7FF3E'),('24320f','C6E63A'),('385a12','ffffff'),('35651d','ffffff'),('558017','fcfcfc'),('555555','f0f0f0')):
+        for a,b in (('24320f','D7FF3E'),('24320f','C6E63A'),('385a12','ffffff'),('35651d','ffffff'),('558017','fcfcfc'),('555555','f2f2f2')):
             self.assertGreaterEqual(contrast(a,b),4.5)
         self.assertGreaterEqual(contrast('5c821c','e8eddc'),3)
     def test_sales_flow_style_icon_only_dock_is_accessible(self):
