@@ -1,0 +1,26 @@
+name: Obhodus Manager 1.3.19 fixed dock scroll audit
+on:
+  push:
+    branches: [feature/obhodus-manager-dock-audit-1319]
+    paths:
+      - 'tools/obhodus-manager/check_manager_dock_perf.py'
+      - '.github/workflows/obhodus-manager-dock-perf.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/manager-browser"
+          "$RUNNER_TEMP/manager-browser/bin/pip" install playwright==1.52.0
+          "$RUNNER_TEMP/manager-browser/bin/python" -m playwright install --with-deps chromium
+      - run: |
+          mkdir -p "$RUNNER_TEMP/perf-evidence"
+          "$RUNNER_TEMP/manager-browser/bin/python" tools/obhodus-manager/check_manager_dock_perf.py 1.3.19 "$RUNNER_TEMP/perf-evidence/dock.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: manager-dock-perf-evidence
+          path: ${{ runner.temp }}/perf-evidence/
+          if-no-files-found: error
