@@ -78,11 +78,10 @@ s=s[:a]+part+s[b:]
 a=s.index("    private suspend fun verifyTunnel(): TunnelExit?")
 b=s.index("\n    private fun logUnverifiedTunnel",a)
 part=s[a:b]
-part=one(part,"        return TunnelVerifier.verify(\n",
-    """        return TunnelVerifier.verify(
+part=one(part,"TunnelVerifier.verify(",
+    """TunnelVerifier.verify(
             startupHedge = true,
-            onStartupPhase = { stage -> addLog("Startup verify $stage") },
-""")
+            onStartupPhase = { stage -> addLog("Startup verify $stage") },""")
 s=s[:a]+part+s[b:]
 p.write_text(s)
 
