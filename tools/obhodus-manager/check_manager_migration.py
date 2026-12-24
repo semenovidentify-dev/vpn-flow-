@@ -228,7 +228,7 @@ def run(old,new,rollback=False):
                 assert '<summary>О трафике VPS</summary>' not in after
                 assert '<details class="sync-explain"><summary>Подробнее</summary>' not in after
                 assert 'safe-area-max-inset-bottom' in after
-                assert '/* HOME_PULL_START */' in after
+                assert '/* CONTENT_SWIPE_START */' in after and 'home-pull-feedback' not in after and 'overscroll-behavior-y:auto' in after
                 assert '--primary:#D7FF3E' in after and '--nav-active:#ECECEC' in after
             assert OWNER not in after and request(p,auth=False)[0]==401
             for f,b in originals.items(): assert (state/f).read_bytes()==b,f
