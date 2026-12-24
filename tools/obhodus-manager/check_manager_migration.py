@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise actual 1.3.3 -> 1.3.4 Manager HTTP entrypoint and deploy/rollback.
+"""Exercise actual 1.3.4 -> 1.3.5 Manager HTTP entrypoint and deploy/rollback.
 
 Only fixture paths/ports and the systemctl boundary are substituted. Both
 Manager processes, HTTP authentication, templates, SQLite and deploy shell
@@ -10,7 +10,7 @@ import sys, tempfile, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-OLD_SHA='66b2bca1fe25c71ea6e10c981f4757bdcc1648ec'
+OLD_SHA='5916156f7df253ad4cc59abf8ff8f282810fb5a6'
 INV='a'*32
 KIN='b'*32
 OWNER='a'*64
@@ -175,39 +175,42 @@ def run(old,new,rollback=False):
         # Keep the real health request's Host matching the exact production allowance.
         script=script.replace("headers={'Authorization':'Basic '+token}","headers={'Authorization':'Basic '+token,'Host':'127.0.0.1:8790'}")
         if rollback:
-            script=script.replace('Manager 1.3.4 · МТС Линк / Контур.Толк','fixture intentional health mismatch')
+            script=script.replace('Manager 1.3.5 · МТС Линк / Контур.Толк','fixture intentional health mismatch')
         (source/'deploy_manager.sh').write_text(script)
         def ctl(*args): return subprocess.run(['systemctl',*args],env=env,check=True)
         try:
             ctl('start','obhodus-manager.service')
-            before=await_page(p,'Manager 1.3.3 · МТС Линк / Контур.Толк')
-            assert 'olcrtc://mtslink?vp8channel@https://my.mts-link.ru/j/123/456#'+GUEST+'$LTE-MTS-Permanent' in before
-            assert 'olcrtc://ktalk?datachannel@'+ROOM+'#'+GUEST+'$LTE-KTalk-Permanent' in before
+            before=await_page(p,'Manager 1.3.4 · МТС Линк / Контур.Толк')
+            assert GUEST not in before and ROOM not in before
+            assert before.count('aria-label="Копировать ключ"')==2
+            assert 'class="today-card"' in before
             assert '333 Б' in before and '77 Б' in before
             assert OWNER not in before and request(p,auth=False)[0]==401
             result=subprocess.run(['bash',str(source/'deploy_manager.sh')],env=env,capture_output=True,text=True,timeout=90)
             if rollback:
                 assert result.returncode!=0,'Unexpected success'
-                after=await_page(p,'Manager 1.3.3 · МТС Линк / Контур.Толк')
+                after=await_page(p,'Manager 1.3.4 · МТС Линк / Контур.Толк')
                 assert 'Manager deployment failed; restoring previous files' in result.stderr
                 assert (app/'manager.py').read_bytes()==(old/'manager.py').read_bytes()
             else:
                 assert result.returncode==0,result.stdout[-3000:]+result.stderr[-3000:]
                 assert 'MANAGER READY' in result.stdout
-                after=await_page(p,'Manager 1.3.4 · МТС Линк / Контур.Толк')
+                after=await_page(p,'Manager 1.3.5 · МТС Линк / Контур.Толк')
                 assert GUEST not in after and ROOM not in after
                 assert after.count('aria-label="Копировать ключ"')==2
                 assert 'aria-label="Создать ключ"' in after
+                assert 'class="home-traffic"' in after and 'class="today-card"' not in after
+                assert 'data-live="hist1">333 Б' in after and 'data-live="ktalk_hist1">77 Б' in after
+                assert 'data-live="ktalk_sync_short"' in after
                 data=json.loads(request(p,'/?view=snapshot')[1])['live']
                 assert data['transports'][kid(GUEST)]=='Онлайн · Контур.Толк'
                 assert data['values']['ktalk_sync']=='Ключи синхронизированы'
                 h=json.loads(request(p,'/?view=history')[1])
                 assert h['values']['hist1']=='333 Б' and h['values']['ktalk_hist1']=='77 Б'
                 assert all(x not in json.dumps(data) for x in (ROOM,OWNER,GUEST))
-            if rollback:
-                assert 'olcrtc://mtslink?vp8channel@https://my.mts-link.ru/j/123/456#'+GUEST+'$LTE-MTS-Permanent' in after
-            else:
-                assert 'olcrtc://mtslink?vp8channel@https://my.mts-link.ru/j/123/456#' not in after
+            assert GUEST not in after and ROOM not in after
+            assert after.count('aria-label="Копировать ключ"')==2
+            if rollback: assert 'class="today-card"' in after
             assert OWNER not in after and request(p,auth=False)[0]==401
             for f,b in originals.items(): assert (state/f).read_bytes()==b,f
             h=json.loads(request(p,'/?view=history')[1])
@@ -227,5 +230,5 @@ def run(old,new,rollback=False):
 
 if __name__=='__main__':
     old=Path(sys.argv[1]).resolve(); new=Path(__file__).resolve().parent
-    assert 'Manager 1.3.3' in (old/'manager.py').read_text()
+    assert 'Manager 1.3.4' in (old/'manager.py').read_text()
     run(old,new); run(old,new,rollback=True)
