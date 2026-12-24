@@ -29,3 +29,5 @@ idle_keepalive_ms=250
 347 same approved source, reused verified native cache from 346 release branch
 
 347 strict manifest allowlist updated for approved aliases and BIND_JOB_SERVICE only; runtime unchanged
+
+347 effective 346 manifest allowlist: two existing components only; AutomationReceiver remains nonexported, add exact three seasonal components
