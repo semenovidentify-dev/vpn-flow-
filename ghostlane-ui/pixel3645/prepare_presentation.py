@@ -93,7 +93,7 @@ def smart(t):
 s=patchfn(s,"private fun SmartConnectionSettingsRow334(",smart)
 def menu(t):
     t=one(t,PAD,".obhodusSettingsRowPadding345()")
-    t=one(t,"enabled: Boolean, onClick: () -> Unit)", "enabled: Boolean, valueOnRight: Boolean = false, onClick: () -> Unit)")
+    t=one(t,"enabled: Boolean, onClick: () -> Unit)", "enabled: Boolean, valueOnRight: Boolean, onClick: () -> Unit)")
     a=t.index("        Column(Modifier.weight(1f)) {")
     b=t.index("\n        }",a)+len("\n        }")
     existing=t[a:b]
@@ -110,6 +110,12 @@ def menu(t):
         }'''+t[b:]
     return t
 s=patchfn(s,"private fun PdfSettingsRow(",menu)
+# Keep all prior positional callbacks on the original five-argument overload.
+s+='''
+@Composable
+private fun PdfSettingsRow(title: String, value: String, icon: ImageVector, enabled: Boolean, onClick: () -> Unit) =
+    PdfSettingsRow(title, value, icon, enabled, false, onClick)
+'''
 a=s.index("PdfSettingsRow(stringResource(Res.string.updates_title),")
 b=s.index("\n                }",a)+len("\n                }")
 old=s[a:b]
