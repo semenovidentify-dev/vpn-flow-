@@ -403,8 +403,10 @@ class ManagerTests(unittest.TestCase):
                     page=m.page('csrf')
                 card=page.split('<section class="sync carrier-status-card">',1)[1].split('</section>',1)[0]
                 self.assertEqual(card.count('Доступен'),2)
-                self.assertIn('data-live="bundle_sync" class="'+cls+'"',card)
-                self.assertIn('>'+label+'</strong>',card)
+                self.assertIn('class="'+cls+'" data-live="bundle_sync"',card)
+                self.assertIn('class="sync-explain"',card)
+                self.assertEqual('<div class="sync-result" role="status" hidden>' in card,cls!='warn')
+                self.assertIn('>'+label+'</p>',card)
                 self.assertNotIn('data-live="ktalk_sync_short"',card)
                 self.assertNotIn('автоматически переподключается',card)
                 self.assertNotIn('раз в минуту',card)
@@ -441,7 +443,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('1.3.12 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.3.13 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -1030,7 +1032,7 @@ class ManagerTests(unittest.TestCase):
             page=m.page('csrf')
         self.assertNotIn('<header>',page)
         self.assertNotIn('id="theme-toggle"',page)
-        self.assertIn('Manager 1.3.12 · МТС / Толк',page)
+        self.assertIn('Manager 1.3.13 · МТС / Толк',page)
         self.assertIn('class="home-traffic"',page)
         self.assertNotIn('class="today-card"',page)
         self.assertIn('data-live="hist1"',m.today_panel())
@@ -1126,7 +1128,7 @@ class ManagerTests(unittest.TestCase):
         self.assertGreaterEqual(contrast('5c821c','e8eddc'),3)
         self.assertGreaterEqual(contrast('6fa000','ffffff'),3)
         self.assertGreaterEqual(contrast('5f7c15','D7FF3E'),3)
-        self.assertGreaterEqual(contrast('7ea100','ffffff'),3)
+        self.assertGreaterEqual(contrast('598200','ffffff'),4.5)
         self.assertGreaterEqual(contrast('818f56','D7FF3E'),3)
         self.assertGreaterEqual(contrast('3d591c','D7FF3E'),4.5)
         self.assertGreaterEqual(contrast('131313','ececec'),4.5)
