@@ -53,7 +53,7 @@ button = part[a:b]
 assert "expectedId = selected.storageId" in button
 assert "onComplete = {" in button and "onError = {" in button and "onImported()" in button
 button = one(button,"contentColor = org.olcbox.app.ui.theme.obhodusActionGreen(),","contentColor = scheme.onSurfaceVariant,")
-button = one(button,"Text(stringResource(Res.string.obhodus_pdf_replace_server), fontWeight = FontWeight.Bold)","Text(\"Заменить ключ\", fontWeight = FontWeight.Medium)")
+button = one(button,"Text(stringResource(Res.string.obhodus_pdf_replace_server), fontWeight = FontWeight.Bold)","Text(\"Заменить\", fontWeight = FontWeight.Medium)")
 button = one(button,"onComplete = {\n                            importing = false","onComplete = {\n                            importing = false\n                            accountOpen342 = false")
 part = part[:a] + """            androidx.compose.material3.TextButton(
                 onClick = { accountOpen342 = true }, enabled = enabled && !importing,
@@ -82,21 +82,16 @@ detail = """    if (selected != null && accountOpen342) {
                                 tint = scheme.onSurface, modifier = Modifier.size(24.dp))
                         }
                     }
-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(scheme.surfaceContainerLow).padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            androidx.compose.foundation.Image(painterResource(Res.drawable.obhodus_pdf_cat_avatar),
-                                contentDescription = null, modifier = Modifier.size(40.dp))
-                            Spacer(Modifier.size(12.dp))
-                            Text(locationDisplayParts(selected).second.ifBlank { selected.fullName },
-                                modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = scheme.onSurface)
-                        }
-                        Text("Скопируйте новый ключ, чтобы заменить текущее подключение.",
-                            style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-""" + "\n".join("                "+line for line in button.splitlines()) + """
-                        }
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(scheme.surfaceContainerLow)
+                        .padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.foundation.Image(painterResource(Res.drawable.obhodus_pdf_cat_avatar),
+                            contentDescription = null, modifier = Modifier.size(40.dp))
+                        Spacer(Modifier.size(12.dp))
+                        Text(locationDisplayParts(selected).second.ifBlank { selected.fullName },
+                            modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = scheme.onSurface)
+                        Spacer(Modifier.size(8.dp))
+""" + "\n".join("            "+line for line in button.splitlines()) + """
                     }
                     if (selected.config?.normalized()?.let(org.olcbox.app.vpn.ReservePlan338::eligible) == true) {
                         androidx.compose.material3.TextButton(
@@ -116,7 +111,7 @@ detail = """    if (selected != null && accountOpen342) {
 part = one(part, anchor, detail + anchor)
 assert part.count("onReplaceActiveFromClipboard(") == 1
 assert part.count('Text("Настроить",') == 1
-assert part.count('Text("Заменить ключ",') == 1
+assert part.count('Text("Заменить",') == 1
 # Prevent a double rounded background inside the shared parent card.
 # Existing row padding and its server avatar stay intact.
 part, n = re.subn(r"(?s)Row\(Modifier\.fillMaxWidth\(\)\.clip\(RoundedCornerShape\(20\.dp\)\)\s*\.background\(scheme\.surfaceContainerLow\)(?:\.border\([^\n]*?\))?\s*\.padding", "Row(Modifier.fillMaxWidth().padding", part, count=1)
