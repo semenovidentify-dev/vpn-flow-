@@ -617,6 +617,11 @@ jobs:
           (echo 'import kotlinx.coroutines.*'; cat ghostlane-ui/pixel3632/Recovery332{,Test}.kt) > "$RUNNER_TEMP/Recovery.kt"
           kotlinc -cp "$jar" "$RUNNER_TEMP/Recovery.kt" -include-runtime -d "$RUNNER_TEMP/recovery.jar"
           java -cp "$RUNNER_TEMP/recovery.jar:$jar" RecoveryKt
+      - name: Reproduce and verify AUTO candidate admission before full compilation
+        run: |
+          set -euo pipefail
+          python3 ghostlane-ui/pixel3643_core/probe.py upstream
+          git -C upstream diff --check
       - name: Select reviewed native candidate
         id: native-plan
         run: |
@@ -680,8 +685,12 @@ jobs:
               identity="$(printf '%s\n' "$digest" "$extra" "$pixel" "$next" "$responsive" "$energy" "$active" "$refine" "$beta" "$beta312" "$beta313" "$beta314" "$beta315" "$beta318" "$beta324" "$beta326" "$beta327" "$beta328" "$beta330" "$beta331" "$beta332" | sha256sum | cut -d ' ' -f 1)"
               [[ "$identity" =~ ^[0-9a-f]{64}$ ]]
               patch339="$(sha256sum ghostlane-ui/pixel3639/ktalk-backport.json | cut -d ' ' -f 1)"
-              echo "cache_suffix=-339-3c1e17bc-v1-$identity-$patch339-arm64" >> "$GITHUB_OUTPUT"
+              dnsfix="$(python3 ghostlane-ui/pixel3643_dns/prepare_dns_builder.py --manifest | awk '$1=="OBHODUS_DNS_MANIFEST" {print $2}')"
+              [[ "$dnsfix" =~ ^[0-9a-f]{64}$ ]]
+              echo "VPNFLOW_343_DNS_MANIFEST=$dnsfix" >> "$GITHUB_ENV"
+              echo "cache_suffix=-343-3c1e17bc-v1-$identity-$patch339-$dnsfix-arm64" >> "$GITHUB_OUTPUT"
               python3 ghostlane-ui/prepare_native_candidate.py upstream
+              python3 ghostlane-ui/pixel3643_dns/prepare_dns_builder.py upstream
               bash -n upstream/scripts/build-ghostlane-core-android.sh
               ;;
             *) echo "Unsupported native candidate: $candidate" >&2; exit 1 ;;
@@ -750,7 +759,8 @@ jobs:
                  ! grep -Fxq "VPNFLOW_PIXEL_CORE_BATCH_331_SHA256 $VPNFLOW_331_NATIVE_MANIFEST" "$out/report.txt" ||
                  ! grep -Fxq "VPNFLOW_PIXEL_CORE_BATCH_332_SHA256 $VPNFLOW_332_NATIVE_MANIFEST" "$out/report.txt" ||
                  ! grep -Fxq 'VPNFLOW_PIXEL_CORE_BATCH_331_TESTS PASS' "$out/report.txt" ||
-                 ! grep -Fxq 'VPNFLOW_PIXEL_CORE_BATCH_332_TESTS PASS' "$out/report.txt"; then
+                 ! grep -Fxq 'VPNFLOW_PIXEL_CORE_BATCH_332_TESTS PASS' "$out/report.txt" ||
+                 ! grep -Fxq "OBHODUS_DNS_PARTIAL_FAMILY_TESTS PASS $VPNFLOW_343_DNS_MANIFEST" "$out/report.txt"; then
                 usable=false
               fi
             fi
@@ -780,6 +790,7 @@ jobs:
           grep -F 'PIN 3c1e17bc4ce02035db23ed578fc81af73b8adbfb ' out/core/report.txt
           grep -Fx 'OBHODUS_338_CARRIERS PASS' out/core/report.txt
           grep -Fx 'OBHODUS_339_KTALK_TESTS PASS' out/core/report.txt
+          grep -Fx "OBHODUS_DNS_PARTIAL_FAMILY_TESTS PASS $VPNFLOW_343_DNS_MANIFEST" out/core/report.txt
           grep -Fx "OBHODUS_339_KTALK_BACKPORT $(sha256sum ../ghostlane-ui/pixel3639/ktalk-backport.json | cut -d ' ' -f 1)" out/core/report.txt
           # Core 3c1e17bc adds exactly set_provider_base (metadata, checksum, wrapper).
           # Strip these three entries and re-check the real 337 exports as well.
