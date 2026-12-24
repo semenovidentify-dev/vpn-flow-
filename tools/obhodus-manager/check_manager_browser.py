@@ -62,7 +62,7 @@ def main():
                     assert page.locator('[data-theme-choice]').count()==0
                     assert page.evaluate('document.documentElement.dataset.theme')=='light'
                     assert page.evaluate('getComputedStyle(document.body).backgroundColor')=='rgb(246, 246, 246)'
-                    assert 20<=page.locator('#home-payment').bounding_box()['y']<=36
+                    assert 28<=page.locator('#home-payment').bounding_box()['y']<=44
                     assert page.locator('#home-payment').evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(215, 255, 62)'
                     payment=page.get_by_role('link',name='Оплатить VPS')
                     expect(payment).to_be_visible()
@@ -71,7 +71,7 @@ def main():
                     assert payment.locator('.home-payment-link').inner_text()==''
                     assert payment.locator('.payment-chevron').evaluate('e=>[e.getBoundingClientRect().width,e.getBoundingClientRect().height]')==[36,36]
                     assert payment.locator('.home-payment-link').evaluate('e=>getComputedStyle(e).backgroundColor')=='rgba(0, 0, 0, 0)'
-                    assert payment.locator('.home-payment-link').evaluate('e=>getComputedStyle(e).color')=='rgb(95, 124, 21)'
+                    assert payment.locator('.home-payment-link').evaluate('e=>getComputedStyle(e).color')=='rgb(121, 139, 67)'
                     assert payment.bounding_box()['height']>=44
                     assert payment.locator('a,button').count()==0
                     assert payment.evaluate("""e=>{const b=e.getBoundingClientRect();const title=e.querySelector('.payment-info strong').getBoundingClientRect();
@@ -142,7 +142,7 @@ def main():
                         def style(node):
                             return node.evaluate('(e)=>{const s=getComputedStyle(e);return [s.color,s.fontSize,parseFloat(s.lineHeight),e.getBoundingClientRect().height,e.scrollWidth,e.clientWidth]}')
                         a,b=style(state1),style(state2)
-                        assert a[0]==b[0]=='rgb(111, 160, 0)' and a[1]==b[1]=='20px'
+                        assert a[0]==b[0]=='rgb(115, 162, 0)' and a[1]==b[1]=='19px'
                         assert a[3]<=a[2]+2 and b[3]<=b[2]+2 and a[4]<=a[5]+1 and b[4]<=b[5]+1, (width,a,b)
                         assert table.evaluate('e=>e.getBoundingClientRect().right<=innerWidth')
                         assert table.locator('td').evaluate_all('xs=>xs.every(e=>e.scrollWidth<=e.clientWidth+1)')
@@ -150,7 +150,7 @@ def main():
                         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),(width,page.evaluate("""()=>[...document.querySelectorAll('#traffic *')].map(e=>[e,e.getBoundingClientRect()]).filter(([e,b])=>b.width&&b.right>innerWidth+1).slice(0,15).map(([e,b])=>[e.tagName,e.className,b.x,b.width,b.right])"""))
                         title=page.locator('#traffic .screen-title')
                         expect(title).to_have_text('Статистика')
-                        assert 20<=title.bounding_box()['y']<=36
+                        assert 28<=title.bounding_box()['y']<=44
                         cards=page.locator('#traffic .carrier-stat')
                         assert cards.count()==2
                         for provider,label,totals,periods in (
@@ -173,6 +173,10 @@ def main():
                         assert chart.locator('[data-history-bar="5"]').evaluate('e=>parseFloat(e.style.height)')==100
                         assert 0<chart.locator('[data-ktalk-history-bar="6"]').evaluate('e=>parseFloat(e.style.height)')<1
                         assert chart.locator('[data-chart-day="6"]').get_attribute('aria-pressed')=='true'
+                        assert chart.locator('[data-chart-selected=day]').get_attribute('class')=='sr-only'
+                        assert chart.locator('.chart-selected > span').count()==2
+                        assert chart.locator('.chart-selected > span').last.evaluate('e=>parseFloat(getComputedStyle(e).borderLeftWidth)')==0
+                        assert chart.locator('.chart-selected').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
                         expect(chart.locator('[data-chart-selected=mts]')).to_have_text('3,1 ГБ')
                         expect(chart.locator('[data-chart-selected=ktalk]')).to_have_text('126,0 МБ')
                         chart.locator('[data-chart-day="5"]').click()
@@ -194,6 +198,7 @@ def main():
                         expect(network).to_be_visible()
                         assert network.locator('.stats-grid.three strong').all_text_contents()==['—','—','—']
                         expect(network.get_by_text('Месячный бюджет',exact=True)).to_be_visible()
+                        assert network.get_by_text('О трафике VPS',exact=True).count()==0
                         assert page.locator('#traffic .stats-metric').evaluate_all('xs=>xs.every(e=>e.scrollWidth<=e.clientWidth+1)')
                     check_home(390)
                     page.screenshot(path=str(out/'manager-home-forced-light.png'),full_page=True)
@@ -210,7 +215,7 @@ def main():
                     page.locator('.shared-history .chart-info summary').click()
                     page.locator('nav a[href="#access"]').click()
                     check_nav(390,'access')
-                    assert 20<=page.locator('#access h2').first.bounding_box()['y']<=36
+                    assert 28<=page.locator('#access h2').first.bounding_box()['y']<=44
                     status_card=page.locator('.carrier-status-card')
                     expect(status_card.get_by_text('Ключи не проверены',exact=True)).to_be_visible()
                     expect(status_card.get_by_text('Ключи подтверждены',exact=True)).to_be_visible()
@@ -259,7 +264,9 @@ def main():
                     page.screenshot(path=str(out/'manager-access-forced-light.png'),full_page=True)
                     add=page.locator('.create-user summary')
                     assert add.evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(215, 255, 62)'
-                    assert add.evaluate('e=>getComputedStyle(e).color')=='rgb(36, 50, 15)'
+                    assert add.evaluate('e=>getComputedStyle(e).color')=='rgb(61, 89, 28)'
+                    ab=add.bounding_box(); label=add.locator('span').bounding_box()
+                    assert abs(ab['x']+ab['width']/2-label['x']-label['width']/2)<1,(ab,label)
                     assert add.bounding_box()['height']>=44
                     add.click()
                     create=page.get_by_role('button',name='Создать ключ')
@@ -338,7 +345,7 @@ def main():
                     assert rotated['key'] not in applied and len(m.load()['users'])==3
                     page.locator('nav a[href="#system"]').click()
                     check_nav(390,'system')
-                    assert 20<=page.locator('div[data-screen=system] > section').first.bounding_box()['y']<=36
+                    assert 28<=page.locator('div[data-screen=system] > section').first.bounding_box()['y']<=44
                     assert page.locator('[data-theme-choice]').count()==0
                     assert page.evaluate('document.documentElement.dataset.theme')=='light'
                     page.locator('nav a[href="#home"]').click()
