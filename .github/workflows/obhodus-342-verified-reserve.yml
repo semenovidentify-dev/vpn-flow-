@@ -1,0 +1,24 @@
+name: Obhodus 342 exact ready-with-no-traffic reserve audit
+on:
+  push:
+    branches: ['audit/obhodus-342-verified-reserve']
+    paths:
+      - '.github/workflows/obhodus-342-verified-reserve.yml'
+      - 'ghostlane-ui/pixel3643_core/**'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Replay pinned 342 app source and test exact service methods
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          .venv/bin/pip install --only-binary=:all: PyYAML==6.0.2
+          .venv/bin/python ghostlane-ui/pixel3643_core/replay.py
