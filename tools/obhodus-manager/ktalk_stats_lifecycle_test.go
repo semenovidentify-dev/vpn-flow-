@@ -127,7 +127,7 @@ func TestManagerKtalkStatsLifecycle(t *testing.T) {
     _,port,err:=net.SplitHostPort(socksAddr)
     if err!=nil{t.Fatal(err)}
     f.Hub().FixJID(clientUser)
-    cli:=startManagerChild(t,f,"client","mode: cli\n"+common+"crypto: { key: "+strconv.Quote(rustKey)+" }\nsocks: { host: 127.0.0.1, port: "+port+" }\n")
+    cli:=startManagerChild(t,f,"client","mode: cnc\n"+common+"crypto: { key: "+strconv.Quote(rustKey)+" }\nsocks: { host: 127.0.0.1, port: "+port+" }\n")
     within(t,90*time.Second,"per-key live session on KTalk front",func()bool{
         select{case <-cli.done:t.Fatal("client stopped before joining");default:}
         s,ok:=read()
