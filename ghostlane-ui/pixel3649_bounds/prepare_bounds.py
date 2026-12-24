@@ -120,29 +120,20 @@ pub const MAX_INBOUND_MESSAGE: usize = 128 * 1024;
         self.peer_seen = true;""")
     # Take the one-shot notification while locked, call the provider after
     # unlocking. Do not alter separate data/control read wake admissions.
-    edit(VP+"transport.rs", """            {
-                let mut c = self.core();
-                if let Some(m) = f(&mut c) {
-                    return Some(m);
-                }
-                if c.is_closed() {
-                    return None;
-                }
+    edit(VP+"transport.rs", """            let (msg, closed) = self.with_channel(|c| (f(c), c.is_closed()));
+            if msg.is_some() || closed {
+                return msg;
             }
             n.await;""",
-        """            let (got, reconnect, closed) = {
-                let mut c = self.core();
-                let got = f(&mut c);
-                (got, c.take_reconnect(), c.is_closed())
-            };
+        """            let (msg, reconnect, closed) = self.with_channel(|c| {
+                let msg = f(c);
+                (msg, c.take_reconnect(), c.is_closed())
+            });
             if let Some(reason) = reconnect {
                 self.inner.stream.reconnect(reason);
             }
-            if let Some(m) = got {
-                return Some(m);
-            }
-            if closed {
-                return None;
+            if msg.is_some() || closed {
+                return msg;
             }
             n.await;""")
 
