@@ -102,7 +102,7 @@ const document={documentElement:root,querySelector:()=>meta};
 const window={matchMedia(){throw Error("System appearance must not override fixed light")}};
 const localStorage={getItem(){throw Error("Stored appearance must not override fixed light")},setItem(){throw Error("Unexpected persistence")}};
 vm.runInNewContext(code,{document,window,localStorage});
-assert.equal(root.dataset.theme,"light");assert.equal(meta.content,"#fcfcfc");
+assert.equal(root.dataset.theme,"light");assert.equal(meta.content,"#f6f6f6");
 console.log("FIXED LIGHT APPEARANCE PASS");
 '''
         test=state/'theme-test.js'
