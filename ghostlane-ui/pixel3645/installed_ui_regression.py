@@ -170,8 +170,14 @@ def open_account(mode):
     replace = find(["Заменить"], False, 5)
     radio = find(["Автоматически"], False, 5)
     assert center_y(replace) > center_y(radio), (replace.attrib, radio.attrib)
-    bounds = list(map(int, re.findall(r"\d+", replace.get("bounds",""))))
-    assert bounds[2]-bounds[0] >= 800, replace.attrib
+    candidates345 = []
+    for node in nodes():
+        if node.get("package")==PKG and node.get("clickable")=="true" and any(child.get("text")=="Заменить" for child in node.iter()):
+            bounds = list(map(int, re.findall(r"\d+", node.get("bounds",""))))
+            if len(bounds)==4 and bounds[2]>bounds[0] and bounds[3]>bounds[1]:
+                candidates345.append((bounds[2]-bounds[0],node.attrib))
+    assert candidates345 and min(x[0] for x in candidates345)>=800,candidates345
+
 
 def choose_account(old_mode, mode):
     open_account(old_mode)
