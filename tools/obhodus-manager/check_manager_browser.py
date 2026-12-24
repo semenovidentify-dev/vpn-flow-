@@ -44,6 +44,7 @@ def main():
                         db.execute('INSERT INTO coverage VALUES(?,?,?)',(day,1,0))
                     db.execute('INSERT INTO baseline VALUES(1,?,?,?)',(now,'a'*32,'{}'))
                     db.execute('INSERT INTO recent_activity VALUES(?,?)',(kid if provider=='mtslink' else m.key_id(owner['key']),now))
+                    if provider=='ktalk': db.execute('INSERT INTO recent_activity VALUES(?,?)',(kid,now))
             m.atomic(state/'vps-billing.json',json.dumps({'service':'123456','due':(today+timedelta(days=9)).isoformat(),'amount':'560'}))
             m.publish_snapshot(stats,{},reserve=reserve)
             srv=m.ThreadingHTTPServer(('127.0.0.1',8790),m.Handler); srv.password='fixture'; srv.csrf='test'
@@ -104,6 +105,13 @@ def main():
                         rows=table.locator('tbody tr')
                         assert rows.nth(0).locator('td').all_text_contents()==['3,1 ГБ','53,3 ГБ','68,1 ГБ']
                         assert rows.nth(1).locator('td').all_text_contents()==['126,0 МБ','126,0 МБ','129,1 МБ']
+                        activity=page.locator('.home-activity')
+                        expect(activity.get_by_text('С трафиком · 5 мин',exact=True)).to_be_visible()
+                        assert activity.locator('.home-activity-row').count()==2
+                        expect(activity.locator('[data-live=recent_count]')).to_have_text('1')
+                        expect(activity.locator('[data-live=ktalk_recent_count]')).to_have_text('2')
+                        assert page.locator('.home-availability').count()==1
+                        assert page.locator('.home-availability-row').count()==2
                         state1=page.locator('#home [data-live=state]')
                         state2=page.locator('#home [data-live=ktalk_state]')
                         expect(state1).to_have_text('Доступен'); expect(state2).to_have_text('Доступен')
@@ -187,7 +195,7 @@ def main():
                         button=card.get_by_role('button',name='Копировать ключ')
                         for node in (button,button.locator('.ui-icon')):
                             assert node.evaluate('e=>getComputedStyle(e).color')=='rgb(85, 85, 85)'
-                        assert button.evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(240, 240, 240)'
+                        assert button.evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(242, 242, 242)'
                     for card in (owner_card,guest_card):
                         assert_copy_neutral(card)
                         button=card.get_by_role('button',name='Копировать ключ')
