@@ -1,7 +1,7 @@
 reviewed_base=036b183e89cfadab88dc2728c9897436abe940cc
-batch=35.6.341 side-by-side test - full Manager URI validation, shared-key preservation, grouped settings layout and primary MTS; effective-signature fix; final matching rounded badge
-version_name=35.6.341
-app_batch=341
+batch=35.6.342 side-by-side test - owner-requested gray configure action and transactional key replacement in detail screen, inherited 341 transport and routing tests
+version_name=35.6.342
+app_batch=342
 native_batch=332
 native_candidate=vp8-mtslink-stability
 profile_lab=false
