@@ -414,7 +414,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('1.3.10 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.3.11 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -997,7 +997,7 @@ class ManagerTests(unittest.TestCase):
             page=m.page('csrf')
         self.assertNotIn('<header>',page)
         self.assertNotIn('id="theme-toggle"',page)
-        self.assertIn('Manager 1.3.10 · МТС / Толк',page)
+        self.assertIn('Manager 1.3.11 · МТС / Толк',page)
         self.assertIn('class="home-traffic"',page)
         self.assertNotIn('class="today-card"',page)
         self.assertIn('data-live="hist1"',m.today_panel())
@@ -1011,6 +1011,8 @@ class ManagerTests(unittest.TestCase):
         self.assertIn('#dock .manager-nav a[aria-current]{color:#24320f}',page)
         self.assertIn('#home [data-live=state].good,#home [data-live=ktalk_state].good{color:#558017}',page)
         self.assertIn('REFRESH_MS=60000',page)
+        self.assertNotIn('<summary>О трафике VPS</summary>',page)
+        self.assertIn('<summary>О статистике</summary>',page)
     def test_compact_stats_preserve_distinct_carrier_totals_periods_and_history(self):
         for provider,prefix,up,down in (('mtslink','',100,200),('ktalk','ktalk_',400,500)):
             vals={prefix+'hist1':'11 Б',prefix+'hist7':'22 Б',prefix+'hist30':'33 Б',prefix+'hist_stamp':'Замер: 01.01 00:00 UTC'}
@@ -1091,6 +1093,9 @@ class ManagerTests(unittest.TestCase):
         self.assertGreaterEqual(contrast('5c821c','e8eddc'),3)
         self.assertGreaterEqual(contrast('6fa000','ffffff'),3)
         self.assertGreaterEqual(contrast('5f7c15','D7FF3E'),3)
+        self.assertGreaterEqual(contrast('73a200','ffffff'),3)
+        self.assertGreaterEqual(contrast('798b43','D7FF3E'),3)
+        self.assertGreaterEqual(contrast('3d591c','D7FF3E'),4.5)
     def test_sales_flow_style_icon_only_dock_is_accessible(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
