@@ -1,7 +1,7 @@
 reviewed_base=036b183e89cfadab88dc2728c9897436abe940cc
-batch=35.6.347 side-by-side test - owner approved small-cap seasonal icon, stable launcher proxy, persisted one-shot JobScheduler tested, exact Keys settings gear; preserve 346 core
-version_name=35.6.347
-app_batch=347
+batch=35.6.348 side-by-side test - smooth settings backdrop/gear feedback, authoritative LTE queued-start recheck, independent full audit; preserve seasonal icon/job and native core
+version_name=35.6.348
+app_batch=348
 native_batch=332
 native_candidate=vp8-mtslink-stability
 profile_lab=false
@@ -31,3 +31,5 @@ idle_keepalive_ms=250
 347 strict manifest allowlist updated for approved aliases and BIND_JOB_SERVICE only; runtime unchanged
 
 347 effective 346 manifest allowlist: two existing components only; AutomationReceiver remains nonexported, add exact three seasonal components
+
+348 independent audit: unchanged core/transport/power; only 2 scoped fixes: cached smooth backdrop and current physical LTE recheck, no background prepare/poll
