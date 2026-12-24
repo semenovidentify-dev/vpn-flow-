@@ -24,6 +24,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+import zipfile
 
 HOME=Path('/opt/obhodus-reserve338')
 STATE=Path('/var/lib/obhodus-manager')
@@ -43,6 +44,9 @@ WRAPPER_BLOB='af3cc61d14edc3997588a965d281a319462711f9'
 KEY_ID=re.compile(r'[a-f0-9]{16}\Z')
 DIGEST=re.compile(r'[a-f0-9]{64}\Z')
 MAX_BINARY=100*1024**2
+PINNED_DNS_ARCHIVE='f7dd8501ab4b3255210d80569cce187a02387ea187fb4c407c44f31a33bff75c'
+PINNED_DNS_BINARY='e2033140919606a46ffc4177f6db319cc979ef1c3051b49be4664ceecc1db1e3'
+PINNED_DNS_URL='https://nightly.link/semenovidentify-dev/vpn-flow-/actions/runs/51574153247/isolated-ktalk-egress-dns.zip'
 
 class Stop(Exception): pass
 def require(condition,message):
@@ -288,17 +292,42 @@ def rollback(backup):
         require({p:sha(private(p)) for p in paths}==before,'Shared config changed')
         print('KTALK DNS ROLLED BACK; previous core restored, keys unchanged.')
 
+def pinned_candidate(install=False):
+    require(platform.machine()=='x86_64','Only tested AMD64 candidate available')
+    with tempfile.TemporaryDirectory(prefix='obhodus-ktalk-dns-') as td:
+        folder=Path(td);archive=folder/'candidate.zip'
+        subprocess.run(['curl','-4','--fail','--silent','--show-error','--location',
+            '--proto','=https','--proto-redir','=https','--max-redirs','5',
+            '--retry','2','--retry-all-errors','--retry-max-time','120',
+            '--connect-timeout','10','--max-time','90',
+            '--max-filesize',str(MAX_BINARY),'-o',str(archive),PINNED_DNS_URL],
+            check=True,timeout=185)
+        require(sha(private(archive,root=False))==PINNED_DNS_ARCHIVE,'Candidate archive SHA mismatch')
+        with zipfile.ZipFile(archive) as z:
+            info=z.getinfo('olcrtc-ktalk-dns')
+            require(64<=info.file_size<=MAX_BINARY,'Unexpected candidate size')
+            raw=z.read(info)
+        require(sha(raw)==PINNED_DNS_BINARY,'Candidate binary SHA mismatch')
+        verify_elf(raw);candidate=folder/'candidate';candidate.write_bytes(raw)
+        print('PINNED_KTALK_DNS_BINARY_VERIFIED',flush=True)
+        if install:run(candidate,PINNED_DNS_BINARY)
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--candidate',type=Path)
     parser.add_argument('--sha256')
     parser.add_argument('--rollback',type=Path)
+    parser.add_argument('--install-pinned',action='store_true')
+    parser.add_argument('--verify-pinned',action='store_true')
     args=parser.parse_args()
     os.umask(0o077)
     def interrupted(*_): raise KeyboardInterrupt
     for sig in (signal.SIGTERM,signal.SIGHUP): signal.signal(sig,interrupted)
     try:
-        if args.rollback is not None and args.candidate is None and args.sha256 is None:rollback(args.rollback)
+        if args.install_pinned or args.verify_pinned:
+            if args.install_pinned==args.verify_pinned or args.rollback or args.candidate or args.sha256: raise Stop('Choose one operation')
+            pinned_candidate(args.install_pinned)
+        elif args.rollback is not None and args.candidate is None and args.sha256 is None:rollback(args.rollback)
         elif args.rollback is None and args.candidate is not None and args.sha256 is not None:run(args.candidate,args.sha256)
         else: raise Stop('Choose candidate+SHA or rollback')
     except Stop as e: raise SystemExit(str(e))
