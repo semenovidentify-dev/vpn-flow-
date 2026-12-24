@@ -505,7 +505,8 @@ def main():
                         expect(phone.locator('html')).to_have_attribute('data-active-screen',name)
                         expect(phone.locator('nav a[href="#'+name+'"]')).to_have_attribute('aria-current','location')
                         expect(phone.locator('[data-swipe-preview]')).to_have_count(0)
-                        assert phone.evaluate("[...document.querySelectorAll('main > div[data-screen]')].every(e=>!e.style.transform&&!e.style.opacity&&!e.style.filter&&!e.hasAttribute('data-swipe-moving'))")
+                        expect(phone.locator("[data-swipe-moving]")).to_have_count(0)
+                        assert phone.evaluate("()=>[...document.querySelectorAll('main > div[data-screen]')].every(e=>!e.style.transform&&!e.style.opacity&&!e.style.filter&&!e.hasAttribute('data-swipe-moving'))")
                     def midpoint(name):
                         expect(phone.locator('[data-screen="'+name+'"][data-swipe-preview]')).to_be_visible()
                         rect=phone.locator('[data-screen="'+name+'"]').bounding_box()
@@ -513,8 +514,8 @@ def main():
                         assert phone.evaluate("getComputedStyle(document.querySelector('[data-swipe-moving]')).transform")!='none'
                         assert abs(viewport_gap(phone)-home_gap)<1
                         assert phone.evaluate('document.scrollingElement.scrollWidth <= innerWidth+1')
-                        shade=phone.locator('[data-swipe-preview]').evaluate("""e=>({shadow:getComputedStyle(e).boxShadow,feather:getComputedStyle(e,'::after').backgroundImage,width:getComputedStyle(e,'::after').width,filter:getComputedStyle(e).filter,opacity:Number(getComputedStyle(e).opacity)})""")
-                        assert shade['shadow']=='none' and shade['width']=='32px' and 'linear-gradient' in shade['feather'] and shade['filter'].startswith('blur(') and 0.65<shade['opacity']<1 and 0<float(shade['filter'][5:-3])<=2.5,shade
+                        shade=phone.locator('[data-swipe-preview]').evaluate("""e=>({shadow:getComputedStyle(e).boxShadow,feather:getComputedStyle(e,'::after').backgroundImage,width:getComputedStyle(e,'::after').width,filter:getComputedStyle(e).filter,opacity:Number(getComputedStyle(e).opacity),progress:1-Math.abs(new DOMMatrixReadOnly(getComputedStyle(e).transform).m41)/innerWidth})""")
+                        assert shade['shadow']=='none' and shade['width']=='32px' and 'linear-gradient' in shade['feather'] and shade['filter']=='none' and 0<shade['opacity']<1 and abs(shade['opacity']-shade['progress'])<.035,shade
                         origin=phone.locator('html').get_attribute('data-active-screen')
                         phone.screenshot(path=str(out/('manager-swipe-'+origin+'-to-'+name+'.png')),scale='css')
                     drag(swipe,180,75,0,125); active_screen('home')
