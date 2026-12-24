@@ -52,7 +52,7 @@ try {
   $previous = "$PSScriptRoot\previous\SalesFlow-Setup-x64.exe"
   if (Test-Path $previous) {
     $oldHash=(Get-FileHash -Algorithm SHA256 $previous).Hash.ToLowerInvariant()
-    if ($oldHash -ne '1f96571a5a0247ea9f9e9d2dce3f0a159194561c0da74e9a920fb918fdbeca6a') {
+    if ($oldHash -ne '338f58f47f816ba1f9a03553eccf99935a31c7341bd709139dabb5be074e8a6c') {
       throw 'Unexpected previous installer hash'
     }
     Invoke-VerifiedProcess $previous '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=old.log'
@@ -67,7 +67,7 @@ try {
     python installed_check.py
     if ($LASTEXITCODE) {throw 'Upgrade failed browser test'}
     Uninstall-TestInstance
-    Write-Host 'Verified 0.1.2 -> 0.1.3 upgrade with preserved settings.'
+    Write-Host 'Verified 0.1.3 -> 0.1.4 upgrade with preserved settings.'
   }
 } catch {
   Get-Content "$root\setup-error.log",install.log,upgrade.log,old.log,fromold.log -ErrorAction SilentlyContinue -Tail 18

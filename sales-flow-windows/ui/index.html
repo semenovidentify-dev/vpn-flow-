@@ -14,10 +14,18 @@
 <header><div class="brand"><img width="35" height="35" src="/icon.svg" alt="">Sales Flow</div><span id="place"></span></header>
 <main>
 <div id="notice" role="status" hidden></div>
+<section id="confirm-action" class="inline-confirm" aria-labelledby="confirm-title" hidden>
+  <div><h2 id="confirm-title"></h2><p id="confirm-copy"></p></div>
+  <div class="confirm-buttons"><button class="light" id="confirm-no">Отмена</button><button id="confirm-yes">Подтвердить</button></div>
+</section>
 <div id="content"><p>Подключаемся к серверу…</p></div>
+<section id="picker" class="source-picker" aria-labelledby="picker-title" hidden>
+  <div class="row picker-head"><h2 id="picker-title">Мои чаты</h2><button class="light" id="close" aria-label="Вернуться назад">Назад</button></div>
+  <p>Выберите канал или группу, которую нужно проверять.</p>
+  <input type="search" id="query" placeholder="Поиск по названию" aria-label="Поиск по названию" autocomplete="off">
+  <p id="picker-error" role="alert" class="form-error" hidden></p>
+  <p id="result-count" class="over" role="status"></p>
+  <div id="list"></div>
+</section>
 </main>
-<dialog id="picker" aria-labelledby="picker-title">
-<div class="row"><h2 id="picker-title">Мои чаты</h2><button class="light" id="close" aria-label="Закрыть">Готово</button></div>
-<input type="search" id="query" placeholder="Поиск по названию" aria-label="Поиск по названию" autocomplete="off">
-<div id="list"></div></dialog>
 </body></html>

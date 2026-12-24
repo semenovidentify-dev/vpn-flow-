@@ -116,7 +116,7 @@ html[data-mode=mini] .columns{display:block}
    The server's legacy mini surface and the published Sales Flow v4 remain separate. */
 html[data-mode=pc] {
   --bg:#f4f4f5;--card:#fff;--ink:#202126;--soft:#65676e;--line:#e6e6e8;
-  --brand:#f97316;--btn:var(--brand);--accent:#9a3412;--pale:#fff2e8;--on-brand:#241508;
+  --brand:#f97316;--btn:#cc4b0a;--btn-hover:#b54108;--accent:#9a3412;--pale:#fff2e8;--on-brand:#fff;
   --field:#f4f4f5;--ok:#176b46;--success:#e8f7ed;
   --space-1:8px;--space-2:16px;--space-3:24px;--space-4:32px;
   --lift:0 1px 3px #20212608;
@@ -141,7 +141,7 @@ html[data-mode=pc] button{
 }
 html[data-mode=pc] button:active{transform:none}
 html[data-mode=pc] button.light,html[data-mode=pc] .entry{color:var(--ink);background:var(--field)}
-html[data-mode=pc] button.soft{color:var(--accent);background:var(--pale);min-height:44px;padding:10px 16px}
+html[data-mode=pc] button.soft{color:var(--on-brand);background:var(--btn);min-height:44px;padding:10px 16px}
 html[data-mode=pc] button.link{color:var(--accent);background:none;min-height:44px;padding:8px 0}
 html[data-mode=pc] :focus-visible{outline:2px solid var(--brand);outline-offset:3px}
 html[data-mode=pc] input{
@@ -191,7 +191,7 @@ html[data-mode=pc] details form{margin-top:16px}
 html[data-mode=pc] details p{margin-top:0}
 html[data-mode=pc] .foot{font-size:14px;margin:24px 0 0;text-align:center;line-height:1.6}
 html[data-mode=pc] .setup{max-width:896px;grid-template-columns:280px minmax(0,1fr);margin:clamp(24px,6vh,64px) auto;padding:0;min-height:414px}
-html[data-mode=pc] aside{padding:32px;gap:24px;background:var(--pale)}
+html[data-mode=pc] aside{padding:32px;gap:24px;background:var(--field)}
 html[data-mode=pc] ol{margin:0 auto auto 0}
 html[data-mode=pc] li+li{margin-top:24px}
 html[data-mode=pc] li+li:before{height:16px}
@@ -238,3 +238,33 @@ html[data-mode=pc] .sr-only{position:absolute;width:1px;height:1px;padding:0;mar
   }
 }
 @media(prefers-reduced-motion:reduce){html[data-mode=pc] *{transition:none!important}}
+
+/* 0.1.4: keep the exact brand orange for marks and switches, use a
+   darker fill for all text-bearing orange controls (white, >=4.5:1). */
+[hidden]{display:none!important}
+html[data-mode=pc] button:hover{background:var(--btn-hover);color:var(--on-brand);filter:none}
+html[data-mode=pc] button.light:hover,html[data-mode=pc] .entry:hover{background:var(--line);color:var(--ink)}
+html[data-mode=pc] button.link:hover{background:none;color:var(--accent);text-decoration:underline}
+html[data-mode=pc] button:disabled,html[data-mode=pc] body.wait button{background:var(--field);color:var(--soft);opacity:.75}
+html[data-mode=pc] .tools button:disabled,html[data-mode=pc] body.wait .tools button{background:transparent}
+html[data-mode=pc] .current i{color:#fff;background:var(--btn)}
+html[data-mode=pc] .form-error{color:#a12718;background:#fef0ed;border-radius:12px;padding:12px 16px;margin:8px 0;font-size:14px;line-height:1.45}
+html[data-mode=pc] input[aria-invalid=true]{border-color:#b93824}
+html[data-mode=pc] .source-picker{max-width:640px;margin:24px auto}
+html[data-mode=pc] .source-picker .picker-head{min-height:48px;margin-bottom:8px}
+html[data-mode=pc] .source-picker #query{margin:24px 0 16px}
+html[data-mode=pc] .source-picker #list{max-height:min(480px,54vh);overflow:auto;padding:0 4px 4px 0}
+html[data-mode=pc] .source-picker .entry{width:100%;margin:8px 0}
+html[data-mode=pc] .inline-confirm{margin-bottom:16px;display:flex;justify-content:space-between;align-items:center;gap:24px;border:1px solid var(--line);padding:16px 24px}
+html[data-mode=pc] .inline-confirm h2{font-size:18px}
+html[data-mode=pc] .confirm-buttons{display:flex;gap:8px;align-items:center;flex-shrink:0}
+html[data-mode=pc] .confirm-buttons button{min-width:100px}
+@media(max-width:580px){
+  html[data-mode=pc] .inline-confirm{display:block;padding:16px}
+  html[data-mode=pc] .confirm-buttons{margin-top:16px}
+  html[data-mode=pc] .confirm-buttons button{flex:1}
+}
+@media(prefers-color-scheme:dark){
+  html[data-mode=pc] .form-error{color:#ffd2c9;background:#442620}
+  html[data-mode=pc] input[aria-invalid=true]{border-color:#ff8c77}
+}

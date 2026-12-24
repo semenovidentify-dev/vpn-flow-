@@ -5,9 +5,9 @@ const bridge = mini && window.Telegram?.WebApp;
 let launch = mini ? bridge?.initData : location.hash.slice(1);
 if (!mini) history.replaceState(null,'','/');
 if (bridge) bridge.ready();
-$('place').textContent = mini ? 'Управление' : 'Windows · 0.1.3';
+$('place').textContent = mini ? 'Управление' : 'Windows · 0.1.4';
 let token, state, lastView = '', waiting = false, revision = 0, dialogs = [], qrURL = '', expired = false;
-let generation = 0, polling = false, networkError = false, noticeTimer;
+let generation = 0, polling = false, networkError = false, noticeTimer, pendingConfirm = null;
 const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const paths = {
   check:'m5 12 4 4L19 6', plus:'M12 5v14M5 12h14',pause:'M8 5v14M16 5v14',
@@ -52,7 +52,8 @@ async function request(path,data){
       expired=true;
       stored(null);
       $('content').replaceChildren();
-      $('picker').close();
+      closePicker(false);
+      cancelConfirm(false);
       if(qrURL) URL.revokeObjectURL(qrURL);
       throw new Error(mini?'Откройте панель заново через меню бота.':'Сеанс завершён. Откройте Sales Flow ярлыком на рабочем столе.');
     }
@@ -60,28 +61,29 @@ async function request(path,data){
   }
   return result;
 }
-const form=(action,fields,title)=>'<form data-act="'+action+'" autocomplete="off">'+fields+'<button>'+title+icon('arrow')+'</button></form>';
+const form=(action,fields,title)=>'<form data-act="'+action+'" autocomplete="off" novalidate>'+fields+'<p class="form-error" role="alert" hidden></p><button>'+title+icon('arrow')+'</button></form>';
 const field=(label,name,type='password',extra='')=>'<label>'+label+'<input required name="'+name+'" type="'+type+'" '+extra+' autocapitalize="off" autocomplete="off" spellcheck="false"></label>';
 const keyForm=()=>form('pair',field('API ID','id','text','inputmode="numeric" placeholder="Число из поля App api_id"')+field('API Hash','hash','password','placeholder="32 символа из App api_hash"'),'Показать QR-код');
-const botForm=()=>form('bot',field('Токен из BotFather','token'),'Подключить бота');
+const botForm=()=>form('bot',field('Токен из BotFather','token','password','placeholder="Токен бота"'),'Подключить бота');
+const editKeys=s=>!s.owner?'<details data-name="login-keys"><summary>Изменить API ID и API Hash</summary>'+keyForm()+'</details>':'';
 function wizard(step,title,copy,contents){
   const stages=['Аккаунт Telegram','Бот и группа','Источники заказов'];
   return '<section class="setup"><aside><span class="over">Первый запуск</span><ol>'+
-    stages.map((s,i)=>'<li class="'+(i+1===step?'current':i+1<step?'done':'')+'"><i>'+(i+1<step?icon('check'):i+1)+'</i>'+s+'</li>').join('')+
+    stages.map((s,i)=>'<li '+(i+1===step?'aria-current="step" ':'')+'class="'+(i+1===step?'current':i+1<step?'done':'')+'"><i aria-hidden="true">'+(i+1<step?icon('check'):i+1)+'</i>'+s+'</li>').join('')+
     '</ol><div class="hint">'+icon('shield')+'<span>Ключи Telegram хранятся на этом компьютере.</span></div></aside>'+
     '<article><span class="step">Шаг '+step+' из 3</span><h1>'+title+'</h1><p>'+copy+'</p>'+contents+'</article></section>';
 }
 function start(s){
-  if(s.telegram==='no_api') return wizard(1,'Подключите Telegram','Откройте <a href="https://my.telegram.org/apps" target="_blank" rel="noreferrer">my.telegram.org</a> и скопируйте API ID и API Hash из раздела Credentials. Подойдут те же ключи, что и на Android.',keyForm());
-  if(s.telegram==='need_password') return wizard(1,'Облачный пароль',s.passwordError?'Проверьте пароль и попробуйте ещё раз.':'Telegram запрашивает второй фактор. Пароль не сохраняется.',form('password',field('Пароль Telegram','password'),'Войти'));
-  if(s.telegram==='qr_wait' && s.qr) return wizard(1,'Войдите по QR-коду','На телефоне откройте Telegram → Настройки → Устройства → Подключить устройство.','<img id="code" alt="QR-код входа в Telegram"><small>Код обновляется автоматически. Никому его не отправляйте.</small>');
-  if(s.telegram==='need_login') return wizard(1,'Вход в Telegram',s.owner?'Для продолжения войдите под тем же аккаунтом.':'Подтвердите вход в своём аккаунте с телефона.',form('qr','','Получить QR-код')+(!s.owner?'<details data-name="login-keys"><summary>Изменить API ID и Hash</summary>'+keyForm()+'</details>':''));
+  if(s.telegram==='no_api') return wizard(1,'Подключите Telegram','Скопируйте API ID и API Hash из <a href="https://my.telegram.org/apps" target="_blank" rel="noreferrer">my.telegram.org</a>. Можно использовать те же данные, что и на Android.',keyForm());
+  if(s.telegram==='need_password') return wizard(1,'Облачный пароль',s.passwordError?'Проверьте пароль и попробуйте ещё раз.':'Telegram запрашивает второй фактор. Пароль не сохраняется.',form('password',field('Пароль Telegram','password'),'Войти')+editKeys(s));
+  if(s.telegram==='qr_wait' && s.qr) return wizard(1,'Войдите по QR-коду','На телефоне откройте Telegram → Настройки → Устройства → Подключить устройство.','<img id="code" alt="QR-код входа в Telegram"><small>Код обновляется автоматически. Не пересылайте его другим.</small>'+editKeys(s));
+  if(s.telegram==='need_login') return wizard(1,'Вход в Telegram',s.owner?'Для продолжения войдите под тем же аккаунтом.':'Подтвердите вход в своём аккаунте с телефона.',form('qr','','Получить QR-код')+editKeys(s));
   if(!s.owner) return wizard(1,'Подключаемся…','Проверьте доступ к Telegram с этого компьютера. Если QR-код не появляется, сверьте API ID и Hash.','<details data-name="login-keys"><summary>Изменить данные приложения</summary>'+keyForm()+'</details>');
-  if(!s.botSaved) return wizard(2,'Подключите бота','Если бот работает на Android, откройте Sales Flow → Настройки → Дополнительно → Остановить службу. Затем закройте приложение на телефоне.',botForm());
+  if(!s.botSaved) return wizard(2,'Подключите бота','Введите токен своего бота. Если он уже работает в Sales Flow на Android, сначала остановите службу в настройках телефона.',botForm());
   if(!s.group) return wizard(2,'Выберите группу','Добавьте '+(s.bot?'@'+esc(s.bot):'бота')+' в группу для уведомлений. Отправьте <b>/start</b> в самой группе от своего имени. Список обновится автоматически.',
     s.groups.map(g=>'<button class="wide gap" data-act="group" data-id="'+g.id+'">'+esc(g.title)+'</button>').join('')+
     (!s.groups.length?'<div class="hint gap">'+icon('clock')+'Ждём команду в группе</div>':'')+'<details data-name="wizard-bot"><summary>Обновить токен бота</summary>'+botForm()+'</details>');
-  if(!s.sources.length) return wizard(3,'Где искать заказы?','Выберите канал или группу, в которой уже состоите. Закрытые группы тоже доступны, если разрешено копирование.',
+  if(!s.sources.length) return wizard(3,'Где искать заказы?','Выберите канал или группу из своего Telegram. Можно добавить несколько источников после настройки.',
     '<button class="wide gap" data-act="list">'+icon('plus')+'Выбрать из моих чатов</button>');
   return '';
 }
@@ -117,7 +119,7 @@ async function paint(s){
   const html=(s.issue?'<div class="warning">'+esc(s.issue)+'</div>':'')+((!mini&&start(s))||dashboard(s));
   if(html!==lastView){
     const active=document.activeElement;
-    const editing=active?.closest('#content form');
+    const editing=active?.closest('#content form') || pendingConfirm?.formNode;
     const opened=Array.from(document.querySelectorAll('details[data-name][open]')).map(d=>d.dataset.name);
     // Preserve keyboard focus when a background status update changes the markup.
     const control=active?.closest('#content button[data-act]');
@@ -151,23 +153,99 @@ function filter(){
   const q=$('query').value.toLowerCase().trim();
   const rows=dialogs.filter(d=>d.title.toLowerCase().includes(q));
   $('list').innerHTML=rows.map(d=>'<button class="entry" data-act="add" data-id="'+d.chat_id+'"><span>'+esc(d.title)+'<small>'+(d.kind==='group'?'Группа':'Канал')+'</small></span>'+icon('plus')+'</button>').join('')||(q?'<p>Ничего не найдено. Измените запрос.</p>':'<p>Нет доступных чатов. Проверьте подписку и ограничения копирования.</p>');
+  $('result-count').textContent=rows.length?'Доступно: '+rows.length:'';
+  $('picker-error').hidden=true;
+}
+function closePicker(focus=true){
+  if($('picker').hidden)return;
+  $('picker').hidden=true;
+  $('content').hidden=false;
+  $('picker-error').hidden=true;
+  if(focus) document.querySelector('#content [data-act=list]')?.focus({preventScroll:true});
+}
+function showPicker(){
+  $('query').value='';
+  filter();
+  $('content').hidden=true;
+  $('picker').hidden=false;
+  $('query').focus();
+}
+function cancelConfirm(focus=true){
+  const origin=pendingConfirm?.origin;
+  pendingConfirm=null;
+  $('confirm-action').hidden=true;
+  if(focus && origin?.isConnected)origin.focus({preventScroll:true});
+}
+function openConfirm(action,data,formNode,origin){
+  const titles={remove:'Удалить источник?',menu:'Изменить кнопку в Telegram?',clearMenu:'Вернуть стандартное меню?'};
+  const source=state.sources.find(s=>s.id===data.id);
+  if(action==='remove'&&!source)return;
+  const copies={remove:'«'+(source?.title||'')+'» больше не будет проверяться. Подписка в Telegram сохранится.',menu:'В вашем личном чате с ботом откроется '+data.url+'. Убедитесь, что адрес принадлежит вам.',clearMenu:'Кнопка Sales Flow исчезнет из вашего личного чата с ботом.'};
+  pendingConfirm={action,data,formNode,origin};
+  $('confirm-title').textContent=titles[action];
+  $('confirm-copy').textContent=copies[action];
+  $('confirm-yes').textContent=action==='remove'?'Удалить':'Подтвердить';
+  $('confirm-action').hidden=false;
+  $('confirm-action').scrollIntoView({block:'nearest'});
+  $('confirm-no').focus({preventScroll:true});
+}
+function clearFormError(formNode){
+  if(!formNode)return;
+  const target=formNode.querySelector('.form-error');
+  if(target)target.hidden=true;
+  for(const input of formNode.querySelectorAll('[aria-invalid]'))input.removeAttribute('aria-invalid');
+}
+function formError(formNode,text,fieldName){
+  if(!formNode){notice(text);return;}
+  const target=formNode.querySelector('.form-error');
+  if(!target){notice(text);return;}
+  target.textContent=text;target.hidden=false;
+  if(fieldName){
+    const input=formNode.elements.namedItem(fieldName);
+    if(input){input.setAttribute('aria-invalid','true');input.focus({preventScroll:true});}
+  }
+}
+function validate(action,data,formNode){
+  clearFormError(formNode);
+  let name='',message='';
+  if(action==='pair'){
+    if(!/^[0-9]{1,10}$/.test(data.id.trim()) || Number(data.id)<=0 || Number(data.id)>=2**31){name='id';message='Введите числовой API ID из my.telegram.org.';}
+    else if(!/^[a-f0-9]{32}$/i.test(data.hash.trim())){name='hash';message='API Hash должен содержать 32 символа.';}
+  }else if(action==='password'&&!data.password){name='password';message='Введите облачный пароль Telegram.';}
+  else if(action==='bot'&&!/^[0-9]{5,15}:[A-Za-z0-9_-]{25,100}$/.test(data.token.trim())){name='token';message='Проверьте токен бота в BotFather.';}
+  else if(action==='menu'){
+    try{
+      const url=new URL(data.url.trim());
+      if(url.protocol!=='https:'||url.username||url.password||url.port||url.search||url.hash||url.pathname!=='/'||!url.hostname.includes('.')||!/[a-z]{2,63}$/i.test(url.hostname))throw Error('url');
+      data.url=url.origin+'/';
+    }catch{ name='url';message='Введите собственный HTTPS-адрес без порта, пути или параметров.';}
+  }
+  if(message){formError(formNode,message,name);return false;}
+  return true;
 }
 $('query').oninput=filter;
-$('close').onclick=()=>$('picker').close();
-// Search inputs can consume Escape before the native dialog closes.
-$('picker').addEventListener('keydown',e=>{
-  if(e.key==='Escape'){e.preventDefault();e.stopPropagation();$('picker').close();}
+$('close').onclick=()=>closePicker();
+$('confirm-no').onclick=()=>cancelConfirm();
+$('confirm-yes').onclick=()=>{
+  const next=pendingConfirm;
+  if(!next)return;
+  cancelConfirm(false);
+  act(next.action,next.data,next.formNode,true,next.origin);
+};
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Escape')return;
+  if(pendingConfirm){e.preventDefault();cancelConfirm();}
+  else if(!$('picker').hidden){e.preventDefault();closePicker();}
 },true);
-async function act(action, data, formNode){
+async function act(action, data, formNode, confirmed=false, origin=null){
   if(waiting||expired) return;
-  if(action==='pair' && (!/^[0-9]{1,10}$/.test(data.id.trim()) || !/^[a-f0-9]{32}$/i.test(data.hash.trim()))){
-    notice('Проверьте API ID и API Hash. В первом поле должны быть цифры, во втором — 32 символа.');
-    return;
-  }
+  if(!confirmed)cancelConfirm(false);
+  if(!confirmed&&!validate(action,data,formNode))return;
+  if(!confirmed&&['remove','menu','clearMenu'].includes(action)){openConfirm(action,data,formNode,origin);return;}
   generation++;
   waiting=true;
   notice();
-  $('picker').close();
+  if(action!=='add')closePicker(false);
   document.body.classList.add('wait');
   if(action==='list') notice('Загружаем чаты…');
   try{
@@ -176,38 +254,41 @@ async function act(action, data, formNode){
       const a=state.sources.find(s=>s.id===data.id);
       if(a) await paint(await request('source',{id:a.id,enabled:!a.enabled}));
     } else {
-      if(action==='clearMenu'){
-        if(!confirm('Вернуть стандартное меню бота в вашем личном чате?')) return;
-        action='menu';data={url:''};
-      }else if(action==='menu'&&!confirm('Заменить кнопку меню в вашем личном чате с ботом? Убедитесь, что адрес принадлежит вам.')) return;
-      if(action==='remove'&&!confirm('Удалить источник из Sales Flow? Подписка в Telegram сохранится.')) return;
+      if(action==='clearMenu'){action='menu';data={url:''};}
       if(['group','add'].includes(action)) data.id=Number(data.id);
       const result=await request('setup',{action,...data});
       formNode?.reset();
       if(action==='list'){
         notice();
         dialogs=result.dialogs;
-        $('query').value='';
-        filter();
-        $('picker').showModal();
-        $('query').focus();
+        showPicker();
       } else {
+        if(action==='add')closePicker(false);
         await paint(result);
         if(action==='menu') notice(result.menu?'Кнопка добавлена. Откройте личный чат с ботом.':'Стандартное меню восстановлено.',true);
-        if(action==='test') notice('Telegram принял тестовое сообщение. Проверьте группу «'+result.group+'».',true);
+        if(action==='test') notice('Тест отправлен в группу «'+result.group+'».',true);
         if(action==='bot'&&result.group) notice('Токен обновлён.',true);
       }
     }
-  } catch(e){notice(e.message);}
+  } catch(e){
+    if(expired)notice(e.message);
+    else if(action==='add'&&!$('picker').hidden){$('picker-error').textContent=e.message;$('picker-error').hidden=false;}
+    else if(formNode?.isConnected)formError(formNode,e.message);
+    else notice(e.message);
+  }
   finally{waiting=false;document.body.classList.remove('wait');}
 }
 $('content').onsubmit=e=>{
   e.preventDefault();
-  act(e.target.dataset.act,Object.fromEntries(new FormData(e.target)),e.target);
+  act(e.target.dataset.act,Object.fromEntries(new FormData(e.target)),e.target,false,e.submitter);
 };
+$('content').addEventListener('input',e=>{
+  const owner=e.target.closest('form');
+  if(owner){clearFormError(owner);if(pendingConfirm?.formNode===owner)cancelConfirm(false);}
+});
 document.addEventListener('click',e=>{
   const b=e.target.closest('button[data-act]');
-  if(b) act(b.dataset.act,{id:b.dataset.id});
+  if(b) act(b.dataset.act,{id:b.dataset.id},null,false,b);
 });
 async function refresh(){
   if(waiting||expired||polling||document.hidden) return;
