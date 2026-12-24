@@ -148,7 +148,9 @@ def dns_ready():
     except (OSError,Stop):return False
 
 def install_marker():
-    if not OPTIN.exists():OPTIN.mkdir(mode=0o755)
+    if not OPTIN.exists():
+        OPTIN.mkdir(mode=0o755)
+        OPTIN.chmod(0o755)
     safe_dir(OPTIN)
     # The unprivileged carrier must be able to read marker at startup.
     require(OPTIN.stat().st_mode&0o005==0o005,'Opt-in directory not readable/traversable')
