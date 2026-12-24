@@ -1036,10 +1036,10 @@ def home_traffic_panel(stats,reserve,mts_history,ktalk_history):
     ms=mts_history[0]; ks=ktalk_history[0]
     mt=stats['total'] if stats else None
     kt=reserve['stats']['total'] if reserve and reserve['stats'] else None
-    rows=(('МТС',('traffic',byte_label(traffic_total(mt))),('hist1',ms['hist1']),('hist7',ms['hist7'])),
-          ('Толк',('ktalk_traffic',byte_label(traffic_total(kt))),('ktalk_hist1',ks['ktalk_hist1']),('ktalk_hist7',ks['ktalk_hist7'])))
+    rows=(('МТС',('hist1',ms['hist1']),('hist7',ms['hist7']),('traffic',byte_label(traffic_total(mt)))),
+          ('Толк',('ktalk_hist1',ks['ktalk_hist1']),('ktalk_hist7',ks['ktalk_hist7']),('ktalk_traffic',byte_label(traffic_total(kt)))))
     e=html.escape
-    content='<section class="home-traffic"><h2>Трафик</h2><table aria-label="Трафик по подключениям"><thead><tr><th scope="col"><span class="sr-only">Подключение</span></th><th scope="col" title="С запуска ядра" aria-label="Всего с запуска ядра">Всего</th><th scope="col" title="По UTC" aria-label="Сегодня, UTC">Сегодня</th><th scope="col">7 дней</th></tr></thead><tbody>'
+    content='<section class="home-traffic"><h2>Трафик</h2><table aria-label="Трафик по подключениям"><thead><tr><th scope="col"><span class="sr-only">Подключение</span></th><th scope="col" title="По UTC" aria-label="Сегодня, UTC">Сегодня</th><th scope="col">7 дней</th><th scope="col" title="С запуска ядра" aria-label="Всего с запуска ядра">Всего</th></tr></thead><tbody>'
     for title,*cells in rows:
         content+='<tr><th scope="row">'+e(title)+'</th>'+''.join('<td><strong data-live="'+k+'">'+e(v)+'</strong></td>' for k,v in cells)+'</tr>'
     return content+'</tbody></table></section>'
