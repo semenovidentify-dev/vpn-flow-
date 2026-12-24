@@ -54,7 +54,12 @@ jobs:
           fi
           sudo systemctl restart obhodus-adguard
           PID=$(sudo docker inspect --format '{{.State.Pid}}' amnezia-awg2)
-          sudo nsenter -t "$PID" -n python3 tools/obhodus-adguard/attach_amnezia.py --probe 172.29.172.1
+          ready=0
+          for i in $(seq 1 10); do
+            if sudo nsenter -t "$PID" -n python3 tools/obhodus-adguard/attach_amnezia.py --probe 172.29.172.1; then ready=1; break; fi
+            sleep 0.5
+          done
+          test "$ready" = 1
           sudo nft list table inet obhodus_adguard_amn
           echo AMNEZIA_ATTACHMENT_REAL_SUCCESS_AND_RESTART_PASS
       - name: Service logs on failure
