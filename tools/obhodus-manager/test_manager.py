@@ -171,8 +171,8 @@ class ManagerTests(unittest.TestCase):
                 page=m.page('csrf')
             self.assertIn('Копировать ключ',page)
             self.assertIn('Создать ключ',page)
-            self.assertNotIn('Копировать ссылку МТС Линк',page)
-            self.assertNotIn('Копировать ссылку Контур.Толк',page)
+            self.assertNotIn('Копировать ссылку МТС',page)
+            self.assertNotIn('Копировать ссылку Толк',page)
             self.assertNotIn(room,page)
             self.assertNotIn(self.guest['key'],page)
             self.assertEqual(m.bundle_link(m.load(),self.guest,room),self.expected_bundle(self.guest['key']))
@@ -199,12 +199,12 @@ class ManagerTests(unittest.TestCase):
         kid=m.key_id(self.owner['key'])
         off=self.reserve_stats({})
         for mts,ktalk,want in (
-            (self.reserve_stats({kid:1}),off,'Онлайн · МТС Линк'),
-            (off,self.reserve_stats({kid:1}),'Онлайн · Контур.Толк'),
-            (self.reserve_stats({kid:1}),self.reserve_stats({kid:2}),'Онлайн · МТС Линк + Контур.Толк'),
+            (self.reserve_stats({kid:1}),off,'Онлайн · МТС'),
+            (off,self.reserve_stats({kid:1}),'Онлайн · Толк'),
+            (self.reserve_stats({kid:1}),self.reserve_stats({kid:2}),'Онлайн · МТС + Толк'),
             (off,off,'Офлайн'),
-            (off,self.reserve_stats(),'Нет данных · Контур.Толк'),
-            (self.reserve_stats({kid:1}),self.reserve_stats(),'Онлайн · МТС Линк · Контур.Толк: нет данных')):
+            (off,self.reserve_stats(),'Нет данных · Толк'),
+            (self.reserve_stats({kid:1}),self.reserve_stats(),'Онлайн · МТС · Толк: нет данных')):
             data=m.live_values(mts,{},True,{'configured':True,'running':True,'stats':ktalk,'sync':None})
             self.assertEqual(data['transports'].get(kid,data['transport_default']),want)
         self.assertEqual(m.live_values(off,{},True,{'configured':True,'running':False,'stats':None,'sync':None})['transport_default'],'Офлайн')
@@ -252,7 +252,7 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(request(False)[0],401)
         code,body=request(True); self.assertEqual(code,200)
         live=json.loads(body)['live']
-        self.assertEqual(live['transports'][kid],'Онлайн · Контур.Толк')
+        self.assertEqual(live['transports'][kid],'Онлайн · Толк')
         self.assertEqual(live['values']['ktalk_sync'],'Ключи синхронизированы')
         for secret in (room,self.owner['key'],self.guest['key']): self.assertNotIn(secret,body)
 
@@ -367,8 +367,8 @@ class ManagerTests(unittest.TestCase):
         self.assertNotIn('3,0 ГБ',page)
         self.assertNotIn('за сутки',page)
         table=m.home_traffic_panel(stats,reserve,({'hist1':'11 Б','hist7':'22 Б'},[]),({'ktalk_hist1':'33 Б','ktalk_hist7':'44 Б'},[]))
-        self.assertIn('<tr><th scope="row">МТС Линк</th><td><strong data-live="traffic">3,0 ГБ</strong></td><td><strong data-live="hist1">11 Б</strong></td><td><strong data-live="hist7">22 Б</strong></td></tr>',table)
-        self.assertIn('<tr><th scope="row">Контур.Толк</th><td><strong data-live="ktalk_traffic">300,0 МБ</strong></td><td><strong data-live="ktalk_hist1">33 Б</strong></td><td><strong data-live="ktalk_hist7">44 Б</strong></td></tr>',table)
+        self.assertIn('<tr><th scope="row">МТС</th><td><strong data-live="traffic">3,0 ГБ</strong></td><td><strong data-live="hist1">11 Б</strong></td><td><strong data-live="hist7">22 Б</strong></td></tr>',table)
+        self.assertIn('<tr><th scope="row">Толк</th><td><strong data-live="ktalk_traffic">300,0 МБ</strong></td><td><strong data-live="ktalk_hist1">33 Б</strong></td><td><strong data-live="ktalk_hist7">44 Б</strong></td></tr>',table)
         self.assertIn('aria-label="Всего с запуска ядра">Всего',table)
         self.assertIn('aria-label="Сегодня, UTC">Сегодня',table)
         self.assertNotIn('Всего — с запуска ядра',table)
@@ -399,7 +399,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('1.3.8 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.3.9 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -494,7 +494,7 @@ class ManagerTests(unittest.TestCase):
         m.history_summary(stamp+60)
         self.assertEqual((m.STATE/'traffic.sqlite3').read_bytes(),before)
         self.assertNotIn(self.owner['key'].encode(),before)
-        self.assertIn('История · МТС Линк',m.history_panel())
+        self.assertIn('История · МТС',m.history_panel())
 
 
     def test_online_legacy_is_unknown_not_offline(self):
@@ -977,7 +977,7 @@ class ManagerTests(unittest.TestCase):
             page=m.page('csrf')
         self.assertNotIn('<header>',page)
         self.assertNotIn('id="theme-toggle"',page)
-        self.assertIn('Manager 1.3.8 · МТС Линк / Контур.Толк',page)
+        self.assertIn('Manager 1.3.9 · МТС / Толк',page)
         self.assertIn('class="home-traffic"',page)
         self.assertNotIn('class="today-card"',page)
         self.assertIn('data-live="hist1"',m.today_panel())
@@ -1005,14 +1005,36 @@ class ManagerTests(unittest.TestCase):
             self.assertIn('data-live="'+prefix+'down">'+str(down)+' Б',page)
             for n,value in ((1,'11 Б'),(7,'22 Б'),(30,'33 Б')):
                 self.assertIn('data-live="'+prefix+'hist'+str(n)+'">'+value,page)
-            self.assertIn('<details class="history-fold">',page)
-            self.assertEqual(page.count('class="history-row"'),7)
-            self.assertIn('Дни UTC',page)
-            self.assertIn('>—</small>',page)
-            self.assertIn('data-live="'+prefix+'hist_stamp"',page)
+            self.assertNotIn('history-fold',page)
+            self.assertNotIn('data-live="'+prefix+'hist_stamp"',page)
             unknown=m.carrier_stats_panel(provider,None,pair)
             self.assertIn('data-live="'+prefix+'up">—',unknown)
             self.assertIn('data-live="'+prefix+'down">—',unknown)
+    def test_shared_daily_history_has_one_scale_and_preserves_unknown_zero(self):
+        stamp=1796990400
+        days=[(m.utc_day(stamp)-m.timedelta(days=i)).isoformat() for i in range(6,-1,-1)]
+        def history(values):
+            return {'periods':{},'days':[{'day':d,'bytes':n} for d,n in zip(days,values)],'last':None}
+        mts=history([None,0,100,200,None,1000,20])
+        ktalk=history([10,None,0,50,None,500,1])
+        with patch.object(m,'history_summary',side_effect=[mts,ktalk]) as sample:
+            mp,kp=m.shared_history_pairs(stamp)
+        self.assertEqual(sample.call_count,2)
+        self.assertEqual(mp[1],[0,0,10,20,0,100,2])
+        self.assertEqual(kp[1],[1,0,0,5,0,50,.1])
+        self.assertEqual(mp[0]['hist_bytes0'],'—')
+        self.assertEqual(mp[0]['hist_bytes1'],'0 Б')
+        self.assertEqual(kp[0]['ktalk_hist_bytes1'],'—')
+        self.assertEqual(kp[0]['ktalk_hist_bytes2'],'0 Б')
+        html=m.shared_history_chart(mp,kp)
+        self.assertEqual(html.count('class="shared-day-row"'),7)
+        self.assertEqual(html.count('class="chart-series-row"'),14)
+        self.assertEqual(html.count('data-live="hist_day'),7)
+        self.assertNotIn('data-live="ktalk_hist_day',html)
+        self.assertIn('— нет данных · 0 Б — замерен ноль',html)
+        self.assertIn('Дни UTC',html)
+        self.assertIn('data-live="hist_stamp"',html)
+        self.assertIn('data-live="ktalk_hist_stamp"',html)
     def test_nav_icons_use_shared_square_outline_and_avoid_squashed_gear(self):
         import xml.etree.ElementTree as ET
         for name in ('home','access','traffic','system'):
@@ -1032,7 +1054,7 @@ class ManagerTests(unittest.TestCase):
             return sum(c*k for c,k in zip(linear,(.2126,.7152,.0722)))
         def contrast(a,b):
             x,y=sorted((luminance(a),luminance(b)));return (y+.05)/(x+.05)
-        for a,b in (('24320f','D7FF3E'),('24320f','C6E63A'),('385a12','ffffff'),('35651d','ffffff')):
+        for a,b in (('24320f','D7FF3E'),('24320f','C6E63A'),('385a12','ffffff'),('35651d','ffffff'),('558017','fcfcfc'),('555555','f0f0f0')):
             self.assertGreaterEqual(contrast(a,b),4.5)
         self.assertGreaterEqual(contrast('5c821c','e8eddc'),3)
     def test_sales_flow_style_icon_only_dock_is_accessible(self):
