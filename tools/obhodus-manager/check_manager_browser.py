@@ -503,6 +503,7 @@ def main():
                         expect(phone.locator('html')).to_have_attribute('data-active-screen',name)
                         expect(phone.locator('nav a[href="#'+name+'"]')).to_have_attribute('aria-current','location')
                         expect(phone.locator('[data-swipe-preview]')).to_have_count(0)
+                        assert phone.evaluate("[...document.querySelectorAll('main > div[data-screen]')].every(e=>!e.style.transform&&!e.style.opacity&&!e.style.filter&&!e.hasAttribute('data-swipe-moving'))")
                     def midpoint(name):
                         expect(phone.locator('[data-screen="'+name+'"][data-swipe-preview]')).to_be_visible()
                         rect=phone.locator('[data-screen="'+name+'"]').bounding_box()
@@ -510,8 +511,8 @@ def main():
                         assert phone.evaluate("getComputedStyle(document.querySelector('[data-swipe-moving]')).transform")!='none'
                         assert abs(viewport_gap(phone)-home_gap)<1
                         assert phone.evaluate('document.scrollingElement.scrollWidth <= innerWidth+1')
-                        shade=phone.locator('[data-swipe-preview]').evaluate("""e=>({shadow:getComputedStyle(e).boxShadow,feather:getComputedStyle(e,'::after').backgroundImage,width:getComputedStyle(e,'::after').width,filter:getComputedStyle(e).filter})""")
-                        assert shade['shadow']=='none' and shade['width']=='32px' and 'linear-gradient' in shade['feather'] and shade['filter']=='none',shade
+                        shade=phone.locator('[data-swipe-preview]').evaluate("""e=>({shadow:getComputedStyle(e).boxShadow,feather:getComputedStyle(e,'::after').backgroundImage,width:getComputedStyle(e,'::after').width,filter:getComputedStyle(e).filter,opacity:Number(getComputedStyle(e).opacity)})""")
+                        assert shade['shadow']=='none' and shade['width']=='32px' and 'linear-gradient' in shade['feather'] and shade['filter'].startswith('blur(') and 0.65<shade['opacity']<1 and 0<float(shade['filter'][5:-3])<=2.5,shade
                         origin=phone.locator('html').get_attribute('data-active-screen')
                         phone.screenshot(path=str(out/('manager-swipe-'+origin+'-to-'+name+'.png')),scale='css')
                     drag(swipe,180,75,0,125); active_screen('home')
@@ -519,6 +520,12 @@ def main():
                     drag(swipe,380,185,-160,0); active_screen('home')
                     drag(swipe,160,185,150,0); active_screen('home')
                     drag(swipe,300,185,-28,0,delay=.12); active_screen('home')
+                    # Blank Home space below last card belongs to the content viewport, not the dock.
+                    blanks=phone.evaluate("""()=>{const last=document.querySelector('main > div[data-screen=home]').lastElementChild.getBoundingClientRect(),dock=document.querySelector('#dock .manager-nav').getBoundingClientRect();const y=(last.bottom+dock.top)/2,t=document.elementFromPoint(300,y);return {y,gap:dock.top-last.bottom,target:t?.tagName}}""")
+                    assert blanks['gap']>8,blanks
+                    drag(swipe,300,blanks['y'],-150,0,lambda:midpoint('access')); active_screen('access')
+                    drag(swipe,90,42,150,0); active_screen('home')
+                    assert posts==[] and document_gets==[],(posts,document_gets)
                     # Payment surface is a real anchor, not an empty screen. Moving reveals Access before release without navigation.
                     pay=phone.locator('#home-payment').bounding_box()
                     drag(swipe,300,pay['y']+pay['height']/2,-244,0,lambda:midpoint('access')); active_screen('access')
@@ -562,6 +569,13 @@ def main():
                     drag(swipe,90,42,150,0); active_screen('home')
                     expect(phone.locator('html')).to_have_attribute('data-home-fits','yes')
                     assert len(document_gets)==0 and posts==[],(document_gets,posts)
+                    phone.emulate_media(reduced_motion='reduce')
+                    def reduced_mid():
+                        expect(phone.locator('[data-swipe-preview]')).to_be_visible()
+                        assert phone.locator('[data-swipe-preview]').evaluate("e=>getComputedStyle(e).filter==='none'&&getComputedStyle(e).opacity==='1'")
+                    drag(swipe,300,185,-150,0,reduced_mid); active_screen('access')
+                    drag(swipe,90,42,150,0,reduced_mid); active_screen('home')
+                    phone.emulate_media(reduced_motion='no-preference')
                     swipe.send('Emulation.setPageScaleFactor',{'pageScaleFactor':1.5})
                     phone.wait_for_function('visualViewport.scale>1.1')
                     expect(phone.locator('html')).not_to_have_attribute('data-home-fits','yes')
