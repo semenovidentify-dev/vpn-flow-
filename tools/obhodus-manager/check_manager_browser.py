@@ -20,7 +20,7 @@ def main():
         guest={'id':'2'*32,'name':'Тестовый пользователь','key':'b'*64,'owner':False,'active':True}
         ident={'pid':'123','invocation':'a'*32}
         kid=m.key_id(guest['key'])
-        stats={'link':'up','keys':{kid:{'up':18100000000,'down':50000000000}},'total':{'up':18100000000,'down':50000000000},'sessions':{}}
+        stats={'link':'up','keys':{kid:{'up':18100000000,'down':50000000000}},'total':{'up':18100000000,'down':50000000000}}
         kstats={'link':'up','keys':{kid:{'up':29100000,'down':100000000}},'total':{'up':29100000,'down':100000000},'sessions':{kid:1}}
         reserve={'configured':True,'running':True,'stats':kstats,'sync':None}
         out=Path('browser-evidence'); out.mkdir(exist_ok=True)
@@ -43,6 +43,7 @@ def main():
                         db.execute('INSERT INTO daily VALUES(?,?,?,?)',(day,kid,value,0))
                         db.execute('INSERT INTO coverage VALUES(?,?,?)',(day,1,0))
                     db.execute('INSERT INTO baseline VALUES(1,?,?,?)',(now,'a'*32,'{}'))
+                    db.execute('INSERT INTO recent_activity VALUES(?,?)',(kid if provider=='mtslink' else m.key_id(owner['key']),now))
             m.atomic(state/'vps-billing.json',json.dumps({'service':'123456','due':(today+timedelta(days=9)).isoformat(),'amount':'560'}))
             m.publish_snapshot(stats,{},reserve=reserve)
             srv=m.ThreadingHTTPServer(('127.0.0.1',8790),m.Handler); srv.password='fixture'; srv.csrf='test'
@@ -54,18 +55,26 @@ def main():
                     page=context.new_page()
                     page.on('dialog',lambda dialog:dialog.accept())
                     page.goto('http://127.0.0.1:8790/#home')
+                    brand=page.locator('header .brand')
+                    expect(brand).to_be_visible()
+                    assert brand.locator('circle').count()==2
+                    assert brand.locator('rect').get_attribute('fill')=='url(#manager-switch-track)'
+                    assert brand.locator('g').get_attribute('transform')=='rotate(-28 50 50)'
+                    assert brand.evaluate('(e)=>getComputedStyle(e).boxShadow')=='none'
                     def check_home(width):
                         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                         table=page.locator('.home-traffic')
                         expect(table).to_be_visible()
                         assert table.locator('tbody tr').count()==2
+                        assert table.locator('thead th').all_text_contents()==['Подключение','Всего','Сегодня','7 дней']
+                        assert table.locator('.traffic-caption').count()==0
                         assert page.locator('.today-card').count()==0
                         rows=table.locator('tbody tr')
                         assert rows.nth(0).locator('td').all_text_contents()==['68,1 ГБ','3,1 ГБ','53,3 ГБ']
                         assert rows.nth(1).locator('td').all_text_contents()==['129,1 МБ','126,0 МБ','126,0 МБ']
                         state1=page.locator('#home [data-live=state]')
                         state2=page.locator('#home [data-live=ktalk_state]')
-                        expect(state1).to_have_text('Комната доступна'); expect(state2).to_have_text('Комната доступна')
+                        expect(state1).to_have_text('Доступен'); expect(state2).to_have_text('Доступен')
                         def style(node):
                             return node.evaluate('(e)=>{const s=getComputedStyle(e);return [s.color,s.fontSize,parseFloat(s.lineHeight),e.getBoundingClientRect().height,e.scrollWidth,e.clientWidth]}')
                         a,b=style(state1),style(state2)
@@ -84,6 +93,19 @@ def main():
                     status_card.locator('summary').click()
                     expect(status_card.get_by_role('button',name='Синхронизировать ключи')).to_be_visible()
                     status_card.locator('summary').click()
+                    owner_card=page.locator('section.user').filter(has_text='Владелец')
+                    guest_card=page.locator('section.user').filter(has_text='Тестовый пользователь')
+                    def expect_signals(card,mts,ktalk):
+                        expect(card.locator('[data-carrier-state=mtslink]')).to_have_text(mts)
+                        expect(card.locator('[data-carrier-state=ktalk]')).to_have_text(ktalk)
+                        assert card.locator('[data-carrier-state]').count()==2
+                    expect_signals(owner_card,'Онлайн не проверен','Трафик за 5 мин')
+                    expect_signals(guest_card,'Трафик за 5 мин','Онлайн')
+                    assert guest_card.locator('[data-user]').inner_text()=='68,1 ГБ'
+                    assert guest_card.locator('[data-ktalk-user]').inner_text()=='129,1 МБ'
+                    assert owner_card.locator('[data-user]').inner_text()=='—'
+                    assert owner_card.locator('[data-ktalk-user]').inner_text()=='—'
+                    assert 'Нет данных · МТС Линк, Контур.Толк' not in guest_card.inner_text()
                     page.screenshot(path=str(out/'manager-access-dark.png'),full_page=True)
                     page.locator('.create-user summary').click()
                     create=page.get_by_role('button',name='Создать ключ')
@@ -171,6 +193,7 @@ def main():
                     page.set_viewport_size({'width':320,'height':800})
                     compact=page.locator('section.user').filter(has_text='Новый тестовый пользователь').locator('.copy-grid button.copy')
                     assert compact.count()==1
+                    assert page.locator('.user-carrier-row').evaluate_all('xs=>xs.every(e=>e.scrollWidth<=e.clientWidth+1)')
                     box=compact.first.bounding_box(); assert box and box['height']>=44 and box['x']>=0 and box['x']+box['width']<=320
                     assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                     box=page.get_by_role('button',name='Создать ключ').bounding_box(); assert box and box['height']>=44 and box['x']>=0 and box['x']+box['width']<=320
