@@ -60,7 +60,7 @@ def tap(labels, contains=False, wait=8, optional=False, pkg=PKG):
 
 def ensure(labels, contains=False):
     for label in labels:
-        if not find([label], contains, 6):
+        if find([label], contains, 6) is None:
             raise RuntimeError(f"Missing UI confirmation {label}: {candidates(nodes())}")
 
 def screenshot(name, labels):
@@ -128,12 +128,12 @@ if __name__ == "__main__":
     time.sleep(3)
     # Some import flows use a confirmation sheet.
     tap(["Импортировать", "Import"], optional=True, wait=2)
-    if find(["UI Test"], True, 6):
+    if find(["UI Test"], True, 6) is not None:
         screenshot("01-home", ["UI Test"])
     tap(["Настройки", "Параметры", "Settings"], wait=10)
-    if not find(["Способ подключения"], True, 5):
+    if find(["Способ подключения"], True, 5) is None:
         tap(["Серверы", "Подключение", "Servers"], optional=True, wait=4)
-    if not find(["Способ подключения"], True, 5):
+    if find(["Способ подключения"], True, 5) is None:
         adb("shell", "input", "swipe", "540", "2000", "540", "750", "450")
     ensure(["Способ подключения"], True)
     tap("Настроить")
@@ -144,10 +144,13 @@ if __name__ == "__main__":
     tap("Контур.Толк")
     screenshot("03-reserve-selected", ["Контур.Толк", "Применится при следующем подключении"])
     tap("Готово", optional=True)
-    if not find(["Маршруты"], True, 5):
+    if find(["Маршруты","Bypass routes"], True, 5) is None:
         adb("shell","input","keyevent","4")
-    if not find(["Маршруты"], True, 5):
+    if find(["Маршруты","Bypass routes"], True, 5) is None:
         tap(["Настройки", "Параметры", "Settings"], optional=True, wait=3)
-    tap(["Маршруты", "Routing"], wait=8)
-    screenshot("04-routing", ["Маршруты", "Исключения", "Домен, IP или подсеть"])
+    tap(["Маршруты", "Routing", "Bypass routes"], wait=8)
+    if find(["Маршруты"], True, 3) is not None:
+        screenshot("04-routing", ["Маршруты", "Исключения", "Домен, IP или подсеть"])
+    else:
+        screenshot("04-routing", ["Bypass routes", "Exceptions", "Domain, IP or subnet"])
     print("OBHODUS_340_INSTALLED_UI PASS")
