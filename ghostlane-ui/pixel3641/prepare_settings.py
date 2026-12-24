@@ -10,8 +10,9 @@ def one(s,a,b):
 
 main = base / "AndroidMainScreen.kt"
 s = main.read_text()
-if "import androidx.compose.foundation.layout.width\n" not in s and "import androidx.compose.foundation.layout.*\n" not in s:
-    s = s.replace("package org.olcbox.app.ui.activities\n", "package org.olcbox.app.ui.activities\nimport androidx.compose.foundation.layout.width\n", 1)
+for name in ("androidx.compose.foundation.rememberScrollState", "androidx.compose.foundation.verticalScroll"):
+    if "import " + name + "\n" not in s:
+        s = s.replace("package org.olcbox.app.ui.activities\n", "package org.olcbox.app.ui.activities\nimport " + name + "\n", 1)
 s = one(s, "    val settingsHapticView = LocalView.current",
     "    val settingsHapticView = LocalView.current\n    var reserveOpen341 by remember { mutableStateOf(false) }")
 s = one(s, """            serverContent = {
@@ -38,35 +39,84 @@ s = one(s, """    selected?.config?.let { primary ->
         org.olcbox.app.vpn.ReserveCard338(primary, enabled && !importing)
     }
 """, "")
-# Preserve exactly the existing replace handler; align both actions on one right rail.
+# 342: one neutral text-only account action; existing replace transaction
+# is moved intact into an account detail page, not duplicated.
 start = s.index("private fun ObhodusSettingsServers(")
 end = s.index("\n}",start)+2
 part = s[start:end]
+part = one(part,
+    "    val selected = locations.firstOrNull { it.storageId == selectedId } ?: locations.firstOrNull()",
+    "    val selected = locations.firstOrNull { it.storageId == selectedId } ?: locations.firstOrNull()\n    var accountOpen342 by remember(selected?.storageId) { mutableStateOf(false) }")
 a = part.index("            androidx.compose.material3.TextButton(")
 b = part.index("obhodus_pdf_replace_server), fontWeight = FontWeight.Bold) }",a) + len("obhodus_pdf_replace_server), fontWeight = FontWeight.Bold) }")
 button = part[a:b]
 assert "expectedId = selected.storageId" in button
-button = one(button,"modifier = Modifier.heightIn(min = 48.dp)","modifier = Modifier.width(116.dp).heightIn(min = 48.dp)")
-button = one(button,"containerColor = androidx.compose.ui.graphics.Color.Transparent,","containerColor = scheme.surfaceContainerHighest,")
-button = one(button,"contentColor = org.olcbox.app.ui.theme.obhodusActionGreen(),","contentColor = scheme.onSurface,")
-button = one(button,"disabledContainerColor = androidx.compose.ui.graphics.Color.Transparent,","disabledContainerColor = scheme.surfaceContainerHighest,")
-# A second matched neutral action for eligible MTS profiles. Do not expose it for unrelated servers.
-part = part[:a] + """            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-""" + "\n".join("    "+line for line in button.splitlines()) + """
-                if (selected.config?.normalized()?.let(org.olcbox.app.vpn.ReservePlan338::eligible) == true) {
-                    androidx.compose.material3.TextButton(
-                        onClick = onReserveClick, enabled = enabled && !importing,
-                        modifier = Modifier.width(116.dp).heightIn(min = 48.dp),
-                        shape = androidx.compose.foundation.shape.CircleShape,
-                        colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
-                            containerColor = scheme.surfaceContainerHighest,
-                            contentColor = scheme.onSurface,
-                            disabledContainerColor = scheme.surfaceContainerHighest,
-                            disabledContentColor = scheme.onSurfaceVariant.copy(alpha = .38f)
-                        )
-                    ) { Text("Настроить", fontWeight = FontWeight.Bold) }
+assert "onComplete = {" in button and "onError = {" in button and "onImported()" in button
+button = one(button,"contentColor = org.olcbox.app.ui.theme.obhodusActionGreen(),","contentColor = scheme.onSurfaceVariant,")
+button = one(button,"Text(stringResource(Res.string.obhodus_pdf_replace_server), fontWeight = FontWeight.Bold)","Text(\"Заменить ключ\", fontWeight = FontWeight.Medium)")
+button = one(button,"onComplete = {\n                            importing = false","onComplete = {\n                            importing = false\n                            accountOpen342 = false")
+part = part[:a] + """            androidx.compose.material3.TextButton(
+                onClick = { accountOpen342 = true }, enabled = enabled && !importing,
+                modifier = Modifier.heightIn(min = 48.dp),
+                colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                    contentColor = scheme.onSurfaceVariant,
+                    disabledContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                    disabledContentColor = scheme.onSurfaceVariant.copy(alpha = .38f)
+                )
+            ) { Text("Настроить", fontWeight = FontWeight.Medium) }""" + part[b:]
+anchor = "    if (locations.isEmpty()) Column("
+detail = """    if (selected != null && accountOpen342) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { if (!importing) accountOpen342 = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)
+        ) {
+            androidx.compose.material3.Surface(modifier = Modifier.fillMaxSize(), color = scheme.background) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Подключение", modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold), color = scheme.onSurface)
+                        IconButton(onClick = { accountOpen342 = false }, enabled = !importing, modifier = Modifier.size(48.dp)) {
+                            Icon(org.olcbox.app.ui.icons.ObhodusPdfIcons.Close, "Закрыть подключение",
+                                tint = scheme.onSurface, modifier = Modifier.size(24.dp))
+                        }
+                    }
+                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(scheme.surfaceContainerLow).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            androidx.compose.foundation.Image(painterResource(Res.drawable.obhodus_pdf_cat_avatar),
+                                contentDescription = null, modifier = Modifier.size(40.dp))
+                            Spacer(Modifier.size(12.dp))
+                            Text(locationDisplayParts(selected).second.ifBlank { selected.fullName },
+                                modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = scheme.onSurface)
+                        }
+                        Text("Скопируйте новый ключ, чтобы заменить текущее подключение.",
+                            style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+""" + "\n".join("                "+line for line in button.splitlines()) + """
+                        }
+                    }
+                    if (selected.config?.normalized()?.let(org.olcbox.app.vpn.ReservePlan338::eligible) == true) {
+                        androidx.compose.material3.TextButton(
+                            onClick = { accountOpen342 = false; onReserveClick() }, enabled = enabled && !importing,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                                contentColor = scheme.onSurfaceVariant,
+                                containerColor = androidx.compose.ui.graphics.Color.Transparent
+                            )
+                        ) { Text("Способ подключения", fontWeight = FontWeight.Medium) }
+                    }
                 }
-            }""" + part[b:]
+            }
+        }
+    }
+"""
+part = one(part, anchor, detail + anchor)
+assert part.count("onReplaceActiveFromClipboard(") == 1
+assert part.count('Text("Настроить",') == 1
+assert part.count('Text("Заменить ключ",') == 1
 # Prevent a double rounded background inside the shared parent card.
 # Existing row padding and its server avatar stay intact.
 part, n = re.subn(r"(?s)Row\(Modifier\.fillMaxWidth\(\)\.clip\(RoundedCornerShape\(20\.dp\)\)\s*\.background\(scheme\.surfaceContainerLow\)(?:\.border\([^\n]*?\))?\s*\.padding", "Row(Modifier.fillMaxWidth().padding", part, count=1)
@@ -101,4 +151,4 @@ s = one(s, """            serverContent()
 s = one(s, "                PdfSettingsRow(stringResource(Res.string.settings_routing), routingMode.localizedTitle(), ObhodusPdfIcons.Route, enabled, onRoutingClick)",
     "                reserveContent()\n                PdfSettingsRow(stringResource(Res.string.settings_routing), routingMode.localizedTitle(), ObhodusPdfIcons.Route, enabled, onRoutingClick)")
 sheet.write_text(s)
-print("OBHODUS_341_LAYOUT_SOURCE PASS")
+print("OBHODUS_342_ACCOUNT_LAYOUT_SOURCE PASS")
