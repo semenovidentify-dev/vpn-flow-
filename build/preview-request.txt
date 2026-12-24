@@ -1,7 +1,7 @@
 reviewed_base=036b183e89cfadab88dc2728c9897436abe940cc
-batch=35.6.340 - shared brand choice indicator, handoff, journal, source-audited connection panel, routing editor, reserve preference and importer regression; native and live-proven carriers intact
-version_name=35.6.340
-app_batch=340
+batch=35.6.341 side-by-side test - full Manager URI validation, shared-key preservation, grouped settings layout and primary MTS
+version_name=35.6.341
+app_batch=341
 native_batch=332
 native_candidate=vp8-mtslink-stability
 profile_lab=false
