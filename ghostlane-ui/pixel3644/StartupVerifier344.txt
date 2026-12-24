@@ -1,0 +1,94 @@
+    private data class StartupAnswer344(val exit: TunnelExit?, val failure: ProbeFailure?)
+
+    /**
+     * Startup-only bounded stagger. The primary endpoint starts first; the
+     * second is launched only on a fast failure or if the first is still
+     * pending after the short delay. Both ride the SAME local SOCKS client
+     * under the SAME enclosing authentication lock. Structured cancellation
+     * joins the other request before that lock can hand credentials onward.
+     */
+    private suspend fun staggeredStartup344(
+        client: HttpClient,
+        urls: List<String>,
+        timeoutMs: Long,
+        hedgeDelayMs: Long,
+        onFailure: (ProbeFailure) -> Unit,
+        phase: (String) -> Unit
+    ): TunnelExit? {
+        // Keep custom one/many endpoint lists ordered and sequential rather
+        // than creating an unbounded fan-out. Production is exactly two.
+        if (urls.size != 2) {
+            for ((i, url) in urls.withIndex()) {
+                val answer = startupAsk344(client, url, i + 1, phase)
+                answer.failure?.let(onFailure)
+                answer.exit?.let { return it }
+            }
+            return null
+        }
+        val stagger = hedgeDelayMs.coerceIn(1L, timeoutMs.coerceAtLeast(1L))
+        val budget = timeoutMs.coerceAtLeast(1L).let {
+            if (it > Long.MAX_VALUE - stagger) Long.MAX_VALUE else it + stagger
+        }
+        return kotlinx.coroutines.withTimeoutOrNull(budget) {
+            kotlinx.coroutines.coroutineScope {
+                val first = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                    startupAsk344(client, urls[0], 1, phase)
+                }
+                val quick = kotlinx.coroutines.withTimeoutOrNull(stagger) { first.await() }
+                if (quick != null) {
+                    quick.failure?.let(onFailure)
+                    if (quick.exit != null) return@coroutineScope quick.exit
+                    val next = startupAsk344(client, urls[1], 2, phase)
+                    next.failure?.let(onFailure)
+                    return@coroutineScope next.exit
+                }
+
+                val second = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                    startupAsk344(client, urls[1], 2, phase)
+                }
+                val (firstIndex, answer) = kotlinx.coroutines.selects.select<Pair<Int, StartupAnswer344>> {
+                    first.onAwait { 1 to it }
+                    second.onAwait { 2 to it }
+                }
+                answer.failure?.let(onFailure)
+                val other = if (firstIndex == 1) second else first
+                if (answer.exit != null) {
+                    other.cancelAndJoin()
+                    return@coroutineScope answer.exit
+                }
+                val next = other.await()
+                next.failure?.let(onFailure)
+                next.exit
+            }
+        }
+    }
+
+    private suspend fun startupAsk344(
+        client: HttpClient,
+        url: String,
+        index: Int,
+        phase: (String) -> Unit
+    ): StartupAnswer344 {
+        val asked = TimeSource.Monotonic.markNow()
+        phase("probe=$index start")
+        fun done(outcome: String) {
+            phase("probe=$index end=$outcome took_ms=${asked.elapsedNow().inWholeMilliseconds}")
+        }
+        return try {
+            val response = client.get(url)
+            val exit = if (response.status.value in 200..299) parseTrace(response.bodyAsText()) else null
+            if (exit != null) {
+                done("success")
+                StartupAnswer344(exit, null)
+            } else {
+                done("no_trace")
+                StartupAnswer344(null, ProbeFailure(url, NO_ADDRESS_IN_ANSWER, asked.elapsedNow().inWholeMilliseconds))
+            }
+        } catch (e: CancellationException) {
+            done("cancelled")
+            throw e
+        } catch (e: Exception) {
+            done("failure")
+            StartupAnswer344(null, ProbeFailure(url, reasonOf(e), asked.elapsedNow().inWholeMilliseconds))
+        }
+    }
