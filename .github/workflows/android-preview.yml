@@ -556,6 +556,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 ghostlane-ui/pixel3640/prepare_release_ui.py upstream
+          python3 ghostlane-ui/pixel3640/prepare_journal.py upstream
           git -C upstream diff --check
       - name: Enable R8 for consolidated preview
         run: |
@@ -1169,7 +1170,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
-          expected = {"wifiParksAnActiveOrConnectingTunnel", "cellularStartsOnceAndNeverStartsDuringShutdown", "manualStopAndSystemVpnAreNeverOverridden", "permissionFailureDoesNotStartOrOpenUi", "vpnVirtualNetworkDoesNotMaskPhysicalWifiOrCellular", "lossAndOtherNetworksDoNotCreateStartOrStopStorms", "duplicateEventsAreCoalescedAndUnlockRearmsOneAttempt"}
+          expected = {"wifiParksAnActiveOrConnectingTunnel", "cellularStartsOnceAndNeverStartsDuringShutdown", "manualStopAndSystemVpnAreNeverOverridden", "permissionFailureDoesNotStartOrOpenUi", "vpnVirtualNetworkDoesNotMaskPhysicalWifiOrCellular", "lossAndOtherNetworksDoNotCreateStartOrStopStorms", "duplicateEventsAreCoalescedAndUnlockRearmsOneAttempt", "anotherVpnSuppressesStartsAndExplicitResume340", "handoffDoesNotOverrideExplicitDisarmAcrossNetworks340"}
           passed = set()
           for f in Path("upstream/sharedUI/build/test-results/jvmTest").rglob("TEST-*SmartConnection334Test.xml"):
               for case in ET.parse(f).getroot().iter("testcase"):
@@ -1184,7 +1185,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
-          for suite, expected in [('ReservePlan338Test', {'orderAndIsolation', 'invalidRooms', 'advanceOnceAndCancel', 'selectableModeMatchesAvailableRooms'}), ('LocationsRepositoryImplTest', {'importsManagerKtalkFullRoomUri340'}), ('RustCarriersTest', {'ktalkIsCarriedAndRunsDatachannelAlone', 'dionIsCarriedAndRunsVp8Alone', 'ktalkStartupBudgetDoesNotChangeOtherCarriers'})]:
+          for suite, expected in [('ReservePlan338Test', {'orderAndIsolation', 'invalidRooms', 'advanceOnceAndCancel', 'selectableModeMatchesAvailableRooms'}), ('LocationsRepositoryImplTest', {'importsManagerKtalkFullRoomUri340'}), ('CompactJournalTest', {'directPrefixAndUdpOnlySampleRoutine340', 'directPrefixAndUdpSamplingKeepsFailures340'}), ('RustCarriersTest', {'ktalkIsCarriedAndRunsDatachannelAlone', 'dionIsCarriedAndRunsVp8Alone', 'ktalkStartupBudgetDoesNotChangeOtherCarriers'})]:
               passed = set()
               for file in Path('upstream/sharedUI/build/test-results/jvmTest').rglob('TEST-*' + suite + '.xml'):
                   for c in ET.parse(file).getroot().iter('testcase'):

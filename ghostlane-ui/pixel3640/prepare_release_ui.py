@@ -24,7 +24,7 @@ def change_fn(text, signature, edit):
 def strip_card_border(part):
     part, n = re.subn(r"(?m)^\s*border = BorderStroke\(1\.dp, MaterialTheme\.colorScheme\.outlineVariant\),?\n", "", part)
     assert n <= 1, n
-    assert n or 'border =' not in part, [l for l in part.splitlines() if 'border =' in l]
+    assert n or all(l.strip().rstrip(',') == 'border = null' for l in part.splitlines() if 'border =' in l), [l for l in part.splitlines() if 'border =' in l]
     return part
 
 def rules(part):
@@ -125,3 +125,25 @@ s = one(s, "class LocationsRepositoryImplTest {\n", """class LocationsRepository
 """)
 test.write_text(s)
 print("OBHODUS_340_UI_SOURCE PASS")
+
+# Auto starts are explicitly marked, then rechecked in the actual Android
+# VPN service. This closes the queued ACTION_START race after onRevoke.
+service = root / "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt"
+s = service.read_text()
+assert "override fun onRevoke() {\n        SmartConnectionControl334.disarm(this)" in s
+s = one(s, "            OlcboxVpnActions.ACTION_START_VPN -> Unit", """            OlcboxVpnActions.ACTION_START_VPN -> {
+                if (startIntent.getBooleanExtra(SmartConnectionControl334.EXTRA_AUTO_START_340, false) &&
+                    !SmartConnectionControl334.automaticStartAllowed340(this)) {
+                    addLog("Smart connection: automatic start suppressed")
+                    if (!shouldRestartForStartCommand()) stopSelf(startId)
+                    return START_NOT_STICKY
+                }
+            }""")
+service.write_text(s)
+controller = root / "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/SmartConnectionService334.kt"
+s = controller.read_text()
+assert s.count("AutomationControl.vpnAllowed(") == 1
+assert "AutomationControl.vpnAllowed(" not in s[s.index("private fun reconcile()"):]
+assert "SmartConnectionControl334.startAutomatic340(this)" in s
+assert "SmartConnectionControl334.requested()" in s
+print("OBHODUS_340_SMART_HANDOFF_SOURCE PASS")

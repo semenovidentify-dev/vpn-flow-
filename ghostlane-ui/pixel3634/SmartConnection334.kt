@@ -66,3 +66,13 @@ internal class SmartStartGate334 {
     fun markAttempt() { attempted = true }
     fun disarm() { network = null; attempted = false }
 }
+
+/** Permission revocation and another visible VPN always win over an auto start. */
+internal object SmartHandoff340 {
+    fun canArm(visibleVpn: Boolean, ownUpOrStarting: Boolean): Boolean =
+        !visibleVpn || ownUpOrStarting
+
+    fun canAutoStart(armed: Boolean, requested: Boolean, visibleVpn: Boolean, state: SmartTunnelState): Boolean =
+        armed && requested && !visibleVpn &&
+            (state == SmartTunnelState.Down || state == SmartTunnelState.Failed)
+}

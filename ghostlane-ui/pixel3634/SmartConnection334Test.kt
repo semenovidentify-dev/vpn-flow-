@@ -11,6 +11,32 @@ class SmartConnection334Test {
         allowed: Boolean = true, permitted: Boolean = true) =
         SmartConnection334.decide(armed, managed, net, state, permitted, allowed)
 
+    @Test fun anotherVpnSuppressesStartsAndExplicitResume340() {
+        for (state in SmartTunnelState.entries) {
+            assertFalse(SmartHandoff340.canAutoStart(true, true, true, state))
+            // A revoked/disarmed controller cannot wake from network or unlock events.
+            assertFalse(SmartHandoff340.canAutoStart(false, false, false, state))
+            assertFalse(SmartHandoff340.canAutoStart(true, false, false, state))
+        }
+        assertFalse(SmartHandoff340.canArm(true, false))
+        assertTrue(SmartHandoff340.canArm(false, false))
+        assertTrue(SmartHandoff340.canArm(true, true))
+        assertTrue(SmartHandoff340.canAutoStart(true, true, false, SmartTunnelState.Down))
+        assertTrue(SmartHandoff340.canAutoStart(true, true, false, SmartTunnelState.Failed))
+        for (state in listOf(SmartTunnelState.Up, SmartTunnelState.Starting, SmartTunnelState.Stopping))
+            assertFalse(SmartHandoff340.canAutoStart(true, true, false, state))
+    }
+    @Test fun handoffDoesNotOverrideExplicitDisarmAcrossNetworks340() {
+        val gate = SmartStartGate334()
+        gate.observe(SmartPhysicalNetwork.Cellular)
+        gate.markAttempt()
+        gate.observe(SmartPhysicalNetwork.Wifi)
+        gate.observe(SmartPhysicalNetwork.Cellular)
+        gate.userPresent()
+        assertTrue(gate.mayStart())
+        assertFalse(SmartHandoff340.canAutoStart(false, false, false, SmartTunnelState.Down))
+        assertTrue(SmartHandoff340.canAutoStart(true, true, false, SmartTunnelState.Down))
+    }
     @Test fun wifiParksAnActiveOrConnectingTunnel() {
         for (s in listOf(SmartTunnelState.Up, SmartTunnelState.Starting))
             assertEquals(SmartDecision.Park, decide(SmartPhysicalNetwork.Wifi, s))

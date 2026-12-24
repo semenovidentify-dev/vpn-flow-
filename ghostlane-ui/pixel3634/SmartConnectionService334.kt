@@ -7,6 +7,8 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
@@ -27,24 +29,77 @@ import org.olcbox.app.vpn.service.OlcboxVpnState
 internal object SmartConnectionControl334 {
     const val ACTION_PARK = "org.olcbox.app.internal.SMART_PARK_334"
     const val ACTION_ARM = "org.olcbox.app.internal.SMART_ARM_334"
+    const val EXTRA_AUTO_START_340 = "org.olcbox.app.internal.SMART_START_340"
+    private val armRequested = MutableStateFlow(false)
     private val armed = MutableStateFlow(false)
     val enabled = armed.asStateFlow()
     private val parking = MutableStateFlow(false)
     val parkPending = parking.asStateFlow()
 
     fun arm(context: Context): Boolean {
-        if (!AutomationControl.vpnAllowed(context)) return false
+        // VpnService.prepare is not a passive permission read: a previously
+        // approved provider can become prepared again and revoke another VPN.
+        // Ask it ONLY from this explicit user action, never on a callback.
+        val visible = otherVpnVisible340(context)
+        val own = AutomationControl.tunnelUpOrComingUp()
+        if (!SmartHandoff340.canArm(visible, own)) return false
+        if (!visible && !AutomationControl.vpnAllowed(context)) return false
+        armRequested.value = true
         return try {
             ContextCompat.startForegroundService(context.applicationContext,
                 Intent(context, SmartConnectionService334::class.java).setAction(ACTION_ARM))
             true
-        } catch (_: RuntimeException) { false }
+        } catch (_: RuntimeException) {
+            armRequested.value = false
+            false
+        }
     }
 
-    fun setRunning(value: Boolean) { armed.value = value }
+    fun requested(): Boolean = armRequested.value
+
+    fun setRunning(value: Boolean) {
+        armed.value = value && armRequested.value
+        if (!value) armRequested.value = false
+    }
     fun disarm(context: Context) {
+        armRequested.value = false
         armed.value = false
         context.stopService(Intent(context, SmartConnectionService334::class.java))
+    }
+
+    // Capabilities are observed, never request a VPN or enumerate other app data.
+    // Unknown visibility is treated conservatively. No permission API here.
+    fun otherVpnVisible340(context: Context): Boolean = try {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        (cm.activeNetwork?.let { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) } == true) ||
+            cm.allNetworks.any { cm.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true }
+    } catch (_: RuntimeException) { true }
+
+    fun automaticStartAllowed340(context: Context): Boolean {
+        val state = when (OlcboxVpnState.status.value) {
+            VpnStatus.Disconnected -> SmartTunnelState.Down
+            is VpnStatus.Error -> SmartTunnelState.Failed
+            VpnStatus.Connected -> SmartTunnelState.Up
+            VpnStatus.Connecting, VpnStatus.Reconnecting -> SmartTunnelState.Starting
+            VpnStatus.Stopping -> SmartTunnelState.Stopping
+        }
+        return SmartHandoff340.canAutoStart(armed.value, armRequested.value, otherVpnVisible340(context), state)
+    }
+
+    // Mark service intents from auto mode; the receiver rechecks the latch.
+    // Never call VpnService.prepare here: Builder.establish safely refuses
+    // missing consent. A user can reopen/enable Obhodus to resume.
+    fun startAutomatic340(context: Context): Boolean {
+        if (!automaticStartAllowed340(context)) return false
+        return try {
+            val app = context.applicationContext
+            ContextCompat.startForegroundService(app, Intent().apply {
+                setClassName(app.packageName, OlcboxVpnActions.SERVICE_CLASS_NAME)
+                action = OlcboxVpnActions.ACTION_START_VPN
+                putExtra(EXTRA_AUTO_START_340, true)
+            })
+            true
+        } catch (_: RuntimeException) { false }
     }
 
     fun park(context: Context): Boolean {
@@ -78,6 +133,7 @@ class SmartConnectionService334 : Service() {
     private var startAcceptedAt = 0L
     private var observedStatus: VpnStatus = OlcboxVpnState.status.value
     private var running = false
+    private var visibleForeign340 = false
     private var notificationManager: NotificationManager? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -93,7 +149,7 @@ class SmartConnectionService334 : Service() {
             return START_NOT_STICKY
         }
         // A stale notification must not silently re-arm a stopped controller.
-        if (intent?.action != SmartConnectionControl334.ACTION_ARM) {
+        if (intent?.action != SmartConnectionControl334.ACTION_ARM || !SmartConnectionControl334.requested()) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -167,8 +223,23 @@ class SmartConnectionService334 : Service() {
             VpnStatus.Stopping -> SmartTunnelState.Stopping
             is VpnStatus.Error -> SmartTunnelState.Failed
         }
+        // While parked/no own tunnel, a visible VPN belongs to another provider
+        // (or a tunnel still finishing teardown). Do not prepare or start.
+        val idle = state == SmartTunnelState.Down || state == SmartTunnelState.Failed
+        if (idle && SmartConnectionControl334.otherVpnVisible340(this)) {
+            visibleForeign340 = true
+            show("Другой VPN активен · ожидание")
+            return
+        }
+        if (visibleForeign340 && idle) {
+            visibleForeign340 = false
+            gate.userPresent()
+        }
+        // Consent is never (re)claimed in background. On revocation the VPN
+        // service disarms this controller before cleanup; if consent was lost
+        // while parked, Android's establish refuses and the user can resume.
         val step = SmartConnection334.decide(true, false, network, state,
-            AutomationControl.vpnAllowed(this), gate.mayStart() && !startAccepted)
+            true, gate.mayStart() && !startAccepted)
         when (step) {
             SmartDecision.Park -> if (!parkRequested) {
                 parkRequested = true
@@ -179,7 +250,7 @@ class SmartConnectionService334 : Service() {
             }
             SmartDecision.Start -> {
                 gate.markAttempt()
-                startAccepted = AutomationControl.startTunnel(this)
+                startAccepted = SmartConnectionControl334.startAutomatic340(this)
                 startAcceptedAt = SystemClock.elapsedRealtime()
                 show(if (startAccepted) "Подключение по мобильной сети" else "Нажмите для подключения")
                 return
@@ -191,7 +262,7 @@ class SmartConnectionService334 : Service() {
             network == SmartPhysicalNetwork.Wifi && state == SmartTunnelState.Down -> "Wi-Fi · VPN выключен"
             state == SmartTunnelState.Up -> "VPN активен"
             state == SmartTunnelState.Starting || startAccepted -> "Подключение VPN"
-            network == SmartPhysicalNetwork.Cellular -> "Нажмите для подключения"
+            network == SmartPhysicalNetwork.Cellular -> "Откройте Обходус для подключения"
             else -> "Ожидание сети"
         })
     }
