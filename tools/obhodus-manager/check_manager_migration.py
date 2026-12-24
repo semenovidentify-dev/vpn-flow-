@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise actual 1.3.12 -> 1.3.13 Manager HTTP entrypoint and deploy/rollback.
+"""Exercise actual 1.3.12 -> 1.3.14 Manager HTTP entrypoint and deploy/rollback.
 
 Only fixture paths/ports and the systemctl boundary are substituted. Both
 Manager processes, HTTP authentication, templates, SQLite and deploy shell
@@ -175,7 +175,7 @@ def run(old,new,rollback=False):
         # Keep the real health request's Host matching the exact production allowance.
         script=script.replace("headers={'Authorization':'Basic '+token}","headers={'Authorization':'Basic '+token,'Host':'127.0.0.1:8790'}")
         if rollback:
-            script=script.replace('Manager 1.3.13 · МТС / Толк','fixture intentional health mismatch')
+            script=script.replace('Manager 1.3.14 · МТС / Толк','fixture intentional health mismatch')
         (source/'deploy_manager.sh').write_text(script)
         def ctl(*args): return subprocess.run(['systemctl',*args],env=env,check=True)
         try:
@@ -197,7 +197,7 @@ def run(old,new,rollback=False):
             else:
                 assert result.returncode==0,result.stdout[-3000:]+result.stderr[-3000:]
                 assert 'MANAGER READY' in result.stdout
-                after=await_page(p,'Manager 1.3.13 · МТС / Толк')
+                after=await_page(p,'Manager 1.3.14 · МТС / Толк')
                 assert GUEST not in after and ROOM not in after
                 assert after.count('aria-label="Копировать ключ"')==2
                 assert 'aria-label="Создать ключ"' in after
@@ -226,6 +226,8 @@ def run(old,new,rollback=False):
                 assert after.count('class="shared-history"')==1 and after.count('class="shared-day-row"')==7
                 assert 'data-chart-selected="mts"' in after and 'data-chart-selected="ktalk"' in after
                 assert '<summary>О трафике VPS</summary>' not in after
+                assert '<details class="sync-explain"><summary>Подробнее</summary>' not in after
+                assert 'safe-area-max-inset-bottom' in after
                 assert '--primary:#D7FF3E' in after and '--nav-active:#ECECEC' in after
             assert OWNER not in after and request(p,auth=False)[0]==401
             for f,b in originals.items(): assert (state/f).read_bytes()==b,f
