@@ -1164,7 +1164,7 @@ class ManagerTests(unittest.TestCase):
         self.assertIn('document.documentElement.dataset.activeScreen=name',page)
         self.assertNotIn('document.documentElement.dataset.screen=name',page)
         self.assertIn('NAV_REFRESH_MS=10000',page)
-        self.assertIn('history.pushState(null,"",a.hash)',page)
+        self.assertIn('history.pushState(null,"",hash)',page)
         self.assertIn('window.addEventListener("popstate",navState)',page)
         self.assertIn(':root[data-active-screen=home] .payment-alert',page)
     def test_separate_carrier_history_preserves_original_database(self):
