@@ -1,0 +1,27 @@
+name: Private DNS KTalk deployment gate
+on:
+  push:
+    branches: [feature/adguard-private-dns]
+    paths: ['tools/obhodus-adguard/deploy_ktalk_dns.py', 'tools/obhodus-adguard/test_deploy_ktalk_dns.py', '.github/workflows/private-adguard-ktalk-deploy.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deploy-fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: 32be3cd864ee2de7850ca6fc6f697c3246321546
+          path: audited-reserve
+      - name: Syntax and exact transaction tests (synthetic service boundary)
+        working-directory: tools/obhodus-adguard
+        run: |
+          python3 -m py_compile deploy_ktalk_dns.py test_deploy_ktalk_dns.py
+          sudo env AUDITED_RESERVE_WRAPPER="$(realpath ../../audited-reserve/tools/obhodus-reserve/reserve.py)" python3 -m unittest -v test_deploy_ktalk_dns
+      - name: Verify the exact pinned bootstrap and candidate artifact bytes
+        run: |
+          f=$(mktemp) && curl -4 -fsSL --retry 2 --connect-timeout 10 --max-time 60 https://raw.githubusercontent.com/semenovidentify-dev/vpn-flow-/bc489c7475d6bd60d6193b0ea5d4bda75147f0d4/tools/obhodus-adguard/deploy_ktalk_dns.py -o "$f" && printf '%s  %s\n' 7738e9852fa81e27bbb9e83091d04fe3aba5ad05efc624319ce8adbea0790db5 "$f" | sha256sum -c - && sudo python3 "$f" --verify-pinned
+          rm -f -- "$f"
