@@ -93,37 +93,18 @@ Promise.all([scenario("create_bundle",true),scenario("create_bundle",false)]).th
         creation_test.write_text(creation_harness.replace('__CONTROLLER__',json.dumps(creation[1])))
         subprocess.run(['node',str(creation_test)],check=True)
         controller=re.search(r'/\* THEME_CONTROLLER_START \*/(.*?)/\* THEME_CONTROLLER_END \*/',scripts[0],re.S)
-        if not controller: raise SystemExit('Missing theme controller')
-        # Execute the shipped controller with simulated browser state and events.
+        if not controller: raise SystemExit('Missing fixed light controller')
         harness=r'''
 const assert=require("node:assert/strict"),vm=require("node:vm");
 const code=__CONTROLLER__;
-function browser(saved,dark,blocked=false){
- const listeners={},storage={},media={matches:dark,addEventListener:(k,fn)=>listeners.media=fn};
- if(saved!==null)storage["obhodus-manager-theme"]=saved;
- function element(choice){return {dataset:{themeChoice:choice},attrs:{},setAttribute(k,v){this.attrs[k]=v},addEventListener(k,fn){this[k]=fn}}}
- const buttons=["system","light","dark"].map(element),toggle=element(),root={dataset:{}},meta={};
- const document={documentElement:root,querySelector:()=>meta,querySelectorAll:()=>buttons,getElementById:()=>toggle};
- const localStorage={getItem:k=>{if(blocked)throw Error("blocked");return storage[k]??null},setItem:(k,v)=>{if(blocked)throw Error("blocked");storage[k]=v}};
- vm.runInNewContext(code,{document,window:{matchMedia:()=>media},localStorage});
- return {root,meta,buttons,toggle,storage,change(v){media.matches=v;listeners.media()}};
-}
-let b=browser(null,true);
-assert.equal(b.root.dataset.theme,"dark");
-assert.equal(b.buttons[0].attrs["aria-pressed"],"true");
-b.change(false);assert.equal(b.root.dataset.theme,"light");
-b.toggle.click();assert.equal(b.root.dataset.theme,"dark");
-assert.equal(b.storage["obhodus-manager-theme"],"dark");
-b.change(false);assert.equal(b.root.dataset.theme,"dark");
-b.buttons[1].click();assert.equal(b.root.dataset.theme,"light");
-assert.equal(b.meta.content,"#fcfcfc");
-assert.equal(browser("light",true).root.dataset.theme,"light");
-assert.equal(browser("dark",false).root.dataset.theme,"dark");
-b.buttons[0].click();b.change(true);assert.equal(b.root.dataset.theme,"dark");
-b=browser("invalid",false,true);assert.equal(b.root.dataset.theme,"light");b.toggle.click();assert.equal(b.root.dataset.theme,"dark");
-console.log("THEME CONTROLLER PASS");
+const root={dataset:{theme:"dark"}},meta={};
+const document={documentElement:root,querySelector:()=>meta};
+const window={matchMedia(){throw Error("System appearance must not override fixed light")}};
+const localStorage={getItem(){throw Error("Stored appearance must not override fixed light")},setItem(){throw Error("Unexpected persistence")}};
+vm.runInNewContext(code,{document,window,localStorage});
+assert.equal(root.dataset.theme,"light");assert.equal(meta.content,"#fcfcfc");
+console.log("FIXED LIGHT APPEARANCE PASS");
 '''
-        import json
         test=state/'theme-test.js'
         test.write_text(harness.replace('__CONTROLLER__',json.dumps(controller[1])))
         subprocess.run(['node',str(test)],check=True)
