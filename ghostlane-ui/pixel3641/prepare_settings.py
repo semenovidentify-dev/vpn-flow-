@@ -80,8 +80,10 @@ s = one(s, "    serverContent: @Composable () -> Unit = {},",
     "    serverContent: @Composable () -> Unit = {},\n    reserveContent: @Composable () -> Unit = {},")
 s = one(s, "                        serverContent = { if (directSettings) serverContent() },",
     "                        serverContent = { if (directSettings) serverContent() },\n                        reserveContent = reserveContent,")
-s = one(s, "private fun ConnectionSettingsContent(\n    serverContent: @Composable () -> Unit,",
-    "private fun ConnectionSettingsContent(\n    serverContent: @Composable () -> Unit,\n    reserveContent: @Composable () -> Unit,")
+a = s.index("private fun ConnectionSettingsContent(")
+b = s.index("\n) {", a)
+part = one(s[a:b], "    serverContent: @Composable () -> Unit,", "    serverContent: @Composable () -> Unit,\n    reserveContent: @Composable () -> Unit,")
+s = s[:a] + part + s[b:]
 s = one(s, """            Text(stringResource(Res.string.obhodus_pdf_connection), color = scheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 8.dp))
 """, "")
