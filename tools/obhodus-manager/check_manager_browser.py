@@ -476,73 +476,94 @@ def main():
                     assert phone.evaluate('document.scrollingElement.scrollHeight <= innerHeight+1')
                     home_gap=viewport_gap(phone)
                     phone.evaluate('window.scrollTo(0,200)')
-                    assert phone.evaluate('window.scrollY')==0
+                    assert phone.evaluate('window.scrollY')<=1
                     assert abs(viewport_gap(phone)-home_gap)<1
-                    # A fitted Home must still respond to a deliberate downward touch, once.
-                    document_gets=[]
+                    # Native scroll/overscroll must stay enabled. Desktop CDP cannot show Chrome Android native refresh UI.
+                    css=phone.evaluate("""()=>({root:getComputedStyle(document.documentElement).overflowY,body:getComputedStyle(document.body).overflowY,over:getComputedStyle(document.documentElement).overscrollBehaviorY,touch:getComputedStyle(document.querySelector('main')).touchAction})""")
+                    assert css['root'] in ('visible','auto','scroll') and css['body'] in ('visible','auto','scroll') and css['over']=='auto',css
+                    assert 'pan-y' in css['touch'] and 'pinch-zoom' in css['touch'],css
+                    expect(phone.locator('#home-pull-feedback')).to_have_count(0)
+                    assert 0<phone.evaluate('document.scrollingElement.scrollHeight-innerHeight')<=1
+                    phone.evaluate('scrollTo(0,0)')
+                    document_gets=[]; posts=[]
                     phone.on('request',lambda req: document_gets.append(req.url) if req.is_navigation_request() and req.method=='GET' and req.url.startswith('http://127.0.0.1:8790/') else None)
-                    touch=mobile.new_cdp_session(phone)
-                    def drag(session,x,y,dx,dy):
+                    phone.on('request',lambda req: posts.append(req.method) if req.method=='POST' else None)
+                    swipe=mobile.new_cdp_session(phone)
+                    def drag(session,x,y,dx,dy,mid=None,delay=.04):
                         session.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[{'x':x,'y':y,'id':1}]})
                         for fraction in (.25,.5,.75,1):
                             session.send('Input.dispatchTouchEvent',{'type':'touchMove','touchPoints':[{'x':x+dx*fraction,'y':y+dy*fraction,'id':1}]})
-                            time.sleep(.035)
+                            time.sleep(delay)
+                            if fraction==.5 and mid: mid()
                         session.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
-                    phone.touchscreen.tap(190,190)
-                    drag(touch,180,185,0,35)
-                    drag(touch,180,185,95,20)
-                    phone.wait_for_timeout(250)
-                    assert len(document_gets)==0
-                    expect(phone.locator('#home-pull-feedback')).not_to_be_visible()
-                    with phone.expect_navigation(wait_until='domcontentloaded',timeout=8000):
-                        drag(touch,180,75,0,125)
-                    expect(phone.locator('html')).to_have_attribute('data-home-fits','yes')
-                    phone.wait_for_timeout(300)
-                    assert len(document_gets)==1,document_gets
-                    assert phone.evaluate('window.scrollY')==0
-                    assert abs(viewport_gap(phone)-home_gap)<1
-                    touch.detach()
-                    print('HOME FIT TOUCH PULL REFRESH ONCE PASS')
-                    swipe=mobile.new_cdp_session(phone)
                     def active_screen(name):
                         expect(phone.locator('html')).to_have_attribute('data-active-screen',name)
                         expect(phone.locator('nav a[href="#'+name+'"]')).to_have_attribute('aria-current','location')
-                    # Start at Home's left/right Android back gesture zones: no custom navigation.
+                        expect(phone.locator('[data-swipe-preview]')).to_have_count(0)
+                    def midpoint(name):
+                        expect(phone.locator('[data-screen="'+name+'"][data-swipe-preview]')).to_be_visible()
+                        rect=phone.locator('[data-screen="'+name+'"]').bounding_box()
+                        assert rect['x']<390 and rect['x']+rect['width']>0,rect
+                        assert phone.evaluate("getComputedStyle(document.querySelector('[data-swipe-moving]')).transform")!='none'
+                        assert abs(viewport_gap(phone)-home_gap)<1
+                        assert phone.evaluate('document.scrollingElement.scrollWidth <= innerWidth+1')
+                    drag(swipe,180,75,0,125); active_screen('home')
+                    assert len(document_gets)==0
                     drag(swipe,380,185,-160,0); active_screen('home')
-                    drag(swipe,160,185,150,0); active_screen('home') # no wrap to System
-                    drag(swipe,300,185,-150,0); active_screen('access')
+                    drag(swipe,160,185,150,0); active_screen('home')
+                    drag(swipe,300,185,-28,0,delay=.12); active_screen('home')
+                    # Payment surface is a real anchor, not an empty screen. Moving reveals Access before release without navigation.
+                    pay=phone.locator('#home-payment').bounding_box()
+                    drag(swipe,300,pay['y']+pay['height']/2,-150,0,lambda:midpoint('access')); active_screen('access')
                     drag(swipe,10,42,160,0); active_screen('access')
-                    # Focused input must prevent content swiping.
-                    phone.locator('.create-user summary').click()
+                    sync=phone.locator('.sync-action button')
+                    sync.scroll_into_view_if_needed()
+                    r=sync.bounding_box()
+                    drag(swipe,300,r['y']+r['height']/2,-150,0,lambda:midpoint('traffic')); active_screen('traffic')
+                    assert posts==[],posts
+                    drag(swipe,90,42,150,0,lambda:midpoint('access')); active_screen('access')
+                    phone.locator('.create-user summary').scroll_into_view_if_needed()
+                    r=phone.locator('.create-user summary').bounding_box()
+                    drag(swipe,300,r['y']+r['height']/2,-150,0); active_screen('traffic')
+                    drag(swipe,90,42,150,0); active_screen('access')
+                    expect(phone.locator('.create-user details')).not_to_have_attribute('open','')
+                    r=phone.locator('.create-user summary').bounding_box()
+                    phone.touchscreen.tap(r['x']+r['width']/2,r['y']+r['height']/2)
+                    expect(phone.locator('.create-user details')).to_have_attribute('open','')
                     phone.locator('#create-carrier input[name=name]').focus()
                     drag(swipe,300,42,-150,0); active_screen('access')
                     phone.locator('.create-user summary').click()
                     phone.evaluate('window.scrollTo(0,0)')
-                    # An open modal must not turn a gesture into tab navigation.
                     phone.evaluate("""()=>{const d=document.createElement('dialog');d.id='fixture-dialog';d.textContent='Fixture';document.body.appendChild(d);d.showModal()}""")
                     drag(swipe,300,42,-150,0); active_screen('access')
                     phone.evaluate("""()=>{const d=document.querySelector('#fixture-dialog');d.close();d.remove()}""")
-                    # Regular content swipe advances to Statistics and then System.
                     drag(swipe,300,42,-150,0); active_screen('traffic')
                     day=phone.locator('[data-chart-day="5"]')
                     day.scroll_into_view_if_needed()
                     db=day.bounding_box()
-                    drag(swipe,db['x']+db['width']/2,db['y']+db['height']/2,-110,0)
-                    active_screen('traffic')
+                    drag(swipe,db['x']+db['width']/2,db['y']+db['height']/2,-110,0); active_screen('system')
+                    drag(swipe,90,42,150,0); active_screen('traffic')
+                    day.scroll_into_view_if_needed()
                     db=day.bounding_box()
                     phone.touchscreen.tap(db['x']+db['width']/2,db['y']+db['height']/2)
                     expect(day).to_have_attribute('aria-pressed','true')
-                    active_screen('traffic')
                     phone.evaluate('window.scrollTo(0,0)')
                     drag(swipe,300,42,-150,0); active_screen('system')
-                    drag(swipe,300,42,-150,0); active_screen('system') # no wrap to Home
+                    drag(swipe,300,42,-150,0); active_screen('system')
                     drag(swipe,90,42,150,0); active_screen('traffic')
                     drag(swipe,90,42,150,0); active_screen('access')
                     drag(swipe,90,42,150,0); active_screen('home')
                     expect(phone.locator('html')).to_have_attribute('data-home-fits','yes')
-                    assert len(document_gets)==1,document_gets
+                    assert len(document_gets)==0 and posts==[],(document_gets,posts)
+                    swipe.send('Emulation.setPageScaleFactor',{'pageScaleFactor':1.5})
+                    phone.wait_for_function('visualViewport.scale>1.1')
+                    expect(phone.locator('html')).not_to_have_attribute('data-home-fits','yes')
+                    drag(swipe,180,250,0,-100); active_screen('home')
+                    swipe.send('Emulation.setPageScaleFactor',{'pageScaleFactor':1})
+                    phone.wait_for_function('visualViewport.scale===1')
+                    expect(phone.locator('html')).to_have_attribute('data-home-fits','yes')
                     swipe.detach()
-                    print('MOBILE CONTENT SWIPE ORDER/EDGE/INPUT/MODAL/GRAPH TAP PASS')
+                    print('NATIVE ROOT OVERSCROLL / INTERACTIVE TOUCH SWIPE, SNAPBACK, BUTTON NO POST, GRAPH TAP, ZOOM PASS')
                     # Chrome's optional CDP safe-area override exercises the invariant maximum padding.
                     safe=mobile.new_cdp_session(phone)
                     try:
@@ -569,8 +590,8 @@ def main():
                     drag(short_touch,170,290,0,-160)
                     phone.wait_for_function('window.scrollY>0',timeout=5000)
                     active_screen('home')
-                    assert len(document_gets)==1,document_gets
-                    expect(phone.locator('#home-pull-feedback')).not_to_be_visible()
+                    assert len(document_gets)==0,document_gets
+                    expect(phone.locator('#home-pull-feedback')).to_have_count(0)
                     short_touch.detach()
                     phone.evaluate('window.scrollTo(0,document.scrollingElement.scrollHeight)')
                     assert phone.evaluate('window.scrollY')>0
@@ -578,7 +599,7 @@ def main():
                     assert phone.locator('.home-traffic').bounding_box()['y']+phone.locator('.home-traffic').bounding_box()['height']<=phone.locator('#dock .manager-nav').bounding_box()['y']+1
                     phone.set_viewport_size({'width':390,'height':844})
                     expect(phone.locator('html')).to_have_attribute('data-home-fits','yes')
-                    assert phone.evaluate('window.scrollY')==0
+                    assert phone.evaluate('window.scrollY')<=1
 
                     phone.locator('nav a[href="#access"]').click()
                     expect(phone.locator('html')).not_to_have_attribute('data-home-fits','yes')
