@@ -45,6 +45,7 @@ FIXTURE = r"""package org.olcbox.app.vpn.service
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.*
 import org.olcbox.app.data.model.LocationConfig
+import android.util.Log
 
 internal class Network
 internal class NetworkCapabilities {
@@ -105,7 +106,7 @@ internal class TestService {
         // OUTER_VERIFIER
     }
 }
-fun checkEvents(service: TestService, vararg expected: String) {
+private fun checkEvents(service: TestService, vararg expected: String) {
     check(service.events == expected.toList()) { "expected=${expected.toList()}, actual=${service.events}" }
 }
 fun main() = runBlocking {
@@ -200,7 +201,9 @@ def run(root, updated):
     assert cor.is_file(), cor
     with tempfile.TemporaryDirectory() as work:
         d = Path(work)
-        for name, value in [("Model.kt", MODEL), ("Kind.kt", KIND), ("Settings.kt", SETTINGS), ("Test.kt", code)]:
+        for name, value in [("Model.kt", MODEL), ("Kind.kt", KIND), ("Settings.kt", SETTINGS), ("Test.kt", code),
+                            ("Clock.kt", "package android.os\nobject SystemClock { fun elapsedRealtime() = 0L }"),
+                            ("Log.kt", "package android.util\nobject Log { fun i(tag: String, line: String) = 0 }")]:
             (d / name).write_text(value)
         jar = d / "test.jar"
         subprocess.run(["kotlinc", "-cp", str(cor), *map(str,d.glob("*.kt")),
