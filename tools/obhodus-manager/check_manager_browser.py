@@ -80,7 +80,11 @@ def main():
                         selected=nav.locator('a[aria-current=location]')
                         expect(selected).to_have_attribute('href','#'+section)
                         assert nav.locator('a[aria-current]').count()==1
-                        page.wait_for_function("""()=>{const a=document.querySelector('#dock nav a[aria-current]'),b=document.querySelector('#dock .nav-selection');if(!a||!b)return false;const x=a.getBoundingClientRect(),y=b.getBoundingClientRect();return Math.abs(x.x+x.width/2-y.x-y.width/2)<2}""")
+                        for _ in range(40):
+                            x=selected.bounding_box(); y=nav.locator('.nav-selection').bounding_box()
+                            if abs(x['x']+x['width']/2-y['x']-y['width']/2)<2: break
+                            time.sleep(.025)
+                        else: raise AssertionError(('selection pill not aligned',section,x,y))
                     check_nav(390,'home')
                     def check_home(width):
                         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
