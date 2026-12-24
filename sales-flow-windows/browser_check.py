@@ -99,12 +99,24 @@ async def check():
                 c.reader.catch_up=AsyncMock()
                 c.reader.list_source_dialogs=AsyncMock(return_value=[dict(title='Мир дизайна',chat_id=-1,kind='group'),dict(title='Тест',chat_id=-2,kind='channel')])
                 c.reader.add_dialog_source=AsyncMock(return_value=dict(title='Мир дизайна',chat_id=-1))
+                await desktop.wait_for_selector('[name=token]')
+                await desktop.screenshot(path='previews/bot-setup.png',full_page=True)
                 await desktop.fill('[name=token]','12345678:'+secrets.token_urlsafe(27))
                 await desktop.click('form[data-act=bot] button')
+                await desktop.wait_for_selector('[data-act=group]')
+                await desktop.screenshot(path='previews/group-setup.png',full_page=True)
                 await desktop.click('[data-act=group]')
                 await desktop.click('[data-act=list]')
+                await desktop.wait_for_selector('#picker[open]')
+                await desktop.fill('#query','not-found')
+                assert await desktop.get_by_text('Ничего не найдено. Измените запрос.').is_visible()
                 await desktop.fill('#query','МИР')
                 assert await desktop.locator('.entry').count()==1
+                await desktop.screenshot(path='previews/choose-source.png',full_page=True)
+                await desktop.keyboard.press('Escape')
+                assert not await desktop.locator('#picker').is_visible()
+                await desktop.click('[data-act=list]')
+                await desktop.fill('#query','МИР')
                 await desktop.click('[data-act=add]')
                 await desktop.click('[data-act=test]')
                 await desktop.wait_for_selector('#notice.good')
@@ -120,6 +132,44 @@ async def check():
                 assert await desktop.locator(".switch").count()==3
                 await check_contrast(desktop)
                 await desktop.screenshot(path='previews/dashboard.png',full_page=True)
+                # Exact desktop tokens, grid, usable target sizes, small-window layout.
+                assert await desktop.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--brand').trim().toLowerCase()")=='#f97316'
+                for width in (1366,1080,821,800,600,375,320):
+                    await desktop.set_viewport_size(dict(width=width,height=780))
+                    assert await desktop.evaluate('document.documentElement.scrollWidth <= innerWidth'),width
+                    assert await desktop.locator('.tools button').evaluate_all('els=>els.every(e=>e.getBoundingClientRect().width>=44 && e.getBoundingClientRect().height>=44)'),width
+                    if width>=821:
+                        boxes=await desktop.locator('.columns > section').evaluate_all('es=>es.map(e=>{let r=e.getBoundingClientRect();return [r.top,r.bottom]})')
+                        assert abs(boxes[0][0]-boxes[1][0])<1 and abs(boxes[0][1]-boxes[1][1])<1,boxes
+                await desktop.set_viewport_size(dict(width=1080,height=780))
+                await desktop.locator('details[data-name=menu] summary').click()
+                await desktop.fill('input[name=url]','https://sales.example.org')
+                c.s.sources[0].title='Мир дизайна — поиск заказов'
+                await desktop.evaluate('refresh()')
+                await desktop.get_by_text('Мир дизайна — поиск заказов',exact=True).wait_for()
+                assert await desktop.locator('details[data-name=menu]').evaluate('e=>e.open')
+                assert await desktop.input_value('input[name=url]')=='https://sales.example.org'
+                assert await desktop.locator('input[name=url]').evaluate('e=>document.activeElement===e')
+                await desktop.screenshot(path='previews/settings.png',full_page=True)
+                desktop.once('dialog',lambda d: asyncio.create_task(d.dismiss()))
+                await desktop.click('form[data-act=menu] button')
+                assert not c.db.get_kv('menu_url')
+                desktop.once('dialog',lambda d: asyncio.create_task(d.accept()))
+                await desktop.click('form[data-act=menu] button')
+                await desktop.wait_for_selector('[data-act=clearMenu]')
+                assert c.db.get_kv('menu_url')=='https://sales.example.org/'
+                desktop.once('dialog',lambda d: asyncio.create_task(d.accept()))
+                await desktop.click('[data-act=clearMenu]')
+                await desktop.wait_for_selector('input[name=url]')
+                assert not c.db.get_kv('menu_url')
+                await desktop.locator('details[data-name=menu] summary').click()
+                desktop.once('dialog',lambda d: asyncio.create_task(d.dismiss()))
+                await desktop.click('[data-act=remove][data-id=c]')
+                assert len(c.s.sources)==3
+                await desktop.click('[data-act=switch][data-id=b]')
+                await desktop.wait_for_selector('[data-act=switch][data-id=b][aria-checked=false]')
+                await desktop.click('[data-act=switch][data-id=b]')
+                await desktop.wait_for_selector('[data-act=switch][data-id=b][aria-checked=true]')
                 await desktop.emulate_media(color_scheme='dark')
                 await desktop.wait_for_timeout(250)
                 await check_contrast(desktop)
@@ -148,6 +198,11 @@ async def check():
                 for width in (320,375,430,768):
                     await mob.set_viewport_size(dict(width=width,height=740))
                     assert await mob.evaluate('document.documentElement.scrollWidth <= innerWidth'),width
+                # Remove one source only after explicit confirmation; cancel keeps it.
+                desktop.once('dialog',lambda d: asyncio.create_task(d.accept()))
+                await desktop.click('[data-act=remove][data-id=c]')
+                await desktop.wait_for_function("!document.querySelector('[data-act=remove][data-id=c]')")
+                assert len(c.s.sources)==2
                 await browser.close()
         finally:
             for runner in servers:

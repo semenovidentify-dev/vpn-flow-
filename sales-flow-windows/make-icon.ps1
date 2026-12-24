@@ -19,7 +19,7 @@ try {
         $path.AddArc(14,14,22,22,0,90)
         $path.AddArc(0,14,22,22,90,90)
         $path.CloseFigure()
-        $brush = [Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(252,87,62))
+        $brush = [Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(249,115,22))
         $canvas.FillPath($brush, $path)
         $pen = [Drawing.Pen]::new([Drawing.Color]::White,3.3)
         $pen.StartCap = 'Round'

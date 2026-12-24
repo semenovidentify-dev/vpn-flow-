@@ -5,7 +5,7 @@ const bridge = mini && window.Telegram?.WebApp;
 let launch = mini ? bridge?.initData : location.hash.slice(1);
 if (!mini) history.replaceState(null,'','/');
 if (bridge) bridge.ready();
-$('place').textContent = mini ? 'Управление' : 'Windows  ·  0.1.2';
+$('place').textContent = mini ? 'Управление' : 'Windows · 0.1.3';
 let token, state, lastView = '', waiting = false, revision = 0, dialogs = [], qrURL = '', expired = false;
 let generation = 0, polling = false, networkError = false, noticeTimer;
 const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
@@ -75,12 +75,12 @@ function start(s){
   if(s.telegram==='no_api') return wizard(1,'Подключите Telegram','Откройте <a href="https://my.telegram.org/apps" target="_blank" rel="noreferrer">my.telegram.org</a> и скопируйте API ID и API Hash из раздела Credentials. Подойдут те же ключи, что и на Android.',keyForm());
   if(s.telegram==='need_password') return wizard(1,'Облачный пароль',s.passwordError?'Проверьте пароль и попробуйте ещё раз.':'Telegram запрашивает второй фактор. Пароль не сохраняется.',form('password',field('Пароль Telegram','password'),'Войти'));
   if(s.telegram==='qr_wait' && s.qr) return wizard(1,'Войдите по QR-коду','На телефоне откройте Telegram → Настройки → Устройства → Подключить устройство.','<img id="code" alt="QR-код входа в Telegram"><small>Код обновляется автоматически. Никому его не отправляйте.</small>');
-  if(s.telegram==='need_login') return wizard(1,'Вход в Telegram',s.owner?'Для продолжения войдите под тем же аккаунтом.':'Подтвердите вход в своём аккаунте с телефона.',form('qr','','Получить QR-код')+(!s.owner?'<details><summary>Изменить API ID и Hash</summary>'+keyForm()+'</details>':''));
-  if(!s.owner) return wizard(1,'Подключаемся…','Проверьте доступ к Telegram с этого компьютера. Если QR-код не появляется, сверьте API ID и Hash.','<details><summary>Изменить данные приложения</summary>'+keyForm()+'</details>');
+  if(s.telegram==='need_login') return wizard(1,'Вход в Telegram',s.owner?'Для продолжения войдите под тем же аккаунтом.':'Подтвердите вход в своём аккаунте с телефона.',form('qr','','Получить QR-код')+(!s.owner?'<details data-name="login-keys"><summary>Изменить API ID и Hash</summary>'+keyForm()+'</details>':''));
+  if(!s.owner) return wizard(1,'Подключаемся…','Проверьте доступ к Telegram с этого компьютера. Если QR-код не появляется, сверьте API ID и Hash.','<details data-name="login-keys"><summary>Изменить данные приложения</summary>'+keyForm()+'</details>');
   if(!s.botSaved) return wizard(2,'Подключите бота','Если бот работает на Android, откройте Sales Flow → Настройки → Дополнительно → Остановить службу. Затем закройте приложение на телефоне.',botForm());
   if(!s.group) return wizard(2,'Выберите группу','Добавьте '+(s.bot?'@'+esc(s.bot):'бота')+' в группу для уведомлений. Отправьте <b>/start</b> в самой группе от своего имени. Список обновится автоматически.',
     s.groups.map(g=>'<button class="wide gap" data-act="group" data-id="'+g.id+'">'+esc(g.title)+'</button>').join('')+
-    (!s.groups.length?'<div class="hint gap">'+icon('clock')+'Ждём команду в группе</div>':'')+'<details><summary>Обновить токен бота</summary>'+botForm()+'</details>');
+    (!s.groups.length?'<div class="hint gap">'+icon('clock')+'Ждём команду в группе</div>':'')+'<details data-name="wizard-bot"><summary>Обновить токен бота</summary>'+botForm()+'</details>');
   if(!s.sources.length) return wizard(3,'Где искать заказы?','Выберите канал или группу, в которой уже состоите. Закрытые группы тоже доступны, если разрешено копирование.',
     '<button class="wide gap" data-act="list">'+icon('plus')+'Выбрать из моих чатов</button>');
   return '';
@@ -95,22 +95,22 @@ function dashboard(s){
   const last=s.last?new Date(s.last*1000).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
   const live=s.running&&s.online;
   const status='<section class="status"><div class="hero"><div><span class="mode"><i class="dot '+(live?'live':'')+'"></i>Только поиск</span><h1>'+esc(s.label)+'</h1><p>'+
-    (!count?'Включите хотя бы один источник.':last?'Последнее уведомление · '+esc(last):'Отклики клиентам отключены')+'</p></div>'+
+    (!count?'Включите хотя бы один источник.':last?'Последнее уведомление · '+esc(last):'Автоматические отклики отключены')+'</p></div>'+
     '<button data-act="run" '+(!s.ready&&!s.running?'disabled':'')+' class="'+(s.running?'light':'')+'">'+icon(s.running?'pause':'play')+(s.running?'Поставить на паузу':'Запустить поиск')+'</button></div>'+
     '<div class="stats"><div><span>За сегодня</span><strong>'+s.today+'</strong></div><div><span>За всё время</span><strong>'+s.total+'</strong></div><div><span>Источники</span><strong>'+count+'<em> / '+s.sources.length+'</em></strong></div></div></section>';
-  const sources='<section class="sources"><div class="row"><h2>'+icon('stack')+'Источники</h2>'+(!mini?'<button class="soft" data-act="list">'+icon('plus')+'Добавить</button>':'')+'</div><div>'+
+  const sources='<section class="sources"><div class="row'+(!mini?' section-heading':'')+'"><h2>'+icon('stack')+'Источники</h2>'+(!mini?'<button class="soft" data-act="list">'+icon('plus')+'Добавить</button>':'')+'</div><div>'+
     s.sources.map((a,i)=>'<div class="row chat"><div class="label"><div class="avatar tone'+(i%4)+'">'+esc(Array.from(a.title.trim())[0]?.toUpperCase()||'#')+'</div><div class="title">'+esc(a.title)+
     (a.warning&&a.enabled?'<small>'+esc(a.warning)+'</small>':'')+'</div></div><div class="tools"><button class="switch" role="switch" aria-label="'+esc(a.title)+'" aria-checked="'+a.enabled+'" data-act="switch" data-id="'+esc(a.id)+'"></button>'+
-    (!mini?'<button title="Удалить источник" aria-label="Удалить источник" data-act="remove" data-id="'+esc(a.id)+'">'+icon('close')+'</button>':'')+'</div></div>').join('')+
+    (!mini?'<button title="Удалить источник" aria-label="Удалить источник: '+esc(a.title)+'" data-act="remove" data-id="'+esc(a.id)+'">'+icon('close')+'</button>':'')+'</div></div>').join('')+
     '</div>'+(!s.sources.length?'<p>Добавьте источники на компьютере.</p>':'')+'</section>';
   const settings=mini?'<p class="foot">Можно закрыть панель. Поиск выполняет домашний сервер.</p>':
-    '<section class="connections"><h2>'+icon('plane')+'Telegram</h2>'+
-    '<div class="identity"><small>Аккаунт</small><span>'+(s.username?'@'+esc(s.username):'Личный аккаунт')+'</span><i class="dot '+(s.telegram==='online'?'connected':'')+'"></i></div>'+
-    '<div class="identity"><small>Бот</small><span>'+esc(s.bot?'@'+s.bot:'Подключение…')+'</span><i class="dot '+(s.botOnline?'connected':'')+'"></i></div>'+
+    '<section class="connections"><div class="section-heading"><h2>'+icon('plane')+'Telegram</h2></div>'+
+    '<div class="identity"><small>Аккаунт</small><span>'+(s.username?'@'+esc(s.username):'Личный аккаунт')+'<span class="sr-only"> · '+(s.telegram==='online'?'В сети':'Не подключён')+'</span></span><i aria-hidden="true" class="dot '+(s.telegram==='online'?'connected':'')+'"></i></div>'+
+    '<div class="identity"><small>Бот</small><span>'+esc(s.bot?'@'+s.bot:'Подключение…')+'<span class="sr-only"> · '+(s.botOnline?'В сети':'Не подключён')+'</span></span><i aria-hidden="true" class="dot '+(s.botOnline?'connected':'')+'"></i></div>'+
     '<div class="destination"><small>Группа уведомлений</small><div class="title">'+esc(s.group)+'</div><button class="light wide" data-act="test" '+(s.botOnline?'':'disabled')+'>'+icon('tray')+'Отправить тест в группу</button></div>'+
     miniMenu(s)+'<details data-name="bot"><summary>Обновить токен бота</summary>'+botForm()+'</details></section>';
   return status+'<div class="columns">'+sources+settings+'</div>'+
-    (mini?'':'<p class="foot">Вкладку можно закрыть. Команды для личного чата с ботом — /status, /pause и /resume.</p>');
+    (mini?'':'<p class="foot">Вкладку можно закрыть. Команды бота: /status, /pause и /resume.</p>');
 }
 async function paint(s){
   state=s;
@@ -118,20 +118,28 @@ async function paint(s){
   if(html!==lastView){
     const active=document.activeElement;
     const editing=active?.closest('#content form');
-    const opened=Array.from(document.querySelectorAll('details[open]')).map(d=>d.dataset.name);
+    const opened=Array.from(document.querySelectorAll('details[data-name][open]')).map(d=>d.dataset.name);
+    // Preserve keyboard focus when a background status update changes the markup.
+    const control=active?.closest('#content button[data-act]');
+    const disclosure=active?.closest('#content details[data-name] > summary');
     lastView=html;
     $('content').innerHTML=html;
-    for(const d of document.querySelectorAll('details')) if(opened.includes(d.dataset.name)) d.open=true;
+    for(const d of document.querySelectorAll('details[data-name]')) if(opened.includes(d.dataset.name)) d.open=true;
     if(editing&&!waiting){
       const next=document.querySelector('form[data-act="'+editing.dataset.act+'"]');
       if(next){next.replaceWith(editing);active.focus({preventScroll:true});}
+    }
+    if(!waiting && !editing){
+      const next=control ? [...document.querySelectorAll('#content button[data-act]')].find(b=>b.dataset.act===control.dataset.act && b.dataset.id===control.dataset.id) : disclosure ? [...document.querySelectorAll('#content details[data-name] > summary')].find(d=>d.parentElement.dataset.name===disclosure.parentElement.dataset.name) : null;
+      next?.focus({preventScroll:true});
     }
     revision=0;
     if(qrURL) URL.revokeObjectURL(qrURL);
   }
   if($('code') && revision!==s.qr){
+    const target=$('code');
     const blob=await request('qr');
-    if($('code')&&blob.size){
+    if($('code')===target&&state.qr===s.qr&&blob.size){
       if(qrURL) URL.revokeObjectURL(qrURL);
       qrURL=URL.createObjectURL(blob);
       $('code').src=qrURL;
@@ -142,7 +150,7 @@ async function paint(s){
 function filter(){
   const q=$('query').value.toLowerCase().trim();
   const rows=dialogs.filter(d=>d.title.toLowerCase().includes(q));
-  $('list').innerHTML=rows.map(d=>'<button class="entry" data-act="add" data-id="'+d.chat_id+'"><span>'+esc(d.title)+'<small>'+(d.kind==='group'?'Группа':'Канал')+'</small></span>'+icon('plus')+'</button>').join('')||'<p>Нет доступных чатов. Проверьте подписку и ограничения копирования.</p>';
+  $('list').innerHTML=rows.map(d=>'<button class="entry" data-act="add" data-id="'+d.chat_id+'"><span>'+esc(d.title)+'<small>'+(d.kind==='group'?'Группа':'Канал')+'</small></span>'+icon('plus')+'</button>').join('')||(q?'<p>Ничего не найдено. Измените запрос.</p>':'<p>Нет доступных чатов. Проверьте подписку и ограничения копирования.</p>');
 }
 $('query').oninput=filter;
 $('close').onclick=()=>$('picker').close();
@@ -157,12 +165,12 @@ async function act(action, data, formNode){
   notice();
   $('picker').close();
   document.body.classList.add('wait');
-  if(action==='list') notice('Загружаем чаты…',true);
+  if(action==='list') notice('Загружаем чаты…');
   try{
     if(action==='run') await paint(await request('run',{running:!state.running}));
     else if(action==='switch'){
       const a=state.sources.find(s=>s.id===data.id);
-      await paint(await request('source',{id:a.id,enabled:!a.enabled}));
+      if(a) await paint(await request('source',{id:a.id,enabled:!a.enabled}));
     } else {
       if(action==='clearMenu'){
         if(!confirm('Вернуть стандартное меню бота в вашем личном чате?')) return;
