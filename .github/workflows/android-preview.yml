@@ -1,4 +1,4 @@
-name: Obhodus 35.6.347 side-by-side test ARM64
+name: Obhodus 35.6.348 side-by-side test ARM64
 on:
   # Isolated test APK. The production server and the installed 337 stay untouched.
   push:
@@ -96,8 +96,8 @@ jobs:
           grep -Fx 'release_temporary=true' build/preview-request.txt
           grep -Fx 'native_candidate=vp8-mtslink-stability' build/preview-request.txt
           grep -Fx 'native_batch=332' build/preview-request.txt
-          grep -Fx 'app_batch=347' build/preview-request.txt
-          grep -Fx 'version_name=35.6.347' build/preview-request.txt
+          grep -Fx 'app_batch=348' build/preview-request.txt
+          grep -Fx 'version_name=35.6.348' build/preview-request.txt
           grep -Fx 'idle_keepalive_lab=true' build/preview-request.txt
           grep -Fx 'idle_keepalive_ms=250' build/preview-request.txt
       - name: Compare stock, V32 and V33 VP8 behavior before Android build
@@ -154,7 +154,7 @@ jobs:
           s = p.read_text()
           old = 'applicationIdSuffix = ".vpnflowtheme"'
           assert s.count(old) == 1
-          p.write_text(s.replace(old, 'applicationIdSuffix = ".vpnflowpixel347"'))
+          p.write_text(s.replace(old, 'applicationIdSuffix = ".vpnflowpixel348"'))
           PY
       - name: Apply source-audited Obhodus presentation overlay
         run: |
@@ -563,6 +563,8 @@ jobs:
           python3 ghostlane-ui/pixel3645/prepare_presentation.py upstream
           python3 ghostlane-ui/pixel3646/prepare_presentation.py upstream
           python3 ghostlane-ui/pixel3647/prepare_seasonal.py upstream
+          python3 ghostlane-ui/pixel3648/prepare_motion.py upstream
+          python3 ghostlane-ui/pixel3648/prepare_lte_handoff.py upstream
           git -C upstream diff --check
       - name: Enable R8 for consolidated preview
         run: |
@@ -1100,7 +1102,7 @@ jobs:
             "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs VPNFlow-theme-arm64.apk | tee signature.txt
           fi
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging VPNFlow-theme-arm64.apk > badging.txt
-          grep -F "package: name='org.proofkit.app.vpnflowpixel347'" badging.txt
+          grep -F "package: name='org.proofkit.app.vpnflowpixel348'" badging.txt
           grep -F "versionCode='$((100514 + GITHUB_RUN_NUMBER))'" badging.txt
           version_name="$(sed -n 's/^version_name=//p' ../build/preview-request.txt)"
           version_name="${version_name:-1.0.514}"
@@ -1227,7 +1229,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           import xml.etree.ElementTree as ET
-          for suite, expected in [('ReservePlan338Test', {'orderAndIsolation', 'invalidRooms', 'advanceOnceAndCancel', 'selectableModeMatchesAvailableRooms', 'managerUriMatchesAccountAndCarrier341'}), ('LocationsRepositoryImplTest', {'importsManagerKtalkFullRoomUri340', 'combined343PersistsBothRoomsAndSharesOneAccount', 'combined343RejectsInvalidBundleWithoutMutation', 'combined343ReplaceIsAtomicAndNoOldRoomSurvives'}), ('JournalExportPrivacyTest', {'journalMasksCombinedKey343'}), ('TunnelVerifierProxyTest', {'startup344ImmediatePrimaryStartsOnlyOneRealRequest', 'startup344SlowPrimaryFallbackWinsAndLoserCancels', 'startup344TwoFailuresStayFalseAndKeepEndpointOrder', 'startup344CancellationReleasesActualAuthenticationMutex', 'startup344TimedOutEndpointsHaveOneBoundedBudget'}), ('CompactJournalTest', {'directPrefixAndUdpOnlySampleRoutine340', 'directPrefixAndUdpSamplingKeepsFailures340'}), ('RustCarriersTest', {'ktalkIsCarriedAndRunsDatachannelAlone', 'dionIsCarriedAndRunsVp8Alone', 'ktalkStartupBudgetDoesNotChangeOtherCarriers'})]:
+          for suite, expected in [('ReservePlan338Test', {'orderAndIsolation', 'invalidRooms', 'advanceOnceAndCancel', 'selectableModeMatchesAvailableRooms', 'managerUriMatchesAccountAndCarrier341'}), ('LocationsRepositoryImplTest', {'importsManagerKtalkFullRoomUri340', 'combined343PersistsBothRoomsAndSharesOneAccount', 'combined343RejectsInvalidBundleWithoutMutation', 'combined343ReplaceIsAtomicAndNoOldRoomSurvives'}), ('JournalExportPrivacyTest', {'journalMasksCombinedKey343'}), ('TunnelVerifierProxyTest', {'startup344ImmediatePrimaryStartsOnlyOneRealRequest', 'startup344SlowPrimaryFallbackWinsAndLoserCancels', 'startup344TwoFailuresStayFalseAndKeepEndpointOrder', 'startup344CancellationReleasesActualAuthenticationMutex', 'startup344TimedOutEndpointsHaveOneBoundedBudget'}), ('CompactJournalTest', {'directPrefixAndUdpOnlySampleRoutine340', 'directPrefixAndUdpSamplingKeepsFailures340'}), ('RustCarriersTest', {'ktalkIsCarriedAndRunsDatachannelAlone', 'dionIsCarriedAndRunsVp8Alone', 'ktalkStartupBudgetDoesNotChangeOtherCarriers'}), ('SmartConnection334Test', {'queuedCellularStartRecheckedAgainstCurrentNetwork348'}), ('SettingsBackdropMotion348Test', {'clearAtClosedAndSameFourDpEndpoint', 'smoothQuantizedRampIsMonotonicAndBounded', 'malformedOrOvershootProgressIsSafe'})]:
               passed = set()
               for file in Path('upstream/sharedUI/build/test-results/jvmTest').rglob('TEST-*' + suite + '.xml'):
                   for c in ET.parse(file).getroot().iter('testcase'):
