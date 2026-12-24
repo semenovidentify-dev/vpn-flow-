@@ -10,7 +10,7 @@ import time
 import urllib.parse
 import xml.etree.ElementTree as ET
 
-PKG = "org.proofkit.app.vpnflowpixel348"
+PKG = os.environ.get("OBHODUS_TEST_PACKAGE", "org.proofkit.app.vpnflowpixel348")
 OUTPUT = Path("ui-artifacts")
 OUTPUT.mkdir(exist_ok=True)
 
@@ -183,6 +183,18 @@ def open_settings():
     assert find(["Способ подключения"], False, 2) is None
     root_title_y = center_y(find(["Настройки"], False, 5))
 
+def swipe_settled_settings():
+    # The title is in the actual draggable header; avoid assuming a hardcoded
+    # status-bar inset or the position/content after an unfinished transition.
+    time.sleep(2)
+    header = find(["Настройки"], False, 5)
+    assert header is not None, "Settings header missing after settle"
+    y = center_y(header)
+    print("SETTLED_SWIPE_HEADER", header.attrib, y, flush=True)
+    adb("shell", "input", "swipe", "540", str(y), "540", "1560", "500")
+    time.sleep(2)
+    return find(["Только на LTE"], True, 3) is None
+
 def open_account(mode):
     global detail_title_y
     # Click chosen mode text on the whole account row, not just its right action.
@@ -309,9 +321,7 @@ if __name__ == "__main__":
     adb("shell", "dumpsys", "gfxinfo", PKG, "reset", check=False)
     for _ in range(3):
         open_settings()
-        adb("shell", "input", "swipe", "540", "220", "540", "1560", "500")
-        time.sleep(1)
-        assert find(["Только на LTE"], True, 3) is None
+        assert swipe_settled_settings()
     trace = adb("shell", "dumpsys", "gfxinfo", PKG, "framestats", check=False).stdout
     (OUTPUT/"settings-motion-emulator-framestats.txt").write_bytes(trace)
     print("OBHODUS_348_REPEATED_GEAR_OPEN_SWIPE_CLOSE PASS",len(trace))
@@ -341,9 +351,7 @@ if __name__ == "__main__":
     tap("Только на LTE", contains=True)
     ensure(["Настройки", "Автоматически", "Только на LTE"], True)
     assert find(["Заменить"], False, 2) is None
-    adb("shell", "input", "swipe", "540", "220", "540", "1560", "500")
-    time.sleep(2)
-    assert find(["Только на LTE"], True, 3) is None
+    assert swipe_settled_settings()
     open_settings()
     print("OBHODUS_348_ROOT_DRAG_AND_ACCOUNT_TAP PASS")
     clipboard_fixture()
