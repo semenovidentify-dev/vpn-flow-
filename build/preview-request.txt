@@ -33,3 +33,5 @@ idle_keepalive_ms=250
 347 effective 346 manifest allowlist: two existing components only; AutomationReceiver remains nonexported, add exact three seasonal components
 
 348 independent audit: unchanged core/transport/power; only 2 scoped fixes: cached smooth backdrop and current physical LTE recheck, no background prepare/poll
+
+348 preserve effective existing settle animation if already softer; current blur quantization/gear/physical LTE audit unchanged
