@@ -244,6 +244,57 @@ def backup_ui_test(pin):
     wait_for(by_text("Файл не является поддерживаемой копией FVB1."),20)
     wait_for(lambda ns: not any(x.get("text","") in ("Выбрано: flow-vault.fvb","Восстановить из выбранной") for x in ns),10)
     print("BACKUP_INVALID_NEW_SELECTION_CLEARS_PREVIOUS")
+
+    # A new cancel must clear the old selection. The document is actual dummy export.
+    choose_backup("flow-vault.fvb")
+    wait_for(by_text("Выбрано: flow-vault.fvb"),20)
+    tap(wait_for(by_text("Выбрать копию"),15))
+    wait_for(lambda ns: any(n.get("package") in providers for n in ns),20)
+    shell("input","keyevent","KEYCODE_BACK")
+    try:
+        enter_device_pin(pin)
+    except RuntimeError:
+        pass
+    open_vault_settings()
+    wait_for(lambda ns: not any(x.get("text","") in ("Выбрано: flow-vault.fvb","Восстановить из выбранной") for x in ns),10)
+    print("UX_PASS backup_picker_cancel_clears_previous",flush=True)
+    # Valid-looking header with tampered authenticated ciphertext.
+    local_bad = Path("vault-tampered-copy.fvb")
+    tampered = bytearray(data)
+    tampered[-1] ^= 1
+    try:
+        local_bad.write_bytes(tampered)
+        adb("push",str(local_bad),"/sdcard/Download/tampered-copy.fvb")
+    finally:
+        local_bad.unlink(missing_ok=True)
+    choose_backup("tampered-copy.fvb")
+    backup_password("dummy-audit-backup-pass")
+    tap(wait_for(by_text("Восстановить из выбранной"),20))
+    wait_for(by_text("Неверный пароль или повреждённая копия."),40)
+    print("UX_PASS backup_tamper_rejected",flush=True)
+    # Restore into a genuinely empty authenticated vault. Only fixture entries,
+    # created in this CI run before the actual export; no app-state injection.
+    ux_click("Назад")
+    for title in ("Яндекс", "Vault fixture (dummy only)"):
+        possible=wait_for(lambda ns: next((n for n in ns if n.get("text") in (title,FIXTURE) and n.get("class")!="android.widget.EditText"),None),15)
+        tap(possible)
+        ux_click("Удалить запись")
+        ux_click("Удалить")
+    wait_for(by_text("Пока нет записей"),15)
+    print("UX_PASS actual_empty_vault_before_restore",flush=True)
+    open_vault_settings()
+    choose_backup("flow-vault.fvb")
+    backup_password("dummy-audit-backup-pass")
+    tap(wait_for(by_text("Восстановить из выбранной"),20))
+    wait_for(lambda ns: any(n.get("text","").startswith("Добавлено записей: 2") for n in ns),40)
+    ux_click("Назад")
+    wait_for(by_text("Яндекс"))
+    wait_for(lambda ns: any(n.get("text") in ("Vault fixture (dummy only)",FIXTURE) for n in ns),20)
+    print("UX_PASS positive_restore_records_visible",flush=True)
+    ux_reset(pin)
+    wait_for(by_text("Яндекс"),20)
+    print("UX_PASS positive_restore_persisted_after_reauth",flush=True)
+    shell("rm","-f","/sdcard/Download/tampered-copy.fvb")
     shell("rm","-f",exported,broken)
 
 
@@ -389,8 +440,106 @@ def ux_settings(pin):
     wait_for(lambda ns: any(n.get("content-desc")=="Добавить запись" for n in ns),20)
     ux_marker("background_immediate_reauth")
 
+
+def ux_scroll_find(label, max_swipes=5):
+    for _ in range(max_swipes+1):
+        try:
+            return wait_for(lambda ns: next((n for n in ns if n.get("content-desc")==label or n.get("text")==label),None),2)
+        except RuntimeError:
+            size=tuple(map(int,re.findall(r"\d+",shell("wm","size").splitlines()[-1])))
+            w,h=size[-2:]
+            shell("input","swipe",str(w//2),str(h*3//4),str(w//2),str(h//3),"450")
+    raise RuntimeError("Scrollable control not observed")
+
+def ux_advanced(pin):
+    ux_click("Добавить запись")
+    ux_click("API-ключи")
+    wait_for(by_text("Без шаблона"))
+    ux_marker("api_template_choices_visible")
+    ux_click("Без шаблона")
+    ux_input("Название","UX-advanced")
+    ux_input("Секрет","dummy-advanced-secret")
+    ux_click("Дополнительно")
+    ux_scroll_find("Сайт (необязательно)")
+    ux_input("Сайт (необязательно)","invalid-url")
+    ux_click("Сохранить")
+    wait_for(by_text("Новая запись"))
+    ux_marker("invalid_website_blocks_save")
+    ux_scroll_find("Сайт (необязательно)")
+    ux_input("Сайт (необязательно)","https://example.com",True)
+    ux_scroll_find("Теги")
+    ux_input("Теги","UX-audit")
+    ux_scroll_find("Название нового поля")
+    ux_input("Название нового поля","Dummy-extra")
+    ux_scroll_find("Добавить поле")
+    ux_click("Добавить поле")
+    ux_scroll_find("Dummy-extra")
+    ux_input("Dummy-extra","dummy-extra-value")
+    ux_scroll_find("Срок")
+    ux_input("Срок","2027-01-02")
+    ux_click("Сохранить")
+    wait_for(by_text("UX-advanced"))
+    ux_marker("advanced_manual_saved")
+    ux_click("UX-advanced")
+    wait_for(by_text("https://example.com"))
+    wait_for(by_text("Действует до 2027-01-02"))
+    ux_scroll_find("Dummy-extra")
+    ux_marker("advanced_metadata_visible")
+    ux_click("Назад")
+
+def ux_paste(pin):
+    ux_click("Яндекс")
+    ux_click("Раскрыть и скопировать: Секрет")
+    ux_click("Назад")
+    ux_click("Добавить запись")
+    ux_click("Вставить ключ")
+    wait_for(lambda ns: any(n.get("text")=="Яндекс" and n.get("content-desc")=="Название" for n in ns),15)
+    ux_marker("clipboard_paste_recognition")
+    ux_click("Назад")
+
+def ux_unknown(pin):
+    shell("am","force-stop",VAULT)
+    shell("am","force-stop",FIXTURE)
+    shell("am","start","-W","-n",FIXTURE+"/.FixtureActivity")
+    field=wait_for(by_id("fixture_api"))
+    tap(field)
+    shell("input","keyevent","KEYCODE_MOVE_END")
+    shell("input","keyevent",*["KEYCODE_DEL"]*50)
+    shell("input","text","dummy-unknown-opaque")
+    shell("input","keyevent","KEYCODE_BACK")
+    wait_for(lambda ns: any(n.get("resource-id")==FIXTURE+":id/fixture_api" and n.get("text")=="dummy-unknown-opaque" for n in ns),10)
+    tap(wait_for(by_id("fixture_api_launch")))
+    enter_device_pin(pin)
+    wait_for(by_text("Новая запись"))
+    wait_for(lambda ns: any(n.get("content-desc")=="Название" and n.get("text","")=="" for n in ns),10)
+    ux_marker("unknown_selected_name_blank")
+    ux_click("Назад")
+    ux_marker("unknown_import_cancelled")
+
+def ux_timed(pin):
+    open_vault_settings()
+    ux_click("30 с")
+    shell("input","keyevent","KEYCODE_HOME")
+    time.sleep(3)
+    shell("am","start","-W","-n",VAULT+"/.MainActivity")
+    wait_for(by_text("Настройки"),8)
+    ux_marker("timeout_grace_resume")
+    shell("input","keyevent","KEYCODE_HOME")
+    time.sleep(33)
+    shell("am","start","-W","-n",VAULT+"/.MainActivity")
+    try:
+        enter_device_pin(pin)
+    except RuntimeError:
+        ux_click("Разблокировать")
+        enter_device_pin(pin)
+    wait_for(lambda ns: any(n.get("content-desc")=="Добавить запись" or n.get("text")=="Настройки" for n in ns),20)
+    ux_marker("timeout_background_reauth")
+    if not any(n.get("text")=="Настройки" for n in nodes()):
+        open_vault_settings()
+    ux_click("Сразу")
+
 def ux_matrix(pin):
-    for name, case in (("manual",ux_manual),("search",ux_search),("settings",ux_settings),("history",ux_history)):
+    for name, case in (("advanced",ux_advanced),("paste",ux_paste),("unknown",ux_unknown),("timed",ux_timed)):
         try:
             print("UX_STEP reset",name,flush=True)
             ux_reset(pin)
@@ -515,6 +664,6 @@ finally:
         shell("settings","put","secure","autofill_service",previous)
     shell("am","force-stop",FIXTURE)
     shell("am","force-stop",VAULT)
-    shell("rm","-f","/sdcard/flow-vault-fixture-ui.xml","/sdcard/Download/flow-vault.fvb","/sdcard/Download/broken-copy.fvb")
+    shell("rm","-f","/sdcard/flow-vault-fixture-ui.xml","/sdcard/Download/flow-vault.fvb","/sdcard/Download/broken-copy.fvb","/sdcard/Download/tampered-copy.fvb")
     if pin_configured:
         shell("locksettings","clear","--old",pin)
