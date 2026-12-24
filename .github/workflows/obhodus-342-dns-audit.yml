@@ -1,0 +1,59 @@
+name: Obhodus effective 337 to 342 native DNS regression
+on:
+  push:
+    branches: ['audit/obhodus-342-verified-reserve']
+    paths:
+      - '.github/workflows/obhodus-342-dns-audit.yml'
+      - 'ghostlane-ui/pixel3643_dns/**'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Expand signed delivery native trees and compare source hashes
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          .venv/bin/pip install --only-binary=:all: PyYAML==6.0.2
+          .venv/bin/python ghostlane-ui/pixel3643_dns/expand.py "$RUNNER_TEMP/actual"
+      - name: Reproduce silent-family regression in pinned 342 and compare 337
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.96.0 --profile minimal
+          fixture="$PWD/ghostlane-ui/pixel3643_dns/partial_family_tests.rs"
+          path=olc/olc-net/src/resolver.rs
+          old="$RUNNER_TEMP/actual/337/core"
+          new="$RUNNER_TEMP/actual/342/core"
+          cat "$fixture" >> "$old/$path"
+          cat "$fixture" >> "$new/$path"
+          (cd "$old" && cargo +1.96.0 test --locked -p olc-net --lib pixel342_a_survives_silent_aaaa -- --show-output) 2>&1 | tee old.log
+          grep -E 'test .*pixel342_a_survives_silent_aaaa .* ok' old.log
+          (cd "$old" && cargo +1.96.0 test --locked -p olc-net --lib pixel342_aaaa_survives_silent_a -- --show-output) 2>&1 | tee old6.log
+          grep -E 'test .*pixel342_aaaa_survives_silent_a .* ok' old6.log
+          if (cd "$new" && cargo +1.96.0 test --locked -p olc-net --lib pixel342_a_survives_silent_aaaa -- --show-output) > new.log 2>&1; then
+            cat new.log
+            echo "Pinned 342 did not reproduce"
+            exit 1
+          fi
+          cat new.log
+          grep -E 'test .*pixel342_a_survives_silent_aaaa .* FAILED' new.log
+          grep -E 'PARTIAL_DNS_A elapsed_ms=[0-9]+ result=Err\(' new.log
+          grep -F 'i/o timeout' new.log
+          echo "OBHODUS_DNS_REGRESSION REPRODUCED_337_PASS_342_FAIL"
+          git -C "$new" checkout -- "$path"
+      - name: Apply source fix and verify full olc-net suite
+        run: |
+          set -euo pipefail
+          new="$RUNNER_TEMP/actual/342/core"
+          python3 ghostlane-ui/pixel3643_dns/prepare_partial_family.py "$new"
+          cat ghostlane-ui/pixel3643_dns/partial_family_tests.rs >> "$new/olc/olc-net/src/resolver.rs"
+          git -C "$new" diff --check
+          (cd "$new" && cargo +1.96.0 test --locked -p olc-net --lib -- --show-output) 2>&1 | tee fixed.log
+          test "$(grep -Ec 'test .*pixel342_.* [.][.][.] ok$' fixed.log)" = 6
+          echo "OBHODUS_DNS_PARTIAL_FAMILY_6_CASES PASS"
