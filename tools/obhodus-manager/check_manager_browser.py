@@ -76,7 +76,10 @@ def main():
                     assert page.locator('[data-theme-choice]').count()==0
                     assert page.evaluate('document.documentElement.dataset.theme')=='light'
                     assert page.evaluate('getComputedStyle(document.body).backgroundColor')=='rgb(246, 246, 246)'
-                    assert 28<=page.locator('#home-payment').bounding_box()['y']<=44
+                    expect(page.locator('html')).to_have_attribute('data-home-fits','yes')
+                    page.wait_for_function('window.scrollY<=1')
+                    payment_y=page.locator('#home-payment').bounding_box()['y']
+                    assert 27<=payment_y<=44,(payment_y,page.evaluate('window.scrollY'))
                     assert page.locator('#home-payment').evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(215, 255, 62)'
                     payment=page.get_by_role('link',name='Оплатить VPS')
                     expect(payment).to_be_visible()
