@@ -1,0 +1,60 @@
+name: Isolated seasonal launcher component proof
+on:
+  push:
+    branches: ['audit/obhodus-seasonal-launcher-proof']
+    paths: ['.github/workflows/seasonal-launcher-proof.yml']
+permissions:
+  contents: read
+jobs:
+  emulator-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Install Android isolated test tools and boot Pixel emulator
+        run: |
+          set -euo pipefail
+          sdkmanager "emulator" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "system-images;android-35;google_apis;x86_64"
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+          echo no | avdmanager create avd --force --name seasonal-proof --package 'system-images;android-35;google_apis;x86_64' --device pixel_7
+          nohup "$ANDROID_HOME/emulator/emulator" -avd seasonal-proof -no-window -noaudio -no-boot-anim -no-snapshot -wipe-data -gpu swiftshader_indirect >emulator.log 2>&1 &
+          timeout 240 adb wait-for-device
+          for i in {1..120}; do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell wm size 1080x2424
+          adb shell wm density 420
+      - name: Build temporary fixture only
+        run: python3 experiments/seasonal-launcher-proof/build_fixture.py
+      - name: Exercise actual launcher, pin, process, cutoff and reboot
+        run: python3 -u experiments/seasonal-launcher-proof/installed_proof.py
+      - name: Capture diagnostic proof log
+        if: always()
+        run: |
+          mkdir -p proof-artifacts
+          adb logcat -d -s SeasonalProof:I '*:S' > proof-artifacts/last-log.txt || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: isolated-seasonal-launcher-proof
+          path: proof-artifacts/
+          if-no-files-found: ignore
+      - name: Stop emulator
+        if: always()
+        run: adb emu kill || true
