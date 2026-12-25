@@ -1,0 +1,97 @@
+name: Obhodus exact 348 versus 350 motion and independent UI
+on:
+  push:
+    branches: ['audit/obhodus-350-journal-save']
+    paths: ['.github/workflows/obhodus-350-comparative-motion.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: '348'
+            run_id: '51681109082'
+            sha: '312a72c1be1e533e819421082e6566c35c2ea5d4c27c4cf8c708a4b3c6a4072b'
+          - version: '350'
+            run_id: '51700902966'
+            sha: '86a7ce042755d6ff8cb09be20e61fdb21b5d45aff4108ce6954e8d7034ca4cf7'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      OBHODUS_TEST_PACKAGE: org.proofkit.app.vpnflowpixel${{ matrix.version }}
+      VERSION: ${{ matrix.version }}
+      EXPECTED_SHA: ${{ matrix.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - uses: actions/download-artifact@v4
+        with:
+          name: VPNFlow-v35.6.${{ matrix.version }}-temporary-test-arm64
+          path: candidate
+          github-token: ${{ github.token }}
+          run-id: ${{ matrix.run_id }}
+      - name: Verify fixed immutable artifact
+        run: |
+          set -euo pipefail
+          echo "$EXPECTED_SHA  candidate/VPNFlow-theme-arm64.apk" | sha256sum -c
+          python3 -m py_compile tests/obhodus350/comparative_motion_full.py
+      - name: Boot and settle fresh Android system before tests
+        run: |
+          set -euo pipefail
+          sdkmanager "emulator" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "system-images;android-35;google_apis;x86_64"
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+          echo no | avdmanager create avd --force --name obhodus-compare --package 'system-images;android-35;google_apis;x86_64' --device pixel_7
+          nohup "$ANDROID_HOME/emulator/emulator" -avd obhodus-compare -no-window -noaudio -no-boot-anim -no-snapshot -wipe-data -gpu swiftshader_indirect >emulator.log 2>&1 &
+          timeout 240 adb wait-for-device
+          for i in {1..120}; do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell wm size 1080x2424
+          adb shell wm density 420
+          sleep 30
+          adb shell input keyevent 3
+          sleep 5
+          adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
+      - name: Compare exact first-attempt swipes and independent installed UI
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging candidate/VPNFlow-theme-arm64.apk > apk-badging.txt
+          grep -F "package: name='$OBHODUS_TEST_PACKAGE'" apk-badging.txt
+          grep -F "versionName='35.6.$VERSION'" apk-badging.txt
+          adb install candidate/VPNFlow-theme-arm64.apk
+          adb shell pm grant "$OBHODUS_TEST_PACKAGE" android.permission.POST_NOTIFICATIONS || :
+          adb shell cmd locale set-app-locales "$OBHODUS_TEST_PACKAGE" --user 0 --locales ru-RU || true
+          mkdir -p ui-artifacts
+          python3 -u tests/obhodus350/comparative_motion_full.py | tee ui-artifacts/comparative-run.log
+          grep -Fx "EXACT_INSTALLED_FULL_UI PASS $VERSION" ui-artifacts/comparative-run.log
+          grep -Fx "MOTION_TOTAL $VERSION 4 4" ui-artifacts/comparative-run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Obhodus-${{ matrix.version }}-comparative-actual
+          path: |
+            ui-artifacts/
+            apk-badging.txt
+            emulator.log
+          if-no-files-found: ignore
+      - name: Stop emulator
+        if: always()
+        run: adb emu kill || true
