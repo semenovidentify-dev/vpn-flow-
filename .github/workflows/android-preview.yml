@@ -1,8 +1,8 @@
-name: Obhodus 35.6.350 side-by-side test ARM64
+name: Obhodus 35.6.351 side-by-side test ARM64
 on:
   # Isolated test APK. The production server and the installed 337 stay untouched.
   push:
-    branches: ['audit/obhodus-350-journal-save']
+    branches: ['audit/obhodus-351-diagnostic-write']
     paths:
       - 'build/preview-request.txt'
   workflow_dispatch:
@@ -10,10 +10,10 @@ permissions:
   contents: read
 concurrency:
   group: vpnflow-theme-preview-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/audit/obhodus-350-journal-save' }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/audit/obhodus-351-diagnostic-write' }}
 jobs:
   build:
-    if: github.ref == 'refs/heads/audit/obhodus-350-journal-save'
+    if: github.ref == 'refs/heads/audit/obhodus-351-diagnostic-write'
     # Pin the host image; Android target NDK and Rust pins stay unchanged.
     runs-on: ubuntu-24.04
     timeout-minutes: 150
@@ -67,8 +67,8 @@ jobs:
           set -euo pipefail
           git merge-base --is-ancestor b9896fa70348bf6aab210b40842f2157edc2081d HEAD
           git diff --check b9896fa70348bf6aab210b40842f2157edc2081d HEAD
-          git diff --exit-code 9a8486f1cc54214ca10e3585edf44e9fdbf23dd4 HEAD -- ghostlane-ui ':(exclude)ghostlane-ui/pixel3649_bounds/**' ':(exclude)ghostlane-ui/pixel3649_build/**' ':(exclude)ghostlane-ui/pixel3650/prepare_journal_save.py' ':(exclude)ghostlane-ui/pixel3650/journal_save_regression.py'
-          git diff --exit-code 17d7eb826169169c95efc68f0e56bfbccf3a3ba8 HEAD -- ghostlane-ui ':(exclude)ghostlane-ui/pixel3650/prepare_journal_save.py' ':(exclude)ghostlane-ui/pixel3650/journal_save_regression.py'
+          git diff --exit-code 9a8486f1cc54214ca10e3585edf44e9fdbf23dd4 HEAD -- ghostlane-ui ':(exclude)ghostlane-ui/pixel3649_bounds/**' ':(exclude)ghostlane-ui/pixel3649_build/**' ':(exclude)ghostlane-ui/pixel3650/prepare_journal_save.py' ':(exclude)ghostlane-ui/pixel3650/journal_save_regression.py' ':(exclude)ghostlane-ui/pixel3651/prepare_diagnostic_save.py'
+          git diff --exit-code 17d7eb826169169c95efc68f0e56bfbccf3a3ba8 HEAD -- ghostlane-ui ':(exclude)ghostlane-ui/pixel3650/prepare_journal_save.py' ':(exclude)ghostlane-ui/pixel3650/journal_save_regression.py' ':(exclude)ghostlane-ui/pixel3651/prepare_diagnostic_save.py'
           git diff --exit-code b9896fa70348bf6aab210b40842f2157edc2081d HEAD -- ghostlane-ui/obhodus ghostlane-ui/connection ghostlane-ui/native-candidates ghostlane-ui/pixel35 ghostlane-ui/pixel351 ghostlane-ui/pixel352 ghostlane-ui/pixel353 ghostlane-ui/pixel354 ghostlane-ui/pixel355 ghostlane-ui/pixel356 ghostlane-ui/apply_polish.py ':(exclude)ghostlane-ui/obhodus/apply_pdf_design.py'
           # Only the owner's exact fallback URL and its comment may differ.
           python3 - <<'PY'
@@ -98,8 +98,8 @@ jobs:
           grep -Fx 'release_temporary=true' build/preview-request.txt
           grep -Fx 'native_candidate=vp8-mtslink-stability' build/preview-request.txt
           grep -Fx 'native_batch=349' build/preview-request.txt
-          grep -Fx 'app_batch=350' build/preview-request.txt
-          grep -Fx 'version_name=35.6.350' build/preview-request.txt
+          grep -Fx 'app_batch=351' build/preview-request.txt
+          grep -Fx 'version_name=35.6.351' build/preview-request.txt
           grep -Fx 'idle_keepalive_lab=true' build/preview-request.txt
           grep -Fx 'idle_keepalive_ms=250' build/preview-request.txt
       - name: Compare stock, V32 and V33 VP8 behavior before Android build
@@ -139,7 +139,7 @@ jobs:
         working-directory: upstream
         run: bash ../ghostlane-ui/native-candidates/check-mapped-udp.sh
       - name: Apply pinned V33 mapped UDP fix for V34
-        if: github.ref == 'refs/heads/audit/obhodus-350-journal-save'
+        if: github.ref == 'refs/heads/audit/obhodus-351-diagnostic-write'
         working-directory: upstream
         run: |
           git apply --include='androidApp/src/main/jni/hev-socks5-tunnel/src/hev-socks5-session-udp.c' ../ghostlane-ui/native-candidates/hev-mapdns-udp.patch
@@ -156,7 +156,7 @@ jobs:
           s = p.read_text()
           old = 'applicationIdSuffix = ".vpnflowtheme"'
           assert s.count(old) == 1
-          p.write_text(s.replace(old, 'applicationIdSuffix = ".vpnflowpixel350"'))
+          p.write_text(s.replace(old, 'applicationIdSuffix = ".vpnflowpixel351"'))
           PY
       - name: Apply source-audited Obhodus presentation overlay
         run: |
@@ -585,6 +585,26 @@ jobs:
           changed={p for p in before.keys() | after.keys() if before.get(p)!=after.get(p)}
           assert changed==SCOPE,(changed-SCOPE,SCOPE-changed)
           print("OBHODUS_350_JOURNAL_SAVE_EXACT_SCOPE PASS",sorted(changed))
+          PY
+          git -C upstream diff --check
+      - name: Prove personal-client journal guard and apply only explicit document save fix
+        run: |
+          set -euo pipefail
+          git diff --exit-code 249d08416112184f9136b08686390010dd100143 HEAD -- ghostlane-ui/pixel3651/prepare_diagnostic_save.py
+          git diff --exit-code c62840b4b137be68031a8eaf8255486afd065c66 HEAD -- ghostlane-ui ':(exclude)ghostlane-ui/pixel3651/prepare_diagnostic_save.py'
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0,"ghostlane-ui")
+          from preflight_319_app import snapshot
+          from pixel3651.prepare_diagnostic_save import apply, SCOPE
+          root=Path("upstream").resolve()
+          before=snapshot(root)
+          apply(root)
+          after=snapshot(root)
+          changed={p for p in before.keys() | after.keys() if before.get(p)!=after.get(p)}
+          assert changed==SCOPE,(changed-SCOPE,SCOPE-changed)
+          print("OBHODUS_351_DIAGNOSTIC_SAVE_EXACT_SCOPE PASS",sorted(changed))
           PY
           git -C upstream diff --check
       - name: Enable R8 for consolidated preview
@@ -1129,7 +1149,7 @@ jobs:
             "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs VPNFlow-theme-arm64.apk | tee signature.txt
           fi
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging VPNFlow-theme-arm64.apk > badging.txt
-          grep -F "package: name='org.proofkit.app.vpnflowpixel350'" badging.txt
+          grep -F "package: name='org.proofkit.app.vpnflowpixel351'" badging.txt
           grep -F "versionCode='$((100514 + GITHUB_RUN_NUMBER))'" badging.txt
           version_name="$(sed -n 's/^version_name=//p' ../build/preview-request.txt)"
           version_name="${version_name:-1.0.514}"
