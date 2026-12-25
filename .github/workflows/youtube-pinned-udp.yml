@@ -1,0 +1,41 @@
+name: Obhodus lab authenticated UDP
+on:
+  push:
+    branches: [lab/obhodus-youtube-wifi-dpi]
+    paths:
+      - 'ghostlane-ui/youtube-local-lab/udp/**'
+      - '.github/workflows/youtube-pinned-udp.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    env:
+      PIN: 97bdf6b4735ae0d004bed76aee4af0372cd55ab7
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pinned UDP relay tests
+        run: |
+          set -euo pipefail
+          lab="$GITHUB_WORKSPACE/ghostlane-ui/youtube-local-lab"
+          git init "$RUNNER_TEMP/byedpi"
+          git -C "$RUNNER_TEMP/byedpi" fetch --depth 1 https://github.com/hufrea/byedpi.git "$PIN"
+          git -C "$RUNNER_TEMP/byedpi" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/byedpi" rev-parse HEAD)" = "$PIN"
+          python3 "$lab/prepare_byedpi.py" "$RUNNER_TEMP/byedpi" "$RUNNER_TEMP/staged"
+          cp "$lab"/{dpi_session.c,dpi_session.h,test_dpi_session.c,dpi_jni.c} "$RUNNER_TEMP/staged"
+          python3 "$lab/udp/prepare_pinned_udp.py" "$RUNNER_TEMP/staged"
+          cd "$RUNNER_TEMP/staged"
+          cc -D_DEFAULT_SOURCE -std=c11 -O2 -Wall -Wextra -Wno-unused-parameter -fPIC -shared -pthread -o libobhodus-dpi-udp-test.so packets.c main.c conev.c proxy.c desync.c mpool.c extend.c wifi_egress.c socks_auth.c dpi_session.c test_dpi_session.c
+          timeout 25s python3 "$lab/udp/test_pinned_udp.py" ./libobhodus-dpi-udp-test.so
+      - uses: android-actions/setup-android@v4
+      - name: ARM64 compiled test relay
+        run: |
+          set -euo pipefail
+          sdkmanager "ndk;28.2.13676358"
+          cd "$RUNNER_TEMP/staged"
+          compiler="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+          "$compiler" -D_DEFAULT_SOURCE -std=c11 -O2 -fPIC -fvisibility=hidden -shared -Wl,--no-undefined -Wl,-z,max-page-size=16384 -pthread -o libobhodus_youtube_dpi.so packets.c main.c conev.c proxy.c desync.c mpool.c extend.c wifi_egress.c socks_auth.c dpi_session.c dpi_jni.c -landroid
+          readelf -h libobhodus_youtube_dpi.so
+          readelf -lW libobhodus_youtube_dpi.so
+          echo "PINNED ANDROID UDP RELAY ARM64 BUILD PASS (NOT AN APK)"
