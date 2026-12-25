@@ -1,4 +1,4 @@
-name: Obhodus 353 isolated temporary APK gate
+name: Obhodus 354 JNI callback recovery APK gate
 on:
   push:
     branches: [lab/obhodus-youtube-wifi-dpi]
@@ -157,7 +157,7 @@ jobs:
           s = p.read_text()
           old = 'applicationIdSuffix = ".vpnflowtheme"'
           assert s.count(old) == 1
-          p.write_text(s.replace(old, 'applicationIdSuffix = ".vpnflowpixel353"'))
+          p.write_text(s.replace(old, 'applicationIdSuffix = ".vpnflowpixel354"'))
           PY
       - name: Apply source-audited Obhodus presentation overlay
         run: |
@@ -923,6 +923,7 @@ jobs:
           python3 "$lab/udp/prepare_typed_program.py" "$RUNNER_TEMP/dpi"
           python3 "$lab/service/prepare_typed_jni.py" "$RUNNER_TEMP/dpi" "$src/vpn/YoutubeDpiSession353.kt"
           python3 "$lab/probe/prepare_media_probe.py" "$RUNNER_TEMP/dpi" "$src/vpn/YoutubeDpiSession353.kt"
+          python3 "$lab/recovery/prepare_jni_354.py" "$RUNNER_TEMP/dpi" "$src/vpn/YoutubeDpiSession353.kt" "$base/androidApp/proguard-rules.pro"
           cd "$RUNNER_TEMP/dpi"
           compiler="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
           mkdir -p "$base/androidApp/src/main/jniLibs/arm64-v8a"
@@ -937,11 +938,11 @@ jobs:
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
           export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
           chmod +x gradlew
-          ./gradlew --no-daemon -Polcbox.version=35.6.353 -Polcbox.versionCode="$((100514 + GITHUB_RUN_NUMBER))" -Polcbox.labSuffix=.vpnflowtheme -Polcbox.android.abiFilters=arm64-v8a -PghostlaneCoreDir="$PWD/out/core" -Pvpnflow.personalRelease=true :sharedUI:jvmTest :androidApp:assemblePlayRelease --stacktrace
+          ./gradlew --no-daemon -Polcbox.version=35.6.354 -Polcbox.versionCode="$((100514 + GITHUB_RUN_NUMBER))" -Polcbox.labSuffix=.vpnflowtheme -Polcbox.android.abiFilters=arm64-v8a -PghostlaneCoreDir="$PWD/out/core" -Pvpnflow.personalRelease=true :sharedUI:jvmTest :androidApp:assemblePlayRelease --stacktrace
           apk="$(find androidApp/build/outputs/apk/play/release -maxdepth 1 -name '*.apk' -print -quit)"
           test -s "$apk"
-          mkdir -p ../dist353
-          cp "$apk" ../dist353/VPNFlow-unsigned.apk
+          mkdir -p ../dist354
+          cp "$apk" ../dist354/VPNFlow-unsigned.apk
           echo "COMPOSED ANDROID RELEASE COMPILE PASS"
       - name: Sign release APK with disposable test certificate
         run: |
@@ -954,25 +955,25 @@ jobs:
           keytool -genkeypair -storetype PKCS12 -keystore "$keydir/test.p12" -storepass:env TEMP_SIGNING_PASSWORD -keypass:env TEMP_SIGNING_PASSWORD -alias vpnflow-test -keyalg RSA -keysize 3072 -validity 365 -dname "CN=VPN Flow Temporary Test"
           signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
           align="$ANDROID_HOME/build-tools/36.0.0/zipalign"
-          "$align" -f -P 16 4 dist353/VPNFlow-unsigned.apk "$keydir/aligned.apk"
-          "$signer" sign --ks "$keydir/test.p12" --ks-key-alias vpnflow-test --ks-pass env:TEMP_SIGNING_PASSWORD --key-pass env:TEMP_SIGNING_PASSWORD --out dist353/Obhodus-35.6.353-arm64.apk "$keydir/aligned.apk"
-          "$signer" verify --verbose --print-certs dist353/Obhodus-35.6.353-arm64.apk | tee dist353/signature.txt
-          grep -Fx 'Number of signers: 1' dist353/signature.txt
-          grep -F 'CN=VPN Flow Temporary Test' dist353/signature.txt
-          printf '%s\n' 'TEMPORARY TEST SIGNER: installation/update may require uninstall; not a production release. The disposable private key is destroyed.' > dist353/signing-mode.txt
-          rm -f dist353/VPNFlow-unsigned.apk
+          "$align" -f -P 16 4 dist354/VPNFlow-unsigned.apk "$keydir/aligned.apk"
+          "$signer" sign --ks "$keydir/test.p12" --ks-key-alias vpnflow-test --ks-pass env:TEMP_SIGNING_PASSWORD --key-pass env:TEMP_SIGNING_PASSWORD --out dist354/Obhodus-35.6.354-arm64.apk "$keydir/aligned.apk"
+          "$signer" verify --verbose --print-certs dist354/Obhodus-35.6.354-arm64.apk | tee dist354/signature.txt
+          grep -Fx 'Number of signers: 1' dist354/signature.txt
+          grep -F 'CN=VPN Flow Temporary Test' dist354/signature.txt
+          printf '%s\n' 'TEMPORARY TEST SIGNER: installation/update may require uninstall; not a production release. The disposable private key is destroyed.' > dist354/signing-mode.txt
+          rm -f dist354/VPNFlow-unsigned.apk
       - name: Validate packaged experimental APK and exact native identity
         run: |
           set -euo pipefail
-          apk=dist353/Obhodus-35.6.353-arm64.apk
+          apk=dist354/Obhodus-35.6.354-arm64.apk
           aapt="$ANDROID_HOME/build-tools/36.0.0/aapt"
-          "$aapt" dump badging "$apk" | tee dist353/badging.txt
-          grep -F "package: name='org.proofkit.app.vpnflowpixel353'" dist353/badging.txt
-          grep -F "versionName='35.6.353'" dist353/badging.txt
-          grep -F "versionCode='$((100514 + GITHUB_RUN_NUMBER))'" dist353/badging.txt
-          grep -F "application-label:'Обходус'" dist353/badging.txt
-          ! grep -F 'application-debuggable' dist353/badging.txt
-          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 "$apk" > dist353/zipalign-16k.txt
+          "$aapt" dump badging "$apk" | tee dist354/badging.txt
+          grep -F "package: name='org.proofkit.app.vpnflowpixel354'" dist354/badging.txt
+          grep -F "versionName='35.6.354'" dist354/badging.txt
+          grep -F "versionCode='$((100514 + GITHUB_RUN_NUMBER))'" dist354/badging.txt
+          grep -F "application-label:'Обходус'" dist354/badging.txt
+          ! grep -F 'application-debuggable' dist354/badging.txt
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 "$apk" > dist354/zipalign-16k.txt
           unzip -tq "$apk"
           strip="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
           src_lib=upstream/androidApp/src/main/jniLibs/arm64-v8a/libobhodus_youtube_dpi.so
@@ -1005,16 +1006,17 @@ jobs:
                           assert align>=16384,(n,align)
                   print(n,hashlib.sha256(data).hexdigest())
           PY
-          cp upstream/out/core/report.txt dist353/core-report.txt
-          printf 'app_commit=%s\ncore_run=%s\ncore_sha256=%s\n' "$GITHUB_SHA" 51790546767 9949ae666863a355a26d5d01171d570be90f9e45bef595d0f4229880014a14f7 > dist353/build-revisions.txt
-          (cd dist353 && sha256sum Obhodus-35.6.353-arm64.apk > SHA256SUMS.txt)
+          python3 lab-code/ghostlane-ui/youtube-local-lab/recovery/verify_dpi_dex_354.py "$apk"
+          cp upstream/out/core/report.txt dist354/core-report.txt
+          printf 'app_commit=%s\ncore_run=%s\ncore_sha256=%s\n' "$GITHUB_SHA" 51790546767 9949ae666863a355a26d5d01171d570be90f9e45bef595d0f4229880014a14f7 > dist354/build-revisions.txt
+          (cd dist354 && sha256sum Obhodus-35.6.354-arm64.apk > SHA256SUMS.txt)
       - name: Run existing packaging tests against exact signed APK
         working-directory: upstream
         run: |
           set -euo pipefail
-          ./gradlew --no-daemon -Polcbox.version=35.6.353 -Polcbox.versionCode="$((100514 + GITHUB_RUN_NUMBER))" -Polcbox.labSuffix=.vpnflowtheme -Pvpnflow.personalRelease=true -Polcbox.android.abiFilters=arm64-v8a -PghostlaneCoreDir="$PWD/out/core" -Pghostlane.apk="$PWD/../dist353/Obhodus-35.6.353-arm64.apk" :androidApp:testPlayDebugUnitTest --stacktrace
+          ./gradlew --no-daemon -Polcbox.version=35.6.354 -Polcbox.versionCode="$((100514 + GITHUB_RUN_NUMBER))" -Polcbox.labSuffix=.vpnflowtheme -Pvpnflow.personalRelease=true -Polcbox.android.abiFilters=arm64-v8a -PghostlaneCoreDir="$PWD/out/core" -Pghostlane.apk="$PWD/../dist354/Obhodus-35.6.354-arm64.apk" :androidApp:testPlayDebugUnitTest --stacktrace
       - uses: actions/upload-artifact@v4
         with:
-          name: Obhodus-35.6.353-experimental-temporary-arm64
-          path: dist353/
+          name: Obhodus-35.6.354-experimental-temporary-arm64
+          path: dist354/
           if-no-files-found: error
