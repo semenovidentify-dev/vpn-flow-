@@ -1,0 +1,41 @@
+name: Obhodus 361 release lifecycle host audit
+on:
+  push:
+    branches: [lab/obhodus-youtube-wifi-dpi]
+    paths:
+      - '.github/workflows/obhodus-361-lifecycle-audit.yml'
+      - 'ghostlane-ui/youtube-local-lab/recovery/361/**'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@v4
+        with:
+          name: obhodus-effective-app359-source
+          run-id: 51824358241
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: effective
+      - name: Verify the exact source and exercise production retry ownership
+        run: |
+          set -euo pipefail
+          (cd effective && sha256sum -c SHA256SUMS.txt)
+          mkdir -p effective/source
+          tar -xf effective/source.tar.gz -C effective/source
+          lab=ghostlane-ui/youtube-local-lab/recovery/361
+          p=effective/source/sharedUI/src
+          python3 "$lab/prepare_lifecycle_retry_361.py" effective/source
+          jar="$(dirname "$(readlink -f "$(command -v kotlinc)")")/../lib/kotlinx-coroutines-core-jvm.jar"
+          test -f "$jar"
+          kotlinc "$p/jvmAndroidMain/kotlin/org/olcbox/app/vpn/service/LifecycleRetry361.kt" "$lab/LifecycleRetryHost361.kt" -cp "$jar" -include-runtime -d "$RUNNER_TEMP/lifecycle.jar"
+          java -cp "$RUNNER_TEMP/lifecycle.jar:$jar" org.olcbox.app.vpn.service.LifecycleRetryHost361Kt
