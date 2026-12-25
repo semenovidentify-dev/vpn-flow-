@@ -1,7 +1,7 @@
 reviewed_base=036b183e89cfadab88dc2728c9897436abe940cc
-batch=35.6.349 side-by-side audit candidate - exact 348 application plus scoped proven native receive bounds; no publication
-version_name=35.6.349
-app_batch=349
+batch=35.6.350 side-by-side candidate - same proven 349 native bounds, scoped journal save host registration; no publication
+version_name=35.6.350
+app_batch=350
 native_batch=349
 native_candidate=vp8-mtslink-stability
 profile_lab=false
@@ -39,3 +39,5 @@ idle_keepalive_ms=250
 348 effective spring already 720f, preserved; exact blur cache block scope correction
 
 349: isolated before/after CI 51684304544 verified 599 passing tests and all eight regressions. 347/348 comparison confirms settled motion and no new picker regression; shared journal export evidence remains under separate audit. Only side-by-side native candidate, not promotion.
+
+350: exact source CI 51695170523 green, 349 native integration 51693824541 green; verify actual file bytes fresh and after clipboard before delivery.
