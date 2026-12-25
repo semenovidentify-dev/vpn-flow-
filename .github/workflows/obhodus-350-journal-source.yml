@@ -52,6 +52,32 @@ jobs:
         with:
           go-version: '1.26.5'
           cache: false
+      - name: Parse staged Android workflow and validate native pin and shell syntax
+        run: |
+          set -euo pipefail
+          python3 -c 'import yaml' || python3 -m pip install PyYAML
+          python3 - <<'PY'
+          import yaml,re,subprocess
+          from pathlib import Path
+          path=".github/workflows/android-preview.yml"
+          current=Path(path).read_text()
+          previous=subprocess.check_output(["git","show","17d7eb826169169c95efc68f0e56bfbccf3a3ba8:"+path],text=True)
+          def native_lines(s):
+              return [line for line in s.splitlines() if any(token in line for token in ("bounds349","VPNFLOW_349_BUILD_MANIFEST","pixel3649_build/prepare_builder.py","native_batch=349","OBHODUS_349_BOUNDS_TESTS PASS","cache_suffix=-349"))]
+          assert native_lines(current)==native_lines(previous)
+          cfg=yaml.safe_load(current)
+          job=cfg["jobs"]["build"]
+          assert "audit/obhodus-350-journal-save" in job["if"]
+          assert "app_batch=350" in current and "version_name=35.6.350" in current
+          assert "vpnflowpixel350" in current and "publish_release" in current and "release_temporary=true" in current
+          assert "OBHODUS_350_JOURNAL_SAVE_EXACT_SCOPE PASS" in current
+          for step in job["steps"]:
+              if "run" not in step: continue
+              script=re.sub(r"\$\{\{.*?\}\}", "GH_EXPRESSION", step["run"])
+              result=subprocess.run(["bash","-n"],input=script,text=True,capture_output=True)
+              assert result.returncode==0,(step.get("name"),result.stderr)
+          print("OBHODUS_350_WORKFLOW_YAML_SHELL_AND_NATIVE_PINS PASS")
+          PY
       - name: Fetch and verify upstream
         run: |
           set -euo pipefail
