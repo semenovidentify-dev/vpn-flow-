@@ -7,6 +7,7 @@ on:
       - 'ghostlane-ui/youtube-local-lab/service/prepare_youtube_service.py'
       - 'ghostlane-ui/youtube-local-lab/update/**'
       - 'ghostlane-ui/youtube-local-lab/ui/**'
+      - 'ghostlane-ui/youtube-local-lab/recovery/prepare_stop_barrier_358.py'
   workflow_dispatch:
 permissions:
   contents: read

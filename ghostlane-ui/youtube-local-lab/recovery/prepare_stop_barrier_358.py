@@ -15,7 +15,7 @@ one('    private val tunnelMutex = Mutex()','''    private val tunnelMutex = Mut
     // Native stopOlc can take seconds; chain its aborts on IO instead of
     // blocking Android's main looper or allowing an old stop to hit a new run.
     private val startupAbortGate = org.olcbox.app.vpn.service.StartupAbortGate358(scope, Dispatchers.IO)''')
-one('    private fun startTunnel(\n','    @Synchronized private fun startTunnel(\n')
+one('    private fun startTunnel(\n','    @Synchronized\n    private fun startTunnel(\n')
 one('''        if (hadPendingStartup) {
             addLog("Canceling pending olcRTC start")
             stopMobile()
@@ -56,7 +56,7 @@ one('''                    if (!completed) {
                         }
                         return@launch
                     }''')
-one('    private fun cleanup(stopService: Boolean = true) {','    @Synchronized private fun cleanup(stopService: Boolean = true) {')
+one('    private fun cleanup(stopService: Boolean = true) {','    @Synchronized\n    private fun cleanup(stopService: Boolean = true) {')
 one('''        cleanupJob = scope.launch {
             try {
                 youtubeRuntime?.stop()''','''        val abortBarrier = startupAbortGate.pending()
