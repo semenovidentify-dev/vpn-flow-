@@ -1,0 +1,42 @@
+name: Obhodus 364 independent night host invariants
+on:
+  push:
+    branches: [lab/obhodus-youtube-wifi-dpi]
+    paths:
+      - '.github/workflows/obhodus-364-night-host-audit.yml'
+      - 'ghostlane-ui/youtube-local-lab/night-audit/Night364Audit.kt'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@v4
+        with:
+          name: obhodus-effective-app364-source
+          run-id: 51855018065
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: effective
+      - name: Run independent invariants against exact compiled-source artifact
+        run: |
+          set -euo pipefail
+          (cd effective && sha256sum -c SHA256SUMS.txt && echo "5e5bd28318dbed43695b756e365aa41a5792dd10c9c49147ba3f89878eb5a4e0  source.tar.gz" | sha256sum -c)
+          mkdir -p effective/source
+          tar -xf effective/source.tar.gz -C effective/source
+          p=effective/source/sharedUI/src
+          jar="$(dirname "$(readlink -f "$(command -v kotlinc)")")/../lib/kotlinx-coroutines-core-jvm.jar"
+          test -f "$jar"
+          a="$p/androidMain/kotlin/org/olcbox/app/vpn"
+          c="$p/commonMain/kotlin/org/olcbox/app/vpn"
+          j="$p/jvmAndroidMain/kotlin/org/olcbox/app/vpn/service"
+          kotlinc "$a/YoutubeLocalPolicy.kt" "$a/YoutubeTransition353.kt" "$c/YoutubePlatformSupport364.kt" "$c/service/LocalYoutubeBridgeRecovery363.kt" "$c/service/RtcRecoverySignal.kt" "$j/NetworkLossFence359.kt" "$j/LifecycleRetry361.kt" ghostlane-ui/youtube-local-lab/night-audit/Night364Audit.kt -cp "$jar" -include-runtime -d "$RUNNER_TEMP/night364.jar"
+          java -cp "$RUNNER_TEMP/night364.jar:$jar" org.olcbox.app.vpn.service.Night364AuditKt
