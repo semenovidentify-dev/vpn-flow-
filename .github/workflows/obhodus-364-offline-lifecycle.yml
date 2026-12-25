@@ -80,6 +80,15 @@ jobs:
           adb shell cmd connectivity airplane-mode enable
           adb shell svc wifi disable
           adb shell svc data disable
+          # Local disposable emulator only. Block non-loopback egress for both
+          # address families before any synthetic config is imported or used.
+          adb root
+          adb wait-for-device
+          test "$(adb shell id -u | tr -d '\r')" = 0
+          adb shell iptables -I OUTPUT 1 ! -o lo -j DROP
+          adb shell ip6tables -I OUTPUT 1 ! -o lo -j DROP
+          adb shell iptables -C OUTPUT ! -o lo -j DROP
+          adb shell ip6tables -C OUTPUT ! -o lo -j DROP
           test "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = 1
           adb shell getprop ro.build.version.sdk
           adb install candidate/Obhodus-35.6.364-arm64.apk

@@ -20,9 +20,15 @@ def offline():
         default=re.search(r"Active default network:\s*([^\r\n]+)",net)
         default=default.group(1).strip() if default else "unknown"
         print(f"OFFLINE_STATE airplane={airplane} wifi_setting={wifi_setting} wifi={wifi.splitlines()[:1]} mobile={mobile} default={default}")
+        # Android's mobile_data value is the stored user preference, not the
+        # actual radio state when airplane mode is enabled. Require both the
+        # observed disconnected network AND the enforced IPv4/IPv6 egress block.
+        fw4=adb("shell","iptables","-C","OUTPUT","!","-o","lo","-j","DROP",check=False)
+        fw6=adb("shell","ip6tables","-C","OUTPUT","!","-o","lo","-j","DROP",check=False)
         if (airplane=="1" and "wifi is disabled" in wifi.lower()
-                and wifi_setting in ("0","3") and mobile in ("0","null")
-                and default.lower() in ("none","null","-1")):
+                and wifi_setting in ("0","3")
+                and default.lower() in ("none","null","-1")
+                and fw4.returncode==0 and fw6.returncode==0):
             return
         time.sleep(1)
     raise AssertionError("Offline radio/network state not established; no VPN start attempted")

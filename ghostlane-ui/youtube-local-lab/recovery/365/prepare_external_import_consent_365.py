@@ -85,7 +85,9 @@ s=one(s,a,b)
 p.write_text(s)
 for locale,sha,strings in [
     ("values","7dd45f9f2fea1f918c99d42b04f40f122daaf0388616614a6df504bcd5e81198",["Import a connection?","This link may change the selected connection and server list. Only import links you trust.","Import"]),
-    ("values-ru","655cab80a1de27123009f0457d7b6b405626211f86740ec1feffc5509e2c5659",["Импортировать подключение?","Ссылка может изменить выбранное подключение и список серверов. Импортируйте только доверенные ссылки.","Импортировать"])
+    ("values-ru","655cab80a1de27123009f0457d7b6b405626211f86740ec1feffc5509e2c5659",["Импортировать подключение?","Ссылка может изменить выбранное подключение и список серверов. Импортируйте только доверенные ссылки.","Импортировать"]),
+    ("values-fa","39c85003dd6cf04b5957d43de8bb0802f83aea695f1e991044ab4891acc18306",["اتصال وارد شود؟","این پیوند ممکن است اتصال انتخاب‌شده و فهرست سرورها را تغییر دهد. فقط پیوندهای مورد اعتماد را وارد کنید.","وارد کردن"]),
+    ("values-zh","66f57406cd4cb9c1d82d3dbb46e307bb356812bcc41956e5e731b8eb606cef26",["导入连接？","此链接可能会更改当前选中的连接和服务器列表。请仅导入可信链接。","导入"])
 ]:
     p,s=checked(f"commonMain/composeResources/{locale}/strings.xml",sha)
     extra="".join(f'    <string name="{k}">{v}</string>\n' for k,v in zip(["external_import_title365","external_import_body365","external_import_accept365"],strings))
