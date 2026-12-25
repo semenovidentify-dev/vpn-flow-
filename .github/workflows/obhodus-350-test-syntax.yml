@@ -1,0 +1,45 @@
+name: Obhodus 350 installed test scripts and workflows preflight
+on:
+  push:
+    branches: ['audit/obhodus-350-journal-save']
+    paths: ['.github/workflows/obhodus-350-test-syntax.yml','.github/workflows/obhodus-350-journal-installed.yml','.github/workflows/obhodus-350-ui-external-installed.yml','tests/obhodus350/**']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Parse scripts and shell blocks without running installed tests or building APK
+        run: |
+          set -euo pipefail
+          python3 -c 'import yaml' || python3 -m pip install PyYAML
+          python3 - <<'PY'
+          import yaml,ast,re,subprocess
+          from pathlib import Path
+          for p in Path("tests/obhodus350").glob("*.py"):
+              ast.parse(p.read_text(),filename=str(p))
+          for path in (".github/workflows/obhodus-350-journal-installed.yml",".github/workflows/obhodus-350-ui-external-installed.yml"):
+              raw=Path(path).read_text()
+              cfg=yaml.safe_load(raw)
+              triggers=cfg.get("on",cfg.get(True))
+              assert triggers=={"push":{"branches":["audit/obhodus-350-journal-save"],"paths":["build/journal350-test-request.txt"]}},triggers
+              for job in cfg["jobs"].values():
+                  for step in job["steps"]:
+                      if "run" not in step: continue
+                      script=re.sub(r"\$\{\{.*?\}\}", "GH_EXPRESSION",step["run"])
+                      result=subprocess.run(["bash","-n"],input=script,text=True,capture_output=True)
+                      assert result.returncode==0,(path,step.get("name"),result.stderr)
+          full=Path("tests/obhodus350/installed_ui_regression.py").read_text()
+          external=Path("tests/obhodus350/external_vpn_regression.py").read_text()
+          strict=Path("tests/obhodus350/journal_save_regression.py").read_text()
+          assert "vpnflowpixel350" in full and "swipe_settled_settings" in full
+          assert "JOURNAL_NAVIGATION PASS" in full and "SHARED_DETAIL_HEADER" in full
+          assert "SAVE_PICKER PASS" not in full
+          assert "raise SystemExit(0)" not in external and "FIXTURE_TUN_OPEN=true" in external and "assert EXT in after" in external
+          assert "assert first and second" in strict and 'b"Entries:" in result.stdout' in strict
+          print("OBHODUS_350_TEST_SYNTAX_AND_EXACT_GATES PASS")
+          PY
