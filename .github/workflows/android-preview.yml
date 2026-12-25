@@ -1,8 +1,8 @@
-name: Obhodus 35.6.351 side-by-side test ARM64
+name: Obhodus 35.6.352 side-by-side test ARM64
 on:
   # Isolated test APK. The production server and the installed 337 stay untouched.
   push:
-    branches: ['audit/obhodus-351-diagnostic-write']
+    branches: ['audit/obhodus-352-flow-core-url']
     paths:
       - 'build/preview-request.txt'
   workflow_dispatch:
@@ -10,10 +10,10 @@ permissions:
   contents: read
 concurrency:
   group: vpnflow-theme-preview-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/audit/obhodus-351-diagnostic-write' }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/audit/obhodus-352-flow-core-url' }}
 jobs:
   build:
-    if: github.ref == 'refs/heads/audit/obhodus-351-diagnostic-write'
+    if: github.ref == 'refs/heads/audit/obhodus-352-flow-core-url'
     # Pin the host image; Android target NDK and Rust pins stay unchanged.
     runs-on: ubuntu-24.04
     timeout-minutes: 150
@@ -98,8 +98,8 @@ jobs:
           grep -Fx 'release_temporary=true' build/preview-request.txt
           grep -Fx 'native_candidate=vp8-mtslink-stability' build/preview-request.txt
           grep -Fx 'native_batch=349' build/preview-request.txt
-          grep -Fx 'app_batch=351' build/preview-request.txt
-          grep -Fx 'version_name=35.6.351' build/preview-request.txt
+          grep -Fx 'app_batch=352' build/preview-request.txt
+          grep -Fx 'version_name=35.6.352' build/preview-request.txt
           grep -Fx 'idle_keepalive_lab=true' build/preview-request.txt
           grep -Fx 'idle_keepalive_ms=250' build/preview-request.txt
       - name: Compare stock, V32 and V33 VP8 behavior before Android build
@@ -139,7 +139,7 @@ jobs:
         working-directory: upstream
         run: bash ../ghostlane-ui/native-candidates/check-mapped-udp.sh
       - name: Apply pinned V33 mapped UDP fix for V34
-        if: github.ref == 'refs/heads/audit/obhodus-351-diagnostic-write'
+        if: github.ref == 'refs/heads/audit/obhodus-352-flow-core-url'
         working-directory: upstream
         run: |
           git apply --include='androidApp/src/main/jni/hev-socks5-tunnel/src/hev-socks5-session-udp.c' ../ghostlane-ui/native-candidates/hev-mapdns-udp.patch
@@ -156,7 +156,7 @@ jobs:
           s = p.read_text()
           old = 'applicationIdSuffix = ".vpnflowtheme"'
           assert s.count(old) == 1
-          p.write_text(s.replace(old, 'applicationIdSuffix = ".vpnflowpixel351"'))
+          p.write_text(s.replace(old, 'applicationIdSuffix = ".vpnflowpixel352"'))
           PY
       - name: Apply source-audited Obhodus presentation overlay
         run: |
@@ -605,6 +605,31 @@ jobs:
           changed={p for p in before.keys() | after.keys() if before.get(p)!=after.get(p)}
           assert changed==SCOPE,(changed-SCOPE,SCOPE-changed)
           print("OBHODUS_351_DIAGNOSTIC_SAVE_EXACT_SCOPE PASS",sorted(changed))
+          PY
+          git -C upstream diff --check
+      - name: Update only the owner-approved Manager HTTPS endpoint
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0,"ghostlane-ui")
+          from preflight_319_app import snapshot
+          root=Path("upstream").resolve()
+          path="sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt"
+          target=root/path
+          before=snapshot(root)
+          source=target.read_bytes()
+          old=b'https://31.77.12.17/'
+          new=b'https://flow-core.duckdns.org/'
+          assert source.count(old)==1 and new not in source
+          assert b'android.content.Intent.CATEGORY_BROWSABLE' in source
+          target.write_bytes(source.replace(old,new,1))
+          after=snapshot(root)
+          changed={p for p in before.keys() | after.keys() if before.get(p)!=after.get(p)}
+          assert changed=={path},changed
+          assert target.read_bytes()==source.replace(old,new,1)
+          print("OBHODUS_352_MANAGER_URL_EXACT_SCOPE PASS")
           PY
           git -C upstream diff --check
       - name: Enable R8 for consolidated preview
@@ -1149,13 +1174,21 @@ jobs:
             "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs VPNFlow-theme-arm64.apk | tee signature.txt
           fi
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging VPNFlow-theme-arm64.apk > badging.txt
-          grep -F "package: name='org.proofkit.app.vpnflowpixel351'" badging.txt
+          grep -F "package: name='org.proofkit.app.vpnflowpixel352'" badging.txt
           grep -F "versionCode='$((100514 + GITHUB_RUN_NUMBER))'" badging.txt
           version_name="$(sed -n 's/^version_name=//p' ../build/preview-request.txt)"
           version_name="${version_name:-1.0.514}"
           [[ "$version_name" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           grep -F "versionName='$version_name'" badging.txt
           grep -F "application-label:'Обходус'" badging.txt
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile("VPNFlow-theme-arm64.apk") as apk:
+              dex=[apk.read(n) for n in apk.namelist() if n.startswith("classes") and n.endswith(".dex")]
+              assert dex and any(b"https://flow-core.duckdns.org/" in d for d in dex)
+              assert not any(b"https://31.77.12.17/" in d for d in dex)
+          print("OBHODUS_352_FINAL_APK_MANAGER_URL PASS")
+          PY
           if grep -Eq '^release_(signing|check|temporary)=true$' ../build/preview-request.txt; then
             if grep -F 'application-debuggable' badging.txt; then exit 1; fi
             if grep -F 'CN=Android Debug' signature.txt; then exit 1; fi
