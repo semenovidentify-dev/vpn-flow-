@@ -1,8 +1,8 @@
 reviewed_base=036b183e89cfadab88dc2728c9897436abe940cc
-batch=35.6.348 side-by-side test - smooth settings backdrop/gear feedback, authoritative LTE queued-start recheck, independent full audit; preserve seasonal icon/job and native core
-version_name=35.6.348
-app_batch=348
-native_batch=332
+batch=35.6.349 side-by-side audit candidate - exact 348 application plus scoped proven native receive bounds; no publication
+version_name=35.6.349
+app_batch=349
+native_batch=349
 native_candidate=vp8-mtslink-stability
 profile_lab=false
 profile_capture=false
@@ -37,3 +37,5 @@ idle_keepalive_ms=250
 348 preserve effective existing settle animation if already softer; current blur quantization/gear/physical LTE audit unchanged
 
 348 effective spring already 720f, preserved; exact blur cache block scope correction
+
+349: isolated before/after CI 51684304544 verified 599 passing tests and all eight regressions. 347/348 comparison confirms settled motion and no new picker regression; shared journal export evidence remains under separate audit. Only side-by-side native candidate, not promotion.
