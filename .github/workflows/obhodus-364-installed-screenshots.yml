@@ -1,0 +1,98 @@
+name: Obhodus 364 exact signed API33 and API35 offline smoke
+on:
+  push:
+    branches: [lab/obhodus-youtube-wifi-dpi]
+    paths:
+      - '.github/workflows/obhodus-364-installed-screenshots.yml'
+      - 'ghostlane-ui/youtube-local-lab/ui-capture/installed_screenshots_364.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pixel-ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [33, 35]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - uses: actions/download-artifact@v4
+        with:
+          name: Obhodus-35.6.364-experimental-temporary-arm64
+          path: candidate
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: 51855018065
+      - name: Confirm exact signed APK
+        run: |
+          set -euo pipefail
+          cd candidate
+          sha256sum -c SHA256SUMS.txt
+          echo '62f728284a72e9a280b6f5a515b17837c828b9b76a7dd27a3ac689754f9e0872  Obhodus-35.6.364-arm64.apk' | sha256sum -c
+          grep -Fx 'app_commit=23399e338c57ab12faac159f1153083a42b4d411' build-revisions.txt
+      - name: Start Android test emulator
+        run: |
+          set -euo pipefail
+          sdkmanager "emulator" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "system-images;android-${{ matrix.api }};google_apis;x86_64"
+          test -e /dev/kvm
+          sudo chmod 666 /dev/kvm
+          echo no | avdmanager create avd --force --name obhodus364 --package 'system-images;android-${{ matrix.api }};google_apis;x86_64' --device pixel_7
+          nohup "$ANDROID_HOME/emulator/emulator" -avd obhodus364 -no-window -noaudio -no-boot-anim -no-snapshot -wipe-data -gpu swiftshader_indirect >emulator.log 2>&1 &
+          timeout 240 adb wait-for-device
+          for i in {1..120}; do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell wm size 1080x2424
+          adb shell wm density 420
+          adb shell getprop ro.product.cpu.abilist
+      - name: Confirm emulator arm64 execution support
+        id: abi
+        run: |
+          set -euo pipefail
+          abilist="$(adb shell getprop ro.product.cpu.abilist | tr -d '\r')"
+          echo "ABI: $abilist"
+          if ! grep -q arm64-v8a <<<"$abilist"; then
+            echo "supported=false" >> "$GITHUB_OUTPUT"
+            echo "OBHODUS_364_EMULATOR_ARM64_UNSUPPORTED api=${{ matrix.api }}"
+            exit 0
+          fi
+          echo "supported=true" >> "$GITHUB_OUTPUT"
+      - name: Capture actual APK UI with synthetic offline fixture only
+        if: steps.abi.outputs.supported == 'true'
+        run: |
+          set -euo pipefail
+          adb shell cmd connectivity airplane-mode enable
+          adb shell svc wifi disable
+          adb shell svc data disable
+          test "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = 1
+          adb shell getprop ro.build.version.sdk
+          adb install candidate/Obhodus-35.6.364-arm64.apk
+          adb shell pm grant org.proofkit.app.vpnflowpixel364 android.permission.POST_NOTIFICATIONS || :
+          adb shell cmd locale set-app-locales org.proofkit.app.vpnflowpixel364 --user 0 --locales ru-RU || true
+          mkdir -p ui-artifacts
+          python3 ghostlane-ui/youtube-local-lab/ui-capture/installed_screenshots_364.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Obhodus-364-installed-api-${{ matrix.api }}
+          path: ui-artifacts/
+          if-no-files-found: ignore
+      - name: Stop emulator
+        if: always()
+        run: adb emu kill || true
