@@ -85,7 +85,8 @@ jobs:
           adb shell pm grant "$OBHODUS_TEST_PACKAGE" android.permission.POST_NOTIFICATIONS || :
           adb shell cmd locale set-app-locales "$OBHODUS_TEST_PACKAGE" --user 0 --locales ru-RU || true
           mkdir -p ui-artifacts
-          python3 -u ghostlane-ui/pixel3650/journal_save_regression.py
+          python3 -u tests/obhodus350/journal_save_regression.py | tee ui-artifacts/journal-run.log
+          grep -Fx 'OBHODUS_350_JOURNAL_ACTUAL_FILE_BYTES PASS' ui-artifacts/journal-run.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
