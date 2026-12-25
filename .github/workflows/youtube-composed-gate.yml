@@ -10,6 +10,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: obhodus-youtube-composed-${{ github.ref }}
   cancel-in-progress: true
@@ -773,95 +774,33 @@ jobs:
             *) echo "Unsupported native candidate: $candidate" >&2; exit 1 ;;
           esac
           bash -n upstream/scripts/build-ghostlane-core-android.sh
-      - name: Restore finished native core
-        id: finished-core
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            upstream/out/core/jniLibs
-            upstream/out/core/symbols
-            upstream/out/core/kotlin
-            upstream/out/core/report.txt
-            upstream/out/core/ghostlane-core-android.commit
-          key: finished-core-v1-ubuntu24.04-${{ runner.os }}-${{ runner.arch }}-${{ env.UPSTREAM_COMMIT }}-ndk${{ env.ANDROID_NDK_VERSION }}${{ steps.native-plan.outputs.cache_suffix }}
-      - name: Check finished native cache identity before restoring Cargo cache
-        id: core-cache-check
+      - name: Restore exact verified forced RTC binary from successful lab run
         env:
-          FINISHED_CORE_HIT: ${{ steps.finished-core.outputs.cache-hit }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/${{ github.repository }}/actions/artifacts/17851601645 > "$RUNNER_TEMP/ytcore.json"
+          python3 - "$RUNNER_TEMP/ytcore.json" <<'PY'
+          import json,sys
+          a=json.load(open(sys.argv[1]))
+          assert a["id"]==17851601645 and a["name"]=="obhodus-youtube-force-core-arm64"
+          assert not a["expired"] and a["digest"]=="sha256:cd8af8b57d71ec9e821957744234ff8999d7f7963de5f8c162831bafdd04b601"
+          assert a["workflow_run"]["id"]==51790546767
+          assert a["workflow_run"]["head_sha"]=="155a204e2deefe9ccac801869067fb9cfda74fb1"
+          PY
+          gh api repos/${{ github.repository }}/actions/runs/51790546767 --jq '.conclusion' | grep -Fx success
+          gh api repos/${{ github.repository }}/actions/artifacts/17851601645/zip > "$RUNNER_TEMP/ytcore.zip"
+          echo "cd8af8b57d71ec9e821957744234ff8999d7f7963de5f8c162831bafdd04b601  $RUNNER_TEMP/ytcore.zip" | sha256sum -c
+          mkdir -p upstream/out/core
+          unzip -q "$RUNNER_TEMP/ytcore.zip" -d upstream/out/core
+          echo "9949ae666863a355a26d5d01171d570be90f9e45bef595d0f4229880014a14f7  upstream/out/core/jniLibs/arm64-v8a/libghostlane_core.so" | sha256sum -c
+          grep -Fx 'OBHODUS_YOUTUBE_FORCE_RTC_TEST PASS 2c00437f8dc94b69482af30be53aaa2252fb8139d4ad5057afd6e33280d7caeb' upstream/out/core/report.txt
+          test -s upstream/out/core/ghostlane-core-android.commit
+          test -n "$(find upstream/out/core/kotlin -name '*.kt' -print -quit)"
+      - name: Recheck all pinned core verification evidence
         working-directory: upstream
         run: |
           set -euo pipefail
-          usable=false
-          if [[ "$FINISHED_CORE_HIT" == true ]]; then
-            . scripts/ghostlane-core-pin.sh
-            commit="$(bash scripts/ghostlane-core-resolve.sh "${GHOSTLANE_CORE_PIN_OVERRIDE:-}" | sed -n 's/^GHOSTLANE_CORE_COMMIT=//p')"
-            profile=shipped
-            if [[ "${GHOSTLANE_CORE_FAST:-0}" == 1 ]]; then profile=fast; fi
-            stamp="$commit $profile rust $GHOSTLANE_CORE_TOOLCHAIN ndk $ANDROID_NDK_VERSION $(git hash-object scripts/build-ghostlane-core-android.sh) $(git hash-object scripts/build-ghostlane-core-host.sh)"
-            if [[ -n "${VPNFLOW_NATIVE_PATCH_SHA256:-}" ]]; then stamp="$stamp vpnflow-patch $VPNFLOW_NATIVE_PATCH_SHA256"; fi
-            out=out/core
-            if [[ -s "$out/ghostlane-core-android.commit" && "$(cat "$out/ghostlane-core-android.commit")" == "$stamp" &&
-                  -s "$out/jniLibs/arm64-v8a/libghostlane_core.so" && -s "$out/symbols/arm64-v8a/libghostlane_core.so" &&
-                  -s "$out/report.txt" && -d "$out/kotlin" ]] &&
-               grep -Fxq 'VPNFLOW_ABIS arm64-v8a' "$out/report.txt" &&
-               [[ "$(find "$out/jniLibs" -mindepth 1 -maxdepth 1 -type d -printf '%f\n')" == arm64-v8a ]] &&
-               [[ -n "$(find "$out/kotlin" -name '*.kt' -print -quit)" ]]; then
-              usable=true
-              if [[ -n "${VPNFLOW_NATIVE_PATCH_SHA256:-}" ]] &&
-                 ! grep -Fxq "VPNFLOW_PATCH_SHA256 $VPNFLOW_NATIVE_PATCH_SHA256" "$out/report.txt"; then
-                usable=false
-              fi
-              if [[ -n "${VPNFLOW_NATIVE_PATCH_SHA256:-}" ]] && ! grep -Fxq 'VPNFLOW_VP8_TESTS PASS' "$out/report.txt"; then
-                usable=false
-              fi
-              if ! grep -Fxq "VPNFLOW_PIXEL_CORE_BATCH_313_SHA256 $VPNFLOW_313_NATIVE_MANIFEST" "$out/report.txt" ||
-                 ! grep -Fxq 'VPNFLOW_PIXEL_CORE_BATCH_313_TESTS PASS' "$out/report.txt" ||
-                 ! grep -Fxq "VPNFLOW_PIXEL_CORE_BATCH_314_SHA256 $VPNFLOW_314_NATIVE_MANIFEST" "$out/report.txt" ||
-                 ! grep -Fxq 'VPNFLOW_PIXEL_CORE_BATCH_314_TESTS PASS' "$out/report.txt" ||
-                 ! grep -Fxq "VPNFLOW_PIXEL_CORE_BATCH_315_SHA256 $VPNFLOW_315_NATIVE_MANIFEST" "$out/report.txt" ||
-                 ! grep -Fxq 'VPNFLOW_PIXEL_CORE_BATCH_315_PROFILE android-mtslink-vp9-quiet-250ms' "$out/report.txt" ||
-                 ! grep -Fxq 'VPNFLOW_PIXEL_CORE_BATCH_315_TESTS PASS' "$out/report.txt" ||
-                 ! grep -Fxq "VPNFLOW_PIXEL_CORE_BATCH_318_SHA256 $VPNFLOW_318_NATIVE_MANIFEST" "$out/report.txt" ||
-                 ! grep -Fxq 'VPNFLOW_PIXEL_CORE_BATCH_318_TESTS PASS' "$out/report.txt" ||
-                 ! grep -Fxq "VPNFLOW_PIXEL_CORE_BATCH_324_SHA256 $VPNFLOW_324_NATIVE_MANIFEST" "$out/report.txt" ||
-                 ! grep -Fxq 'VPNFLOW_PIXEL_CORE_BATCH_324_TESTS PASS' "$out/report.txt" ||
-                 ! grep -Fxq "VPNFLOW_PIXEL_CORE_BATCH_326_SHA256 $VPNFLOW_326_NATIVE_MANIFEST" "$out/report.txt" ||
-                 ! grep -Fxq 'VPNFLOW_PIXEL_CORE_BATCH_326_TESTS PASS' "$out/report.txt" ||
-                 ! grep -Fxq "VPNFLOW_PIXEL_CORE_BATCH_327_SHA256 $VPNFLOW_327_NATIVE_MANIFEST" "$out/report.txt" ||
-                 ! grep -Fxq 'VPNFLOW_PIXEL_CORE_BATCH_327_TESTS PASS' "$out/report.txt" ||
-                 ! grep -Fxq "VPNFLOW_PIXEL_CORE_BATCH_328_SHA256 $VPNFLOW_328_NATIVE_MANIFEST" "$out/report.txt" ||
-                 ! grep -Fxq 'VPNFLOW_PIXEL_CORE_BATCH_328_TESTS PASS' "$out/report.txt" ||
-                 ! grep -Fxq "VPNFLOW_PIXEL_CORE_BATCH_330_SHA256 $VPNFLOW_330_NATIVE_MANIFEST" "$out/report.txt" ||
-                 ! grep -Fxq 'VPNFLOW_PIXEL_CORE_BATCH_330_TESTS PASS' "$out/report.txt" ||
-                 ! grep -Fxq "VPNFLOW_PIXEL_CORE_BATCH_331_SHA256 $VPNFLOW_331_NATIVE_MANIFEST" "$out/report.txt" ||
-                 ! grep -Fxq "VPNFLOW_PIXEL_CORE_BATCH_332_SHA256 $VPNFLOW_332_NATIVE_MANIFEST" "$out/report.txt" ||
-                 ! grep -Fxq 'VPNFLOW_PIXEL_CORE_BATCH_331_TESTS PASS' "$out/report.txt" ||
-                 ! grep -Fxq 'VPNFLOW_PIXEL_CORE_BATCH_332_TESTS PASS' "$out/report.txt" ||
-                 ! grep -Fxq "OBHODUS_DNS_PARTIAL_FAMILY_TESTS PASS $VPNFLOW_343_DNS_MANIFEST" "$out/report.txt" ||
-                 ! grep -Fxq "OBHODUS_349_BOUNDS_TESTS PASS $VPNFLOW_349_BUILD_MANIFEST" "$out/report.txt"; then
-                usable=false
-              fi
-            fi
-          fi
-          echo "usable=$usable" >> "$GITHUB_OUTPUT"
-          echo "Finished core eligible for reuse: $usable"
-          # The normal builder and all existing verification gates still run.
-      - name: Restore native build cache
-        if: steps.core-cache-check.outputs.usable != 'true'
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            upstream/out/core/src/target
-          key: core-android-ubuntu24.04-${{ runner.os }}-${{ runner.arch }}-${{ env.UPSTREAM_COMMIT }}-ndk28${{ steps.native-plan.outputs.cache_suffix }}
-          restore-keys: |
-            core-android-ubuntu24.04-${{ runner.os }}-${{ runner.arch }}-${{ env.UPSTREAM_COMMIT }}-ndk28
-      - name: Build verified pinned native core
-        working-directory: upstream
-        run: |
-          set -euo pipefail
-          bash scripts/build-ghostlane-core-android.sh "$PWD/out/core"
           test -s out/core/jniLibs/arm64-v8a/libghostlane_core.so
           test -s out/core/report.txt
           grep -Fx "VPNFLOW_ABIS arm64-v8a" out/core/report.txt
@@ -942,17 +881,6 @@ jobs:
               grep -Fx "VPNFLOW_MTSLINK_TEST PASS $(sha256sum "$fixture" | cut -d ' ' -f 1)" out/core/report.txt
             fi
           fi
-      - name: Save verified native core before UI tests
-        if: steps.finished-core.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            upstream/out/core/jniLibs
-            upstream/out/core/symbols
-            upstream/out/core/kotlin
-            upstream/out/core/report.txt
-            upstream/out/core/ghostlane-core-android.commit
-          key: ${{ steps.finished-core.outputs.cache-primary-key }}
       - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: false
@@ -1000,8 +928,8 @@ jobs:
           mkdir -p "$base/androidApp/src/main/jniLibs/arm64-v8a"
           "$compiler" -D_DEFAULT_SOURCE -std=c11 -O2 -fPIC -fvisibility=hidden -shared -Wl,--no-undefined -Wl,-z,max-page-size=16384 -pthread -o "$base/androidApp/src/main/jniLibs/arm64-v8a/libobhodus_youtube_dpi.so" packets.c main.c conev.c proxy.c desync.c mpool.c extend.c wifi_egress.c socks_auth.c dpi_session.c dpi_program.c media_probe.c dpi_jni.c -landroid
           git -C "$base" diff --check
-          # COMPILE GATE ONLY: UI binding is live in source; the core is still
-          # exact 352, not the force-route candidate. Never upload APK.
+          # Compile gate now uses the exact verified forced RTC binary.
+          # Never publish or distribute from this source gate.
           echo "COMPOSED SOURCE READY; NO INSTALLABLE OUTPUT AUTHORIZED"
       - name: Compile experimental source in exact Gradle pipeline (no APK delivery)
         working-directory: upstream
