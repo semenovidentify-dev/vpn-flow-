@@ -1,0 +1,11 @@
+[Unit]
+Description=Detect VPS IPv4 changes
+
+[Timer]
+OnBootSec=45s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+Unit=obhodus-ip-sync.service
+
+[Install]
+WantedBy=timers.target
