@@ -16,11 +16,20 @@ internal enum class ManualUpdatePhase353 { Fetching, Testing, Applied, NoCompati
 internal data class ManualTrialObservation353(val result:TypedDpiProbeResult,val elapsedMs:Long)
 internal class YoutubeManualUpdate353(private val context:Context) {
     private fun store()=YoutubeTypedStore.open(YoutubeExternalAtomicFile(File(context.filesDir,"youtube-strategies-v2.bin").toPath()))
-    fun lastWorking(network:Network):TypedDpiProgram {
-        val key=YoutubeWifiProfileKey353.key(context,network,false) ?: return TypedDpiProgram.builtIn()
+    fun lastWorkingCandidate(network:Network):TypedWorkingCandidate? {
+        val key=YoutubeWifiProfileKey353.key(context,network,false) ?: return null
         val s=store()
         val token=s.begin(1,key)
-        return s.lastWorking(token,1)?.program ?: TypedDpiProgram.builtIn()
+        return s.lastWorking(token,1)
+    }
+    fun lastWorking(network:Network):TypedDpiProgram =
+        lastWorkingCandidate(network)?.program ?: TypedDpiProgram.builtIn()
+    fun confirmedFailure(network:Network,program:TypedDpiProgram):Boolean {
+        val key=YoutubeWifiProfileKey353.key(context,network,false)?:return false
+        val s=store();val token=s.begin(1,key)
+        val current=s.lastWorking(token,1)?:return false
+        if(current.program!=program)return false
+        return s.rollback(token,1,current)==ExternalStoreResult.Saved
     }
     /** Explicit gesture only; caller owns a single cancellable job. Each trial
      * is bounded by the coordinator, and driver joins the old native session.

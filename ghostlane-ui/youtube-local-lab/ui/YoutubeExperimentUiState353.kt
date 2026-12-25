@@ -84,7 +84,7 @@ internal object YoutubeExperimentCopy353 {
         YoutubeStrategyUpdateUi353.Fetching -> "Загружаем стратегии…"
         YoutubeStrategyUpdateUi353.Testing -> "Проверяем стратегии по Wi-Fi…"
         YoutubeStrategyUpdateUi353.Applied -> if (state.validAppliedEpochMillis != null)
-            "Рабочая стратегия сохранена" else "Сохранение стратегии не подтверждено"
+            "Стратегия доступа к видео сохранена" else "Сохранение стратегии не подтверждено"
         YoutubeStrategyUpdateUi353.UpToDate -> "Стратегии актуальны"
         YoutubeStrategyUpdateUi353.NoCompatible -> "Нет совместимых стратегий. Настройки сохранены."
         YoutubeStrategyUpdateUi353.FailedRetained -> "Не удалось обновить. Настройки сохранены."
@@ -98,6 +98,6 @@ internal object YoutubeExperimentCopy353 {
         state.strategyUpdate.busy || state.togglePending -> null
         !state.enabled -> "Включите функцию для обновления"
         !state.canUpdateOnCurrentNetwork -> "Обновление доступно при подходящем Wi-Fi"
-        else -> null
+        else -> "Для проверки откроется YouTube. Запустите видео."
     }
 }

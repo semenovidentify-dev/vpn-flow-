@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/youtube-composed-gate.yml'
       - 'ghostlane-ui/youtube-local-lab/service/prepare_youtube_service.py'
+      - 'ghostlane-ui/youtube-local-lab/update/**'
+      - 'ghostlane-ui/youtube-local-lab/ui/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,6 +19,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
+      RUST_TEST_THREADS: "1"
       VPNFLOW_KTALK339: "1"
       VPNFLOW_PIXEL35: "1"
       VPNFLOW_PIXEL351: "1"
@@ -968,12 +971,15 @@ jobs:
           cp "$src/vpn/service/OlcboxVpnService.kt" "$src/vpn/SmartConnectionService334.kt" "$base/androidApp/src/main/AndroidManifest.xml" "$RUNNER_TEMP/exact352/"
           python3 "$lab/service/prepare_youtube_service.py" "$RUNNER_TEMP/exact352" "$RUNNER_TEMP/service-out"
           cp "$RUNNER_TEMP/service-out/OlcboxVpnService.kt" "$src/vpn/service/"
+          python3 "$lab/update/prepare_live_update.py" "$src/vpn/service/OlcboxVpnService.kt"
           cp "$RUNNER_TEMP/service-out/SmartConnectionService334.kt" "$src/vpn/"
           cp "$RUNNER_TEMP/service-out/AndroidManifest.xml" "$base/androidApp/src/main/"
           python3 "$lab/ui/prepare_youtube_settings.py" "$src/ui/activities/AndroidAppSettingsSheets.kt" "$RUNNER_TEMP/ui-out"
           cp "$RUNNER_TEMP/ui-out/"*.kt "$src/ui/activities/"
+          python3 "$lab/update/prepare_youtube_ui_binding.py" "$src/ui/activities/AndroidMainScreen.kt"
           cp "$lab"/{YoutubeLocalPolicy.kt,YoutubeUidClassifier353.kt,YoutubeDpiSession353.kt} "$src/vpn/"
-          cp "$lab/service"/{YoutubeTransition353.kt,YoutubeRuntime353.kt,YoutubeExperimentPrefs353.kt,YoutubeHevRoute353.kt} "$src/vpn/"
+          cp "$lab/service"/{YoutubeExperimentPrefs353.kt,YoutubeHevRoute353.kt} "$src/vpn/"
+          cp "$lab/update"/{YoutubeTransition353.kt,YoutubeRuntime353.kt,YoutubeExperimentControl353.kt,YoutubeManualUpdate353.kt,YoutubeWifiProfileKey353.kt} "$src/vpn/"
           cp "$lab/strategy"/{YoutubeExternalStrategySource.kt,YoutubeExternalProbePlan.kt,YoutubeExternalStore.kt,YoutubeExternalStoreCodec.kt,YoutubeExternalAtomicFile.kt,YoutubeExternalGitHubRest.kt,AndroidExternalGitHubReader.kt} "$src/vpn/"
           cp "$lab/strategy-typed"/{YoutubeTypedProgram.kt,YoutubeTypedStrategySource.kt,YoutubeTypedProbePlan.kt,YoutubeTypedStore.kt,YoutubeTypedStoreCodec.kt} "$src/vpn/"
           python3 "$lab/stage2/prepare_hev_flow_route.py" "$base"
@@ -988,13 +994,14 @@ jobs:
           python3 "$lab/udp/prepare_pinned_udp.py" "$RUNNER_TEMP/dpi"
           python3 "$lab/udp/prepare_typed_program.py" "$RUNNER_TEMP/dpi"
           python3 "$lab/service/prepare_typed_jni.py" "$RUNNER_TEMP/dpi" "$src/vpn/YoutubeDpiSession353.kt"
+          python3 "$lab/probe/prepare_media_probe.py" "$RUNNER_TEMP/dpi" "$src/vpn/YoutubeDpiSession353.kt"
           cd "$RUNNER_TEMP/dpi"
           compiler="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
           mkdir -p "$base/androidApp/src/main/jniLibs/arm64-v8a"
-          "$compiler" -D_DEFAULT_SOURCE -std=c11 -O2 -fPIC -fvisibility=hidden -shared -Wl,--no-undefined -Wl,-z,max-page-size=16384 -pthread -o "$base/androidApp/src/main/jniLibs/arm64-v8a/libobhodus_youtube_dpi.so" packets.c main.c conev.c proxy.c desync.c mpool.c extend.c wifi_egress.c socks_auth.c dpi_session.c dpi_program.c dpi_jni.c -landroid
+          "$compiler" -D_DEFAULT_SOURCE -std=c11 -O2 -fPIC -fvisibility=hidden -shared -Wl,--no-undefined -Wl,-z,max-page-size=16384 -pthread -o "$base/androidApp/src/main/jniLibs/arm64-v8a/libobhodus_youtube_dpi.so" packets.c main.c conev.c proxy.c desync.c mpool.c extend.c wifi_egress.c socks_auth.c dpi_session.c dpi_program.c media_probe.c dpi_jni.c -landroid
           git -C "$base" diff --check
-          # COMPILE GATE ONLY: UI binding remains null and the core here is still
-          # the exact 352 cache, not the force-route candidate. Never upload APK.
+          # COMPILE GATE ONLY: UI binding is live in source; the core is still
+          # exact 352, not the force-route candidate. Never upload APK.
           echo "COMPOSED SOURCE READY; NO INSTALLABLE OUTPUT AUTHORIZED"
       - name: Compile experimental source in exact Gradle pipeline (no APK delivery)
         working-directory: upstream

@@ -20,7 +20,7 @@ fun main() {
                             check(s.toggleEnabled == (!pending && (enabled || canEnable)))
                             check(s.updateEnabled == (enabled && !pending && wifi && !strategy.busy))
                             if (!enabled) check(s.visibleMode == YoutubeLocalModeUi353.Disabled)
-                            if (s.updateEnabled) check(YoutubeExperimentCopy353.updateHint(s) == null)
+                            if (s.updateEnabled) check(YoutubeExperimentCopy353.updateHint(s) != null)
                             // No false success: only a native state reports active, and never claims ads are blocked.
                             if (YoutubeExperimentCopy353.mode(s) == "Локальный режим активен") {
                                 check(enabled && !pending && mode == YoutubeLocalModeUi353.LocalWifiActive)
@@ -36,7 +36,7 @@ fun main() {
     check(YoutubeExperimentCopy353.mode(stale) == "Выключено")
     check(YoutubeExperimentCopy353.strategy(initial.copy(strategyUpdate = YoutubeStrategyUpdateUi353.NoCompatible)).contains("Настройки сохранены"))
     check(YoutubeExperimentCopy353.strategy(initial.copy(strategyUpdate = YoutubeStrategyUpdateUi353.Applied)).contains("не подтверждено"))
-    check(YoutubeExperimentCopy353.strategy(initial.copy(strategyUpdate = YoutubeStrategyUpdateUi353.Applied, lastAppliedEpochMillis = 1798200000000L)) == "Рабочая стратегия сохранена")
+    check(YoutubeExperimentCopy353.strategy(initial.copy(strategyUpdate = YoutubeStrategyUpdateUi353.Applied, lastAppliedEpochMillis = 1798200000000L)) == "Стратегия доступа к видео сохранена")
     check(!YoutubeExperimentCopy353.strategy(initial.copy(strategyUpdate = YoutubeStrategyUpdateUi353.StorageUnavailable)).contains("Настройки сохранены"))
     check(YoutubeExperimentCopy353.warning.contains("реальный IP"))
     check(YoutubeExperimentCopy353.warning.contains("VPN на роутере"))
