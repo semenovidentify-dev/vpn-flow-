@@ -1,0 +1,41 @@
+name: Obhodus off-main native stop barrier audit
+on:
+  push:
+    branches: [lab/obhodus-youtube-wifi-dpi]
+    paths:
+      - '.github/workflows/obhodus-stop-barrier-audit.yml'
+      - 'ghostlane-ui/youtube-local-lab/recovery/prepare_stop_barrier_358.py'
+      - 'ghostlane-ui/youtube-local-lab/recovery/StopBarrierHost358.kt'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@v4
+        with:
+          name: obhodus-effective-app357-source
+          run-id: 51814057071
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: effective
+      - name: Apply exact 357 source overlay and exercise real coroutine barrier
+        run: |
+          set -euo pipefail
+          (cd effective && sha256sum -c SHA256SUMS.txt)
+          mkdir -p effective/source
+          tar -xf effective/source.tar.gz -C effective/source
+          lab=ghostlane-ui/youtube-local-lab/recovery
+          python3 "$lab/prepare_stop_barrier_358.py" effective/source
+          coroutine="$(dirname "$(dirname "$(readlink -f "$(command -v kotlinc)")")")/lib/kotlinx-coroutines-core-jvm.jar"
+          test -s "$coroutine"
+          kotlinc -cp "$coroutine" effective/source/sharedUI/src/jvmAndroidMain/kotlin/org/olcbox/app/vpn/service/StartupAbortGate358.kt "$lab/StopBarrierHost358.kt" -include-runtime -d "$RUNNER_TEMP/stop-barrier.jar"
+          java -cp "$RUNNER_TEMP/stop-barrier.jar:$coroutine" org.olcbox.app.vpn.service.StopBarrierHost358Kt
