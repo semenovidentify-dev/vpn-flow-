@@ -137,7 +137,7 @@ jobs:
         working-directory: upstream
         run: bash ../ghostlane-ui/native-candidates/check-mapped-udp.sh
       - name: Apply pinned V33 mapped UDP fix for V34
-            working-directory: upstream
+        working-directory: upstream
         run: |
           git apply --include='androidApp/src/main/jni/hev-socks5-tunnel/src/hev-socks5-session-udp.c' ../ghostlane-ui/native-candidates/hev-mapdns-udp.patch
           git diff --exit-code --quiet -- androidApp/src/main/jni/hev-socks5-tunnel/src/hev-socks5-session-udp.c && exit 1
