@@ -1,0 +1,32 @@
+name: Obhodus lab transition fencing
+on:
+  push:
+    branches: [lab/obhodus-youtube-wifi-dpi]
+    paths:
+      - 'ghostlane-ui/youtube-local-lab/service/**'
+      - '.github/workflows/youtube-transition-check.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Per-generation flow fence, WiFi/LTE and disabled routing
+        run: |
+          set -euo pipefail
+          lab="$GITHUB_WORKSPACE/ghostlane-ui/youtube-local-lab"
+          kotlinc "$lab/YoutubeLocalPolicy.kt" "$lab/service/YoutubeTransition353.kt" "$lab/service/YoutubeTransitionTest.kt" -include-runtime -d "$RUNNER_TEMP/transition.jar"
+          java -jar "$RUNNER_TEMP/transition.jar"
+      - uses: android-actions/setup-android@v4
+      - name: Compile Android service-runtime adapters
+        run: |
+          set -euo pipefail
+          sdkmanager "platforms;android-36"
+          lab="$GITHUB_WORKSPACE/ghostlane-ui/youtube-local-lab"
+          coroutine="$(dirname "$(dirname "$(readlink -f "$(command -v kotlinc)")")")/lib/kotlinx-coroutines-core-jvm.jar"
+          kotlinc -cp "$ANDROID_HOME/platforms/android-36/android.jar:$coroutine" "$lab/YoutubeLocalPolicy.kt" "$lab/YoutubeDpiSession353.kt" "$lab/YoutubeUidClassifier353.kt" "$lab/service/YoutubeTransition353.kt" "$lab/service/YoutubeHevRoute353.kt" "$lab/service/YoutubeRuntime353.kt" "$lab/service/YoutubeExperimentPrefs353.kt" -d "$RUNNER_TEMP/youtube-runtime.jar"
