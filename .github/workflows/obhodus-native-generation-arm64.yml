@@ -826,7 +826,9 @@ jobs:
           PY2
           base_suffix="$(sed -n 's/^cache_suffix=//p' "$GITHUB_OUTPUT" | tail -1)"
           [[ "$base_suffix" == -349-* ]]
-          echo "cache_suffix=$base_suffix-ytforce-$digest-stale358-$stale_digest-ci-serial-v1" >> "$GITHUB_OUTPUT"
+          candidate_identity="$(printf '%s\n' "$base_suffix" "$digest" "$stale_digest" "ci-serial-v1" | sha256sum | cut -d ' ' -f1)"
+          [[ "$candidate_identity" =~ ^[0-9a-f]{64}$ ]]
+          echo "cache_suffix=-358-arm64-$candidate_identity" >> "$GITHUB_OUTPUT"
           bash -n upstream/scripts/build-ghostlane-core-android.sh
       - name: Restore finished native core
         id: finished-core
