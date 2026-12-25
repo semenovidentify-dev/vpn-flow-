@@ -27,11 +27,15 @@ def fixture(start=False):
     shell(*args);time.sleep(2)
 def checked_lte():
     ns=ui.nodes()
+    labels=[n for n in ns if n.get("package")==PKG and "Только на LTE" in (n.get("text","")+" "+n.get("content-desc",""))]
     for n in ns:
         if n.get("package")==PKG and n.get("checkable")=="true" and n.get("checked")=="true":
             texts=[x.get("text","")+" "+x.get("content-desc","") for x in n.iter()]
             if any("Только на LTE" in x for x in texts):return True
-            if n.get("class","").endswith("Switch"):return True
+            # Compose can expose the text and switch as siblings. Require the
+            # checked switch to occupy the actual Only-LTE row, not any switch.
+            if n.get("class","").endswith("Switch") and any(abs(ui.center_y(n)-ui.center_y(label)) <= 80 for label in labels):
+                return True
     return False
 def notifications():
     dump=shell("dumpsys","notification","--noredact")
