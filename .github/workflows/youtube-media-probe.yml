@@ -1,0 +1,53 @@
+name: Obhodus lab explicit media transport signal
+on:
+  push:
+    branches: [lab/obhodus-youtube-wifi-dpi]
+    paths:
+      - 'ghostlane-ui/youtube-local-lab/probe/**'
+      - 'ghostlane-ui/youtube-local-lab/update/**'
+      - '.github/workflows/youtube-media-probe.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Explicit media signal host tests
+        run: |
+          set -euo pipefail
+          lab="$GITHUB_WORKSPACE/ghostlane-ui/youtube-local-lab"
+          cc -std=c11 -O2 -Wall -Wextra -Werror "$lab/probe/media_probe.c" "$lab/probe/test_media_probe.c" -o "$RUNNER_TEMP/media-test"
+          "$RUNNER_TEMP/media-test"
+          pin=97bdf6b4735ae0d004bed76aee4af0372cd55ab7
+          git init "$RUNNER_TEMP/byedpi"
+          git -C "$RUNNER_TEMP/byedpi" fetch --depth 1 https://github.com/hufrea/byedpi.git "$pin"
+          git -C "$RUNNER_TEMP/byedpi" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/byedpi" rev-parse HEAD)" = "$pin"
+          python3 "$lab/prepare_byedpi.py" "$RUNNER_TEMP/byedpi" "$RUNNER_TEMP/native"
+          cp "$lab"/{dpi_session.c,dpi_session.h,dpi_jni.c,test_dpi_session.c} "$RUNNER_TEMP/native"
+          python3 "$lab/udp/prepare_pinned_udp.py" "$RUNNER_TEMP/native"
+          python3 "$lab/udp/prepare_typed_program.py" "$RUNNER_TEMP/native"
+          cp "$lab/YoutubeDpiSession353.kt" "$RUNNER_TEMP/YoutubeDpiSession353.kt"
+          python3 "$lab/service/prepare_typed_jni.py" "$RUNNER_TEMP/native" "$RUNNER_TEMP/YoutubeDpiSession353.kt"
+          python3 "$lab/probe/prepare_media_probe.py" "$RUNNER_TEMP/native" "$RUNNER_TEMP/YoutubeDpiSession353.kt"
+          python3 "$lab/probe/prepare_probe_fixture.py" "$RUNNER_TEMP/native"
+          cd "$RUNNER_TEMP/native"
+          cc -D_DEFAULT_SOURCE -std=c11 -O2 -fPIC -shared -pthread -o libobhodus-media-test.so packets.c main.c conev.c proxy.c desync.c mpool.c extend.c wifi_egress.c socks_auth.c dpi_session.c dpi_program.c media_probe.c test_dpi_session.c
+          timeout 35s python3 "$lab/probe/test_media_tls.py" ./libobhodus-media-test.so
+      - uses: android-actions/setup-android@v4
+      - name: Compile explicit-update Android adapter and native ABI
+        run: |
+          set -euo pipefail
+          sdkmanager "platforms;android-36" "ndk;28.2.13676358"
+          lab="$GITHUB_WORKSPACE/ghostlane-ui/youtube-local-lab"
+          coroutine="$(dirname "$(dirname "$(readlink -f "$(command -v kotlinc)")")")/lib/kotlinx-coroutines-core-jvm.jar"
+          kotlinc -cp "$ANDROID_HOME/platforms/android-36/android.jar:$coroutine" "$lab/strategy"/{YoutubeExternalStrategySource.kt,YoutubeExternalProbePlan.kt,YoutubeExternalStore.kt,YoutubeExternalStoreCodec.kt,YoutubeExternalAtomicFile.kt,YoutubeExternalGitHubRest.kt,AndroidExternalGitHubReader.kt} "$lab/strategy-typed"/{YoutubeTypedProgram.kt,YoutubeTypedStrategySource.kt,YoutubeTypedProbePlan.kt,YoutubeTypedStore.kt,YoutubeTypedStoreCodec.kt} "$lab/update"/{YoutubeWifiProfileKey353.kt,YoutubeManualUpdate353.kt} "$RUNNER_TEMP/YoutubeDpiSession353.kt" -d "$RUNNER_TEMP/update-adapter.jar"
+          cd "$RUNNER_TEMP/native"
+          compiler="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+          "$compiler" -D_DEFAULT_SOURCE -std=c11 -O2 -fPIC -fvisibility=hidden -shared -Wl,--no-undefined -Wl,-z,max-page-size=16384 -pthread -o libobhodus_youtube_dpi.so packets.c main.c conev.c proxy.c desync.c mpool.c extend.c wifi_egress.c socks_auth.c dpi_session.c dpi_program.c media_probe.c dpi_jni.c -landroid
+          echo "MANUAL MEDIA SIGNAL AND ANDROID UPDATE ADAPTER COMPILE PASS (NOT AN APK)"
