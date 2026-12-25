@@ -46,13 +46,36 @@ def launch_picker(stage, save=False):
     assert candidates, "visible picker lacks save button"
     bounds=list(map(int,re.findall(r"\d+",candidates[0].get("bounds",""))))
     adb("shell","input","tap",str((bounds[0]+bounds[2])//2),str((bounds[1]+bounds[3])//2))
-    time.sleep(4)
-    after=set(adb("shell","find","/sdcard/Download","/sdcard/Documents","-type","f",check=False).stdout.decode().splitlines())
-    new=[p for p in (after-before) if p.startswith("/sdcard/") and p.endswith(".txt")]
-    verified=any(b"Entries:" in adb("shell","cat",shlex.quote(p),check=False).stdout for p in new)
+    # The provider creates a file before the app's asynchronous writer returns.
+    # Require genuine report bytes; capture size, permissions and read result.
+    verified=False
+    deadline=time.monotonic()+35
+    new=[]
+    while time.monotonic()<deadline:
+        after=set(adb("shell","find","/sdcard/Download","/sdcard/Documents","-type","f",check=False).stdout.decode().splitlines())
+        new=[p for p in (after-before) if p.startswith("/sdcard/") and p.endswith(".txt")]
+        for p in new:
+            info=adb("shell","ls","-l",shlex.quote(p),check=False)
+            result=adb("shell","cat",shlex.quote(p),check=False)
+            print("REPORT_READ",stage,p,info.stdout.decode(errors="replace").strip(),result.returncode,len(result.stdout),result.stderr.decode(errors="replace").strip(),repr(result.stdout[:100]))
+            if b"Entries:" in result.stdout:
+                verified=True
+                (OUTPUT/f"{stage}-report.txt").write_bytes(result.stdout)
+                break
+        if verified: break
+        time.sleep(2)
     print("FILE_REPORT_VERIFIED",verified,new)
     print("PICKER_SAVE_OUTCOME",stage)
     observe(stage+"-saved")
+    full=adb("logcat","-d",check=False).stdout.decode(errors="replace")
+    matches="\\n".join(line for line in full.splitlines() if any(t in line.lower() for t in ("permission denial","openoutputstream","file not found","fileexception","save succeeded","failed to save","report","securityexception","obhodus")))
+    (OUTPUT/f"{stage}-save-log.txt").write_text(matches[-60000:])
+    print("SAVE_LOG",stage,matches[-12000:])
+    # Delete only the newly created synthetic fixture file before the next test.
+    for p in new:
+        if p=="/sdcard/Download/obhodus-report.txt":
+            adb("shell","rm",shlex.quote(p),check=True)
+    ensure(["Журнал ошибок","Сохранить"],True)
     return verified
 
 launch_app()
@@ -61,7 +84,7 @@ for _ in range(2):
 import_bundle(bundle("f","101","LTE-Permanent"))
 open_settings()
 tap("Журнал ошибок",contains=True)
-first=launch_picker("fresh",False)
+first=launch_picker("fresh",True)
 # Independently test clipboard then save; re-enter journal if fresh launch did not return.
 ensure(["Журнал ошибок","Скопировать","Сохранить"],True)
 clipboard_fixture()
