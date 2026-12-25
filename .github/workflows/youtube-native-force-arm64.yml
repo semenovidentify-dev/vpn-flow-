@@ -796,11 +796,25 @@ jobs:
           grep -Ex "test ([[:alnum:]_]+::)*scoped_force_login_authentication [.][.][.] ok" "$cargo_log"
           say "OBHODUS_YOUTUBE_FORCE_RTC_TEST PASS $VPNFLOW_YT_FORCE_SHA"
           ''',1)
+          # Existing allocator test measures global counters; parallel unrelated
+          # test allocations can move LIVE between samples. Preserve every test,
+          # execute this specific suite serially and allow unrelated log prefix
+          # before the exact named KTalk test result (not a skipped assertion).
+          runtime='(cd "$src" && $cargo_ test --locked -p ghostlane-runtime --lib)'
+          assert s.count(runtime)>=1
+          s=s.replace(runtime,'(cd "$src" && $cargo_ test --locked -p ghostlane-runtime --lib -- --test-threads=1)')
+          for name in ('a_wait_on_a_connection_the_session_took_down_asks_for_no_rejoin',
+                       'a_gap_whose_record_does_not_open_does_not_restart_the_session',
+                       'a_reset_after_the_handshake_counts_only_from_the_welcomes_endpoint'):
+              old="grep -E '^test ([[:alnum:]_]+::)*"+name+" [.][.][.] ok$'"
+              new="grep -E 'test ([[:alnum:]_]+::)*"+name+" [.][.][.] ok$'"
+              assert s.count(old)==1,name
+              s=s.replace(old,new,1)
           p.write_text(s)
           PY2
           base_suffix="$(sed -n 's/^cache_suffix=//p' "$GITHUB_OUTPUT" | tail -1)"
           [[ "$base_suffix" == -349-* ]]
-          echo "cache_suffix=$base_suffix-ytforce-$digest" >> "$GITHUB_OUTPUT"
+          echo "cache_suffix=$base_suffix-ytforce-$digest-ci-serial-v1" >> "$GITHUB_OUTPUT"
           bash -n upstream/scripts/build-ghostlane-core-android.sh
       - name: Restore finished native core
         id: finished-core
