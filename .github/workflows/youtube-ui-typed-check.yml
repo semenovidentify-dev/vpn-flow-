@@ -39,7 +39,7 @@ jobs:
           git -C "$RUNNER_TEMP/byedpi" fetch --depth 1 https://github.com/hufrea/byedpi.git "$pin"
           git -C "$RUNNER_TEMP/byedpi" checkout --detach FETCH_HEAD
           test "$(git -C "$RUNNER_TEMP/byedpi" rev-parse HEAD)" = "$pin"
-          python3 "$lab/prepare_byedpi.py" "$RUNNER_TEMP/native"
+          python3 "$lab/prepare_byedpi.py" "$RUNNER_TEMP/byedpi" "$RUNNER_TEMP/native"
           cp "$lab"/{dpi_session.c,dpi_session.h,dpi_jni.c,test_dpi_session.c} "$RUNNER_TEMP/native"
           python3 "$lab/udp/prepare_pinned_udp.py" "$RUNNER_TEMP/native"
           python3 "$lab/udp/prepare_typed_program.py" "$RUNNER_TEMP/native"
