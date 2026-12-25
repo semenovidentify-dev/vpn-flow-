@@ -1,4 +1,4 @@
-name: Obhodus off-main stop and opacity settings audit
+name: Obhodus off-main stop and compact settings audit
 on:
   push:
     branches: [lab/obhodus-youtube-wifi-dpi]
@@ -8,6 +8,7 @@ on:
       - 'ghostlane-ui/youtube-local-lab/recovery/StopBarrierHost358.kt'
       - 'ghostlane-ui/youtube-local-lab/recovery/prepare_opacity_settings_358.py'
       - 'ghostlane-ui/youtube-local-lab/recovery/FadeHost358.kt'
+      - 'ghostlane-ui/youtube-local-lab/recovery/prepare_compact_settings_358.py'
 permissions:
   contents: read
   actions: read
@@ -45,3 +46,5 @@ jobs:
           python3 "$lab/prepare_opacity_settings_358.py" effective/source
           kotlinc effective/source/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/activities/SettingsBackdropFade358.kt "$lab/FadeHost358.kt" -include-runtime -d "$RUNNER_TEMP/fade.jar"
           java -jar "$RUNNER_TEMP/fade.jar"
+
+          python3 "$lab/prepare_compact_settings_358.py" effective/source
