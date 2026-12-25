@@ -28,6 +28,9 @@ jobs:
           cd "$RUNNER_TEMP/staged"
           cc -D_DEFAULT_SOURCE -std=c11 -O2 -Wall -Wextra -Wno-unused-parameter -fPIC -shared -pthread -o libobhodus-dpi-udp-test.so packets.c main.c conev.c proxy.c desync.c mpool.c extend.c wifi_egress.c socks_auth.c dpi_session.c test_dpi_session.c
           timeout 25s python3 "$lab/udp/test_pinned_udp.py" ./libobhodus-dpi-udp-test.so
+          python3 "$lab/udp/prepare_typed_program.py" "$RUNNER_TEMP/staged"
+          cc -D_DEFAULT_SOURCE -std=c11 -O2 -Wall -Wextra -Wno-unused-parameter -fPIC -shared -pthread -o libobhodus-dpi-program-test.so packets.c main.c conev.c proxy.c desync.c mpool.c extend.c wifi_egress.c socks_auth.c dpi_session.c dpi_program.c test_dpi_session.c
+          timeout 40s python3 "$lab/udp/test_typed_program.py" ./libobhodus-dpi-program-test.so
       - uses: android-actions/setup-android@v4
       - name: ARM64 compiled test relay
         run: |
@@ -35,7 +38,7 @@ jobs:
           sdkmanager "ndk;28.2.13676358"
           cd "$RUNNER_TEMP/staged"
           compiler="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
-          "$compiler" -D_DEFAULT_SOURCE -std=c11 -O2 -fPIC -fvisibility=hidden -shared -Wl,--no-undefined -Wl,-z,max-page-size=16384 -pthread -o libobhodus_youtube_dpi.so packets.c main.c conev.c proxy.c desync.c mpool.c extend.c wifi_egress.c socks_auth.c dpi_session.c dpi_jni.c -landroid
+          "$compiler" -D_DEFAULT_SOURCE -std=c11 -O2 -fPIC -fvisibility=hidden -shared -Wl,--no-undefined -Wl,-z,max-page-size=16384 -pthread -o libobhodus_youtube_dpi.so packets.c main.c conev.c proxy.c desync.c mpool.c extend.c wifi_egress.c socks_auth.c dpi_session.c dpi_program.c dpi_jni.c -landroid
           readelf -h libobhodus_youtube_dpi.so
           readelf -lW libobhodus_youtube_dpi.so
           echo "PINNED ANDROID UDP RELAY ARM64 BUILD PASS (NOT AN APK)"

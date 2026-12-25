@@ -1,0 +1,25 @@
+# Stage 2C – independent durable external strategy store
+
+The user's selected third-party stable-release source is unsigned. This store is **not** the signed-pack registry, and does not add a signing key, network requests, source publication, automatic updates, Android service or native behavior.
+
+## Files
+- `YoutubeExternalStore.kt`: serialized service-coordinator contract, anti-replay provenance high-water, local proof and rollback state.
+- `YoutubeExternalStoreCodec.kt`: bounded compact binary record, strict type/version/provenance validation on load; SHA-256 detects corruption only. Not a signature against a rooted attacker.
+- `YoutubeExternalAtomicFile.kt`: same-directory temporary file, force bytes, atomic replace, force directory; no copy-and-delete fallback.
+- `YoutubeExternalStoreTest.kt`, `run-external-store-tests.sh`: independent JVM tests, intentionally do not modify current stage2 tests or parser.
+
+## Usage and safety
+Only initialize on an explicit update request or enabled feature startup. Use app-private existing parent directory and one sole serialized writer. Do not initialize, touch storage, watch files, poll or schedule jobs while feature is off.
+
+1. Open `YoutubeExternalStore.open(backend)`. Missing record is initial state. Invalid/corrupted/unreadable record blocks external activation/update, uses built-in fallback; no high-water reset. No remote unsigned bytes are persisted, only version/commit/blob identity and typed successful candidate.
+2. Manual GitHub update: supply `snapshot().highWater` to existing strict source adapter; after verifying its import call `observe(update, checkedEpochSeconds)`. Origin high-water advances only upon completed durable write, even if source has zero compatible candidates. A lower version or same-version retag is rejected. Repeated identical completed check does not rewrite, and same unchanged release with a newer check timestamp does not discard an LKG. Clock is caller-provided, not polled.
+3. Existing validated Wi-Fi generation only: call `begin(generation, opaqueNetworkKey)` with install-local HMAC lowercase 64 hex; no raw SSID/BSSID, IP or network scan. `lastWorking(token,generation)` returns only that Wi-Fi's known-good candidate, or null = use built-in. Invalid/missing network ID never persists preference.
+4. To run explicit local test, call `startProbe(token,generation,verifiedImport,monotonicStart)`; only the current origin and supported typed candidate are allowed. Drive existing plan with bounded real Wi-Fi protected playback evidence. Store binds plan identity to the active Wi-Fi token. `promote(token,generation,plan,epoch)` requires definitive `winner(currentGeneration)` from that exact plan, matching high-water and exact current native capability (split 1 only). Prior LKG remains untouched until atomic promotion commit. Failed write preserves previous state; token revoked to avoid hidden retry. No old plan can be reused after revoke/new token or origin advance.
+5. On confirmed local strategy failure call `rollback(token,generation,exactFailedCandidate)`. Promote stored previous LKG for that network or use built-in. Do not interpret network loss, ordinary timeout, LTE or unknown egress as local strategy failure. Preserve high-water and other network records. Explicit manual test only; no automatic retry loops.
+6. On network loss/revoke call `revoke()` synchronously; it revokes only the pure in-memory plan, not native sockets. Existing coordinator must revoke physical socket guard and join native worker before any route switch. Keep all existing RTC, DNS, IPv6/QUIC and single-service protection; no changes here.
+
+At most 32 Wi-Fi entries (current+previous each), insertion-order cap; no reads cause writes. Snapshot record max 16KiB. No native flags, script content, executable file, target host, raw strategy row or account credential stored. Store validates exact engine capability implicit in OES1 schema; expanding capabilities requires new audited schema/migration. External high-water is best-effort app-private integrity, not anti-rollback against someone with root/filesystem control.
+
+Pre-move failure leaves old record intact; if atomic-move outcome or post-move directory fsync uncertain, fail closed and block further external activation until clean reload/repair rather than promise old bytes survived. On startup, validate record checksum and content before any candidate can be returned. Actual Android filesystem/API behavior is not verified; host Linux atomic persistence passed. A production Android AtomicFile adapter may substitute if it enforces equivalent commit semantics and durability/readback tests. Real phone crash/power loss, playback proof and UI/service integration remain untested.
+
+**No new execution eligibility:** real v.1.8.3 still yields zero accepted candidates under current source/native stage1 gate. The fixture uses synthetic typed candidate so storage lifecycle can be tested independently. Nothing is installed as working based on parsing alone.

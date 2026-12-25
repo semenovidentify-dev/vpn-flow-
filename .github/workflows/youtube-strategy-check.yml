@@ -1,0 +1,31 @@
+name: Obhodus lab strategy validation
+on:
+  push:
+    branches: [lab/obhodus-youtube-wifi-dpi]
+    paths:
+      - 'ghostlane-ui/youtube-local-lab/strategy/**'
+      - '.github/workflows/youtube-strategy-check.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Strict import, probe and atomic persistence tests
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE/ghostlane-ui/youtube-local-lab/strategy"
+          sh run-tests.sh
+          sh run-external-store-tests.sh
+      - uses: android-actions/setup-android@v4
+      - name: Android reader and store adapter compile
+        run: |
+          set -euo pipefail
+          sdkmanager "platforms;android-36"
+          cd "$GITHUB_WORKSPACE/ghostlane-ui/youtube-local-lab/strategy"
+          kotlinc -cp "$ANDROID_HOME/platforms/android-36/android.jar" AndroidExternalGitHubReader.kt YoutubeExternalGitHubRest.kt YoutubeExternalStrategySource.kt YoutubeExternalProbePlan.kt YoutubeExternalStore.kt YoutubeExternalStoreCodec.kt YoutubeExternalAtomicFile.kt -d "$RUNNER_TEMP/external-strategy.jar"
