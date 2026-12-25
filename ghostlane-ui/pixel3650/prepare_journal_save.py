@@ -28,7 +28,7 @@ def patch_sheet(s):
     return pre+part
 
 def patch_host(s):
-    anchor='    val logSaveLauncher = rememberLauncherForActivityResult(\n'
+    anchor='    val filePickerLauncher = rememberLauncherForActivityResult(\n'
     s=one(s,anchor,'''    // Keep this document-result registration in the stable screen host.
     // The settings journal route can leave composition while Android owns
     // the foreground. Registering there risked a lost document result.
