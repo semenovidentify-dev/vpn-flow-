@@ -25,7 +25,8 @@ internal class YoutubeTypedStore private constructor(
     private val backend: ExternalStoreBackend,
     private var state: TypedStoreSnapshot,
     private var blocked: Boolean,
-    private var legacyMigrationPending: Boolean = false
+    private var legacyMigrationPending: Boolean = false,
+    private var expectedRecord: ByteArray? = null
 ) {
     private var active: TypedWifiStoreToken? = null
     private var activePlan: YoutubeTypedProbePlan? = null
@@ -47,7 +48,7 @@ internal class YoutubeTypedStore private constructor(
         // Avoid needless flash writes if the same completed check is replayed.
         val next = state.copy(highWater = update.origin, lastCheckedEpochSeconds =
             maxOf(state.lastCheckedEpochSeconds ?: checkedEpochSeconds, checkedEpochSeconds))
-        if (next == state && !legacyMigrationPending) return ExternalStoreResult.NoChange
+        if (next == state && !legacyMigrationPending) return unchanged()
         val result = save(next)
         if (result == ExternalStoreResult.Saved && old != update.origin) revoke()
         return result
@@ -108,7 +109,7 @@ internal class YoutubeTypedStore private constructor(
             verifiedEpochSeconds)
         val old = state.networks[network]
         if (old != null && TypedStoreRules.sameIdentity(old.current, current))
-            return ExternalStoreResult.NoChange
+            return unchanged()
         val entries = LinkedHashMap(state.networks)
         entries.remove(network)
         entries[network] = TypedNetworkHistory(current, old?.current)
@@ -125,7 +126,7 @@ internal class YoutubeTypedStore private constructor(
         if (blocked) return ExternalStoreResult.Blocked
         if (!validSession(token, currentGeneration)) return ExternalStoreResult.Rejected
         val network = token.networkKey ?: return ExternalStoreResult.Rejected
-        val history = state.networks[network] ?: return ExternalStoreResult.NoChange
+        val history = state.networks[network] ?: return unchanged()
         if (history.current != confirmedFailed) return ExternalStoreResult.Rejected
         revoke()
         val next = LinkedHashMap(state.networks)
@@ -138,12 +139,25 @@ internal class YoutubeTypedStore private constructor(
     private fun validSession(token: TypedWifiStoreToken, generation: Long) =
         active === token && token.generation == generation
 
+    private fun stale(): ExternalStoreResult {
+        blocked=true
+        revoke()
+        return ExternalStoreResult.Rejected
+    }
+
+    private fun unchanged(): ExternalStoreResult = try {
+        if(sameExternalRecord(backend.read(),expectedRecord))ExternalStoreResult.NoChange else stale()
+    } catch(_:Exception){ ExternalStoreResult.WriteFailed }
+
     private fun save(next: TypedStoreSnapshot): ExternalStoreResult = try {
         val bytes = TypedStoreCodec.encode(next)
-        backend.write(bytes)
-        state = next
-        legacyMigrationPending = false
-        ExternalStoreResult.Saved
+        if(!backend.compareAndWrite(expectedRecord,bytes))stale()
+        else {
+            expectedRecord=bytes
+            state = next
+            legacyMigrationPending = false
+            ExternalStoreResult.Saved
+        }
     } catch (_: ExternalCommitUncertain) {
         // Replacement may have succeeded but durability is unknown. Don't pretend old state
         // survived; disable further external use until a clean reload/repair.
@@ -161,7 +175,7 @@ internal class YoutubeTypedStore private constructor(
             if (raw == null) YoutubeTypedStore(backend, initial(), false)
             else {
                 val restored = TypedStoreCodec.decode(raw)
-                if (restored != null) YoutubeTypedStore(backend, restored, false)
+                if (restored != null) YoutubeTypedStore(backend, restored, false, expectedRecord=raw)
                 else {
                     val legacy = ExternalStoreCodec.decode(raw)
                     // Stage1 proof had no UDP. Retain origin/high-water but do NOT carry working
@@ -169,7 +183,7 @@ internal class YoutubeTypedStore private constructor(
                     // until a new explicit protected stage3 playback test.
                     if (legacy != null) YoutubeTypedStore(backend,
                         TypedStoreSnapshot(legacy.highWater, legacy.lastCheckedEpochSeconds, emptyMap()),
-                        false, legacyMigrationPending = true)
+                        false, legacyMigrationPending = true, expectedRecord=raw)
                     else YoutubeTypedStore(backend, initial(), true)
                 }
             }

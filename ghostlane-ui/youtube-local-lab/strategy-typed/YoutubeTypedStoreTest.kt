@@ -156,6 +156,17 @@ fun main(args: Array<String>) {
     check(maxBytes.size <= TypedStoreCodec.MAX_RECORD_BYTES && TypedStoreCodec.decode(maxBytes)?.networks?.size == 32)
     println("PASS: OES1 provenance-only migration, OES2 typed LKG, max-record bytes=${maxBytes.size}")
 
+    // Distinct store instances hold snapshots, not global state. Prove that a
+    // delayed failure or manual operation cannot lower another writer's high-water.
+    val shared=TestStoreBackend()
+    val oldWriter=YoutubeTypedStore.open(shared)
+    val newWriter=YoutubeTypedStore.open(shared)
+    check(newWriter.observe(second,10L)==ExternalStoreResult.Saved)
+    check(oldWriter.observe(first,11L)==ExternalStoreResult.Rejected) {
+        "stale instance overwrote newer provenance"
+    }
+    check(YoutubeTypedStore.open(shared).snapshot().highWater==second.origin)
+
     // Actual same-directory atomic file and re-open on this host.
     val directory = Files.createTempDirectory("obhodus-external-store-test")
     try {
@@ -166,7 +177,16 @@ fun main(args: Array<String>) {
         val dtoken = s.begin(1, netA)
         check(s.promote(dtoken, 1, proven(s, dtoken, first), 2) == ExternalStoreResult.Saved)
         val fresh = YoutubeTypedStore.open(disk)
-        check(fresh.lastWorking(fresh.begin(1, netA), 1)?.origin == first.origin)
+        val failingToken=fresh.begin(1,netA)
+        val failing=fresh.lastWorking(failingToken,1) ?: error("No LKG")
+        check(failing.origin==first.origin)
+        val separate=YoutubeTypedStore.open(YoutubeExternalAtomicFile(path))
+        check(separate.observe(second,3L)==ExternalStoreResult.Saved)
+        check(fresh.rollback(failingToken,1,failing)==ExternalStoreResult.Rejected) {
+            "stale rollback overwrote newer disk provenance"
+        }
+        check(YoutubeTypedStore.open(disk).snapshot().highWater==second.origin)
+        check(YoutubeTypedStore.open(disk).snapshot().networks[netA]?.current==failing)
         check(Files.list(directory).use { it.count() } == 1L)
         Files.write(path, byteArrayOf(0), StandardOpenOption.TRUNCATE_EXISTING)
         check(YoutubeTypedStore.open(disk).isBlocked())
@@ -174,5 +194,5 @@ fun main(args: Array<String>) {
         Files.list(directory).use { it.forEach { path -> Files.deleteIfExists(path) } }
         Files.delete(directory)
     }
-    println("PASS: atomic external provenance/LKG, retag/replay, write/rollback failure, Wi-Fi fencing, per-network cap and corrupt-record fail-closed")
+    println("PASS: atomic external provenance/LKG, retag/replay, write/rollback failure, Wi-Fi fencing, per-network cap and corrupt-record fail-closed; stale concurrent snapshot rejected")
 }

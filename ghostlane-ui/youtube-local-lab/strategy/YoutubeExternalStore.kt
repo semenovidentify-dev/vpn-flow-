@@ -23,7 +23,14 @@ internal interface ExternalStoreBackend {
     fun read(): ByteArray?
     /** Throw before replacement on ordinary failure; throw ExternalCommitUncertain after replacement. */
     fun write(bytes: ByteArray)
+    /** A store opened before another commit must never replace a newer snapshot. */
+    fun compareAndWrite(expected: ByteArray?, bytes: ByteArray): Boolean = synchronized(this) {
+        if (!sameExternalRecord(read(), expected)) false else { write(bytes); true }
+    }
 }
+internal fun sameExternalRecord(a: ByteArray?, b: ByteArray?): Boolean =
+    if(a==null || b==null) a==null && b==null else a.contentEquals(b)
+
 internal class ExternalCommitUncertain(cause: Throwable) : Exception(cause)
 
 internal class ExternalWifiStoreToken internal constructor(

@@ -18,6 +18,7 @@ import java.nio.file.StandardOpenOption
 internal class YoutubeExternalAtomicFile(private val path: Path) : ExternalStoreBackend {
     private val target = path.toAbsolutePath().normalize()
     private val directory = target.parent ?: error("Store needs a private parent directory")
+    companion object { private val COMMIT_LOCK=Any() }
 
     override fun read(): ByteArray? {
         try {
@@ -37,7 +38,15 @@ internal class YoutubeExternalAtomicFile(private val path: Path) : ExternalStore
         }
     }
 
-    override fun write(bytes: ByteArray) {
+    // Distinct adapters for the same app-private file share a process-wide
+    // transaction boundary. Atomic move alone does not prevent lost updates.
+    override fun compareAndWrite(expected: ByteArray?, bytes: ByteArray): Boolean = synchronized(COMMIT_LOCK) {
+        if (!sameExternalRecord(read(),expected)) false else { replace(bytes); true }
+    }
+
+    override fun write(bytes: ByteArray): Unit = synchronized(COMMIT_LOCK) { replace(bytes) }
+
+    private fun replace(bytes: ByteArray) {
         require(bytes.size in 1..ExternalStoreCodec.MAX_RECORD_BYTES)
         require(Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS))
         // Preflight directory fsync. If unsupported, fail before any replacement.
