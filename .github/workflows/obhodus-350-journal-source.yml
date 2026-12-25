@@ -527,6 +527,10 @@ jobs:
             diff -u "baseline/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/$p" "upstream/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/$p" >> journal-source.patch || test "$?" -eq 1
           done
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: journal-source-proof
-          path: journal-source.patch
+          path: |
+            journal-source.patch
+            baseline/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt
+            baseline/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidMainScreen.kt
