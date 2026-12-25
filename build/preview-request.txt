@@ -1,7 +1,7 @@
 reviewed_base=036b183e89cfadab88dc2728c9897436abe940cc
-batch=35.6.350 side-by-side candidate - same proven 349 native bounds, scoped journal save host registration; no publication
-version_name=35.6.350
-app_batch=350
+batch=35.6.351 side-by-side candidate - explicit journal document save; same verified 349 native bounds, no publication
+version_name=35.6.351
+app_batch=351
 native_batch=349
 native_candidate=vp8-mtslink-stability
 profile_lab=false
@@ -41,3 +41,5 @@ idle_keepalive_ms=250
 349: isolated before/after CI 51684304544 verified 599 passing tests and all eight regressions. 347/348 comparison confirms settled motion and no new picker regression; shared journal export evidence remains under separate audit. Only side-by-side native candidate, not promotion.
 
 350: exact source CI 51695170523 green, 349 native integration 51693824541 green; verify actual file bytes fresh and after clipboard before delivery.
+
+351: actual 350 file bytes remain zero before/after clipboard; exact apply_polish personalClient=true guard rejects generic onSaveLogsToFile before writer. Explicit scrubbed journal route permitted only; generic save/share guard retained. Require actual installed byte verification before calling fixed.
