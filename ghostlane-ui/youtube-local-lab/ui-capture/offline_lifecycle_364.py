@@ -8,9 +8,24 @@ def service_active():
     raw=adb("shell","dumpsys","activity","services",PKG).stdout.decode(errors="replace")
     return bool(re.search(r"ServiceRecord[^\n]*OlcboxVpnService",raw))
 def offline():
-    assert adb("shell","settings","get","global","airplane_mode_on").stdout.strip()==b"1"
-    assert adb("shell","settings","get","global","wifi_on").stdout.strip()==b"0"
-    assert adb("shell","settings","get","global","mobile_data").stdout.strip()==b"0"
+    # Android can report wifi_on=3 (disabled specifically by airplane mode).
+    # Read actual Wi-Fi state and absence of a default network as well; never
+    # run the synthetic start if either radio or network state is ambiguous.
+    for _ in range(20):
+        airplane=adb("shell","settings","get","global","airplane_mode_on").stdout.decode().strip()
+        wifi=adb("shell","cmd","wifi","status").stdout.decode(errors="replace").strip()
+        wifi_setting=adb("shell","settings","get","global","wifi_on").stdout.decode().strip()
+        mobile=adb("shell","settings","get","global","mobile_data").stdout.decode().strip()
+        net=adb("shell","dumpsys","connectivity").stdout.decode(errors="replace")
+        default=re.search(r"Active default network:\s*([^\r\n]+)",net)
+        default=default.group(1).strip() if default else "unknown"
+        print(f"OFFLINE_STATE airplane={airplane} wifi_setting={wifi_setting} wifi={wifi.splitlines()[:1]} mobile={mobile} default={default}")
+        if (airplane=="1" and "wifi is disabled" in wifi.lower()
+                and wifi_setting in ("0","3") and mobile in ("0","null")
+                and default.lower() in ("none","null","-1")):
+            return
+        time.sleep(1)
+    raise AssertionError("Offline radio/network state not established; no VPN start attempted")
 def wait_inactive():
     for _ in range(30):
         if not service_active() and find(START,wait=1) is not None:return
