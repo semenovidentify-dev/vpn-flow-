@@ -940,6 +940,7 @@ jobs:
           python3 "$lab/recovery/359/prepare_copy_icons_359.py" "$base"
           echo "92230377c014886e49b7916c38fb9978d6c4093e57d7d7f6b0cb2739b11aec4f  $lab/recovery/359/selected-youtube-cat.svg" | sha256sum -c
           python3 "$lab/recovery/359/install_selected_mascot_359.py" "$base" "$lab/recovery/359/selected-youtube-cat.svg"
+          python3 "$lab/recovery/359/prepare_minimal_youtube_359.py" "$base"
           cd "$RUNNER_TEMP/dpi"
           compiler="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
           mkdir -p "$base/androidApp/src/main/jniLibs/arm64-v8a"
