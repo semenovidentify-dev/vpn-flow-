@@ -1,0 +1,35 @@
+name: Obhodus lab HEV pinned UDP
+on:
+  push:
+    branches: [lab/obhodus-youtube-wifi-dpi]
+    paths:
+      - 'ghostlane-ui/youtube-local-lab/udp/prepare_hev_pinned_udp.py'
+      - '.github/workflows/youtube-hev-udp.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    env:
+      PIN: 9bde5e4c023a96cabc04d43f3a111f9c5d7b433c
+      NDK_VERSION: 28.2.13676358
+    steps:
+      - uses: actions/checkout@v4
+      - uses: android-actions/setup-android@v4
+      - name: Pinned HEV route and authenticated UDP client compile
+        run: |
+          set -euo pipefail
+          sdkmanager "ndk;$NDK_VERSION"
+          lab="$GITHUB_WORKSPACE/ghostlane-ui/youtube-local-lab"
+          git init "$RUNNER_TEMP/ghostlane"
+          git -C "$RUNNER_TEMP/ghostlane" fetch --depth 1 https://github.com/ghostlane-project/ghostlane.git "$PIN"
+          git -C "$RUNNER_TEMP/ghostlane" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/ghostlane" rev-parse HEAD)" = "$PIN"
+          git -C "$RUNNER_TEMP/ghostlane" apply --include='androidApp/src/main/jni/hev-socks5-tunnel/src/hev-socks5-session-udp.c' "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/hev-mapdns-udp.patch"
+          python3 "$lab/stage2/prepare_hev_flow_route.py" "$RUNNER_TEMP/ghostlane"
+          python3 "$lab/udp/prepare_hev_pinned_udp.py" "$RUNNER_TEMP/ghostlane"
+          git -C "$RUNNER_TEMP/ghostlane" diff --check
+          cd "$RUNNER_TEMP/ghostlane/androidApp/src/main"
+          "$ANDROID_HOME/ndk/$NDK_VERSION/ndk-build" APP_ABI=arm64-v8a APP_PLATFORM=android-26 -j2
+          readelf -Ws libs/arm64-v8a/libolcbox_tun2socks.so | grep "Java_org_olcbox_app_vpn_YoutubeHevRoute353_nativeRun"
+          echo "HEV PINNED UDP CLIENT ARM64 COMPILE PASS (NOT AN APK)"
