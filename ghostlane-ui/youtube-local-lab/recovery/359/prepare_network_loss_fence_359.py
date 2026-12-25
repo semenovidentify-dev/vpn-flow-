@@ -138,4 +138,51 @@ internal class NetworkLossFence359<N : Any, J : Any> {
         epoch == generation && expected != null && pending?.loss === expected && returned === expected && expected.network == event
 }
 ''')
+test=root/'jvmTest/kotlin/org/olcbox/app/vpn/service/NetworkLossFence359Test.kt'
+test.parent.mkdir(parents=True,exist_ok=True)
+assert not test.exists()
+test.write_text('''package org.olcbox.app.vpn.service
+
+import org.olcbox.app.vpn.UpstreamNetworkSelector
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlin.test.assertNull
+
+class NetworkLossFence359Test {
+    @Test fun staleSnapshotCannotWinAndTrueReturnSurvivesUnavailableCapabilities() {
+        val fence=NetworkLossFence359<String,String>()
+        fence.advance(1)
+        val a=NetworkLossFence359.Loss("A",1L)
+        assertTrue(fence.install(a,"loss-A").accepted)
+        val candidates=arrayOf("A","B")
+        val score:(String)->Int={if(it=="A")150 else 70}
+        assertEquals("A",UpstreamNetworkSelector.selectBest(candidates,null,score))
+        assertEquals("B",UpstreamNetworkSelector.selectBest(candidates,a.network,score))
+        assertNull(UpstreamNetworkSelector.selectBest(arrayOf("A"),a.network,score))
+        assertTrue(fence.owns(a))
+        assertFalse(fence.canSelectReturned(1,a,"A"))
+        fence.noteAvailable(1,a,"A")
+        assertTrue(fence.canSelectReturned(1,a,"A"))
+        assertFalse(fence.canSelectReturned(1,a,"B"))
+    }
+    @Test fun supersededLossCannotCancelCurrentJob() {
+        val fence=NetworkLossFence359<String,String>()
+        fence.advance(1)
+        val a=NetworkLossFence359.Loss("A",1L)
+        val b=NetworkLossFence359.Loss("B",1L)
+        assertTrue(fence.install(a,"job-A").accepted)
+        assertEquals("job-A",fence.install(b,"job-B").previous)
+        assertFalse(fence.resolve(1,a).accepted)
+        fence.noteAvailable(1,a,"A")
+        assertFalse(fence.canSelectReturned(1,b,"B"))
+        assertTrue(fence.owns(b))
+        assertEquals("job-B",fence.advance(2))
+        assertFalse(fence.install(a,"stale").accepted)
+        assertFalse(fence.resolve(1,b).accepted)
+        assertTrue(fence.resolve(2,null).accepted)
+    }
+}
+''')
 print('OBHODUS_359_NETWORK_LOSS_FENCE_SOURCE_PASS')

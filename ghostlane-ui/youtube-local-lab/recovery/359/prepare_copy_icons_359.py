@@ -20,7 +20,7 @@ s=once(s,'<string name="obhodus_error_journal">Журнал ошибок</string
 s=once(s,'<string name="obhodus_error_journal_summary">События подключения и отчёт</string>',
        '<string name="obhodus_error_journal_summary">Журнал и отчёт</string>')
 # Compact labels only, not sentence-level permission, privacy or error text.
-for name in ('obhodus_routes_summary','obhodus_apps_summary'):
+for name in ('obhodus_routes_summary','obhodus_apps_summary','routing_global_summary','routing_russia_summary','obhodus_pdf_failure_caption'):
     match=re.search(r'<string name="'+name+r'">([^<]+)</string>',s)
     if match and match.group(1).endswith('.') and not match.group(1).endswith('...'):
         s=once(s,match.group(0),match.group(0).replace(match.group(1),match.group(1)[:-1]))

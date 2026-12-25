@@ -34,9 +34,12 @@ a='''            .then(if (isAppSettingsOpen) Modifier.drawWithContent {
                 if(opacity>0f)drawRect(settingsBackdropTint.copy(alpha=opacity))
             }.clearAndSetSemantics {} else Modifier)'''
 b='''            .then(if (isAppSettingsOpen) {
-                val backdrop = if (android.os.Build.VERSION.SDK_INT >= 31) Modifier.graphicsLayer {
-                    renderEffect = blurCache359.value[blurStep359.value]
-                    clip = true
+                val backdrop = if (android.os.Build.VERSION.SDK_INT >= 31) {
+                    val effects = blurCache359.value
+                    Modifier.graphicsLayer {
+                        renderEffect = effects[blurStep359.value]
+                        clip = true
+                    }
                 } else Modifier.drawWithContent {
                     drawContent()
                     val opacity = SettingsBackdropFade358.opacity(settingsFraction.floatValue)
