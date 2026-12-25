@@ -197,10 +197,19 @@ import org.olcbox.app.vpn.DpiPhysical''')
 
     private inline fun <T> phaseTime(phase: String, block: () -> T): T {''')
     # Important: eligible must be the same RTC-only planner used for MTS/KTalk.
-    one('                return engine.start(location, upstream, requestedGeneration, setErrorOnFailure)','''                return youtubeRtcReady(engine.start(location, upstream, requestedGeneration, setErrorOnFailure),false)''')
-    one('            return ready\n        } finally {\n            Log.i("VPNFlowTiming", "transport_ms=', '''            return youtubeRtcReady(ready,true)
-        } finally {
-            Log.i("VPNFlowTiming", "transport_ms=''')
+    one('                return if (engine.start(location, upstream, requestedGeneration, setErrorOnFailure))\n                    TransportAdmission() else null','''                return if (youtubeRtcReady(engine.start(location, upstream, requestedGeneration, setErrorOnFailure),false))
+                    TransportAdmission() else null''')
+    one('            return if (ready) TransportAdmission(verifiedExit) else null','            return if (youtubeRtcReady(ready,true)) TransportAdmission(verifiedExit) else null')
+    # Preserve 343 AUTO admission/344 startup timing. Early verification is
+    # allowed only for a captured experimental TUN deliberately held before HEV.
+    one('    private suspend fun verifyTunnel(): TunnelExit? {','    private suspend fun verifyTunnel(allowExperimentalHold:Boolean=false): TunnelExit? {')
+    one('        fun pathStillCurrent() = upstream != null && upstream == currentNetwork &&\n            (!verifyingTun || (bridge != null && bridge === tun2socksThread && canReconnectTransportInPlace()))', '''        val heldRuntime=youtubeRuntime
+        val heldTicket=youtubeTicket
+        fun pathStillCurrent() = upstream != null && upstream == currentNetwork &&
+            (!verifyingTun || (bridge != null && bridge === tun2socksThread && canReconnectTransportInPlace()) ||
+                (allowExperimentalHold && heldRuntime!=null && heldTicket!=null && vpnInterface!=null &&
+                    heldRuntime===youtubeRuntime && heldRuntime.transitions.read().generation==heldTicket.generation))''')
+    one('                    val exit = verifyTunnel()\n                    coroutineContext.ensureActive()','                    val exit = verifyTunnel(allowExperimentalHold=true)\n                    coroutineContext.ensureActive()')
     # The configured local base target is used only by the per-generation routed bridge.
     one('        val file = File(filesDir, TUN2SOCKS_CONFIG_FILE_NAME)\n        file.writeText(','''        val file = File(filesDir, TUN2SOCKS_CONFIG_FILE_NAME)
         val local=if(youtubeLocalOnly)youtubeTicket?.let{youtubeRuntime?.endpoint(it)} else null
@@ -274,7 +283,7 @@ def smart(s):
             true, gate.mayStart() && !startAccepted)''')
     return s
 def main(root,out):
-    orig=read(root,'OlcboxVpnService.kt','f229bbf983ccc96cb967ebf3d00d341555008f310cfcd75e6b36288e975f29cf')
+    orig=read(root,'OlcboxVpnService.kt','0450c1905818e1fc016e8108f3e5685cb4f6c5edffc2a0f7141e6a366d61d6a5')
     smart_orig=read(root,'SmartConnectionService334.kt','88554e55c4a6d254be67dcc288059eb0fdde8c270b581fe56bda7ddceeb68110')
     manifest=read(root,'AndroidManifest.xml','4a1595800af393cd8b0a31448675621fc477fa6c8f5e3e31f70375220600db4c')
     outputs={'OlcboxVpnService.kt':service(orig),'SmartConnectionService334.kt':smart(smart_orig),
