@@ -1,4 +1,4 @@
-name: Obhodus off-main native stop barrier audit
+name: Obhodus off-main stop and opacity settings audit
 on:
   push:
     branches: [lab/obhodus-youtube-wifi-dpi]
@@ -6,6 +6,8 @@ on:
       - '.github/workflows/obhodus-stop-barrier-audit.yml'
       - 'ghostlane-ui/youtube-local-lab/recovery/prepare_stop_barrier_358.py'
       - 'ghostlane-ui/youtube-local-lab/recovery/StopBarrierHost358.kt'
+      - 'ghostlane-ui/youtube-local-lab/recovery/prepare_opacity_settings_358.py'
+      - 'ghostlane-ui/youtube-local-lab/recovery/FadeHost358.kt'
 permissions:
   contents: read
   actions: read
@@ -39,3 +41,7 @@ jobs:
           test -s "$coroutine"
           kotlinc -cp "$coroutine" effective/source/sharedUI/src/jvmAndroidMain/kotlin/org/olcbox/app/vpn/service/StartupAbortGate358.kt "$lab/StopBarrierHost358.kt" -include-runtime -d "$RUNNER_TEMP/stop-barrier.jar"
           java -cp "$RUNNER_TEMP/stop-barrier.jar:$coroutine" org.olcbox.app.vpn.service.StopBarrierHost358Kt
+
+          python3 "$lab/prepare_opacity_settings_358.py" effective/source
+          kotlinc effective/source/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/activities/SettingsBackdropFade358.kt "$lab/FadeHost358.kt" -include-runtime -d "$RUNNER_TEMP/fade.jar"
+          java -jar "$RUNNER_TEMP/fade.jar"
