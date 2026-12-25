@@ -172,7 +172,7 @@ jobs:
           import hashlib, json, pathlib, subprocess, tarfile
           root=pathlib.Path("core").resolve()
           out=pathlib.Path("effective-core")
-          names=subprocess.check_output(["git","-C",str(root),"ls-files","-z","--cached","--others","--exclude-standard"]).decode().split("\\0")
+          names=subprocess.check_output(["git","-C",str(root),"ls-files","-z","--cached","--others","--exclude-standard"]).decode().split("\0")
           files=[]
           for name in sorted(set(names)):
               if not name: continue
