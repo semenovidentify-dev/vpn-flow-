@@ -1,0 +1,17 @@
+[Unit]
+Description=Obhodus single-name IPv4 DDNS sync
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/bin/python3 /opt/obhodus-ip-sync/ip_sync.py sync
+# DNS mismatch may persist until cache expiry; the next timer attempts again.
+SuccessExitStatus=3
+TimeoutStartSec=90
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
