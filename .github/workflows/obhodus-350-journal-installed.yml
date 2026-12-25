@@ -1,0 +1,97 @@
+name: Obhodus 350 exact installed journal byte proof
+on:
+  push:
+    branches: ['audit/obhodus-350-journal-save']
+    paths: ['build/journal350-test-request.txt']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pixel-ui:
+    if: github.ref == 'refs/heads/audit/obhodus-350-journal-save'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      OBHODUS_TEST_PACKAGE: org.proofkit.app.vpnflowpixel350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require immutable successful 350 run and exact commit
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run="$(sed -n 's/^run_id=//p' build/journal350-test-request.txt)"
+          commit="$(sed -n 's/^app_commit=//p' build/journal350-test-request.txt)"
+          [[ "$run" =~ ^[0-9]+$ ]]
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+          result="$(gh api repos/${GITHUB_REPOSITORY}/actions/runs/$run --jq '[.status,.conclusion,.head_sha,.head_branch] | @tsv')"
+          expected="$(printf 'completed\tsuccess\t%s\taudit/obhodus-350-journal-save' "$commit")"
+          [[ "$result" == "$expected" ]]
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - uses: actions/download-artifact@v4
+        with:
+          name: VPNFlow-v35.6.350-temporary-test-arm64
+          path: candidate
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.release.outputs.run }}
+      - name: Confirm exact built APK
+        env:
+          EXPECTED_COMMIT: ${{ steps.release.outputs.commit }}
+        run: |
+          set -euo pipefail
+          cd candidate
+          sha256sum -c SHA256SUMS.txt
+          grep -Fx "app_commit=$EXPECTED_COMMIT" build-revisions.txt
+          test -s VPNFlow-theme-arm64.apk
+      - name: Install Android emulator
+        run: |
+          set -euo pipefail
+          sdkmanager "emulator" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "system-images;android-35;google_apis;x86_64"
+          if ! test -e /dev/kvm; then echo 'No KVM on runner'; exit 1; fi
+          sudo chmod 666 /dev/kvm
+          echo no | avdmanager create avd --force --name obhodus348 --package 'system-images;android-35;google_apis;x86_64' --device pixel_7
+          nohup "$ANDROID_HOME/emulator/emulator" -avd obhodus348 -no-window -noaudio -no-boot-anim -no-snapshot -wipe-data -gpu swiftshader_indirect >emulator.log 2>&1 &
+          timeout 240 adb wait-for-device
+          for i in {1..120}; do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          adb shell input keyevent 82
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell wm size 1080x2424
+          adb shell wm density 420
+          adb shell getprop ro.product.cpu.abilist
+      - name: Exercise actual saved diagnostic bytes before and after clipboard roundtrip
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging candidate/VPNFlow-theme-arm64.apk > apk-badging.txt
+          grep -F "package: name='org.proofkit.app.vpnflowpixel350'" apk-badging.txt
+          grep -F "versionName='35.6.350'" apk-badging.txt
+          adb install candidate/VPNFlow-theme-arm64.apk
+          adb shell pm grant "$OBHODUS_TEST_PACKAGE" android.permission.POST_NOTIFICATIONS || :
+          adb shell cmd locale set-app-locales "$OBHODUS_TEST_PACKAGE" --user 0 --locales ru-RU || true
+          mkdir -p ui-artifacts
+          python3 -u ghostlane-ui/pixel3650/journal_save_regression.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Obhodus-350-journal-actual
+          path: ui-artifacts/
+          if-no-files-found: ignore
+      - name: Stop emulator
+        if: always()
+        run: adb emu kill || true
