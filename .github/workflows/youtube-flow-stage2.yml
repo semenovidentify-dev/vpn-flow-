@@ -1,0 +1,65 @@
+name: Obhodus local YouTube route lab
+on:
+  push:
+    branches: [lab/obhodus-youtube-wifi-dpi]
+    paths:
+      - 'ghostlane-ui/youtube-local-lab/stage2/**'
+      - '.github/workflows/youtube-flow-stage2.yml'
+permissions:
+  contents: read
+jobs:
+  hev:
+    runs-on: ubuntu-24.04
+    env:
+      PIN: 9bde5e4c023a96cabc04d43f3a111f9c5d7b433c
+      NDK_VERSION: 28.2.13676358
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+      - name: Pinned HEV routing overlay and ARM64 build
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager "platforms;android-36" "ndk;$NDK_VERSION"
+          lab="$GITHUB_WORKSPACE/ghostlane-ui/youtube-local-lab"
+          git init "$RUNNER_TEMP/ghostlane"
+          git -C "$RUNNER_TEMP/ghostlane" fetch --depth 1 https://github.com/ghostlane-project/ghostlane.git "$PIN"
+          git -C "$RUNNER_TEMP/ghostlane" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/ghostlane" rev-parse HEAD)" = "$PIN"
+          # The exact mapped UDP fix used in 352, not upstream stock.
+          git -C "$RUNNER_TEMP/ghostlane" apply --include='androidApp/src/main/jni/hev-socks5-tunnel/src/hev-socks5-session-udp.c' "$GITHUB_WORKSPACE/ghostlane-ui/native-candidates/hev-mapdns-udp.patch"
+          python3 "$lab/stage2/prepare_hev_flow_route.py" "$RUNNER_TEMP/ghostlane"
+          git -C "$RUNNER_TEMP/ghostlane" diff --check
+          cd "$RUNNER_TEMP/ghostlane/androidApp/src/main"
+          "$ANDROID_HOME/ndk/$NDK_VERSION/ndk-build" APP_ABI=arm64-v8a APP_PLATFORM=android-26 -j2
+          readelf -Ws libs/arm64-v8a/libolcbox_tun2socks.so | grep "Java_org_olcbox_app_vpn_YoutubeHevRoute353_nativeRun"
+          readelf -Ws libs/arm64-v8a/libhev-socks5-tunnel.so | grep "hev_obhodus_select_server"
+          coroutine="$(dirname "$(dirname "$(readlink -f "$(command -v kotlinc)")")")/lib/kotlinx-coroutines-core-jvm.jar"
+          kotlinc -cp "$ANDROID_HOME/platforms/android-36/android.jar:$coroutine" "$lab/YoutubeLocalPolicy.kt" "$lab/YoutubeUidClassifier353.kt" "$lab/stage2/YoutubeHevRoute353.kt" -d "$RUNNER_TEMP/route-adapter.jar"
+          echo "HEV ROUTE HOOK ARM64 BUILD PASS (NOT AN APK)"
+  rtc:
+    runs-on: ubuntu-24.04
+    env:
+      CORE_PIN: 3c1e17bc4ce02035db23ed578fc81af73b8adbfb
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pinned RTC core force-only authenticated flow
+        run: |
+          set -euo pipefail
+          lab="$GITHUB_WORKSPACE/ghostlane-ui/youtube-local-lab"
+          git init "$RUNNER_TEMP/core"
+          git -C "$RUNNER_TEMP/core" fetch --depth 1 https://github.com/ghostlane-project/xray-rust.git "$CORE_PIN"
+          git -C "$RUNNER_TEMP/core" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/core" rev-parse HEAD)" = "$CORE_PIN"
+          python3 "$lab/stage2/prepare_force_rtc.py" "$RUNNER_TEMP/core"
+          git -C "$RUNNER_TEMP/core" diff --check
+          cd "$RUNNER_TEMP/core"
+          rustup toolchain install 1.96.0 --profile minimal
+          cargo +1.96.0 test --locked -p olc-client --lib scoped_force_login_authentication
+          cargo +1.96.0 test --locked -p olc-client --lib per_connection_futures
+          cargo +1.96.0 test --locked -p olc-client --lib
+          echo "RTC FORCE AUTH AND UNIT TESTS PASS"
