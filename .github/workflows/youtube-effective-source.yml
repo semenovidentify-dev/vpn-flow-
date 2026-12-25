@@ -1,0 +1,540 @@
+name: Materialize exact 352 Android sources for YouTube lab
+on:
+  push:
+    branches: [lab/obhodus-youtube-wifi-dpi]
+    paths:
+      - '.github/workflows/youtube-effective-source.yml'
+permissions:
+  contents: read
+jobs:
+  effective:
+    runs-on: ubuntu-24.04
+    env:
+      UPSTREAM_COMMIT: '9bde5e4c023a96cabc04d43f3a111f9c5d7b433c'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Fetch and verify upstream
+        run: |
+          set -euo pipefail
+          git init upstream
+          git -C upstream fetch --depth 1 https://github.com/ghostlane-project/ghostlane.git "$UPSTREAM_COMMIT"
+          git -C upstream checkout --detach FETCH_HEAD
+          test "$(git -C upstream rev-parse HEAD)" = "$UPSTREAM_COMMIT"
+          python3 ghostlane-ui/apply_polish.py upstream
+          git -C upstream add -N -- 'androidApp/src/pixelProfile/AndroidManifest.xml' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/service/NativeMemoryTrimPolicy.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/service/BoundedLogSnapshot.kt' 'sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/service/BoundedLogSnapshotTest.kt' 'sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/service/NativeMemoryTrimPolicyTest.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/service/TunStallTracker.kt' 'sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/service/TunStallTrackerTest.kt' 'androidApp/src/main/res/drawable/vpnflow_qs_tile.xml' 'androidApp/src/main/res/drawable/vpnflow_launcher_bg.xml' 'androidApp/src/main/res/drawable/vpnflow_launcher_fg.xml' 'androidApp/src/main/res/drawable/vpnflow_launcher.xml' 'androidApp/src/main/res/drawable-v26/vpnflow_launcher.xml' 'androidApp/src/main/res/values/vpnflow_theme.xml' 'androidApp/src/main/res/values-v31/vpnflow_theme.xml'
+          git -C upstream diff --name-only | tee theme-files.txt
+          printf '%s\n' 'androidApp/build.gradle.kts' 'androidApp/src/pixelProfile/AndroidManifest.xml' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/service/NativeMemoryTrimPolicy.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/service/BoundedLogSnapshot.kt' 'sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/service/BoundedLogSnapshotTest.kt' 'sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/service/NativeMemoryTrimPolicyTest.kt' 'sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/AndroidVpnManager.kt' 'sharedUI/build.gradle.kts' 'sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/EngineSession.kt' 'sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/RustLiveness.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/service/TunStallTracker.kt' 'sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/service/TunStallTrackerTest.kt' 'sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/RustEngineSession.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/rooms/OlcrtcRoomKeeper.kt' 'sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/rooms/OlcrtcRoomKeeperTest.kt' 'androidApp/src/main/res/drawable/vpnflow_qs_tile.xml' 'androidApp/src/main/res/values/strings.xml' 'androidApp/src/main/kotlin/org/olcbox/app/QuickSettingsTileService.kt' 'androidApp/src/main/AndroidManifest.xml' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/kit/PkSheet.kt' 'sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt' 'sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidMainScreen.kt' 'sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt' 'sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnState.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/data/datasource/LocationsDatasource.kt' 'sharedUI/src/commonTest/kotlin/org/olcbox/app/data/datasource/LocationsRepositoryImplTest.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenModel.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreen.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/locations/LocationViewModel.kt' 'androidApp/src/main/kotlin/org/olcbox/app/AppActivity.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/components/AddConfigurationSheet.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/VpnDisclosureScreen.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/RoutingSettingsScreen.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/TransportMismatch.kt' 'sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/HomeScreenModelImportLinkTest.kt' 'sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/components/DisclosureBlocksTest.kt' 'sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/TransportMismatchTest.kt' 'sharedUI/src/commonMain/composeResources/values-zh/strings.xml' 'sharedUI/src/commonMain/composeResources/values-fa/strings.xml' 'androidApp/src/main/res/drawable/vpnflow_launcher_bg.xml' 'androidApp/src/main/res/drawable/vpnflow_launcher_fg.xml' 'androidApp/src/main/res/drawable/vpnflow_launcher.xml' 'androidApp/src/main/res/drawable-v26/vpnflow_launcher.xml' 'androidApp/src/main/res/values/vpnflow_theme.xml' 'androidApp/src/main/res/values-v31/vpnflow_theme.xml' 'sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/theme/Theme.android.kt' 'sharedUI/src/commonMain/composeResources/values-ru/strings.xml' 'sharedUI/src/commonMain/composeResources/values/strings.xml' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/kit/Pk.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/kit/PkChrome.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/kit/PkBoard.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenContent.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/components/LocationSelection.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/Color.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/PkPalette.kt' 'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/Type.kt' 'sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/ProviderRoutingAtStartTest.kt' 'sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/AutomationReceiverSourceTest.kt' 'sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/components/kit/PkVersionLineTest.kt' | sort > expected-ui-files.txt
+          sort theme-files.txt | diff -u expected-ui-files.txt -
+          git -C upstream diff --check
+          python3 ghostlane-ui/apply_polish.py upstream
+      - name: Apply pinned V33 mapped UDP fix for V34
+        working-directory: upstream
+        run: |
+          git apply --include='androidApp/src/main/jni/hev-socks5-tunnel/src/hev-socks5-session-udp.c' ../ghostlane-ui/native-candidates/hev-mapdns-udp.patch
+          git diff --exit-code --quiet -- androidApp/src/main/jni/hev-socks5-tunnel/src/hev-socks5-session-udp.c && exit 1
+          git diff --check
+      - name: Apply tested connection changes and isolate the A/B application
+        run: |
+          set -euo pipefail
+          git -C upstream apply --check ../ghostlane-ui/connection/android.patch
+          git -C upstream apply ../ghostlane-ui/connection/android.patch
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("upstream/androidApp/build.gradle.kts")
+          s = p.read_text()
+          old = 'applicationIdSuffix = ".vpnflowtheme"'
+          assert s.count(old) == 1
+          p.write_text(s.replace(old, 'applicationIdSuffix = ".vpnflowpixel352"'))
+          PY
+      - name: Apply source-audited Obhodus presentation overlay
+        run: |
+          set -euo pipefail
+          python3 ghostlane-ui/obhodus/apply_rebrand.py upstream
+          python3 ghostlane-ui/obhodus/apply_pdf_design.py upstream
+          git -C upstream add -N -- sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/icons/ObhodusPdfIcons.kt
+          git -C upstream add -N -- sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/ObhodusArtwork.kt sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/ObhodusMotion.kt sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/ObhodusMotionTest.kt
+          git -C upstream diff --check
+      - name: Apply and verify selected 311 app overlays
+        run: |
+          set -euo pipefail
+          python3 -m py_compile ghostlane-ui/prepare_native_candidate.py ghostlane-ui/pixel3542/prepare_rtc_diagnostic_clock_gate.py ghostlane-ui/pixel3545/prepare_turn_direct_clock.py ghostlane-ui/pixel3546/prepare_log_stamp_direct.py ghostlane-ui/pixel3547/prepare_rtc_queue_telemetry_only.py ghostlane-ui/pixel3551/prepare_socks_credential_wipe.py ghostlane-ui/pixel3553/prepare_upstream_close_security.py ghostlane-ui/pixel3548/prepare_android_beta_privacy.py ghostlane-ui/pixel3549/prepare_settings_geometry.py ghostlane-ui/pixel3550/prepare_android_no_backup.py ghostlane-ui/pixel3552/prepare_android_fresh_routing.py ghostlane-ui/pixel3554/prepare_upstream_app_fallback.py
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, subprocess
+          root = Path("upstream")
+          approved = set(["sharedUI/src/commonMain/kotlin/org/olcbox/app/log/LogScrubber.kt","sharedUI/src/commonTest/kotlin/org/olcbox/app/log/LogScrubberTest.kt","sharedUI/src/androidMain/kotlin/org/olcbox/app/data/datasource/LocationsDataSourceImpl.kt","sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidMainScreen.kt","sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt","sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/RoutingSettingsScreen.kt","androidApp/src/main/AndroidManifest.xml","androidApp/src/main/res/xml/obhodus_no_backup.xml","androidApp/src/main/res/xml/obhodus_no_transfer.xml","sharedUI/src/commonMain/kotlin/org/olcbox/app/data/datasource/LocationsDatasource.kt","sharedUI/src/commonTest/kotlin/org/olcbox/app/data/datasource/RoutingSettingsTest.kt","sharedUI/src/commonTest/kotlin/org/olcbox/app/data/datasource/LocationsRepositoryImplTest.kt","sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/olc/RustCarriers.kt","sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/olc/RustCarriersTest.kt"])
+          def snapshot():
+              out = {}
+              for p in root.rglob("*"):
+                  if p.is_file() and ".git" not in p.relative_to(root).parts:
+                      out[p.relative_to(root).as_posix()] = hashlib.sha256(p.read_bytes()).digest()
+              return out
+          before = snapshot()
+          for script in ["ghostlane-ui/pixel3548/prepare_android_beta_privacy.py","ghostlane-ui/pixel3549/prepare_settings_geometry.py","ghostlane-ui/pixel3550/prepare_android_no_backup.py","ghostlane-ui/pixel3552/prepare_android_fresh_routing.py","ghostlane-ui/pixel3554/prepare_upstream_app_fallback.py"]:
+              subprocess.run(["python3", script, str(root)], check=True)
+          after = snapshot()
+          changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
+          assert changed == approved, (sorted(changed - approved), sorted(approved - changed))
+          print("OBHODUS_311_APP_SCOPE PASS", len(changed))
+          PY
+          git -C upstream add -N -- androidApp/src/main/res/xml/obhodus_no_backup.xml androidApp/src/main/res/xml/obhodus_no_transfer.xml
+          git -C upstream diff --check
+      - name: Apply and verify 312 polish and startup overlay
+        run: |
+          set -euo pipefail
+          python3 -m py_compile ghostlane-ui/pixel3561/prepare_android_polish_startup.py ghostlane-ui/pixel3555/prepare_reorder_allocation_accounting.py ghostlane-ui/pixel3556/prepare_batched_lane_experiment.py ghostlane-ui/pixel3557/prepare_plane_empty_read.py ghostlane-ui/pixel3558/prepare_smux_chunk_append.py ghostlane-ui/pixel3559/prepare_vp9_duplex_stability.py ghostlane-ui/pixel3560/prepare_kcp_empty_body.py
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, subprocess
+          root = Path("upstream")
+          approved = set(["sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt","sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidMainScreen.kt","androidApp/src/main/res/drawable/vpnflow_qs_tile.xml","sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/RustEngineSession.kt","sharedUI/src/commonMain/kotlin/org/olcbox/app/net/OlcrtcDirectRules.kt","sharedUI/src/commonTest/kotlin/org/olcbox/app/net/OlcrtcDirectRulesTest.kt"])
+          def snapshot():
+              return {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).digest()
+                      for p in root.rglob("*") if p.is_file() and ".git" not in p.relative_to(root).parts}
+          before = snapshot()
+          subprocess.run(["python3", "ghostlane-ui/pixel3561/prepare_android_polish_startup.py", str(root)], check=True)
+          after = snapshot()
+          changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
+          assert changed == approved, (sorted(changed - approved), sorted(approved - changed))
+          print("OBHODUS_312_APP_SCOPE PASS")
+          PY
+          git -C upstream diff --check
+      - name: Apply and verify complete 313 app and icon overlay
+        run: |
+          set -euo pipefail
+          python3 ghostlane-ui/preflight_313.py --manifest | tee 313-source-manifest.txt
+          python3 ghostlane-ui/preflight_313.py app upstream
+          git -C upstream add -N -- sharedUI/src/commonMain/composeResources/drawable/obhodus_menu_{routes,apps,notifications,updates}{,_dark}.xml
+          git -C upstream diff --check
+      - name: Apply 315 settings grid correction
+        run: |
+          set -euo pipefail
+          python3 ghostlane-ui/preflight_315.py --manifest-app | tee 315-app-manifest.txt
+          python3 ghostlane-ui/preflight_315.py app upstream
+          git -C upstream diff --check
+      - name: Apply and verify 316 settings and recovery overlays
+        run: |
+          set -euo pipefail
+          python3 ghostlane-ui/preflight_316.py --manifest-app | tee 316-app-manifest.txt
+          python3 ghostlane-ui/preflight_316.py app upstream
+          git -C upstream diff --check
+      - name: Apply and verify 317 single-pass network selection
+        run: |
+          set -euo pipefail
+          python3 ghostlane-ui/preflight_317.py --manifest-app | tee 317-app-manifest.txt
+          python3 ghostlane-ui/preflight_317.py app upstream
+          git -C upstream diff --check
+      - name: Apply and verify 319 closed-beta diagnostics and link privacy
+        run: |
+          set -euo pipefail
+          python3 ghostlane-ui/preflight_319_app.py manifest | tee 319-app-manifest.txt
+          python3 ghostlane-ui/preflight_319_app.py app upstream
+          git -C upstream add -N -- sharedUI/src/commonMain/kotlin/org/olcbox/app/log/BetaDiagnosticSnapshot.kt sharedUI/src/commonTest/kotlin/org/olcbox/app/log/BetaDiagnosticSnapshotTest.kt
+          git -C upstream diff --check
+      - name: Apply and verify 320 error journal settings route
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "ghostlane-ui")
+          from preflight_319_app import snapshot
+          sys.path.insert(0, "ghostlane-ui/pixel3614")
+          from prepare_error_journal import apply, SHEET, HOST, STRINGS, BADGES
+          root = Path("upstream").resolve()
+          before = snapshot(root)
+          apply(root)
+          after = snapshot(root)
+          changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
+          assert changed == {SHEET, HOST, *STRINGS, *BADGES}, changed
+          print("OBHODUS_320_EXACT_UI_SCOPE PASS", len(changed))
+          PY
+          git -C upstream add -N -- sharedUI/src/commonMain/composeResources/drawable/obhodus_menu_journal.xml sharedUI/src/commonMain/composeResources/drawable/obhodus_menu_journal_dark.xml
+          git -C upstream diff --check
+          sha256sum ghostlane-ui/pixel3614/prepare_error_journal.py ghostlane-ui/pixel3614/test_prepare_error_journal.py | tee 320-app-manifest.txt
+      - name: Apply and verify 321 safe diagnostic export and copy
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "ghostlane-ui")
+          from preflight_319_app import snapshot
+          sys.path.insert(0, "ghostlane-ui/pixel3615")
+          from prepare_journal_export import apply, SCOPE
+          root = Path("upstream").resolve()
+          before = snapshot(root)
+          apply(root)
+          after = snapshot(root)
+          changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
+          assert changed == SCOPE, changed
+          print("OBHODUS_321_EXACT_SCOPE PASS", len(changed))
+          PY
+          git -C upstream add -N -- sharedUI/src/commonTest/kotlin/org/olcbox/app/log/JournalExportPrivacyTest.kt
+          git -C upstream diff --check
+          sha256sum ghostlane-ui/pixel3615/prepare_journal_export.py | tee 321-app-manifest.txt
+      - name: Apply and verify 322 direct-route RTC recovery isolation
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "ghostlane-ui")
+          from preflight_319_app import snapshot
+          sys.path.insert(0, "ghostlane-ui/pixel3616")
+          from prepare_rtc_recovery_scope import apply, SCOPE
+          root = Path("upstream").resolve()
+          before = snapshot(root)
+          apply(root)
+          after = snapshot(root)
+          changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
+          assert changed == SCOPE, changed
+          print("OBHODUS_322_EXACT_SCOPE PASS", len(changed))
+          PY
+          git -C upstream add -N -- sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/service/RtcRecoverySignal.kt sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/service/RtcRecoverySignalTest.kt
+          git -C upstream diff --check
+          sha256sum ghostlane-ui/pixel3616/prepare_rtc_recovery_scope.py | tee 322-app-manifest.txt
+      - name: Apply and verify 323 compact Android journal
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "ghostlane-ui")
+          from preflight_319_app import snapshot
+          sys.path.insert(0, "ghostlane-ui/pixel3617")
+          from prepare_compact_journal import apply, SCOPE
+          root = Path("upstream").resolve()
+          before = snapshot(root)
+          apply(root)
+          after = snapshot(root)
+          changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
+          assert changed == SCOPE, changed
+          print("OBHODUS_323_EXACT_SCOPE PASS", len(changed))
+          PY
+          git -C upstream add -N -- sharedUI/src/commonMain/kotlin/org/olcbox/app/log/RoutineRtcJournal.kt sharedUI/src/commonTest/kotlin/org/olcbox/app/log/CompactJournalTest.kt
+          git -C upstream diff --check
+          sha256sum ghostlane-ui/pixel3617/prepare_compact_journal.py | tee 323-app-manifest.txt
+      - name: Apply and verify 325 direct route journal sampling
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "ghostlane-ui")
+          from preflight_319_app import snapshot
+          sys.path.insert(0, "ghostlane-ui/pixel3619")
+          from prepare_direct_journal import apply, SCOPE
+          root = Path("upstream").resolve()
+          before = snapshot(root)
+          apply(root)
+          after = snapshot(root)
+          changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
+          assert changed == SCOPE, changed
+          print("OBHODUS_325_EXACT_SCOPE PASS", len(changed))
+          PY
+          git -C upstream diff --check
+          sha256sum ghostlane-ui/pixel3619/prepare_direct_journal.py | tee 325-app-manifest.txt
+      - name: Apply 329 passive battery and power journal export
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "ghostlane-ui")
+          from preflight_319_app import snapshot
+          from pixel3629.prepare_power_journal import apply, SCOPE
+          root = Path("upstream").resolve()
+          before = snapshot(root)
+          apply(root)
+          after = snapshot(root)
+          changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
+          assert changed == SCOPE, changed
+          print("OBHODUS_329_POWER_JOURNAL_EXACT_SCOPE PASS")
+          PY
+          git -C upstream diff --check
+          sha256sum ghostlane-ui/pixel3629/prepare_power_journal.py | tee 329-app-manifest.txt
+      - name: Apply 331 passive watchdog diagnostics and verify exact service scope
+        run: |
+          set -euo pipefail
+          python3 ghostlane-ui/pixel3631/prepare_power.py --self-test
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "ghostlane-ui")
+          from preflight_319_app import snapshot
+          from pixel3631.prepare_power import apply, SERVICE
+          root = Path("upstream").resolve()
+          before = snapshot(root)
+          apply(root)
+          after = snapshot(root)
+          changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
+          assert changed == {SERVICE}, changed
+          print("OBHODUS_331_WATCHDOG_EXACT_SCOPE PASS")
+          PY
+          git -C upstream diff --check
+          sha256sum ghostlane-ui/pixel3631/{Power331.kt,Power331Test.kt,prepare_power.py} | tee 331-app-manifest.txt
+      - name: Apply 332 network loss coordination over the verified 331 service
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "ghostlane-ui")
+          from preflight_319_app import snapshot
+          from pixel3632.prepare_recovery import apply, SERVICE
+          root = Path("upstream").resolve()
+          before = snapshot(root)
+          apply(root)
+          after = snapshot(root)
+          assert {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)} == {SERVICE}
+          print("OBHODUS_332_SERVICE_SCOPE PASS")
+          PY
+          git -C upstream diff --check
+          sha256sum ghostlane-ui/pixel3632/{Recovery332.kt,Recovery332Test.kt,prepare_recovery.py} | tee 332-app-manifest.txt
+      - name: Integrate 333 source overlays and require exact change scope before compilation
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "ghostlane-ui")
+          from preflight_319_app import snapshot
+          from pixel3633.prepare_release_polish import apply as release
+          from pixel3633.prepare_settings_polish import apply as settings
+          from pixel3633.prepare_initial_bypass import apply as bypass
+          root = Path("upstream").resolve()
+          before = snapshot(root)
+          release(root)
+          settings(root)
+          bypass(root)
+          after = snapshot(root)
+          common = "sharedUI/src/commonMain/kotlin/org/olcbox/app/"
+          tests = "sharedUI/src/commonTest/kotlin/org/olcbox/app/"
+          android = "sharedUI/src/androidMain/kotlin/org/olcbox/app/"
+          expected = {
+              common + "ui/features/home/ObhodusMotion.kt",
+              common + "ui/features/home/ObhodusArtwork.kt",
+              tests + "ui/features/home/ObhodusMotionTest.kt",
+              common + "net/OlcrtcDirectRules.kt",
+              tests + "net/OlcrtcDirectRulesTest.kt",
+              android + "vpn/service/engine/RustEngineSession.kt",
+              android + "ui/activities/AndroidAppSettingsSheets.kt",
+              android + "ui/activities/AndroidMainScreen.kt",
+              common + "ui/theme/ObhodusColors.kt",
+              common + "ui/components/RoutingSettingsScreen.kt",
+              android + "vpn/data/VpnPrefDataStore.kt",
+              android + "vpn/AndroidVpnManager.kt",
+              android + "vpn/service/OlcboxVpnService.kt",
+              common + "vpn/ObhodusInitialBypass.kt",
+              tests + "vpn/ObhodusInitialBypassTest.kt",
+          }
+          changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
+          assert changed == expected, (changed - expected, expected - changed)
+          print("OBHODUS_333_EXACT_APP_SCOPE PASS")
+          PY
+          git -C upstream diff --check
+          sha256sum ghostlane-ui/pixel3633/{prepare_release_polish.py,release_edits.json,prepare_settings_polish.py,prepare_initial_bypass.py,ObhodusInitialBypass.kt,ObhodusInitialBypassTest.kt} | tee 333-app-manifest.txt
+      - name: Integrate 334 smart connection and verify exact scope
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          sys.path.insert(0, "ghostlane-ui")
+          from preflight_319_app import snapshot
+          from pixel3634.prepare_smart_connection import apply
+          root = Path("upstream").resolve()
+          before = snapshot(root)
+          apply(root)
+          after = snapshot(root)
+          common = "sharedUI/src/commonMain/kotlin/org/olcbox/app/"
+          tests = "sharedUI/src/commonTest/kotlin/org/olcbox/app/"
+          android = "sharedUI/src/androidMain/kotlin/org/olcbox/app/"
+          expected = {
+              common + "vpn/SmartConnection334.kt",
+              tests + "vpn/SmartConnection334Test.kt",
+              android + "vpn/SmartNetworkObserver334.kt",
+              android + "vpn/SmartConnectionService334.kt",
+              "androidApp/src/main/AndroidManifest.xml",
+              android + "vpn/service/OlcboxVpnService.kt",
+              android + "ui/activities/AndroidAppSettingsSheets.kt",
+          }
+          changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
+          assert changed == expected, (changed - expected, expected - changed)
+          manifest = ET.parse(root / "androidApp/src/main/AndroidManifest.xml")
+          ns = "{http://schemas.android.com/apk/res/android}"
+          entries = [s for s in manifest.iter("service") if s.get(ns+"name") == "org.olcbox.app.vpn.SmartConnectionService334"]
+          assert len(entries) == 1 and entries[0].get(ns+"exported") == "false"
+          assert entries[0].get(ns+"foregroundServiceType") == "specialUse"
+          print("OBHODUS_334_EXACT_APP_SCOPE PASS")
+          PY
+          git -C upstream diff --check
+          sha256sum ghostlane-ui/pixel3634/{SmartConnection334.kt,SmartConnection334Test.kt,SmartNetworkObserver334.kt,SmartConnectionService334.kt,prepare_smart_connection.py} | tee 334-app-manifest.txt
+      - name: Integrate 335 visual polish and verify presentation-only scope
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "ghostlane-ui")
+          from preflight_319_app import snapshot
+          from pixel3635.prepare_visual_polish import apply, expected_paths
+          root = Path("upstream").resolve()
+          before = snapshot(root)
+          expected = expected_paths(root)
+          apply(root)
+          after = snapshot(root)
+          changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
+          assert changed == expected, (changed - expected, expected - changed)
+          assert all("/ui/" in p or "/composeResources/drawable/obhodus_" in p for p in changed)
+          print("OBHODUS_335_PRESENTATION_ONLY PASS", sorted(changed))
+          PY
+          git -C upstream diff --check
+          sha256sum ghostlane-ui/pixel3635/prepare_visual_polish.py | tee 335-app-manifest.txt
+      - name: Integrate 336 refined color roles and verify presentation-only scope
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "ghostlane-ui")
+          from preflight_319_app import snapshot
+          from pixel3636.prepare_ui_refinement import apply, SCOPE
+          root = Path("upstream").resolve()
+          before = snapshot(root)
+          apply(root)
+          after = snapshot(root)
+          changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
+          assert changed == SCOPE, (changed - SCOPE, SCOPE - changed)
+          print("OBHODUS_336_PRESENTATION_ONLY PASS", sorted(changed))
+          PY
+          git -C upstream diff --check
+          sha256sum ghostlane-ui/pixel3636/prepare_ui_refinement.py | tee 336-app-manifest.txt
+      - name: Integrate 337 bright accents and symmetric automation icon
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "ghostlane-ui")
+          from preflight_319_app import snapshot
+          from pixel3637.prepare_bright_accents import apply, SCOPE
+          root = Path("upstream").resolve()
+          before = snapshot(root)
+          apply(root)
+          after = snapshot(root)
+          changed = {p for p in before.keys() | after.keys() if before.get(p) != after.get(p)}
+          assert changed == SCOPE, (changed - SCOPE, SCOPE - changed)
+          print("OBHODUS_337_PRESENTATION_ONLY PASS", sorted(changed))
+          PY
+          git -C upstream diff --check
+          sha256sum ghostlane-ui/pixel3637/prepare_bright_accents.py | tee 337-app-manifest.txt
+      - name: Apply 338 room preferences, provider tables and reviewed core pin
+        run: |
+          set -euo pipefail
+          python3 ghostlane-ui/pixel3638/prepare_reserve.py upstream
+          git -C upstream diff --check
+          grep -Fx 'GHOSTLANE_CORE_COMMIT=3c1e17bc4ce02035db23ed578fc81af73b8adbfb' upstream/scripts/ghostlane-core-pin.sh
+      - name: Apply 339 bounded KTalk readiness and test
+        run: |
+          set -euo pipefail
+          python3 ghostlane-ui/pixel3639/prepare_startup.py upstream
+          git -C upstream diff --check
+      - name: Apply scoped 340 presentation and importer regression
+        run: |
+          set -euo pipefail
+          python3 ghostlane-ui/pixel3640/prepare_release_ui.py upstream
+          python3 ghostlane-ui/pixel3640/prepare_journal.py upstream
+          python3 ghostlane-ui/pixel3641/prepare_settings.py upstream
+          python3 ghostlane-ui/pixel3643/prepare_bundle.py upstream
+          python3 ghostlane-ui/pixel3644/prepare_ui.py upstream
+          python3 ghostlane-ui/pixel3645/prepare_presentation.py upstream
+          python3 ghostlane-ui/pixel3646/prepare_presentation.py upstream
+          python3 ghostlane-ui/pixel3647/prepare_seasonal.py upstream
+          python3 ghostlane-ui/pixel3648/prepare_motion.py upstream
+          python3 ghostlane-ui/pixel3648/prepare_lte_handoff.py upstream
+          git -C upstream diff --check
+      - name: Apply source-proven journal launcher and require exact change scope
+        run: |
+          set -euo pipefail
+          echo '2f42add21b03d6df0de598d4708f5acdd08572989995f3dfd755c7b4c180e4e9  ghostlane-ui/pixel3650/prepare_journal_save.py' | sha256sum -c
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0,"ghostlane-ui")
+          from preflight_319_app import snapshot
+          from pixel3650.prepare_journal_save import apply, SCOPE
+          root=Path("upstream").resolve()
+          before=snapshot(root)
+          apply(root)
+          after=snapshot(root)
+          changed={p for p in before.keys() | after.keys() if before.get(p)!=after.get(p)}
+          assert changed==SCOPE,(changed-SCOPE,SCOPE-changed)
+          print("OBHODUS_350_JOURNAL_SAVE_EXACT_SCOPE PASS",sorted(changed))
+          PY
+          git -C upstream diff --check
+      - name: Prove personal-client journal guard and apply only explicit document save fix
+        run: |
+          set -euo pipefail
+          git diff --exit-code 249d08416112184f9136b08686390010dd100143 HEAD -- ghostlane-ui/pixel3651/prepare_diagnostic_save.py
+          git diff --exit-code c62840b4b137be68031a8eaf8255486afd065c66 HEAD -- ghostlane-ui ':(exclude)ghostlane-ui/pixel3651/prepare_diagnostic_save.py'
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0,"ghostlane-ui")
+          from preflight_319_app import snapshot
+          from pixel3651.prepare_diagnostic_save import apply, SCOPE
+          root=Path("upstream").resolve()
+          before=snapshot(root)
+          apply(root)
+          after=snapshot(root)
+          changed={p for p in before.keys() | after.keys() if before.get(p)!=after.get(p)}
+          assert changed==SCOPE,(changed-SCOPE,SCOPE-changed)
+          print("OBHODUS_351_DIAGNOSTIC_SAVE_EXACT_SCOPE PASS",sorted(changed))
+          PY
+          git -C upstream diff --check
+      - name: Update only the owner-approved Manager HTTPS endpoint
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0,"ghostlane-ui")
+          from preflight_319_app import snapshot
+          root=Path("upstream").resolve()
+          path="sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt"
+          target=root/path
+          before=snapshot(root)
+          source=target.read_bytes()
+          old=b'https://31.77.12.17/'
+          new=b'https://flow-core.duckdns.org/'
+          assert source.count(old)==1 and new not in source
+          assert b'android.content.Intent.CATEGORY_BROWSABLE' in source
+          target.write_bytes(source.replace(old,new,1))
+          after=snapshot(root)
+          changed={p for p in before.keys() | after.keys() if before.get(p)!=after.get(p)}
+          assert changed=={path},changed
+          assert target.read_bytes()==source.replace(old,new,1)
+          print("OBHODUS_352_MANAGER_URL_EXACT_SCOPE PASS")
+          PY
+          git -C upstream diff --check
+      - name: Package relevant effective Kotlin sources only
+        run: |
+          set -euo pipefail
+          dir=upstream/sharedUI/src/androidMain/kotlin/org/olcbox/app
+          mkdir -p effective
+          cp "$dir/vpn/service/OlcboxVpnService.kt" "$dir/vpn/service/OlcboxVpnState.kt" "$dir/vpn/service/engine/RustEngineSession.kt" "$dir/vpn/SmartConnectionService334.kt" "$dir/vpn/SmartNetworkObserver334.kt" "$dir/ui/activities/AndroidAppSettingsSheets.kt" effective/
+          cp upstream/androidApp/src/main/AndroidManifest.xml effective/
+          cp upstream/androidApp/build.gradle.kts effective/androidApp-build.gradle.kts
+          cp upstream/sharedUI/build.gradle.kts effective/sharedUI-build.gradle.kts
+          sha256sum effective/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: obhodus352-effective-source
+          path: effective/
+          if-no-files-found: error
