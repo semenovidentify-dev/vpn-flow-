@@ -1,0 +1,46 @@
+name: Obhodus 359 recovery and admission host checks
+on:
+  push:
+    branches: [lab/obhodus-youtube-wifi-dpi]
+    paths:
+      - '.github/workflows/obhodus-359-recovery-audit.yml'
+      - 'ghostlane-ui/youtube-local-lab/recovery/359/**'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@v4
+        with:
+          name: obhodus-effective-app358-source
+          run-id: 51820265930
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: effective
+      - name: Apply exact 358 source and run emitted Kotlin checks
+        run: |
+          set -euo pipefail
+          (cd effective && sha256sum -c SHA256SUMS.txt)
+          mkdir -p effective/source
+          tar -xf effective/source.tar.gz -C effective/source
+          lab=ghostlane-ui/youtube-local-lab/recovery/359
+          p=effective/source/sharedUI/src
+          python3 "$lab/prepare_wifi_replacement_359.py" effective/source
+          python3 "$lab/prepare_network_loss_fence_359.py" effective/source
+          python3 "$lab/prepare_admission_identity_359.py" effective/source
+          python3 "$lab/prepare_blur_359.py" effective/source
+          kotlinc "$p/jvmAndroidMain/kotlin/org/olcbox/app/vpn/service/NetworkLossFence359.kt" "$p/commonMain/kotlin/org/olcbox/app/vpn/UpstreamNetworkSelector.kt" "$lab/NetworkLossFenceHost359.kt" -include-runtime -d "$RUNNER_TEMP/loss.jar"
+          java -jar "$RUNNER_TEMP/loss.jar"
+          kotlinc "$p/commonMain/kotlin/org/olcbox/app/vpn/AdmissionIdentity359.kt" "$lab/AdmissionIdentityHost359.kt" -include-runtime -d "$RUNNER_TEMP/admit.jar"
+          java -jar "$RUNNER_TEMP/admit.jar"
+          kotlinc "$p/commonMain/kotlin/org/olcbox/app/ui/activities/SettingsBackdropMotion348.kt" "$p/commonMain/kotlin/org/olcbox/app/ui/activities/SettingsBackdropBlur359.kt" "$lab/BlurHost359.kt" -include-runtime -d "$RUNNER_TEMP/blur.jar"
+          java -jar "$RUNNER_TEMP/blur.jar"
