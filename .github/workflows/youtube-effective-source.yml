@@ -16,6 +16,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          ref: b8a21a42831a126cc26d139b93f3dba14b1ab979
       - name: Fetch and verify upstream
         run: |
           set -euo pipefail

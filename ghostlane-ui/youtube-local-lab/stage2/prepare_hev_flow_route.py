@@ -15,7 +15,7 @@ def apply(root):
     for line in (HERE/'hev-source.sha256').read_text().splitlines():
         sha,name=line.split('  ',1)
         assert hashlib.sha256((jni/name).read_bytes()).hexdigest()==sha,name
-    for name in ('hev-obhodus-route.h','hev-obhodus-route.c'):
+    for name in ('hev-obhodus-route.h','hev-obhodus-route-api.h','hev-obhodus-route.c'):
         assert not (h/name).exists()
         shutil.copyfile(HERE/name,h/name)
     edit(h/'hev-socks5-session.h',[
@@ -71,11 +71,8 @@ int olcbox_tun2socks_run_routed(const char *config_path, int tun_fd, HevObhodusR
     ])
     assert not (jni/'obhodus_youtube_route_jni.c').exists()
     shutil.copyfile(HERE/'obhodus_youtube_route_jni.c',jni/'obhodus_youtube_route_jni.c')
-    # JNI wrapper includes lwIP headers transitively via the route header.
     mk=jni/'Android.mk'
-    edit(mk,[('LOCAL_SRC_FILES := olcbox_tun2socks_jni.c olcbox_tun2socks_run.c','LOCAL_SRC_FILES := olcbox_tun2socks_jni.c olcbox_tun2socks_run.c obhodus_youtube_route_jni.c'),('LOCAL_C_INCLUDES := $(ROOT_PATH)/hev-socks5-tunnel/src','''LOCAL_C_INCLUDES := $(ROOT_PATH)/hev-socks5-tunnel/src \\
-    $(ROOT_PATH)/hev-socks5-tunnel/third-part/lwip/src/include \\
-    $(ROOT_PATH)/hev-socks5-tunnel/third-part/lwip/src/ports/include''')])
+    edit(mk,[('LOCAL_SRC_FILES := olcbox_tun2socks_jni.c olcbox_tun2socks_run.c','LOCAL_SRC_FILES := olcbox_tun2socks_jni.c olcbox_tun2socks_run.c obhodus_youtube_route_jni.c')])
     print("HEV ORIGINAL 5-TUPLE ROUTE OVERLAY PASS")
 if __name__=='__main__':
     assert len(sys.argv)==2 and not sys.flags.optimize
