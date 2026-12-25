@@ -2,7 +2,7 @@ name: Obhodus 350 journal source scope proof (no APK)
 on:
   push:
     branches: ['audit/obhodus-350-journal-save']
-    paths: ['.github/workflows/obhodus-350-journal-source.yml','ghostlane-ui/pixel3650/**']
+    paths: ['.github/workflows/obhodus-350-journal-source.yml','.github/workflows/obhodus-350-journal-installed.yml','.github/workflows/android-preview.yml','ghostlane-ui/pixel3650/**']
 permissions:
   contents: read
 jobs:
@@ -72,6 +72,16 @@ jobs:
           assert "vpnflowpixel350" in current and "publish_release" in current and "release_temporary=true" in current
           assert "OBHODUS_350_JOURNAL_SAVE_EXACT_SCOPE PASS" in current
           for step in job["steps"]:
+              if "run" not in step: continue
+              script=re.sub(r"\$\{\{.*?\}\}", "GH_EXPRESSION", step["run"])
+              result=subprocess.run(["bash","-n"],input=script,text=True,capture_output=True)
+              assert result.returncode==0,(step.get("name"),result.stderr)
+          installed_path=Path(".github/workflows/obhodus-350-journal-installed.yml")
+          installed=installed_path.read_text()
+          test_cfg=yaml.safe_load(installed)
+          assert "build/journal350-test-request.txt" in installed and "workflow_dispatch" not in installed
+          assert "steps.release.outputs.run" in installed and "steps.release.outputs.commit" in installed
+          for step in test_cfg["jobs"]["pixel-ui"]["steps"]:
               if "run" not in step: continue
               script=re.sub(r"\$\{\{.*?\}\}", "GH_EXPRESSION", step["run"])
               result=subprocess.run(["bash","-n"],input=script,text=True,capture_output=True)
