@@ -524,18 +524,24 @@ jobs:
           print("OBHODUS_352_MANAGER_URL_EXACT_SCOPE PASS")
           PY
           git -C upstream diff --check
+      - name: Apply exact final 343 admission and 344 startup overlays
+        run: |
+          set -euo pipefail
+          python3 ghostlane-ui/pixel3643_core/probe.py upstream
+          python3 ghostlane-ui/pixel3644/prepare_startup.py upstream
+          git -C upstream diff --check
       - name: Package relevant effective Kotlin sources only
         run: |
           set -euo pipefail
           dir=upstream/sharedUI/src/androidMain/kotlin/org/olcbox/app
           mkdir -p effective
-          cp "$dir/vpn/service/OlcboxVpnService.kt" "$dir/vpn/service/OlcboxVpnState.kt" "$dir/vpn/service/engine/RustEngineSession.kt" "$dir/vpn/SmartConnectionService334.kt" "$dir/vpn/SmartNetworkObserver334.kt" "$dir/ui/activities/AndroidAppSettingsSheets.kt" effective/
+          cp "$dir/ui/activities/AndroidMainScreen.kt" "$dir/vpn/service/OlcboxVpnService.kt" "$dir/vpn/service/OlcboxVpnState.kt" "$dir/vpn/service/engine/RustEngineSession.kt" "$dir/vpn/SmartConnectionService334.kt" "$dir/vpn/SmartNetworkObserver334.kt" "$dir/ui/activities/AndroidAppSettingsSheets.kt" effective/
           cp upstream/androidApp/src/main/AndroidManifest.xml effective/
           cp upstream/androidApp/build.gradle.kts effective/androidApp-build.gradle.kts
           cp upstream/sharedUI/build.gradle.kts effective/sharedUI-build.gradle.kts
           sha256sum effective/*
       - uses: actions/upload-artifact@v4
         with:
-          name: obhodus352-effective-source
+          name: obhodus352-final-effective-source
           path: effective/
           if-no-files-found: error

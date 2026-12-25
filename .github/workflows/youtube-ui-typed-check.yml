@@ -1,0 +1,54 @@
+name: Obhodus lab typed strategy and UI tests
+on:
+  push:
+    branches: [lab/obhodus-youtube-wifi-dpi]
+    paths:
+      - 'ghostlane-ui/youtube-local-lab/ui/**'
+      - 'ghostlane-ui/youtube-local-lab/strategy-typed/**'
+      - '.github/workflows/youtube-ui-typed-check.yml'
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Typed strategy and atomic schema tests
+        run: |
+          set -euo pipefail
+          lab="$GITHUB_WORKSPACE/ghostlane-ui/youtube-local-lab"
+          cd "$lab/strategy-typed"
+          sh run-tests.sh
+      - name: UI state tests
+        run: |
+          set -euo pipefail
+          cd "$GITHUB_WORKSPACE/ghostlane-ui/youtube-local-lab/ui"
+          sh run-ui-state-tests.sh
+      - uses: android-actions/setup-android@v4
+      - name: Compile checked typed JNI ABI and Android adapters
+        run: |
+          set -euo pipefail
+          sdkmanager "platforms;android-36" "ndk;28.2.13676358"
+          lab="$GITHUB_WORKSPACE/ghostlane-ui/youtube-local-lab"
+          pin=97bdf6b4735ae0d004bed76aee4af0372cd55ab7
+          git init "$RUNNER_TEMP/byedpi"
+          git -C "$RUNNER_TEMP/byedpi" fetch --depth 1 https://github.com/hufrea/byedpi.git "$pin"
+          git -C "$RUNNER_TEMP/byedpi" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/byedpi" rev-parse HEAD)" = "$pin"
+          python3 "$lab/prepare_byedpi.py" "$RUNNER_TEMP/native"
+          cp "$lab"/{dpi_session.c,dpi_session.h,dpi_jni.c,test_dpi_session.c} "$RUNNER_TEMP/native"
+          python3 "$lab/udp/prepare_pinned_udp.py" "$RUNNER_TEMP/native"
+          python3 "$lab/udp/prepare_typed_program.py" "$RUNNER_TEMP/native"
+          cp "$lab/YoutubeDpiSession353.kt" "$RUNNER_TEMP/YoutubeDpiSession353.kt"
+          python3 "$lab/service/prepare_typed_jni.py" "$RUNNER_TEMP/native" "$RUNNER_TEMP/YoutubeDpiSession353.kt"
+          coroutine="$(dirname "$(dirname "$(readlink -f "$(command -v kotlinc)")")")/lib/kotlinx-coroutines-core-jvm.jar"
+          kotlinc -cp "$ANDROID_HOME/platforms/android-36/android.jar:$coroutine" "$lab/strategy/YoutubeExternalStrategySource.kt" "$lab/strategy-typed/YoutubeTypedProgram.kt" "$RUNNER_TEMP/YoutubeDpiSession353.kt" -d "$RUNNER_TEMP/dpi-adapter.jar"
+          cd "$RUNNER_TEMP/native"
+          compiler="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+          "$compiler" -D_DEFAULT_SOURCE -std=c11 -O2 -fPIC -fvisibility=hidden -shared -Wl,--no-undefined -Wl,-z,max-page-size=16384 -pthread -o libobhodus_youtube_dpi.so packets.c main.c conev.c proxy.c desync.c mpool.c extend.c wifi_egress.c socks_auth.c dpi_session.c dpi_program.c dpi_jni.c -landroid
+          readelf -Ws libobhodus_youtube_dpi.so | grep "Java_org_olcbox_app_vpn_YoutubeDpiSession353_nativeStart"
+          echo "TYPED JNI ARM64 COMPILED PASS"

@@ -40,6 +40,11 @@ internal class YoutubeTransition353(
         revokeLocal()
         return Ticket(current.generation,network)
     }
+    @Synchronized fun fence() {
+        val old=current
+        current=old.copy(generation=old.generation+1,pending=true,rtcReady=false,localReady=false)
+        revokeLocal()
+    }
     @Synchronized fun lost(handle:Long?=null) {
         val old=current
         if(handle!=null && old.network.handle!=handle)return
