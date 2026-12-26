@@ -30,6 +30,8 @@ def wait_for(predicate,description,seconds=25):
     while time.monotonic()<deadline:
         if predicate(): return
         time.sleep(.5)
+    print("FAILED_CHECK",description, "service_active=",service_active(), "pref=",current_pref())
+    print("LOCAL_LIFECYCLE_LOG", "\n".join(line for line in logs().splitlines() if any(k in line for k in ("YouTube startup:", "YouTube local engine stopped", "route=youtube_local_only", "YouTube: waiting")))[-5000:])
     raise AssertionError(description)
 def logs():
     return adb("logcat","-d","-s",f"{TAG}:D").stdout.decode(errors="replace")
@@ -91,9 +93,11 @@ def listeners():
     return owned
 def open_settings():
     launch()
-    if not find("YouTube без рекламы",wait=2):settings()
-    if not find("YouTube без рекламы",wait=2):scroll_down()
-    assert find("YouTube без рекламы",wait=8)
+    # ElementTree leaves are falsey; existence must be tested explicitly.
+    if find("YouTube без рекламы",wait=2) is None:settings()
+    if find("YouTube без рекламы",wait=2) is None:scroll_down()
+    assert find("YouTube без рекламы",wait=8) is not None, (
+        "Settings card missing: " + repr([(n.get("text"),n.get("content-desc")) for n in nodes() if n.get("package")==PKG]))
 def wifi_validated():
     raw=adb("shell","dumpsys","connectivity").stdout.decode(errors="replace")
     default=re.search(r"Active default network:\s*(\d+)",raw)
@@ -122,11 +126,11 @@ def main():
     offline()
     seed_held_without_service()
     open_settings()
-    assert find(ON_BUTTON,wait=10),"Seeded enabled/held UI missing"
+    assert find(ON_BUTTON,wait=10) is not None,"Seeded enabled/held UI missing"
     adb("logcat","-c")
     tap("YouTube без рекламы")
     wait_for(lambda:current_pref() is False,"Cold OFF not persisted")
-    wait_for(lambda:not find(ON_BUTTON,wait=1),"Update control remained visible after OFF")
+    wait_for(lambda:find(ON_BUTTON,wait=1) is None,"Update control remained visible after OFF")
     assert not service_active()
     background_cpu("cold_disabled")
     assert not service_active(),"Cold disabled preference created a service"
