@@ -209,7 +209,7 @@ def main():
     wait_for(lambda:current_pref() is False,"Cold OFF not persisted")
     wait_for(lambda:find(ON_BUTTON,wait=1) is None,"Update control remained visible after OFF")
     assert not service_active()
-    background_cpu("cold_disabled")
+    background_cpu("cold_disabled",seconds=30)
     assert not service_active(),"Cold disabled preference created a service"
     assert "YouTube startup:" not in logs(),"Cold disabled preference started runtime"
     p=pid()
@@ -222,7 +222,7 @@ def main():
     # emulator). No YouTube launch or candidate non-loopback app sockets.
     assert f"package:{YOUTUBE}" in adb("shell","pm","list","packages",YOUTUBE).stdout.decode().splitlines()
     prepare_wifi()
-    for cycle in range(2):
+    for cycle in range(4):
         assert current_pref() is False
         assert_app_blocked()
         if not wifi_validated():
@@ -239,7 +239,7 @@ def main():
         active=listeners()-before
         assert active,"No actual app-owned listener observed after native-ready marker"
         print(f"OBHODUS_367_LOCAL_ENGINE_POSITIVE PASS cycle={cycle+1} new_listeners={len(active)}")
-        background_cpu(f"local_enabled_{cycle+1}")
+        background_cpu(f"local_enabled_{cycle+1}",seconds=15)
         open_settings()
         tap("YouTube без рекламы")
         wait_for(lambda:current_pref() is False,"OFF not persisted")
@@ -249,14 +249,23 @@ def main():
         wait_for(lambda:"YouTube local engine stopped after preference off" in logs(),"Missing independent native-stop completion marker",35)
         wait_for(lambda:not service_active(),"App-only service remained after OFF",35)
         assert not (active & listeners()),"Native listening socket survived disabled state"
-        background_cpu(f"local_disabled_{cycle+1}")
+        background_cpu(f"local_disabled_{cycle+1}",seconds=30)
         assert not service_active(),"Ghost service after OFF"
         power=adb("shell","dumpsys","power").stdout.decode(errors="replace")
         assert not re.search(r"PARTIAL_WAKE_LOCK[^\n]*Olcbox::VpnWakeLock",power),"VPN partial wake lock survived OFF"
         assert not (active & listeners()),"Old local listener reopened"
         assert_app_blocked()
         print(f"OBHODUS_367_NATIVE_STOP_AND_LISTENER_CLOSED PASS cycle={cycle+1}")
+    before=listeners()
+    background_cpu("final_disabled_dwell",seconds=60)
+    assert current_pref() is False and not service_active(),"Unexpected resurrection during disabled dwell"
+    assert listeners()<=before,"Unexpected listener appeared during disabled dwell"
+    assert "YouTube startup: local engine ready" not in logs().split("YouTube local engine stopped after preference off")[-1],"Unexpected DPI restart after final OFF"
+    power=adb("shell","dumpsys","power").stdout.decode(errors="replace")
+    assert not re.search(r"PARTIAL_WAKE_LOCK[^\n]*Olcbox::VpnWakeLock",power)
+    assert_app_blocked()
+    print("OBHODUS_367_DISABLED_60S_DWELL_NO_RESURRECTION PASS")
     crash=adb("logcat","-b","crash","-d",check=False).stdout.decode(errors="replace")
     assert PKG not in crash,"Application crash observed"
-    print("OBHODUS_367_TOGGLE_ON_OFF_NATIVE_LIFECYCLE PASS cycles=2")
+    print("OBHODUS_367_TOGGLE_ON_OFF_NATIVE_LIFECYCLE PASS cycles=4")
 if __name__=="__main__":main()
