@@ -1,0 +1,261 @@
+name: Obhodus 367 versus native microfix test-only
+on:
+  push:
+    branches: [lab/obhodus-youtube-wifi-dpi]
+    paths:
+      - '.github/workflows/obhodus-367-native-microfix-test.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Recreate exact 367 and guarded candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = aarch64
+          rustup toolchain install 1.96.0 --profile minimal
+          core="$RUNNER_TEMP/baseline"
+          git init "$core"
+          git -C "$core" fetch --depth 1 https://github.com/ghostlane-project/xray-rust.git 3c1e17bc4ce02035db23ed578fc81af73b8adbfb
+          git -C "$core" checkout --detach FETCH_HEAD
+          test "$(git -C "$core" rev-parse HEAD)" = 3c1e17bc4ce02035db23ed578fc81af73b8adbfb
+          gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/17859117272/zip" > "$RUNNER_TEMP/native355.zip"
+          python3 - "$core" "$RUNNER_TEMP/native355.zip" <<'PY'
+          import sys,pathlib,hashlib,zipfile,tarfile,io,json
+          p=pathlib.Path(sys.argv[1]).resolve(); data=pathlib.Path(sys.argv[2]).read_bytes()
+          assert hashlib.sha256(data).hexdigest()=='ab4001cf69c1bc0766d01a5fbeca6319513c113a2b1ea50dd0c690b45082462a'
+          z=zipfile.ZipFile(io.BytesIO(data)); raw=z.read('effective-native-source.tar.gz')
+          assert hashlib.sha256(raw).hexdigest()=='7375da8ee85c7785bfa1158b8486fac9951bcc3941e5c75663cba28d441eeb77'
+          manifest=json.loads(z.read('source-sha256.json')); t=tarfile.open(fileobj=io.BytesIO(raw))
+          assert len(t.getmembers())==len(manifest)==1678
+          assert {m.name for m in t.getmembers()}==set(manifest)
+          for m in t.getmembers():
+           assert m.isfile()
+           out=(p/m.name).resolve(); assert out.is_relative_to(p)
+           b=t.extractfile(m).read(); assert hashlib.sha256(b).hexdigest()==manifest[m.name]
+           out.parent.mkdir(parents=True,exist_ok=True); out.write_bytes(b)
+          print('NATIVE355_EFFECTIVE_MANIFEST_PASS',len(manifest),flush=True)
+          PY
+          stale=ghostlane-ui/youtube-local-lab/recovery/prepare_stale_receive_358.py
+          test "$(sha256sum "$stale"|cut -d' ' -f1)" = 6a76861950729d24691ad1b4bd72cffb1cfce717ccf2179846d632e13614b181
+          python3 "$stale" "$core" test
+          python3 "$stale" "$core" candidate
+          git -C "$core" diff --check
+          cp -a "$RUNNER_TEMP/baseline" "$RUNNER_TEMP/candidate"
+          mkdir -p "$RUNNER_TEMP/microfixture" "$GITHUB_WORKSPACE/out-367-microfix"
+          cat > "$RUNNER_TEMP/microfixture/prepare_microfix_368.py" <<'PY'
+          from pathlib import Path
+          import hashlib,sys
+          p=Path(sys.argv[1])/'olc/olc-vp8channel/src'
+          def load(name,digest):
+           f=p/name;b=f.read_bytes();assert hashlib.sha256(b).hexdigest()==digest,(name,'unexpected baseline');return f,b.decode()
+          def one(s,a,b):
+           assert s.count(a)==1,(a[:120],s.count(a));return s.replace(a,b,1)
+          f,s=load('channel.rs','dee7d94ffa0a0b39f62ed8722167c494603993a7a5c51cac6b1d1d70e9a5b70e')
+          s=one(s,'    fn idle_gate(&self, now: Instant, check_writer: bool) -> Option<Gate> {','''    // Only the ordinary, uncapped reservation is eligible for this shortcut.
+              pub(crate) fn ordinary_fresh_keepalive_before(&self, now: Instant) -> bool {
+                  self.writer.data.frames.limit == 0 && self.last_peer_frame.is_some_and(|last|
+                      now.saturating_duration_since(last) <= Duration::from_secs(3))
+              }
+          
+              fn idle_gate(&self, now: Instant, check_writer: bool) -> Option<Gate> {''');f.write_text(s)
+          f,s=load('transport.rs','4139f5efced54d1f0d29ee853e6786dd57e8042fa25a45b1de0fa48b48100aec')
+          s=one(s,'''        let mut c = self.core();
+                  let result = f(&mut c);
+                  let kcp_parked''','''        self.with_channel_schedule(|c| (f(c), true))
+              }
+          
+              fn with_channel_schedule<R>(&self, f: impl FnOnce(&mut Channel) -> (R, bool)) -> R {
+                  let mut c = self.core();
+                  let (result, dirty) = f(&mut c);
+                  if !dirty {
+                      #[cfg(test)] {
+                          let timed = timed_work(&c);
+                          assert!(!(self.inner.kcp_parked.load(Ordering::Relaxed) && timed));
+                          if self.inner.writer_parked.load(Ordering::Relaxed) {
+                              let (skipped, relaxed) = c.idle_reservation();
+                              assert!(!timed && skipped != 0 && !(self.inner.writer_relaxed.load(Ordering::Relaxed) && !relaxed));
+                          }
+                      }
+                      return result;
+                  }
+                  let kcp_parked''')
+          s=one(s,'''            self.with_channel(|c| {
+                          let was_seen = c.peer_seen();
+                          let v = c.handle_incoming_frame(frame, now());''','''            self.with_channel_schedule(|c| {
+                          let was_seen = c.peer_seen();
+                          let at = now();
+                          let passive = frame.len() == crate::wire::EPOCH_HDR_LEN && was_seen
+                              && self.inner.writer_parked.load(Ordering::Relaxed)
+                              && !self.inner.writer_relaxed.load(Ordering::Relaxed)
+                              && c.ordinary_fresh_keepalive_before(at);
+                          let v = c.handle_incoming_frame(frame, at);''')
+          s=one(s,'''                (v, c.take_reconnect(), !was_seen && c.peer_seen(),
+                              data_readable, control_readable, data_send_ready, control_send_ready)
+                      });''','''                let can_skip = passive && matches!(v, Inbound::DataKeepalive);
+                          #[cfg(test)] let can_skip = can_skip && !self.inner.passive_force_old.load(Ordering::Relaxed);
+                          #[cfg(test)] if can_skip { self.inner.passive_hits.fetch_add(1, Ordering::Relaxed); }
+                          ((v, c.take_reconnect(), !was_seen && c.peer_seen(),
+                              data_readable, control_readable, data_send_ready, control_send_ready), !can_skip)
+                      });''')
+          s=one(s,'let stream = Arc::clone(&inner.stream);','let stream = &inner.stream;')
+          s=one(s,'''    frame_ticks: std::sync::atomic::AtomicUsize,
+              events:''','''    frame_ticks: std::sync::atomic::AtomicUsize,
+              #[cfg(test)] passive_hits: std::sync::atomic::AtomicUsize,
+              #[cfg(test)] passive_force_old: AtomicBool,
+              events:''')
+          s=one(s,'''            frame_ticks: std::sync::atomic::AtomicUsize::new(0),
+                      events,''','''            frame_ticks: std::sync::atomic::AtomicUsize::new(0),
+                      #[cfg(test)] passive_hits: std::sync::atomic::AtomicUsize::new(0),
+                      #[cfg(test)] passive_force_old: AtomicBool::new(false),
+                      events,''')
+          # Fixture oracle and exact comparison. Candidate fast-path is exercised on ordinary
+          # (idle opt-in disabled) and opt-in periods; existing capped/relaxed paths kept.
+          fixture=Path(__file__).with_name('passive_keepalive_368.rs').read_text()
+          a='    #[tokio::test(start_paused = true)]\n    async fn pixel3588_relaxed_vp9_resumes_on_work_and_unhealthy_link()'
+          s=one(s,a,fixture+'\n'+a)
+          f.write_text(s)
+          PY
+          cat > "$RUNNER_TEMP/microfixture/passive_keepalive_368.rs" <<'RS'
+              async fn fresh_keepalive_equivalence_case(force_old:bool, idle_lab:bool)->(Vec<(Duration,Vec<u8>)>,usize,usize) {
+                  let cfg=Config{channel_id:"fresh-keepalive-equivalence".into(),room_url:"local".into(),options:Options::with_defaults(60,32),constrained:true,carrier:Carrier::Vp9};
+                  let sink=Arc::new(ClockSink::default());
+                  let start=tokio::time::Instant::now();
+                  let (t,_events,task)=Transport::start_with(Channel::with_epoch(&cfg,now(),7),&cfg,sink.clone());
+                  t.inner.passive_force_old.store(force_old,Ordering::Relaxed);
+                  let hits=||t.inner.passive_hits.load(Ordering::Relaxed);
+                  t.confirm_peer(&format_peer_id(9)).unwrap();
+                  t.set_idle_lab_enabled(idle_lab);
+                  let (token,local_control)=t.with_channel(|c|(c.token(),c.control_epoch()));
+                  let hdr=epoch_header(token,9,7);
+                  assert_eq!(hits(),0);
+                  assert!(matches!(t.handle_incoming_frame(&hdr),Inbound::DataKeepalive));
+                  assert_eq!(hits(),0,"first peer frame must always schedule");
+                  for i in 1..=60000 {
+                      tokio::time::advance(Duration::from_millis(1)).await;
+                      tokio::task::yield_now().await;
+                      if i==1000 {
+                          let prev=hits();
+                          assert!(matches!(t.handle_incoming_frame(&[1,2]),Inbound::BadHeader));
+                          assert!(matches!(t.handle_incoming_frame(&epoch_header(token^1,9,7)),Inbound::ForeignToken));
+                          assert!(matches!(t.handle_incoming_frame(&epoch_header(token,9,8)),Inbound::NotForUs));
+                          let control=epoch_header(token,9|crate::wire::CONTROL_EPOCH_FLAG,local_control);
+                          assert!(matches!(t.handle_incoming_frame(&control),Inbound::ControlKeepalive));
+                          assert_eq!(hits(),prev);
+                      }
+                      if i==2000 {
+                          t.send_datagram(b"same-clock-data").unwrap();
+                          let prev=hits();
+                          assert!(matches!(t.handle_incoming_frame(&hdr),Inbound::DataKeepalive));
+                          assert_eq!(hits(),prev,"new app data must cancel prior reservation");
+                      }
+                      if i==2200 {
+                          t.request_keyframe();let prev=hits();
+                          let _=t.handle_incoming_frame(&hdr);
+                          assert_eq!(hits(),prev,"PLI must cancel prior reservation");
+                      }
+                      if i==2500 {
+                          let prev=hits();
+                          let mut ack=crate::segment::tests::seg(crate::segment::CMD_ACK,0,0);
+                          ack[6..8].copy_from_slice(&512u16.to_le_bytes());
+                          let ctl=epoch_header(token,9|crate::wire::CONTROL_EPOCH_FLAG,local_control);
+                          for h in [&hdr,&ctl] {let mut f=Vec::new();olc_kcp::link::wrap_into(&mut f,h,&ack);let _=t.handle_incoming_frame(&f);}
+                          assert_eq!(hits(),prev,"ACK/control never bypass");
+                      }
+                      if i%17==0 {assert!(matches!(t.handle_incoming_frame(&hdr),Inbound::DataKeepalive));}
+                  }
+                  let prev=hits();
+                  tokio::time::advance(Duration::from_secs(3)+Duration::from_nanos(1)).await;
+                  tokio::task::yield_now().await;
+                  assert!(matches!(t.handle_incoming_frame(&hdr),Inbound::DataKeepalive));
+                  assert_eq!(hits(),prev,"3s+1ns stale receive must always schedule");
+                  assert!(!t.with_channel(|c|c.relaxed_idle_allowed()));
+                  let prev=hits();
+                  assert!(matches!(t.handle_incoming_frame(&epoch_header(token,13,7)),Inbound::DataOtherEpoch));
+                  assert_eq!(hits(),prev,"old/other epoch never bypass");
+                  let ticks=t.inner.frame_ticks.load(Ordering::Relaxed);let skipped=hits();
+                  let frames=sink.0.lock().unwrap().iter().map(|(at,b)|(*at-start,b.clone())).collect();
+                  t.close();task.await.unwrap();(frames,ticks,skipped)
+              }
+              #[tokio::test(start_paused = true)]
+              async fn passive_fresh_keepalive_preserves_exact_schedule() {
+                for idle_lab in [false,true] {
+                  let a=fresh_keepalive_equivalence_case(true,idle_lab).await;
+                  let b=fresh_keepalive_equivalence_case(false,idle_lab).await;
+                  assert_eq!(a.0,b.0);assert_eq!(a.1,b.1);
+                  assert_eq!(a.2,0);assert!(b.2>0,"fixture must exercise fast path");
+                  println!("PASSIVE_EQ lab={idle_lab} ticks={} samples={} safe_shortcuts={}",b.1,b.0.len(),b.2);
+                }
+              }
+          RS
+          python3 "$RUNNER_TEMP/microfixture/prepare_microfix_368.py" "$RUNNER_TEMP/candidate"
+          git -C "$RUNNER_TEMP/candidate" diff --check
+          diff -qr --exclude=.git "$RUNNER_TEMP/baseline" "$RUNNER_TEMP/candidate" > out-367-microfix/source-diff.txt || test $? = 1
+          cat out-367-microfix/source-diff.txt
+          test "$(wc -l < out-367-microfix/source-diff.txt)" = 2
+      - name: Exact protocol equivalence and full transport and KCP unit suites
+        run: |
+          set -euo pipefail
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/test-target"
+          cd "$RUNNER_TEMP/candidate"
+          cargo +1.96.0 test --locked -p olc-vp8channel --lib passive_fresh_keepalive_preserves_exact_schedule -- --nocapture --test-threads=1 2>&1 | tee "$GITHUB_WORKSPACE/out-367-microfix/equivalence.log"
+          cargo +1.96.0 test --locked -p olc-vp8channel -p olc-kcp --lib -- --test-threads=1 2>&1 | tee "$GITHUB_WORKSPACE/out-367-microfix/unit.log"
+      - name: Compare idle matrix and identical ARM64 CPU workloads
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/baseline" "$RUNNER_TEMP/candidate" <<'PY' | tee out-367-microfix/replay.log
+          import sys,pathlib,os,json,hashlib,shutil,tempfile
+          sys.path[:0]=['tools/pixel330','tools/pixel332']
+          import replay,idle
+          roots=dict(zip(('367','candidate'),map(pathlib.Path,sys.argv[1:])))
+          out=pathlib.Path('out-367-microfix').resolve()
+          rows={tag:{'/'.join(map(str,k)):v for k,v in idle.probe(root,True).items()} for tag,root in roots.items()}
+          (out/'idle-matrix.json').write_text(json.dumps(rows,indent=2))
+          assert rows['367']==rows['candidate'], 'Idle matrix changed'
+          print('IDLE_EQUIVALENCE',True,flush=True)
+          fixture=(replay.HERE/'replay.rs').read_text()
+          old='    if mode == "bulk" {'
+          new="""    if mode == "keepalive" {
+              tokio::time::sleep(Duration::from_secs(1800)).await;
+              let at=Instant::now();
+              let tx=async {server_stream.write_all(&payload[..4096]).await.unwrap();};
+              let rx=async {client_stream.read_exact(&mut output[..4096]).await.unwrap();assert_eq!(output[..4096],payload[..4096]);};
+              tokio::join!(rx,tx);latency.push(at.elapsed().as_micros());total+=4096;
+          } else if mode == "bulk" {"""
+          assert fixture.count(old)==1
+          fixture=fixture.replace(old,new)
+          with tempfile.TemporaryDirectory() as work:
+           replay.HERE=pathlib.Path(work)
+           (replay.HERE/'replay.rs').write_text(fixture)
+           replay.MODES=('bulk','bursts','requests','keepalive')
+           bins={}
+           for tag,root in roots.items():
+            b=out/('host-'+tag); replay.build(root,b,out/('target-'+tag)); bins[tag]=b
+            print('HOST_BINARY',tag,hashlib.sha256(b.read_bytes()).hexdigest(),flush=True)
+           os.sched_setaffinity(0,{max(os.sched_getaffinity(0))})
+           for tag,b in bins.items():
+            for mode in replay.MODES: print('warmup',tag,mode,replay.run(b,mode),flush=True)
+           replay.measure(bins,out/'results.csv',40)
+          print('NATIVE_367_MICROFIX_EQUIVALENCE_PASS',flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Obhodus-367-microfix-test-only
+          path: |
+            out-367-microfix/source-diff.txt
+            out-367-microfix/equivalence.log
+            out-367-microfix/unit.log
+            out-367-microfix/idle-matrix.json
+            out-367-microfix/results.csv
+            out-367-microfix/replay.log
+          if-no-files-found: warn
