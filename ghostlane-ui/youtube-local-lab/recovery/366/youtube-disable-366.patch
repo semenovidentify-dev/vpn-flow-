@@ -1,0 +1,403 @@
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidMainScreen.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidMainScreen.kt
+@@ -267,10 +267,9 @@
+                             Toast.makeText(context,"Не удалось запустить VPN",Toast.LENGTH_SHORT).show()
+                         }
+                     }else viewModel.restartVpnIfRunning()
+-                }else if(viewModel.state.value.isVpnConnected || viewModel.state.value.isVpnLoading){
+-                    if(!YoutubeExperimentControl353.request(context,YoutubeExperimentControl353.DISABLE))
+-                        viewModel.restartVpnIfRunning()
+-                }
++                }
++                // OFF is delivered by the successful preference commit itself,
++                // independent of transient UI status and composition cancellation.
+             }finally{youtubeTogglePending=false}
+         }
+     }
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeExperimentControl353.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeExperimentControl353.kt
+@@ -18,7 +18,15 @@
+         val update:ManualUpdatePhase353?=null,val lastApplied:Long?=null)
+     private val current=MutableStateFlow(State())
+     val state=current.asStateFlow()
+-    @Volatile var revokeActive:(()->Unit)?=null
++    private val disableSignal366=YoutubeDisableSignal366()
++    fun attachDisable366(owner:Any, callback:()->Unit)=disableSignal366.attach(owner,callback)
++    fun detachDisable366(owner:Any)=disableSignal366.detach(owner)
++    fun ownsDisable366(owner:Any)=disableSignal366.owns(owner)
++    fun preferenceDisabled366(){
++        mode(false,Mode.Disabled)
++        // No service intent, no new process and no new engine when cold.
++        disableSignal366.notifyDisabled()
++    }
+     @Synchronized fun syncPreference(context:Context){
+         val enabled=YoutubeExperimentPrefs353.enabled(context)
+         val old=current.value
+@@ -40,7 +48,10 @@
+     @Synchronized fun appliedDate(date:Long?){current.value=current.value.copy(lastApplied=date)}
+     fun request(context:Context,action:String):Boolean {
+         require(action==ENABLE_ONLY||action==DISABLE||action==UPDATE)
+-        if(action==DISABLE)revokeActive?.invoke()
++        if(action==DISABLE){
++            preferenceDisabled366()
++            return true
++        }
+         val app=context.applicationContext
+         val intent=Intent().apply{setClassName(app.packageName,OlcboxVpnActions.SERVICE_CLASS_NAME);this.action=action}
+         return try{
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeExperimentPrefs353.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeExperimentPrefs353.kt
+@@ -2,13 +2,16 @@
+ 
+ import android.content.Context
+ 
+-/** One user preference; no singleton listener, IO task, timer or observer.
+- * Only settings UI and a deliberate VPN start read it. */
++/** One user preference; no timer, poller, or platform preference observer.
++ * A committed OFF event is delivered to the existing service, if any. */
+ internal object YoutubeExperimentPrefs353 {
+     private const val FILE = "obhodus_youtube_experiment"
+     private const val ENABLED = "enabled"
+     fun enabled(context: Context): Boolean =
+         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).getBoolean(ENABLED, false)
+-    fun set(context: Context, enabled: Boolean): Boolean =
+-        context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(ENABLED, enabled).commit()
++    @Synchronized fun set(context: Context, enabled: Boolean): Boolean {
++        val saved=context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().putBoolean(ENABLED, enabled).commit()
++        if(saved && !enabled) YoutubeExperimentControl353.preferenceDisabled366()
++        return saved
++    }
+ }
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt
+@@ -8,6 +8,8 @@
+ import org.olcbox.app.vpn.DpiTarget
+ import org.olcbox.app.vpn.DpiPhysical
+ import org.olcbox.app.vpn.YoutubeExperimentControl353
++import org.olcbox.app.vpn.YoutubeOffAction366
++import org.olcbox.app.vpn.youtubeOffAction366
+ import org.olcbox.app.vpn.YoutubeManualUpdate353
+ import org.olcbox.app.vpn.TypedDpiProgram
+ import org.olcbox.app.vpn.TypedDpiProbeResult
+@@ -298,6 +300,11 @@
+      * session's and is held), and whether Android itself asked for this VPN
+      * (always-on). See [TunnelSession].
+      */
++    // Only the existing service receives committed OFF events. A separate
++    // stop job is joined before any later startup/cleanup can own the native DPI.
++    private val youtubeDisableOwner366=Any()
++    @Volatile private var youtubeDisableStop366:Job?=null
++    private var baselineStartOptions366:StartOptions?=null
+     @Volatile private var youtubeRequested = false
+     @Volatile private var youtubeRuntime: YoutubeRuntime353? = null
+     @Volatile private var youtubeTicket: YoutubeTransition353.Ticket? = null
+@@ -505,6 +512,57 @@
+ 
+         engine.installCallbacks()
+         OlcboxVpnState.trafficReader = ::currentTraffic
++        YoutubeExperimentControl353.attachDisable366(youtubeDisableOwner366) {
++            if(YoutubeExperimentControl353.ownsDisable366(youtubeDisableOwner366)){
++                // Fence admission before returning to the preference writer,
++                // even if Main or the Compose coroutine is delayed.
++                youtubeRuntime?.transitions?.fence()
++                cancelYoutubeUpdate364()
++                scope.launch(Dispatchers.Main.immediate) {
++                    if(YoutubeExperimentControl353.ownsDisable366(youtubeDisableOwner366))
++                        disableYoutube366()
++                }
++            }
++        }
++    }
++
++    @Synchronized
++    private fun disableYoutube366(stopStartId:Int?=null) {
++        // A later explicit ON owns subsequent startup; ignore a queued OFF.
++        if(YoutubeExperimentPrefs353.enabled(this))return
++        val runtime=youtubeRuntime
++        val requested=youtubeRequested
++        val baseline=baselineStartOptions366
++        val action=youtubeOffAction366(requested,runtime!=null,youtubeOnlyRequested,
++            SmartConnectionControl334.enabled.value && currentNetworkTransport==UpstreamTransport.Wifi,
++            baseline!=null,shouldRestartForStartCommand())
++        youtubeRequested=false
++        youtubeOnlyRequested=false
++        cancelYoutubeUpdate364()
++        YoutubeExperimentControl353.mode(false,YoutubeExperimentControl353.Mode.Disabled)
++        if(runtime!=null){
++            runtime.transitions.fence()
++            if(youtubeDisableStop366?.isCompleted!=false){
++                // Stop local native workers without waiting for HEV or RTC.
++                // New starts and cleanup join this exact stop before proceeding.
++                youtubeDisableStop366=scope.launch(start=CoroutineStart.UNDISPATCHED){
++                    runtime.stop()
++                    addLog("YouTube local engine stopped after preference off")
++                }
++            }
++        }
++        when(action){
++            YoutubeOffAction366.StopService -> cleanup(stopStartId=stopStartId)
++            YoutubeOffAction366.NoWork -> {
++                if(stopStartId!=null && !shouldRestartForStartCommand() && startOptionsJob?.isActive!=true)
++                    stopSelf(stopStartId)
++            }
++            YoutubeOffAction366.RestoreBaseline -> {
++                // Never restart with temporary experimental SOCKS credentials.
++                applyStartOptions(requireNotNull(baseline))
++                startTunnel(isMigration=false,forceFullRestart=true,isRestart=true)
++            }
++        }
+     }
+ 
+     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+@@ -520,15 +578,9 @@
+                 return START_NOT_STICKY
+             }
+             YoutubeExperimentControl353.DISABLE -> {
+-                cancelYoutubeUpdate364()
+-                if(youtubeOnlyRequested || (SmartConnectionControl334.enabled.value &&
+-                    currentNetworkTransport==UpstreamTransport.Wifi)){
+-                    youtubeRequested=false;youtubeOnlyRequested=false
+-                    YoutubeExperimentControl353.mode(false,YoutubeExperimentControl353.Mode.Disabled)
+-                    cleanup(stopStartId = startId)
+-                    return START_NOT_STICKY
+-                }
+-                youtubeOnlyRequested=false
++                // Older explicit intents are harmless; a cold OFF never starts VPN.
++                disableYoutube366(startId)
++                return START_NOT_STICKY
+             }
+             YoutubeExperimentControl353.ENABLE_ONLY -> {
+                 youtubeOnlyRequested=true
+@@ -612,9 +664,18 @@
+                 return@launch
+             }
+             val (options, experimentEnabled)=result
++            // The preference was loaded on IO; recheck its in-memory current
++            // value so an earlier options read cannot resurrect a committed OFF.
++            val experimentStillEnabled=experimentEnabled && YoutubeExperimentPrefs353.enabled(this@OlcboxVpnService)
++            if(startIntent.action==YoutubeExperimentControl353.ENABLE_ONLY && !experimentStillEnabled){
++                cleanup(stopStartId=startId)
++                return@launch
++            }
+             // Android's always-on VPN must always establish a TUN.
+-            applyStartOptions(if(bySystem)options.copy(connectionMode=AndroidConnectionMode.Tun) else options)
+-            youtubeRequested = experimentEnabled && !bySystem &&
++            val baseline=if(bySystem)options.copy(connectionMode=AndroidConnectionMode.Tun) else options
++            baselineStartOptions366=baseline
++            applyStartOptions(baseline)
++            youtubeRequested = experimentStillEnabled && !bySystem &&
+                 !(Build.VERSION.SDK_INT>=29 && runCatching { isAlwaysOn || isLockdownEnabled }.getOrDefault(true))
+             val isRestart=shouldRestartForStartCommand()
+             startedBySystem=bySystem || (startedBySystem && isRestart)
+@@ -630,6 +691,7 @@
+     }
+ 
+     override fun onDestroy() {
++        YoutubeExperimentControl353.detachDisable366(youtubeDisableOwner366)
+         super.onDestroy()
+         OlcboxVpnState.trafficReader = null
+         cleanup(stopService = false)
+@@ -752,6 +814,15 @@
+ 
+         startupJob = scope.launch {
+             try {
++                youtubeDisableStop366?.let { stopped ->
++                    val ended=withTimeoutOrNull(PREVIOUS_STOP_WAIT_MS){stopped.join();true}?:false
++                    if(!ended){
++                        coroutineContext.ensureActive()
++                        waitAndRetry361(requestedGeneration,"Waiting for tunnel",
++                            "previous YouTube native stop pending",RetryStart361(isMigration,forceFullRestart,isRestart))
++                        return@launch
++                    }
++                }
+                 if(!awaitStartupAbort358(abortBarrier, PREVIOUS_STOP_WAIT_MS)) {
+                     coroutineContext.ensureActive()
+                     waitAndRetry361(requestedGeneration, "Waiting for previous transport...",
+@@ -1373,15 +1444,17 @@
+         if(!youtubeRequested){
+             if(runtime!=null){
+                 YoutubeExperimentControl353.mode(false,YoutubeExperimentControl353.Mode.Disabled)
+-                YoutubeExperimentControl353.revokeActive=null
++                runtime.transitions.fence()
++                stopTun2socks()
++                // Local worker cleanup must not depend on the HEV join succeeding.
++                runtime.stop()
+                 if (!stopBridge()) {
+                     coroutineContext.ensureActive()
+                     waitAndRetry361(requestedGeneration, "Waiting for tunnel",
+                         "previous tunnel bridge pending", RetryStart361(true, true, true))
+                     return true
+                 }
+-                runtime.stop()
+-                youtubeRuntime=null;youtubeTicket=null;youtubeLocalOnly=false
++                youtubeRuntime=null;youtubeTicket=null;youtubeLocalOnly=false;youtubeAppOnly=false
+             }
+             return false
+         }
+@@ -1389,7 +1462,7 @@
+             runtime=YoutubeRuntime353(this,onUnexpectedExit={ _ ->
+                 val r=youtubeRuntime
+                 val ticket=youtubeTicket
+-                if(r!=null && ticket!=null && r.transitions.localFailure(ticket)){
++                if(youtubeRequested && r!=null && ticket!=null && r.transitions.localFailure(ticket)){
+                     YoutubeExperimentControl353.mode(true,YoutubeExperimentControl353.Mode.Held)
+                     val failed=r.activeProgram
+                     val current=currentNetwork
+@@ -1401,13 +1474,10 @@
+                 }
+             },onMediaTransport={ token,bytes ->
+                 val ep=youtubeTicket?.let{youtubeRuntime?.endpoint(it)}
+-                if(ep?.generation==token)youtubeMediaSignal?.complete(bytes)
++                if(youtubeRequested && ep?.generation==token)youtubeMediaSignal?.complete(bytes)
+             })
+             youtubeRuntime=runtime
+-            YoutubeExperimentControl353.revokeActive={
+-                cancelYoutubeUpdate364()
+-                youtubeRuntime?.transitions?.fence()
+-            }
++
+         }
+         YoutubeExperimentControl353.mode(true,YoutubeExperimentControl353.Mode.Starting)
+         addLog("YouTube startup: preparing route")
+@@ -1418,11 +1488,12 @@
+             return true
+         }
+         runtime.stop()
++        coroutineContext.ensureActive()
++        if(!youtubeRequested || requestedGeneration!=generation)return true
+         val uid=runtime.classifier.resolveInstalledUid()
+         if(uid==null){
+             // Cannot distinguish a shared UID or an unavailable official app.
+             // Never enable a local route for an unproven owner.
+-            YoutubeExperimentControl353.revokeActive=null
+             YoutubeExperimentControl353.mode(true,YoutubeExperimentControl353.Mode.Unavailable)
+             youtubeRuntime=null;youtubeTicket=null;youtubeLocalOnly=false;youtubeAppOnly=false;youtubeRequested=false
+             return false
+@@ -1432,7 +1503,6 @@
+         val managed=startedBySystem || (Build.VERSION.SDK_INT>=29 &&
+             runCatching { isAlwaysOn || isLockdownEnabled }.getOrDefault(true))
+         if(managed){
+-            YoutubeExperimentControl353.revokeActive=null
+             YoutubeExperimentControl353.mode(true,YoutubeExperimentControl353.Mode.Unavailable)
+             youtubeRuntime=null;youtubeTicket=null;youtubeLocalOnly=false;youtubeAppOnly=false;youtubeRequested=false
+             return false
+@@ -1456,7 +1526,7 @@
+             if(failure!=null){updateNotification(failure);return true}
+         }
+         coroutineContext.ensureActive()
+-        if(requestedGeneration!=generation || !isCallbackRegistered)return true
++        if(!youtubeRequested || requestedGeneration!=generation || !isCallbackRegistered)return true
+         val target=runtime.transitions.target(ticket)
+         addLog("YouTube startup: target=$target")
+         if(target==DpiTarget.WifiYoutubeOnly || target==DpiTarget.WifiWithRtc){
+@@ -1465,6 +1535,8 @@
+                 YoutubeExperimentControl353.appliedDate(candidate?.verifiedEpochSeconds?.times(1000L))
+                 candidate?.program ?: TypedDpiProgram.builtIn()
+             }else TypedDpiProgram.builtIn()
++            coroutineContext.ensureActive()
++            if(!youtubeRequested || requestedGeneration!=generation)return true
+             if(upstream==null || !runtime.startLocal(ticket,upstream,program)){
+                 addLog("YouTube startup: local engine unavailable")
+                 runtime.transitions.localFailure(ticket)
+@@ -2446,10 +2518,10 @@
+             try {
+                 // A later start waits for this cleanup; it cannot overtake the abort.
+                 abortBarrier?.join()
++                youtubeDisableStop366?.join()
+                 youtubeRuntime?.stop()
+                 if(youtubeRuntime!=null)YoutubeExperimentControl353.mode(YoutubeExperimentPrefs353.enabled(this@OlcboxVpnService),
+                     YoutubeExperimentControl353.Mode.Held)
+-                YoutubeExperimentControl353.revokeActive=null
+                 youtubeRuntime=null;youtubeTicket=null;youtubeLocalOnly=false;youtubeAppOnly=false
+                 stopVisibleVpnProcesses()
+                 synchronized(this@OlcboxVpnService) {
+--- /dev/null
++++ b/sharedUI/src/jvmAndroidMain/kotlin/org/olcbox/app/vpn/YoutubeDisableSignal366.kt
+@@ -0,0 +1,30 @@
++package org.olcbox.app.vpn
++
++import java.util.concurrent.atomic.AtomicReference
++
++/** One slot for the live service, without observer, timer, coroutine or Context. */
++internal class YoutubeDisableSignal366 {
++    private class Entry(val owner:Any,val callback:()->Unit)
++    private val current=AtomicReference<Entry?>(null)
++    fun attach(owner:Any,callback:()->Unit){current.set(Entry(owner,callback))}
++    fun owns(owner:Any):Boolean=current.get()?.owner===owner
++    fun detach(owner:Any){
++        while(true){
++            val old=current.get()?:return
++            if(old.owner!==owner)return
++            if(current.compareAndSet(old,null))return
++        }
++    }
++    fun notifyDisabled(){current.get()?.callback?.invoke()}
++}
++
++internal enum class YoutubeOffAction366 { NoWork, StopService, RestoreBaseline }
++
++/** Disabling a cold feature never connects or disconnects the ordinary VPN.
++ * Only an actual experiment or pending app-only start owns OFF cleanup. */
++internal fun youtubeOffAction366(requested:Boolean,runtimePresent:Boolean,
++    onlyRequested:Boolean,smartWifi:Boolean,baselineAvailable:Boolean,activeSession:Boolean):YoutubeOffAction366 {
++    if(onlyRequested || ((requested || runtimePresent) && smartWifi))return YoutubeOffAction366.StopService
++    if(!requested && !runtimePresent)return YoutubeOffAction366.NoWork
++    return if(baselineAvailable && activeSession)YoutubeOffAction366.RestoreBaseline else YoutubeOffAction366.StopService
++}
+--- /dev/null
++++ b/sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/YoutubeDisableSignal366Test.kt
+@@ -0,0 +1,54 @@
++package org.olcbox.app.vpn
++
++import kotlin.test.Test
++import kotlin.test.assertEquals
++import kotlin.test.assertFalse
++import kotlin.test.assertTrue
++
++class YoutubeDisableSignal366Test {
++    @Test fun coldOffDoesNotCreateOrNotifyAnything(){
++        val signal=YoutubeDisableSignal366()
++        repeat(5){signal.notifyDisabled()}
++        assertFalse(signal.owns(Any()))
++    }
++    @Test fun registeredServiceReceivesOffEvenWithoutUiState(){
++        val signal=YoutubeDisableSignal366()
++        val owner=Any()
++        var stops=0
++        signal.attach(owner){stops++}
++        signal.notifyDisabled()
++        assertTrue(signal.owns(owner))
++        assertEquals(1,stops)
++        signal.detach(owner)
++        signal.notifyDisabled()
++        assertEquals(1,stops)
++    }
++    @Test fun destroyedOldServiceCannotDetachTheReplacement(){
++        val signal=YoutubeDisableSignal366()
++        val old=Any();val next=Any()
++        var oldStops=0;var nextStops=0
++        signal.attach(old){oldStops++}
++        signal.attach(next){nextStops++}
++        signal.detach(old)
++        signal.notifyDisabled()
++        assertFalse(signal.owns(old))
++        assertTrue(signal.owns(next))
++        assertEquals(0,oldStops)
++        assertEquals(1,nextStops)
++    }
++    @Test fun noOpDoesNotKillNormalVpnEvenWhenSmartWifiIsOn(){
++        assertEquals(YoutubeOffAction366.NoWork,youtubeOffAction366(false,false,false,true,true,true))
++        assertEquals(YoutubeOffAction366.NoWork,youtubeOffAction366(false,false,false,false,false,false))
++    }
++    @Test fun standaloneOrPendingOnlyStartStopsService(){
++        assertEquals(YoutubeOffAction366.StopService,youtubeOffAction366(true,true,true,false,true,true))
++        assertEquals(YoutubeOffAction366.StopService,youtubeOffAction366(false,false,true,false,false,false))
++        assertEquals(YoutubeOffAction366.StopService,youtubeOffAction366(true,true,false,true,true,true))
++    }
++    @Test fun normalVpnRestoresOnlyKnownBaseline(){
++        assertEquals(YoutubeOffAction366.RestoreBaseline,youtubeOffAction366(true,true,false,false,true,true))
++        assertEquals(YoutubeOffAction366.RestoreBaseline,youtubeOffAction366(false,true,false,false,true,true))
++        assertEquals(YoutubeOffAction366.StopService,youtubeOffAction366(true,true,false,false,false,true))
++        assertEquals(YoutubeOffAction366.StopService,youtubeOffAction366(true,true,false,false,true,false))
++    }
++}
