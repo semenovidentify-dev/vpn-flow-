@@ -7,7 +7,8 @@ Android OS validation may continue. Never opens YouTube.
 """
 import re,shlex,time,sys,xml.etree.ElementTree as ET
 from installed_screenshots_366 import adb,nodes,find,tap,launch,settings,scroll_down,PKG
-from final_installed_audit_366 import service_active,offline
+from final_installed_audit_366 import service_active,offline,permission
+from installed_screenshots_366 import back,center
 
 PREF=f"/data/user/0/{PKG}/shared_prefs/obhodus_youtube_experiment.xml"
 TAG="OlcboxVpnService"
@@ -134,6 +135,43 @@ def open_settings():
     if find("YouTube без рекламы",wait=2) is None:scroll_down()
     assert find("YouTube без рекламы",wait=8) is not None, (
         "Settings card missing: " + repr([(n.get("text"),n.get("content-desc")) for n in nodes() if n.get("package")==PKG]))
+def card_node():
+    return find("YouTube без рекламы",wait=2)
+def card_enabled():
+    n=card_node()
+    return n is not None and n.get("enabled")=="true"
+def describe_card(label):
+    n=card_node()
+    if n is not None:
+        print("CARD_STATE",label,{k:n.get(k) for k in ("enabled","checkable","checked","clickable","class","bounds")})
+    ns=nodes()
+    print("SETTINGS_VISIBLE",label,[(x.get("text"),x.get("content-desc"),x.get("enabled"),x.get("checked")) for x in ns if x.get("package")==PKG and any(t in (x.get("text","")+" "+x.get("content-desc","")) for t in ("YouTube","Применяем","Разблокировать","Отключить","VPN","Только на LTE"))])
+    print("SYSTEM_VPN_DIALOG",[(x.get("package"),x.get("text")) for x in ns if x.get("package") in ("com.android.vpndialogs","com.android.settings")])
+def enable_from_settings():
+    # Stay on the existing settings screen first, so a stale cached toggle
+    # after OFF is observable rather than hidden by force-stopping the app.
+    describe_card("before_on")
+    deadline=time.monotonic()+15
+    while not card_enabled() and time.monotonic()<deadline: time.sleep(.5)
+    if not card_enabled():
+        describe_card("disabled_after_settle")
+        # A stale snapshot after a completed cleanup is a UI regression if
+        # reopening settings alone re-enables it. Record distinctly.
+        back();time.sleep(2);settings()
+        describe_card("reopened")
+        assert card_enabled(),"Toggle disabled even after reopening settings"
+        print("OBHODUS_366_STALE_OFF_TOGGLE_REOPEN_REQUIRED")
+    tap("YouTube без рекламы")
+    time.sleep(2)
+    if any(n.get("package") in ("com.android.vpndialogs","com.android.settings") and n.get("text") in ("OK","ОК","Ok","Allow","Разрешить") for n in nodes()):
+        assert permission(True),"Observed VPN permission prompt could not be accepted"
+        print("OBHODUS_366_REPEAT_VPN_CONSENT")
+    try:
+        wait_for(lambda:current_pref() is True,"ON not persisted")
+    except AssertionError:
+        describe_card("on_not_persisted")
+        raise
+
 def wifi_validated():
     raw=adb("shell","dumpsys","connectivity").stdout.decode(errors="replace")
     default=re.search(r"Active default network:\s*(\d+)",raw)
@@ -188,8 +226,7 @@ def main():
         before=listeners()
         assert_app_blocked()
         assert wifi_validated(),"Wi-Fi not validated immediately before toggle"
-        tap("YouTube без рекламы")
-        wait_for(lambda:current_pref() is True,"ON not persisted")
+        enable_from_settings()
         wait_for(lambda:service_active() and "YouTube startup: local engine ready" in logs(),"No positive local engine start",25)
         wait_for(lambda:"route=youtube_local_only" in logs(),"Local app-only session was not established",25)
         assert_app_blocked()
