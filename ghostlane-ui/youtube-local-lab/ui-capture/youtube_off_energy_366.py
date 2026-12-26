@@ -1,0 +1,178 @@
+#!/usr/bin/env python3
+"""Actual installed 366 synthetic lifecycle. No real account or room traffic.
+Measures process CPU ticks on emulator only, not battery or real-device power.
+Wi-Fi validation happens with the candidate force-stopped, then all non-loopback
+egress is blocked before starting the candidate or fixture. Never opens YouTube.
+"""
+import re,shlex,time,sys,xml.etree.ElementTree as ET
+from installed_screenshots_366 import adb,nodes,find,tap,launch,settings,scroll_down,PKG
+from final_installed_audit_366 import service_active,offline
+
+PREF=f"/data/user/0/{PKG}/shared_prefs/obhodus_youtube_experiment.xml"
+TAG="OlcboxVpnService"
+YOUTUBE="com.google.android.youtube"
+ON_BUTTON="Обновить YouTube без рекламы"
+
+def assert_blocked():
+    for ip in ("iptables","ip6tables"):
+        assert adb("shell",ip,"-C","OUTPUT","!","-o","lo","-j","DROP",check=False).returncode==0
+def block():
+    for ip in ("iptables","ip6tables"):
+        if adb("shell",ip,"-C","OUTPUT","!","-o","lo","-j","DROP",check=False).returncode:
+            adb("shell",ip,"-I","OUTPUT","1","!","-o","lo","-j","DROP")
+    assert_blocked()
+def unblock_for_os_validation():
+    for ip in ("iptables","ip6tables"):
+        while adb("shell",ip,"-C","OUTPUT","!","-o","lo","-j","DROP",check=False).returncode==0:
+            adb("shell",ip,"-D","OUTPUT","!","-o","lo","-j","DROP")
+def wait_for(predicate,description,seconds=25):
+    deadline=time.monotonic()+seconds
+    while time.monotonic()<deadline:
+        if predicate(): return
+        time.sleep(.5)
+    raise AssertionError(description)
+def logs():
+    return adb("logcat","-d","-s",f"{TAG}:D").stdout.decode(errors="replace")
+def current_pref():
+    r=adb("shell","cat",PREF,check=False)
+    if r.returncode:return None
+    try:
+        for x in ET.fromstring(r.stdout).iter("boolean"):
+            if x.get("name")=="enabled":return x.get("value")=="true"
+    except ET.ParseError: return None
+    return None
+
+def seed_held_without_service():
+    # A disposable root emulator only; seeded preference represents a prior
+    # enabled setting with no active service. Never writes user data.
+    adb("shell","am","force-stop",PKG)
+    assert not service_active()
+    owner=adb("shell","stat","-c","%u:%g",f"/data/user/0/{PKG}").stdout.decode().strip()
+    assert re.fullmatch(r"\d+:\d+",owner)
+    xml='<?xml version="1.0" encoding="utf-8" standalone="yes" ?><map><boolean name="enabled" value="true" /></map>'
+    path=PREF.rsplit("/",1)[0]
+    adb("shell",f"mkdir -p {path}; printf %s {shlex.quote(xml)} > {PREF}; chown {owner} {PREF}; chmod 660 {PREF}; restorecon -F {PREF}")
+    assert current_pref() is True
+def pid():
+    r=adb("shell","pidof",PKG,check=False).stdout.decode().strip().split()
+    return int(r[0]) if len(r)==1 and r[0].isdigit() else None
+def process_stat():
+    p=pid()
+    if p is None:return None
+    r=adb("shell","cat",f"/proc/{p}/stat",check=False)
+    if r.returncode:return None
+    raw=r.stdout.decode(errors="replace")
+    f=raw[raw.rfind(")")+2:].split()
+    # User/system CPU ticks (Linux proc stat fields 14/15), and thread count.
+    return p,int(f[11])+int(f[12]),int(f[17])
+def background_cpu(label,seconds=10):
+    adb("shell","input","keyevent","3")
+    time.sleep(2)
+    a=process_stat()
+    time.sleep(seconds)
+    b=process_stat()
+    if a and b and a[0]==b[0]:
+        assert b[1]>=a[1]
+        print(f"EMULATOR_PROCESS_CPU {label} interval_s={seconds} cpu_ticks={b[1]-a[1]} threads_start={a[2]} threads_end={b[2]}")
+    else:print(f"EMULATOR_PROCESS_CPU {label} process_changed_or_exited")
+def listeners():
+    p=pid()
+    if not p:return set()
+    links=adb("shell","ls","-l",f"/proc/{p}/fd").stdout.decode(errors="replace")
+    inodes=set(re.findall(r"socket:\[(\d+)\]",links))
+    owned=set()
+    for path in ("/proc/net/tcp","/proc/net/tcp6"):
+        result=adb("shell","cat",path,check=False)
+        if result.returncode:continue
+        for line in result.stdout.decode(errors="replace").splitlines()[1:]:
+            f=line.split()
+            if len(f)>9 and f[3]=="0A" and f[9] in inodes:
+                owned.add((f[1],f[9]))
+    return owned
+def open_settings():
+    launch()
+    if not find("YouTube без рекламы",wait=2):settings()
+    if not find("YouTube без рекламы",wait=2):scroll_down()
+    assert find("YouTube без рекламы",wait=8)
+def wifi_validated():
+    raw=adb("shell","dumpsys","connectivity").stdout.decode(errors="replace")
+    default=re.search(r"Active default network:\s*(\d+)",raw)
+    if not default:return False
+    n=default.group(1)
+    return any(re.search(r"network\{"+re.escape(n)+r"\}",line,re.I) and
+        "Transports: WIFI" in line and "VALIDATED" in line and "NOT_VPN" in line
+        for line in raw.splitlines())
+def prepare_wifi():
+    # Existing app is force-stopped throughout OS validation. No real
+    # credentials or room contacts; the app is not running.
+    adb("shell","am","force-stop",PKG)
+    adb("shell","am","force-stop",YOUTUBE,check=False)
+    assert not service_active()
+    unblock_for_os_validation()
+    try:
+        adb("shell","cmd","connectivity","airplane-mode","disable")
+        adb("shell","svc","data","disable")
+        adb("shell","svc","wifi","enable")
+        wait_for(wifi_validated,"Emulator never provided a validated physical Wi-Fi",90)
+        print("OBHODUS_366_VALIDATED_WIFI_BEFORE_BLOCK PASS")
+    finally:block()
+    assert_blocked()
+    assert wifi_validated(),"Wi-Fi lost validation before isolated test"
+def main():
+    offline()
+    seed_held_without_service()
+    open_settings()
+    assert find(ON_BUTTON,wait=10),"Seeded enabled/held UI missing"
+    adb("logcat","-c")
+    tap("YouTube без рекламы")
+    wait_for(lambda:current_pref() is False,"Cold OFF not persisted")
+    wait_for(lambda:not find(ON_BUTTON,wait=1),"Update control remained visible after OFF")
+    assert not service_active()
+    background_cpu("cold_disabled")
+    assert not service_active(),"Cold disabled preference created a service"
+    assert "YouTube startup:" not in logs(),"Cold disabled preference started runtime"
+    p=pid()
+    if p:
+        maps=adb("shell","cat",f"/proc/{p}/maps").stdout.decode(errors="replace")
+        assert "libobhodus_youtube_dpi.so" not in maps,"Cold OFF loaded DPI native library"
+    print("OBHODUS_366_COLD_DISABLED_NO_SERVICE_NO_DPI PASS")
+    # Positive-control local engine is tested with a unique YouTube UID
+    # (real package if installed or synthetic no-code package in disposable
+    # emulator). No launch or external traffic, all non-loopback blocked.
+    assert f"package:{YOUTUBE}" in adb("shell","pm","list","packages",YOUTUBE).stdout.decode().splitlines()
+    prepare_wifi()
+    for cycle in range(2):
+        assert current_pref() is False
+        assert_blocked()
+        if not wifi_validated():
+            prepare_wifi()
+        assert wifi_validated(),"Physical Wi-Fi validation expired; cannot claim positive-control result"
+        open_settings();adb("logcat","-c")
+        before=listeners()
+        tap("YouTube без рекламы")
+        wait_for(lambda:current_pref() is True,"ON not persisted")
+        wait_for(lambda:service_active() and "YouTube startup: local engine ready" in logs(),"No positive local engine start",25)
+        wait_for(lambda:"route=youtube_local_only" in logs(),"Local app-only session was not established",25)
+        active=listeners()-before
+        assert active,"No actual app-owned listener observed after native-ready marker"
+        print(f"OBHODUS_366_LOCAL_ENGINE_POSITIVE PASS cycle={cycle+1} new_listeners={len(active)}")
+        background_cpu(f"local_enabled_{cycle+1}")
+        open_settings()
+        tap("YouTube без рекламы")
+        wait_for(lambda:current_pref() is False,"OFF not persisted")
+        # Leave app immediately after the persisted OFF. Service owns cleanup,
+        # not the lifecycle of the settings screen or its coroutine.
+        adb("shell","input","keyevent","3")
+        wait_for(lambda:"YouTube local engine stopped after preference off" in logs(),"Missing independent native-stop completion marker",35)
+        wait_for(lambda:not service_active(),"App-only service remained after OFF",35)
+        assert not (active & listeners()),"Native listening socket survived disabled state"
+        background_cpu(f"local_disabled_{cycle+1}")
+        assert not service_active(),"Ghost service after OFF"
+        power=adb("shell","dumpsys","power").stdout.decode(errors="replace")
+        assert not re.search(r"PARTIAL_WAKE_LOCK[^\n]*Olcbox::VpnWakeLock",power),"VPN partial wake lock survived OFF"
+        assert not (active & listeners()),"Old local listener reopened"
+        print(f"OBHODUS_366_NATIVE_STOP_AND_LISTENER_CLOSED PASS cycle={cycle+1}")
+    crash=adb("logcat","-b","crash","-d",check=False).stdout.decode(errors="replace")
+    assert PKG not in crash,"Application crash observed"
+    print("OBHODUS_366_TOGGLE_ON_OFF_NATIVE_LIFECYCLE PASS cycles=2")
+if __name__=="__main__":main()
