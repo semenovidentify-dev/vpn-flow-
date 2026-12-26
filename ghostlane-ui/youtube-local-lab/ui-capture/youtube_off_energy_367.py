@@ -265,6 +265,34 @@ def main():
     assert not re.search(r"PARTIAL_WAKE_LOCK[^\n]*Olcbox::VpnWakeLock",power)
     assert_app_blocked()
     print("OBHODUS_367_DISABLED_60S_DWELL_NO_RESURRECTION PASS")
+    # OFF should survive screen sleep, loss and restoration of the physical
+    # network, and a new activity launch without re-enabling the DPI worker.
+    adb("logcat","-c")
+    adb("shell","input","keyevent","3")
+    adb("shell","input","keyevent","223")
+    adb("shell","svc","wifi","disable")
+    wait_for(lambda:not wifi_validated(),"Wi-Fi did not become unavailable",30)
+    time.sleep(20)
+    assert current_pref() is False and not service_active(),"OFF resurrected on Wi-Fi loss"
+    assert listeners()<=before,"Listener appeared on network loss"
+    assert_app_blocked()
+    adb("shell","svc","wifi","enable")
+    wait_for(wifi_validated,"Wi-Fi did not revalidate after loss",90)
+    time.sleep(30)
+    assert current_pref() is False and not service_active(),"OFF resurrected when Wi-Fi recovered"
+    assert listeners()<=before,"New listener appeared after Wi-Fi recovery"
+    assert "YouTube startup:" not in logs(),"DPI startup observed during screen sleep/network transition"
+    power=adb("shell","dumpsys","power").stdout.decode(errors="replace")
+    assert not re.search(r"PARTIAL_WAKE_LOCK[^\n]*Olcbox::VpnWakeLock",power)
+    assert_app_blocked()
+    adb("shell","input","keyevent","224")
+    adb("shell","input","keyevent","82")
+    open_settings()
+    control=card_node()
+    assert control is not None and control.get("checked")=="false" and control.get("enabled")=="true"
+    assert current_pref() is False and not service_active(),"OFF resurrected on UI relaunch"
+    assert "YouTube startup:" not in logs(),"DPI startup observed on UI relaunch"
+    print("OBHODUS_367_OFF_SCREEN_WIFI_LOSS_RESTORE_REOPEN PASS")
     crash=adb("logcat","-b","crash","-d",check=False).stdout.decode(errors="replace")
     assert PKG not in crash,"Application crash observed"
     print("OBHODUS_367_TOGGLE_ON_OFF_NATIVE_LIFECYCLE PASS cycles=4")
