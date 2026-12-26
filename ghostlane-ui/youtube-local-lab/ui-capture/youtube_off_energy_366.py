@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Actual installed 366 synthetic lifecycle. No real account or room traffic.
 Measures process CPU ticks on emulator only, not battery or real-device power.
-Wi-Fi validation happens with the candidate force-stopped, then all non-loopback
-egress is blocked before starting the candidate or fixture. Never opens YouTube.
+Wi-Fi validation happens with candidate and YouTube force-stopped. Both app
+UIDs remain blocked on non-loopback sockets before and throughout the test;
+Android OS validation may continue. Never opens YouTube.
 """
 import re,shlex,time,sys,xml.etree.ElementTree as ET
 from installed_screenshots_366 import adb,nodes,find,tap,launch,settings,scroll_down,PKG
@@ -21,17 +22,52 @@ def block():
         if adb("shell",ip,"-C","OUTPUT","!","-o","lo","-j","DROP",check=False).returncode:
             adb("shell",ip,"-I","OUTPUT","1","!","-o","lo","-j","DROP")
     assert_blocked()
+def app_uid(pkg):
+    out=adb("shell","pm","list","packages","-U",pkg).stdout.decode(errors="replace")
+    matches=re.findall(r"^package:"+re.escape(pkg)+r" uid:(\d+)\s*$",out,re.M)
+    assert len(matches)==1, "Unique installed UID required for "+pkg
+    uid=int(matches[0])
+    assert uid>=10000
+    return uid
+
+def app_egress_rules():
+    uids={app_uid(PKG),app_uid(YOUTUBE)}
+    assert len(uids)==2
+    for ip in ("iptables","ip6tables"):
+        for uid in sorted(uids):
+            rule=("-m","owner","--uid-owner",str(uid),"!","-o","lo","-j","DROP")
+            if adb("shell",ip,"-C","OUTPUT",*rule,check=False).returncode:
+                adb("shell",ip,"-I","OUTPUT","1",*rule)
+            assert adb("shell",ip,"-C","OUTPUT",*rule,check=False).returncode==0
+    return uids
+
+def assert_app_blocked():
+    for ip in ("iptables","ip6tables"):
+        for uid in (app_uid(PKG),app_uid(YOUTUBE)):
+            rule=("-m","owner","--uid-owner",str(uid),"!","-o","lo","-j","DROP")
+            assert adb("shell",ip,"-C","OUTPUT",*rule,check=False).returncode==0
+
 def unblock_for_os_validation():
+    # Keep both app-specific guard rules in place before removing the global
+    # offline fixture rule. System connectivity probes may then retain Wi-Fi
+    # validation; candidate and YouTube cannot open a non-loopback socket.
+    app_egress_rules()
+    assert_app_blocked()
     for ip in ("iptables","ip6tables"):
         while adb("shell",ip,"-C","OUTPUT","!","-o","lo","-j","DROP",check=False).returncode==0:
             adb("shell",ip,"-D","OUTPUT","!","-o","lo","-j","DROP")
+    assert_app_blocked()
 def wait_for(predicate,description,seconds=25):
     deadline=time.monotonic()+seconds
     while time.monotonic()<deadline:
         if predicate(): return
         time.sleep(.5)
     print("FAILED_CHECK",description, "service_active=",service_active(), "pref=",current_pref())
-    print("LOCAL_LIFECYCLE_LOG", "\n".join(line for line in logs().splitlines() if any(k in line for k in ("YouTube startup:", "YouTube local engine stopped", "route=youtube_local_only", "YouTube: waiting")))[-5000:])
+    print("LOCAL_LIFECYCLE_LOG", "\n".join(line for line in logs().splitlines() if any(k in line for k in ("YouTube startup:", "YouTube local engine stopped", "route=youtube_local_only", "YouTube: waiting", "Bound to", "Network monitor", "Network lost", "Network changed")))[-5000:])
+    raw=adb("shell","dumpsys","connectivity",check=False).stdout.decode(errors="replace")
+    for line in raw.splitlines():
+        if "Active default network:" in line or "NetworkAgentInfo{" in line:
+            print("EMULATOR_NETWORK",line[:1200])
     raise AssertionError(description)
 def logs():
     return adb("logcat","-d","-s",f"{TAG}:D").stdout.decode(errors="replace")
@@ -113,15 +149,12 @@ def prepare_wifi():
     adb("shell","am","force-stop",YOUTUBE,check=False)
     assert not service_active()
     unblock_for_os_validation()
-    try:
-        adb("shell","cmd","connectivity","airplane-mode","disable")
-        adb("shell","svc","data","disable")
-        adb("shell","svc","wifi","enable")
-        wait_for(wifi_validated,"Emulator never provided a validated physical Wi-Fi",90)
-        print("OBHODUS_366_VALIDATED_WIFI_BEFORE_BLOCK PASS")
-    finally:block()
-    assert_blocked()
-    assert wifi_validated(),"Wi-Fi lost validation before isolated test"
+    adb("shell","cmd","connectivity","airplane-mode","disable")
+    adb("shell","svc","data","disable")
+    adb("shell","svc","wifi","enable")
+    wait_for(wifi_validated,"Emulator never provided a validated physical Wi-Fi",90)
+    assert_app_blocked()
+    print("OBHODUS_366_VALIDATED_WIFI_APP_UIDS_BLOCKED PASS")
 def main():
     offline()
     seed_held_without_service()
@@ -142,21 +175,24 @@ def main():
     print("OBHODUS_366_COLD_DISABLED_NO_SERVICE_NO_DPI PASS")
     # Positive-control local engine is tested with a unique YouTube UID
     # (real package if installed or synthetic no-code package in disposable
-    # emulator). No launch or external traffic, all non-loopback blocked.
+    # emulator). No YouTube launch or candidate non-loopback app sockets.
     assert f"package:{YOUTUBE}" in adb("shell","pm","list","packages",YOUTUBE).stdout.decode().splitlines()
     prepare_wifi()
     for cycle in range(2):
         assert current_pref() is False
-        assert_blocked()
+        assert_app_blocked()
         if not wifi_validated():
             prepare_wifi()
         assert wifi_validated(),"Physical Wi-Fi validation expired; cannot claim positive-control result"
         open_settings();adb("logcat","-c")
         before=listeners()
+        assert_app_blocked()
+        assert wifi_validated(),"Wi-Fi not validated immediately before toggle"
         tap("YouTube без рекламы")
         wait_for(lambda:current_pref() is True,"ON not persisted")
         wait_for(lambda:service_active() and "YouTube startup: local engine ready" in logs(),"No positive local engine start",25)
         wait_for(lambda:"route=youtube_local_only" in logs(),"Local app-only session was not established",25)
+        assert_app_blocked()
         active=listeners()-before
         assert active,"No actual app-owned listener observed after native-ready marker"
         print(f"OBHODUS_366_LOCAL_ENGINE_POSITIVE PASS cycle={cycle+1} new_listeners={len(active)}")
@@ -175,6 +211,7 @@ def main():
         power=adb("shell","dumpsys","power").stdout.decode(errors="replace")
         assert not re.search(r"PARTIAL_WAKE_LOCK[^\n]*Olcbox::VpnWakeLock",power),"VPN partial wake lock survived OFF"
         assert not (active & listeners()),"Old local listener reopened"
+        assert_app_blocked()
         print(f"OBHODUS_366_NATIVE_STOP_AND_LISTENER_CLOSED PASS cycle={cycle+1}")
     crash=adb("logcat","-b","crash","-d",check=False).stdout.decode(errors="replace")
     assert PKG not in crash,"Application crash observed"
