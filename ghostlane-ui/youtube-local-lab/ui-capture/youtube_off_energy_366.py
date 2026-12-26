@@ -136,32 +136,46 @@ def open_settings():
     assert find("YouTube без рекламы",wait=8) is not None, (
         "Settings card missing: " + repr([(n.get("text"),n.get("content-desc")) for n in nodes() if n.get("package")==PKG]))
 def card_node():
-    return find("YouTube без рекламы",wait=2)
+    # The TextView leaf is always enabled, even when the parent Compose
+    # toggleable row is disabled. Read the actual checkable ancestor.
+    ns=nodes()
+    label=next((x for x in ns if x.get("package")==PKG and x.get("text")=="YouTube без рекламы"),None)
+    if label is None:return None
+    for n in reversed(ns):
+        if n.get("package")==PKG and n.get("checkable")=="true" and any(x is label for x in n.iter("node")):
+            return n
+    raise AssertionError("Missing checkable YouTube parent: "+repr([
+        {k:n.get(k) for k in ("enabled","checkable","checked","clickable","class","bounds")}
+        for n in ns if n.get("package")==PKG and any(x is label for x in n.iter("node"))]))
 def card_enabled():
     n=card_node()
     return n is not None and n.get("enabled")=="true"
 def describe_card(label):
     n=card_node()
     if n is not None:
-        print("CARD_STATE",label,{k:n.get(k) for k in ("enabled","checkable","checked","clickable","class","bounds")})
+        print("CARD_STATE",label,{k:n.get(k) for k in ("enabled","checkable","checked","clickable","class","bounds")},flush=True)
     ns=nodes()
-    print("SETTINGS_VISIBLE",label,[(x.get("text"),x.get("content-desc"),x.get("enabled"),x.get("checked")) for x in ns if x.get("package")==PKG and any(t in (x.get("text","")+" "+x.get("content-desc","")) for t in ("YouTube","Применяем","Разблокировать","Отключить","VPN","Только на LTE"))])
-    print("SYSTEM_VPN_DIALOG",[(x.get("package"),x.get("text")) for x in ns if x.get("package") in ("com.android.vpndialogs","com.android.settings")])
+    print("SETTINGS_VISIBLE",label,[(x.get("text"),x.get("content-desc"),x.get("enabled"),x.get("checked")) for x in ns if x.get("package")==PKG and any(t in (x.get("text","")+" "+x.get("content-desc","")) for t in ("YouTube","Применяем","Разблокировать","Отключить","VPN","Только на LTE"))],flush=True)
+    print("SYSTEM_VPN_DIALOG",[(x.get("package"),x.get("text")) for x in ns if x.get("package") in ("com.android.vpndialogs","com.android.settings")],flush=True)
 def enable_from_settings():
-    # Stay on the existing settings screen first, so a stale cached toggle
-    # after OFF is observable rather than hidden by force-stopping the app.
-    describe_card("before_on")
+    describe_card("before_on_actual_switch")
     deadline=time.monotonic()+15
     while not card_enabled() and time.monotonic()<deadline: time.sleep(.5)
     if not card_enabled():
         describe_card("disabled_after_settle")
-        # A stale snapshot after a completed cleanup is a UI regression if
-        # reopening settings alone re-enables it. Record distinctly.
+        # No VPN service and no VPN default/network after OFF. Reopen only
+        # settings (no force-stop) to test whether a cached render gate is wrong.
+        assert not service_active()
+        net=adb("shell","dumpsys","connectivity").stdout.decode(errors="replace")
+        assert not any("Transports: VPN" in line for line in net.splitlines() if "NetworkAgentInfo{" in line),"System still exposes a VPN network"
         back();time.sleep(2);settings()
         describe_card("reopened")
         assert card_enabled(),"Toggle disabled even after reopening settings"
-        print("OBHODUS_366_STALE_OFF_TOGGLE_REOPEN_REQUIRED")
-    tap("YouTube без рекламы")
+        print("OBHODUS_366_STALE_OFF_TOGGLE_REOPEN_REQUIRED",flush=True)
+    control=card_node()
+    assert control is not None and control.get("checked")=="false" and control.get("enabled")=="true"
+    x,y=center(control)
+    adb("shell","input","tap",str(x),str(y))
     time.sleep(2)
     if any(n.get("package") in ("com.android.vpndialogs","com.android.settings") and n.get("text") in ("OK","ОК","Ok","Allow","Разрешить") for n in nodes()):
         assert permission(True),"Observed VPN permission prompt could not be accepted"
