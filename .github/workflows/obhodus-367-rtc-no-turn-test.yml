@@ -1,0 +1,226 @@
+name: Obhodus 367 direct WebRTC no TURN CPU experiment
+on:
+  push:
+    branches: [lab/obhodus-youtube-wifi-dpi]
+    paths:
+      - '.github/workflows/obhodus-367-rtc-no-turn-test.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Recreate exact guarded 367 and no TURN candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = aarch64
+          rustup toolchain install 1.96.0 --profile minimal
+          core="$RUNNER_TEMP/baseline"
+          git init "$core"
+          git -C "$core" fetch --depth 1 https://github.com/ghostlane-project/xray-rust.git 3c1e17bc4ce02035db23ed578fc81af73b8adbfb
+          git -C "$core" checkout --detach FETCH_HEAD
+          test "$(git -C "$core" rev-parse HEAD)" = 3c1e17bc4ce02035db23ed578fc81af73b8adbfb
+          gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/17859117272/zip" > "$RUNNER_TEMP/native355.zip"
+          python3 - "$core" "$RUNNER_TEMP/native355.zip" <<'PY'
+          import sys,pathlib,hashlib,zipfile,tarfile,io,json
+          p=pathlib.Path(sys.argv[1]).resolve(); data=pathlib.Path(sys.argv[2]).read_bytes()
+          assert hashlib.sha256(data).hexdigest()=='ab4001cf69c1bc0766d01a5fbeca6319513c113a2b1ea50dd0c690b45082462a'
+          z=zipfile.ZipFile(io.BytesIO(data)); raw=z.read('effective-native-source.tar.gz')
+          assert hashlib.sha256(raw).hexdigest()=='7375da8ee85c7785bfa1158b8486fac9951bcc3941e5c75663cba28d441eeb77'
+          manifest=json.loads(z.read('source-sha256.json')); t=tarfile.open(fileobj=io.BytesIO(raw))
+          assert len(t.getmembers())==len(manifest)==1678
+          assert {m.name for m in t.getmembers()}==set(manifest)
+          for m in t.getmembers():
+           assert m.isfile()
+           out=(p/m.name).resolve(); assert out.is_relative_to(p)
+           b=t.extractfile(m).read(); assert hashlib.sha256(b).hexdigest()==manifest[m.name]
+           out.parent.mkdir(parents=True,exist_ok=True); out.write_bytes(b)
+          print('NATIVE355_EFFECTIVE_MANIFEST_PASS',len(manifest),flush=True)
+          PY
+          stale=ghostlane-ui/youtube-local-lab/recovery/prepare_stale_receive_358.py
+          test "$(sha256sum "$stale"|cut -d' ' -f1)" = 6a76861950729d24691ad1b4bd72cffb1cfce717ccf2179846d632e13614b181
+          python3 "$stale" "$core" test
+          python3 "$stale" "$core" candidate
+          git -C "$core" diff --check
+          cp -a "$RUNNER_TEMP/baseline" "$RUNNER_TEMP/candidate"
+          mkdir -p "$RUNNER_TEMP/fixture" "$GITHUB_WORKSPACE/out-rtc-no-turn"
+          cat > "$RUNNER_TEMP/fixture/prepare.py" <<'PY'
+          import sys,pathlib,hashlib
+          root=pathlib.Path(sys.argv[1]); mode=sys.argv[2]; p=root/'olc/olc-rtc/src/peer.rs'
+          raw=p.read_bytes()
+          assert hashlib.sha256(raw).hexdigest()=='f79409a2becd0dcbece075a3c60e45020aa5097fbbf885dc832d929ef02b822d'
+          s=raw.decode()
+          def one(a,b):
+           global s
+           assert s.count(a)==1,(a[:120],s.count(a));s=s.replace(a,b,1)
+          if mode=='candidate':
+           one('    turn: Mutex<Vec<TurnServer>>,','    turn: Mutex<Vec<TurnServer>>,\n    // Immutable: only gather() can populate turn_ready.\n    turn_possible: bool,')
+           one('            turn: Mutex::new(cfg.turn.clone()),','            turn: Mutex::new(cfg.turn.clone()),\n            turn_possible: cfg.ice_mode.udp() && !cfg.turn.is_empty(),')
+           one('''        if let Some(servers) = lock(&sh.turn_ready).take() {
+                      relays = Relays::new(&servers, sh.local, Instant::now(), &stream_tx);
+                  }''','''        if sh.turn_possible {
+                      if let Some(servers) = lock(&sh.turn_ready).take() {
+                          relays = Relays::new(&servers, sh.local, Instant::now(), &stream_tx);
+                      }
+                  }''')
+           one('        run_relays(&sh, &sock, &mut relays, &mut lines);','        if sh.turn_possible { run_relays(&sh, &sock, &mut relays, &mut lines); }')
+           one('        let relay_wake = run_relays(&sh, &sock, &mut relays, &mut lines);','        let relay_wake = if sh.turn_possible { run_relays(&sh, &sock, &mut relays, &mut lines) } else { None };')
+           # Assert the real relay path is not skipped while direct companion is eligible.
+           one('''            ca.relay_only = true;
+                      let (a, mut a_rx) = Peer::start(&ca).unwrap();
+                      let (b, mut b_rx) = Peer::start(&config("b", 1 << 20)).unwrap();
+                      let id = negotiate(&a, &b);''','''            ca.relay_only = true;
+                      let (a, mut a_rx) = Peer::start(&ca).unwrap();
+                      let (b, mut b_rx) = Peer::start(&config("b", 1 << 20)).unwrap();
+                      assert!(a.sh.turn_possible);
+                      assert!(!b.sh.turn_possible);
+                      let id = negotiate(&a, &b);''')
+          elif mode!='baseline':raise SystemExit('unknown mode')
+          fixture=pathlib.Path(__file__).with_name('direct_vp9.rs').read_text()
+          if mode=='candidate':
+           fixture=fixture.replace('      let mode_path=', '      assert!(!a.sh.turn_possible && !b.sh.turn_possible);\n      let mode_path=',1)
+          a='    /// ICE over TCP alone (the MTS Link client\'s default): the peer'
+          one(a,fixture+'\n'+a)
+          p.write_text(s)
+          PY
+          cat > "$RUNNER_TEMP/fixture/direct_vp9.rs" <<'RS'
+              #[tokio::test(flavor="multi_thread",worker_threads=2)]
+              async fn direct_vp9_driver_cpu_replay() {
+                use crate::media::{RtpOut,SendLine};
+                use str0m::format::Codec;
+                let mode=std::env::var("OBHODUS_PEER_MODE").unwrap_or("tcp".into());
+                let (a,mut a_rx,b,mut b_rx,_id,mid)=if mode=="tcp" {
+                  tcp_pair_with(IceMode::Tcp,IceMode::Tcp,None,true).await
+                } else {
+                  assert_eq!(mode,"udp");crate::init();
+                  let (a,mut ar)=Peer::start_with(&config("a",1<<20),false,|c|c).unwrap();
+                  let (b,mut br)=Peer::start_with(&config("b",1<<20),false,|c|c).unwrap();
+                  let (id,mid)=negotiate_lines(&a,&b,true);
+                  let ca=Candidate::from_sdp_string(&a.gather().unwrap().unwrap()).unwrap();
+                  let cb=Candidate::from_sdp_string(&b.gather().unwrap().unwrap()).unwrap();
+                  a.add_remote_candidate(cb);b.add_remote_candidate(ca);both_open(&mut ar,&mut br).await;(a,ar,b,br,id,mid)
+                };
+                let mode_path=if mode=="tcp" {PathKind::Tcp}else{PathKind::DirectUdp};
+                let a_events=tokio::spawn(async move{while let Some(e)=a_rx.recv().await{match e{PeerEvent::Failed(r)=>panic!("a failed {r}"),PeerEvent::Closed(_)=>return,_=>{}}}});
+                let b_events=tokio::spawn(async move{while let Some(e)=b_rx.recv().await{match e{PeerEvent::Failed(r)=>panic!("b failed {r}"),PeerEvent::Closed(_)=>return,_=>{}}}});
+                let profile=std::env::var("OBHODUS_PEER_PROFILE").unwrap_or("active".into());
+                let (n,batch_n)=match profile.as_str(){"active"=>(32000usize,16usize),"keepalive"=>(300,1),_=>panic!("unknown profile")};
+                let keepalive=profile=="keepalive";
+                let size=move|i:usize|if keepalive||i%5<3 {80}else{1100};
+                let got=Arc::new((AtomicUsize::new(0),AtomicUsize::new(0),AtomicUsize::new(0),Notify::new()));let sink=got.clone();
+                b.set_rtp_sink(Some(Box::new(move |p:&RtpPacket|{
+                  let i=sink.0.load(Ordering::Relaxed);
+                  if p.header.sequence_number!=(1000u32+i as u32) as u16 || p.header.timestamp!=(i as u32)*1500 || !p.header.marker || p.payload.len()!=size(i) || !p.payload.iter().all(|&x|x==(i%251) as u8){sink.1.fetch_add(1,Ordering::Relaxed);}
+                  sink.2.fetch_add(p.payload.len(),Ordering::Relaxed);sink.0.store(i+1,Ordering::Release);
+                  if (i+1)%batch_n==0 {sink.3.notify_one();}
+                })));
+                let pt=a.with_rtc(|rtc|rtc.codec_config().find(|p|p.spec().codec==Codec::Vp9).unwrap().pt());
+                let mut line=SendLine::new(mid.unwrap(),None,pt);let mut latency=Vec::with_capacity(n/batch_n);
+                let t0=a.sh.turns.load(Ordering::Relaxed)+b.sh.turns.load(Ordering::Relaxed);let start=Instant::now();
+                tokio::time::timeout(Duration::from_secs(120),async{
+                  for base in (0..n).step_by(batch_n){
+                    let at=Instant::now();let batch=(base..base+batch_n).map(|i|RtpOut{seq:(1000u32+i as u32) as u16,timestamp:(i as u32)*1500,marker:true,payload:vec![(i%251) as u8;size(i)]}).collect::<Vec<_>>();
+                    assert_eq!(line.write(&a,at,batch),Some(batch_n));
+                    while got.0.load(Ordering::Acquire)<base+batch_n {got.3.notified().await;}
+                    latency.push(at.elapsed().as_micros());
+                    if keepalive && base+batch_n<n {
+                      tokio::time::sleep_until(tokio::time::Instant::from_std(start)+Duration::from_millis(((base+1)*20) as u64)).await;
+                    }
+                  }
+                }).await.unwrap();
+                let elapsed=start.elapsed().as_micros();let turns=a.sh.turns.load(Ordering::Relaxed)+b.sh.turns.load(Ordering::Relaxed)-t0;
+                assert_eq!(a.path_kind(),Some(mode_path));assert_eq!(b.path_kind(),Some(mode_path));
+                b.set_rtp_sink(None);assert_eq!(got.0.load(Ordering::Relaxed),n);assert_eq!(got.1.load(Ordering::Relaxed),0);assert_eq!(got.2.load(Ordering::Relaxed),(0..n).map(size).sum::<usize>());
+                assert_eq!((a.rtp_refused(),a.tcp_dropped(),a.send_refused(),b.send_refused(),a.relay_dropped(),b.relay_dropped()),(0,0,0,0,0,0));
+                if mode=="tcp" {assert_eq!((a.udp_out(),b.udp_out()),(0,0));}
+                latency.sort_unstable();println!("PEER_VP9 mode={mode} profile={profile} packets={n} bytes={} errors=0 turns={turns} elapsed_us={elapsed} p95_us={}",got.2.load(Ordering::Relaxed),latency[latency.len()*95/100]);
+                a.close();b.close();tokio::time::timeout(Duration::from_secs(10),async{a_events.await.unwrap();b_events.await.unwrap();}).await.unwrap();
+              }
+          RS
+          python3 "$RUNNER_TEMP/fixture/prepare.py" "$RUNNER_TEMP/baseline" baseline
+          python3 "$RUNNER_TEMP/fixture/prepare.py" "$RUNNER_TEMP/candidate" candidate
+          git -C "$RUNNER_TEMP/candidate" diff --check
+          diff -qr --exclude=.git "$RUNNER_TEMP/baseline" "$RUNNER_TEMP/candidate" > out-rtc-no-turn/source-diff.txt || test $? = 1
+          cat out-rtc-no-turn/source-diff.txt
+          test "$(wc -l < out-rtc-no-turn/source-diff.txt)" = 1
+      - name: Full WebRTC library regression excluding experimental benchmark
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/candidate"
+          CARGO_TARGET_DIR="$RUNNER_TEMP/debug-target" cargo +1.96.0 test --locked -p olc-rtc --lib -- --skip direct_vp9_driver_cpu_replay --test-threads=1 2>&1 | tee "$GITHUB_WORKSPACE/out-rtc-no-turn/unit.log"
+      - name: Direct TCP and UDP VP9 loopback CPU comparison
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/baseline" "$RUNNER_TEMP/candidate" <<'PY' | tee out-rtc-no-turn/replay.log
+          import os,sys,pathlib,subprocess,json,resource,csv,statistics,random,hashlib,shutil
+          out=pathlib.Path('out-rtc-no-turn').resolve()
+          roots=dict(zip(('367','candidate'),map(pathlib.Path,sys.argv[1:])))
+          bins={}
+          for tag,root in roots.items():
+           env=dict(os.environ,CARGO_TARGET_DIR=str(out/('target-'+tag)),CARGO_PROFILE_RELEASE_LTO="off",CARGO_PROFILE_RELEASE_CODEGEN_UNITS="16")
+           proc=subprocess.run(["cargo","+1.96.0","test","--locked","--release","-p","olc-rtc","--lib","--no-run","--message-format=json-render-diagnostics"],cwd=root,env=env,stdout=subprocess.PIPE,text=True,check=True)
+           choices=[x["executable"] for x in map(json.loads,proc.stdout.splitlines()) if x.get("executable") and x["target"]["name"]=="olc_rtc"]
+           assert len(choices)==1,choices
+           binary=out/("host-"+tag); shutil.copy2(choices[0],binary);bins[tag]=binary
+           print('HOST_BINARY',tag,hashlib.sha256(binary.read_bytes()).hexdigest(),flush=True)
+          cores=sorted(os.sched_getaffinity(0))[-2:]
+          assert len(cores)==2
+          os.sched_setaffinity(0,set(cores))
+          def usage():
+           r=resource.getrusage(resource.RUSAGE_CHILDREN)
+           return r.ru_utime+r.ru_stime,r.ru_nvcsw+r.ru_nivcsw
+          def run(tag,mode,profile):
+           start,sw=usage()
+           proc=subprocess.run([str(bins[tag]),"--exact","peer::tests::direct_vp9_driver_cpu_replay","--nocapture","--test-threads=1"],env=dict(os.environ,OBHODUS_PEER_MODE=mode,OBHODUS_PEER_PROFILE=profile),stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,timeout=140)
+           end,sw2=usage()
+           if proc.returncode!=0: print(proc.stdout,flush=True);proc.check_returncode()
+           lines=[l.split('PEER_VP9 ',1)[1] for l in proc.stdout.splitlines() if 'PEER_VP9 ' in l]
+           assert len(lines)==1, proc.stdout
+           fields=dict(x.split('=') for x in lines[0].split())
+           assert fields.pop('mode')==mode and fields.pop('profile')==profile
+           data={k:int(v) for k,v in fields.items()}
+           n=32000 if profile=='active' else 300
+           assert data['packets']==n and data['bytes']==(n*488 if profile=='active' else n*80) and data['errors']==0,data
+           return dict(data,cpu_us=round(1e6*(end-start)),switches=sw2-sw)
+          random.seed(368)
+          with (out/'results.csv').open('w',newline='') as f:
+           writer=None
+           for mode in ('tcp','udp'):
+            for profile,reps in [('active',24),('keepalive',12)]:
+             for tag in bins:print('warmup',tag,mode,profile,run(tag,mode,profile),flush=True)
+             records=[]
+             for i in range(reps):
+              row={}
+              keys=list(bins) if i%2==0 else list(reversed(bins))
+              for tag in keys:
+               v=run(tag,mode,profile);row[tag]=v
+               entry=dict(build=tag,mode=mode,profile=profile,trial=i,**v)
+               if writer is None: writer=csv.DictWriter(f,fieldnames=list(entry));writer.writeheader()
+               writer.writerow(entry);f.flush()
+              records.append(row)
+             ratios=[100*(r['candidate']['cpu_us']/r['367']['cpu_us']-1) for r in records]
+             boot=sorted(statistics.median(random.choices(ratios,k=len(ratios))) for _ in range(5000))
+             print('PAIRED_RESULT',mode,profile,'n',len(ratios),'median_pct',statistics.median(ratios),'bootstrap95',boot[125],boot[4875],'wins',sum(x<0 for x in ratios),flush=True)
+             for tag in bins:
+              med={k:statistics.median(r[tag][k] for r in records) for k in records[0][tag]}
+              print(mode,profile,tag,med,flush=True)
+          print('RTC_DIRECT_NO_TURN_EXPERIMENT_PASS',flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Obhodus-367-direct-rtc-no-turn-test
+          path: |
+            out-rtc-no-turn/source-diff.txt
+            out-rtc-no-turn/unit.log
+            out-rtc-no-turn/replay.log
+            out-rtc-no-turn/results.csv
+          if-no-files-found: warn
