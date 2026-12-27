@@ -838,6 +838,12 @@ jobs:
               new="grep -E 'test ([[:alnum:]_]+::)*"+name+" [.][.][.] ok$'"
               assert s.count(old)==1,name
               s=s.replace(old,new,1)
+          # The test harness prints its result to stdout. RTC tracing writes
+          # straight to stderr and can split a test's name and 'ok'. Leave
+          # stderr on the runner. Keep pipefail and all exact test assertions.
+          s=''.join(line.replace(' 2>&1 | tee',' | tee')
+                    if '$cargo_ test ' in line else line
+                    for line in s.splitlines(keepends=True))
           p.write_text(s)
           PY2
           base_suffix="$(sed -n 's/^cache_suffix=//p' "$GITHUB_OUTPUT" | tail -1)"
