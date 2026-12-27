@@ -2,14 +2,14 @@ name: Home Flow 07 macOS core
 on:
   push:
     branches: [homeflow-mac-build-07]
-    paths: ['homeflow/**']
+    paths: ['homeflow/**', '.github/workflows/homeflow-mac-build-07.yml']
 permissions:
   contents: read
 jobs:
   desktop:
-    name: AppKit + WebKit (arm64)
+    name: AppKit + WebKit (Intel smoke, ARM64 cross-build)
     if: github.repository == 'semenovidentify-dev/vpn-flow-'
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 14
     steps:
       - uses: actions/checkout@v4
