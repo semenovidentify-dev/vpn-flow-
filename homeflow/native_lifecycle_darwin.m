@@ -1,6 +1,7 @@
 //go:build darwin && cgo
 
 #import <AppKit/AppKit.h>
+#import <WebKit/WebKit.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
@@ -16,18 +17,17 @@ extern void HomeFlowDidReopen(void);
 extern void HomeFlowDidRequestQuit(void);
 extern int HomeFlowPermissionTargetReady(void);
 
-@interface HFApplicationDelegate : NSObject <NSApplicationDelegate>
-@property(nonatomic, retain) NSStatusItem *statusItem;
-@end
+static NSString *initialKey;
+void homeflow_window_key(const char *key) {
+    initialKey = [[NSString alloc] initWithUTF8String:key];
+}
+static NSString *const startURL = @"http://127.0.0.1:8766/";
 
+@interface HFApplicationDelegate : NSObject <NSApplicationDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply>
+@property(retain) NSWindow *window;
+@end
 @implementation HFApplicationDelegate
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
-    self.statusItem = [[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
-    NSStatusBarButton *button = self.statusItem.button;
-    NSImage *image = [NSImage imageWithSystemSymbolName:@"house" accessibilityDescription:@"Home Flow"];
-    if (image) { image.template = YES; button.image = image; }
-    else { button.title = @"HF"; }
-    button.toolTip = @"Home Flow";
     NSMenu *menu = [[NSMenu alloc] initWithTitle:@"Home Flow"];
     NSMenuItem *show = [[NSMenuItem alloc] initWithTitle:@"Открыть Home Flow" action:@selector(showHomeFlow:) keyEquivalent:@""];
     show.target = self;
@@ -43,15 +43,83 @@ extern int HomeFlowPermissionTargetReady(void);
     NSMenuItem *quit = [[NSMenuItem alloc] initWithTitle:@"Завершить Home Flow" action:@selector(quitHomeFlow:) keyEquivalent:@""];
     quit.target = self;
     [menu addItem:quit];
-    self.statusItem.menu = menu;
+    quit.keyEquivalent = @"q";
+    NSMenu *bar = [[[NSMenu alloc] init] autorelease];
+    [bar addItemWithTitle:@"" action:NULL keyEquivalent:@""].submenu = menu;
+    NSMenu *edit = [[[NSMenu alloc] initWithTitle:@"Правка"] autorelease];
+    [edit addItemWithTitle:@"Отменить" action:@selector(undo:) keyEquivalent:@"z"];
+    [edit addItemWithTitle:@"Вырезать" action:@selector(cut:) keyEquivalent:@"x"];
+    [edit addItemWithTitle:@"Копировать" action:@selector(copy:) keyEquivalent:@"c"];
+    [edit addItemWithTitle:@"Вставить" action:@selector(paste:) keyEquivalent:@"v"];
+    [edit addItemWithTitle:@"Выбрать всё" action:@selector(selectAll:) keyEquivalent:@"a"];
+    [bar addItemWithTitle:@"" action:NULL keyEquivalent:@""].submenu = edit;
+    NSApp.mainMenu = bar;
+
+    NSRect rect = NSMakeRect(0,0,1100,720);
+    self.window = [[[NSWindow alloc] initWithContentRect:rect styleMask:
+        NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable
+        backing:NSBackingStoreBuffered defer:NO] autorelease];
+    self.window.releasedWhenClosed = NO;
+    self.window.title = @"Home Flow";
+    self.window.collectionBehavior = NSWindowCollectionBehaviorFullScreenPrimary;
+    self.window.contentMinSize = NSMakeSize(500,400);
+    [self.window center];
+    [self.window setFrameAutosaveName:@"Main"];
+    WKWebViewConfiguration *config = [[[WKWebViewConfiguration alloc] init] autorelease];
+    config.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
+    if (@available(macOS 14.0,*)) config.preferences.inactiveSchedulingPolicy = WKInactiveSchedulingPolicyNone;
+    [config.userContentController addScriptMessageHandlerWithReply:self contentWorld:WKContentWorld.pageWorld name:@"window"];
+    WKWebView *view = [[[WKWebView alloc] initWithFrame:rect configuration:config] autorelease];
+    view.navigationDelegate = self;
+    view.UIDelegate = self;
+    self.window.contentView = view;
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:startURL]];
+    [request setValue:initialKey forHTTPHeaderField:@"X-Home-Flow"];
+    [view loadRequest:request];
+    [self showHomeFlow:nil];
     [show release]; [quit release]; [menu release];
     HomeFlowDidLaunch();
 }
 - (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)flag {
     HomeFlowDidReopen();
+    [self showHomeFlow:nil];
     return NO;
 }
-- (void)showHomeFlow:(id)sender { HomeFlowDidReopen(); }
+- (void)showHomeFlow:(id)sender {
+    [self.window makeKeyAndOrderFront:nil];
+    [NSApp activateIgnoringOtherApps:YES];
+}
+- (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender { return YES; }
+- (void)webView:(WKWebView *)view decidePolicyForNavigationAction:(WKNavigationAction *)action decisionHandler:(void (^)(WKNavigationActionPolicy))answer {
+    BOOL valid = action.targetFrame.mainFrame && [action.request.URL.absoluteString isEqualToString:startURL]
+        && [[action.request valueForHTTPHeaderField:@"X-Home-Flow"] isEqualToString:initialKey];
+    answer(valid ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
+}
+- (void)webView:(WKWebView *)view requestMediaCapturePermissionForOrigin:(WKSecurityOrigin *)origin initiatedByFrame:(WKFrameInfo *)frame type:(WKMediaCaptureType)type decisionHandler:(void (^)(WKPermissionDecision))answer {
+    BOOL valid = frame.mainFrame && [origin.host isEqualToString:@"127.0.0.1"] && origin.port==8766 && [origin.protocol isEqualToString:@"http"];
+    answer(valid && type==WKMediaCaptureTypeMicrophone ? WKPermissionDecisionPrompt : WKPermissionDecisionDeny);
+}
+- (void)webView:(WKWebView *)view runJavaScriptConfirmPanelWithMessage:(NSString *)message initiatedByFrame:(WKFrameInfo *)frame completionHandler:(void (^)(BOOL))answer {
+    NSAlert *alert = [[[NSAlert alloc] init] autorelease];
+    alert.messageText = message;
+    [alert addButtonWithTitle:@"OK"];
+    [alert addButtonWithTitle:@"Отмена"];
+    answer([alert runModal]==NSAlertFirstButtonReturn);
+}
+- (void)userContentController:(WKUserContentController *)c didReceiveScriptMessage:(WKScriptMessage *)m replyHandler:(void (^)(id,NSString *))reply {
+    if (!m.frameInfo.mainFrame || ![m.webView.URL.absoluteString isEqualToString:startURL] || ![m.body isKindOfClass:NSString.class]) { reply(nil,@"Invalid origin"); return; }
+    BOOL full = (self.window.styleMask & NSWindowStyleMaskFullScreen)!=0;
+    if ([m.body isEqual:@"status"]) {
+        reply(@{@"full":@(full), @"visible":@(self.window.isVisible), @"regular":@(NSApp.activationPolicy==NSApplicationActivationPolicyRegular),
+                @"idle":@(CGEventSourceSecondsSinceLastEventType(kCGEventSourceStateCombinedSessionState,kCGAnyInputEventType))},nil);
+    } else if ([m.body isEqual:@"fullscreen"] || [m.body isEqual:@"normal"]) {
+        if (full != [m.body isEqual:@"fullscreen"]) [self.window toggleFullScreen:nil];
+        reply(@YES,nil);
+    } else if ([m.body isEqual:@"minimize"]) {
+        [self.window miniaturize:nil];
+        reply(@YES,nil);
+    } else reply(nil,@"Unknown window action");
+}
 // Explicit native menu actions only. No timer, no second settings open,
 // no claim that the asynchronous prompt already granted permission.
 - (BOOL)permissionTargetReady {
@@ -79,8 +147,7 @@ extern int HomeFlowPermissionTargetReady(void);
     return NSTerminateCancel;
 }
 - (void)dealloc {
-    if (_statusItem) [[NSStatusBar systemStatusBar] removeStatusItem:_statusItem];
-    [_statusItem release];
+    [_window release];
     [super dealloc];
 }
 @end
@@ -91,7 +158,7 @@ void homeflow_run_app(void) {
         // Create the notification-backed singleton on the main run loop.
         [NSWorkspace sharedWorkspace];
         atomic_store(&HFWorkspaceReady, true);
-        [app setActivationPolicy:NSApplicationActivationPolicyAccessory];
+        [app setActivationPolicy:NSApplicationActivationPolicyRegular];
         HFApplicationDelegate *delegate = [[HFApplicationDelegate alloc] init];
         app.delegate = delegate;
         [app run];

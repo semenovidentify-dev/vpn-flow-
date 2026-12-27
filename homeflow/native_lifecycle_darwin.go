@@ -4,9 +4,10 @@ package main
 
 /*
 #cgo CFLAGS: -fblocks
-#cgo LDFLAGS: -framework AppKit -framework Foundation -framework ApplicationServices -framework CoreGraphics
+#cgo LDFLAGS: -framework WebKit -framework AppKit -framework Foundation -framework ApplicationServices -framework CoreGraphics
 #include <stdlib.h>
 void homeflow_run_app(void);
+void homeflow_window_key(const char *);
 void homeflow_stop_app(void);
 char *homeflow_main_bundle_id(void);
 char *homeflow_main_bundle_path(void);
@@ -105,3 +106,9 @@ func nativeAppBundleID(pid int32)string{return nativeString(C.homeflow_app_bundl
 
 
 func nativeAppBundlePath(pid int32)string{return nativeString(C.homeflow_app_bundle_path(C.int(pid)))}
+
+func prepareWindow(token string) {
+ p:=C.CString(token)
+ defer C.free(unsafe.Pointer(p))
+ C.homeflow_window_key(p)
+}

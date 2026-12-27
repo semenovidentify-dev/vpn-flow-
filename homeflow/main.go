@@ -77,7 +77,7 @@ func handlerWithCore(core *homeCore,host, token, key string, run commandRunner, 
 	release := func() { <-gate }
  var restartMu sync.Mutex
  var tabs tabLifecycle
- if schedulerCtx!=nil{go tabs.loop(schedulerCtx,exit)}
+ // AppKit owns the lifetime of the process.
  restartAccepted:=false
 	memory := defaultMemory()
 	music := core.voiceMusic()
@@ -129,14 +129,14 @@ func handlerWithCore(core *homeCore,host, token, key string, run commandRunner, 
    return soundErr
  }) }
  page, _ := assets.ReadFile("index.html")
- if schedulerCtx!=nil {page=loadVoiceUI(filepath.Join(stateDir,"UI","index.html"),page)}
+ if schedulerCtx!=nil {page=loadVoiceUI(filepath.Join(stateDir,"Mac07","index.html"),page)}
 	tokenJSON, _ := json.Marshal(token)
  pageTemplate:=strings.Replace(string(page), `"__LOCAL_TOKEN__"`, string(tokenJSON), 1)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' https://generativelanguage.googleapis.com wss://generativelanguage.googleapis.com; media-src 'self' blob:; img-src data:; frame-ancestors 'none'; base-uri 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; worker-src 'self'; style-src 'unsafe-inline'; connect-src 'self' http://127.0.0.1:8767 https://generativelanguage.googleapis.com wss://generativelanguage.googleapis.com; media-src 'self' blob:; img-src data:; frame-ancestors 'none'; base-uri 'none'")
 		if r.Host != host {
 			http.Error(w, "Invalid host", 403)
 			return
@@ -145,7 +145,16 @@ func handlerWithCore(core *homeCore,host, token, key string, run commandRunner, 
   if o:=r.Header.Get("Origin");r.Method=="GET" && r.URL.Path=="/" && (len(r.Header.Values("Origin"))>1 || o!="" && o!="http://"+host || r.Header.Get("Sec-Fetch-Site")=="cross-site"){http.Error(w,"Forbidden",403);return}
   if r.Method=="GET"&&r.URL.Path=="/diagnostic"{lab.page(w,r);return}
   if r.URL.Path=="/diagnostic_event"{lab.event(w,r,host);return}
+  if schedulerCtx!=nil && r.Method=="GET" && r.URL.Path=="/worker.js" {
+   body,err:=privateUIFile(filepath.Join(stateDir,"Mac07","worker.js"),8<<20)
+   if err!=nil{http.NotFound(w,r);return}
+   w.Header().Set("Content-Type","text/javascript")
+   w.Header().Set("Cross-Origin-Resource-Policy","same-origin")
+   w.Header().Set("Content-Security-Policy","default-src 'none'; script-src 'wasm-unsafe-eval' 'unsafe-eval'; connect-src 'self' data: blob:")
+   w.Write(body);return
+  }
   if r.Method == "GET" && r.URL.Path == "/" {
+   if schedulerCtx!=nil && subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Home-Flow")),[]byte(token))!=1 {http.Error(w,"Forbidden",403);return}
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			keyMu.RLock();keyJSON,_:=json.Marshal(currentKey);keyMu.RUnlock()
    html:=strings.Replace(pageTemplate, `"__LOCAL_KEY__"`,string(keyJSON),1)
@@ -157,6 +166,12 @@ func handlerWithCore(core *homeCore,host, token, key string, run commandRunner, 
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
+  if schedulerCtx!=nil && r.URL.Path=="/data" {
+   body,err:=privateUIFile(filepath.Join(stateDir,"Mac07","data.bin"),64<<20)
+   if err!=nil{http.NotFound(w,r);return}
+   w.Header().Set("Content-Type","application/octet-stream")
+   w.Write(body);return
+  }
   if r.URL.Path=="/tab_lifecycle"{
    var req struct{ID string `json:"id"`;Action string `json:"action"`}
    dec:=json.NewDecoder(http.MaxBytesReader(w,r.Body,256));dec.DisallowUnknownFields()
@@ -440,14 +455,7 @@ func main() {
 		defer keep.Process.Kill()
 		go keep.Wait()
 	}
- url:="http://"+host+"/"
- openBrowser:=func(){
-  ctx,cancel:=context.WithTimeout(context.Background(),8*time.Second);defer cancel()
-  if e:=exec.CommandContext(ctx,"/usr/bin/open","-a","Google Chrome",url).Run();e!=nil{
-   log.Print("Chrome launch failed: ",e)
-   if e=exec.CommandContext(ctx,"/usr/bin/open",url).Run();e!=nil{log.Print("Browser launch failed: ",e)}
-  }
- }
+ prepareWindow(token)
  serveResult:=make(chan error,1)
  go func(){
   serveResult<-srv.Serve(ln)
@@ -455,7 +463,7 @@ func main() {
  }()
  // AppKit runs on the initial OS thread. LaunchServices reopen events
  // are handled by the actual signed app, not by a second local server.
- runNativeApplication(!restartedWithoutBrowser(os.Args),openBrowser,shutdown)
+ runNativeApplication(false,func(){},shutdown)
  shutdown()
  err=<-serveResult
  if err!=nil&&err!=http.ErrServerClosed{log.Print(err)}
