@@ -7,9 +7,9 @@ permissions:
   contents: read
 jobs:
   desktop:
-    name: AppKit + WebKit (Intel smoke, ARM64 cross-build)
+    name: AppKit + WebKit (Apple Silicon, macOS 26)
     if: github.repository == 'semenovidentify-dev/vpn-flow-'
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 14
     steps:
       - uses: actions/checkout@v4
