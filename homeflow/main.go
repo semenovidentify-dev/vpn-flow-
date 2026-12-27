@@ -166,6 +166,15 @@ func handlerWithCore(core *homeCore,host, token, key string, run commandRunner, 
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
+  if schedulerCtx!=nil && r.URL.Path=="/window_ready" {
+   // Local self-check. No URL, credentials or application data are persisted.
+   f,err:=os.CreateTemp(filepath.Join(stateDir,"Mac07"),".ready-")
+   if err!=nil{http.Error(w,"Not ready",503);return}
+   defer os.Remove(f.Name())
+   err=json.NewEncoder(f).Encode(map[string]any{"pid":os.Getpid(),"ui":moduleUIHash(page),"build":homeFlowBuildID})
+   if f.Close()!=nil||err!=nil||os.Rename(f.Name(),filepath.Join(stateDir,"Mac07","ready.json"))!=nil{http.Error(w,"Not ready",503);return}
+   w.WriteHeader(204);return
+  }
   if schedulerCtx!=nil && r.URL.Path=="/data" {
    body,err:=privateUIFile(filepath.Join(stateDir,"Mac07","data.bin"),64<<20)
    if err!=nil{http.NotFound(w,r);return}

@@ -39,6 +39,7 @@ onload=async()=>{
  if((await fetch('/')).status!==403)return;
  const headers={'X-Home-Flow':token};
  if(await (await fetch('/data',{method:'POST',headers})).text()!=='sample')return;
+ if((await fetch('/window_ready',{method:'POST',headers})).status!==204)return;
  const worker=new Worker('/worker.js');
  worker.onmessage=async e=>{if(e.data===42)await fetch('/exit',{method:'POST',headers})};
  worker.postMessage(41);
@@ -54,6 +55,9 @@ with tempfile.TemporaryDirectory() as home:
  p=subprocess.Popen([sys.argv[1]],env=dict(os.environ,HOME=home,GEMINI_API_KEY=''))
  try:
   assert p.wait(timeout=45)==0
+  import json
+  identity=json.loads((root/'ready.json').read_text())
+  assert identity==dict(pid=p.pid,ui=hashlib.sha256(html).hexdigest(),build='24.1-audit.9-mac07')
   assert (root.parent/'startup.log').is_file()
  except BaseException:
   p.kill();p.wait()
