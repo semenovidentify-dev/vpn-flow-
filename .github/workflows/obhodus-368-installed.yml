@@ -122,9 +122,13 @@ jobs:
           adb shell pm grant org.proofkit.app.vpnflowpixel368 android.permission.POST_NOTIFICATIONS || :
           adb shell cmd locale set-app-locales org.proofkit.app.vpnflowpixel368 --user 0 --locales ru-RU || true
           mkdir -p ui-artifacts
-          python3 -u ghostlane-ui/youtube-local-lab/recovery/368/installed.py ${{ matrix.scenario }} ${{ matrix.api }}
+          if [[ "${{ matrix.scenario }}" = manual ]]; then
+            python3 -u ghostlane-ui/youtube-local-lab/recovery/368/manual_ui.py setup ${{ matrix.api }}
+          else
+            python3 -u ghostlane-ui/youtube-local-lab/recovery/368/installed.py ${{ matrix.scenario }} ${{ matrix.api }}
+          fi
       - name: Prepare disposable unique YouTube UID and verify local engine OFF
-        if: steps.abi.outputs.supported == 'true' && matrix.scenario == 'network'
+        if: steps.abi.outputs.supported == 'true' && (matrix.scenario == 'network' || matrix.scenario == 'manual')
         run: |
           set -euo pipefail
           adb shell iptables -C OUTPUT ! -o lo -j DROP
@@ -145,7 +149,11 @@ jobs:
             adb install --no-incremental "$tmp/uid.apk"
             rm -rf "$tmp"
           fi
-          python3 -u ghostlane-ui/youtube-local-lab/recovery/368/installed.py exercise
+          if [[ "${{ matrix.scenario }}" = manual ]]; then
+            python3 -u ghostlane-ui/youtube-local-lab/recovery/368/manual_ui.py run
+          else
+            python3 -u ghostlane-ui/youtube-local-lab/recovery/368/installed.py exercise
+          fi
       - name: Stop emulator
         if: always()
         run: adb emu kill || true

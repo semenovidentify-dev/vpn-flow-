@@ -11,4 +11,4 @@ jobs:
   installed:
     uses: ./.github/workflows/obhodus-368-installed.yml
     with:
-      cases: '[{"api":37,"scenario":"network"}]'
+      cases: '[{"api":35,"scenario":"manual"}]'
