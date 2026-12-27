@@ -1,0 +1,33 @@
+name: Home Flow 07 macOS core
+on:
+  push:
+    branches: [homeflow-mac-build-07]
+    paths: ['homeflow/**']
+permissions:
+  contents: read
+jobs:
+  desktop:
+    name: AppKit + WebKit (arm64)
+    if: github.repository == 'semenovidentify-dev/vpn-flow-'
+    runs-on: macos-15
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: homeflow
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - name: Build, sign and exercise the core using a synthetic page
+        working-directory: homeflow
+        run: bash mac-core-07.sh
+      - name: Store core only
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac-core-07
+          path: ${{ runner.temp }}/HomeFlowCore07.zip
+          retention-days: 1
+          if-no-files-found: error
+          compression-level: 0
