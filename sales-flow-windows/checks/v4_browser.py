@@ -92,7 +92,6 @@ async def run():
                 await b.locator('.tile').last.click()
                 await act(a,'star')
                 await a.wait_for_selector('dialog [data-act=star][aria-pressed=true]')
-                await a.wait_for_function('document.querySelector("[data-act=star]")?.getAttribute("aria-pressed")==="true"')
                 await act(b,'reply')
                 await b.locator('dialog [role=status]').wait_for()
                 assert not c.db.single(1)['replied']
@@ -120,7 +119,8 @@ async def run():
                 await b.wait_for_timeout(300)
                 assert await b.locator('dialog[open]').count()==1
                 await close(b)
-                await b.wait_for_function("document.querySelectorAll('#results .tile').length===2")
+                await b.locator('#results .tile').nth(1).wait_for()
+                assert await b.locator('#results .tile').count()==2
                 await nav(a,'sources')
                 await act(a,'composer')
                 await a.fill('#post',post)

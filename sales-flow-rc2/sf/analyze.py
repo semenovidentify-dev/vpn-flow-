@@ -130,7 +130,8 @@ def dedupe_key(text: str, contact: Contact) -> str:
     t = normalize(_URL_RX.sub(" ", text or ""))
     t = re.sub(r"[^\w]+", " ", t, flags=re.U).strip()[:600]
     who = contact.keys()[0] if contact.keys() else ""
-    return hashlib.sha1((t + "|" + who).encode("utf-8")).hexdigest()
+    # Stable 0.1.5 database fingerprint for duplicate suppression only.
+    return hashlib.sha1((t + "|" + who).encode("utf-8"),usedforsecurity=False).hexdigest()
 
 
 def _reject(v: Verdict, reason: str) -> Verdict:

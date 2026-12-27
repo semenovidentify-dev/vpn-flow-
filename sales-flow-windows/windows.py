@@ -178,7 +178,8 @@ def check_runtime():
     import io
     async def offline():
         client = TelegramClient(MemorySession(),1,'0'*32)
-        assert not client.is_connected()
+        if client.is_connected():
+            raise RuntimeError('unexpected network in offline probe')
         events.NewMessage()
         await client.disconnect()
     asyncio.run(offline())
