@@ -1,0 +1,62 @@
+name: Obhodus 368 Android policy and local engine gates
+on:
+  push:
+    branches: [audit/obhodus-367-stability-r1]
+    paths:
+      - '.github/workflows/obhodus-368-host.yml'
+      - 'ghostlane-ui/youtube-local-lab/recovery/368/*.kt'
+      - 'ghostlane-ui/youtube-local-lab/recovery/368/android.py'
+      - 'ghostlane-ui/youtube-local-lab/recovery/368/dpi.py'
+      - 'ghostlane-ui/youtube-local-lab/recovery/368/check_*.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Reproduce snapshot and compare authenticated TCP before and after revoke
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          lab=ghostlane-ui/youtube-local-lab
+          r="$lab/recovery/368"
+          git init upstream-dpi
+          git -C upstream-dpi fetch --depth 1 https://github.com/hufrea/byedpi.git 97bdf6b4735ae0d004bed76aee4af0372cd55ab7
+          git -C upstream-dpi checkout --detach FETCH_HEAD
+          python3 "$lab/prepare_byedpi.py" upstream-dpi original
+          cp "$lab"/{dpi_session.c,dpi_session.h,dpi_jni.c,test_dpi_session.c} original/
+          python3 "$lab/udp/prepare_pinned_udp.py" original
+          python3 "$lab/udp/prepare_typed_program.py" original
+          python3 "$lab/probe/prepare_media_probe.py" original
+          cp -a original patched
+          python3 "$r/dpi.py" patched
+          for p in original patched; do
+            (cd "$p" && gcc -D_DEFAULT_SOURCE -std=c11 -O2 -fPIC -shared -pthread -Wl,--no-undefined -o liblab.so packets.c main.c conev.c proxy.c desync.c mpool.c extend.c wifi_egress.c socks_auth.c dpi_session.c dpi_program.c media_probe.c test_dpi_session.c)
+          done
+          timeout 35 python3 "$r/check_loopback.py" original/liblab.so 367
+          timeout 35 python3 "$r/check_loopback.py" patched/liblab.so 368
+          curl -fsS --max-time 45 https://raw.githubusercontent.com/romanvht/ByeByeDPI/0815998d9ed00b9a4e44fde3642a7110b166d8fe/app/src/main/assets/proxytest_strategies.list -o corpus
+          echo "36b4576f59a6902fb8ac93107473b15711ce96011650a0e651fc8e06ed8c869f  corpus" | sha256sum -c
+          timeout 35 python3 "$r/check_corpus.py" corpus patched/liblab.so
+      - name: Exercise actual Kotlin parser, atomic recovery and route ownership
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17925931866/zip" > source.zip
+          echo "8e4e18004f3fd00f20e7b327c48e9ee939556c09a847159bbc0553244b3139b0  source.zip" | sha256sum -c
+          mkdir effective
+          unzip -p source.zip source.tar.gz | tar -xz -C effective
+          r=ghostlane-ui/youtube-local-lab/recovery/368
+          python3 "$r/android.py" effective
+          v=effective/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn
+          jar="$ANDROID_HOME/platforms/android-36/android.jar"
+          test -s "$jar"
+          kotlinc -cp "$jar" "$v"/Youtube{External*,Typed*,LocalPolicy,Transition353}.kt "$v/service/PowerCpuSnapshot363.kt" "$r"/{UpdateSlot368,AndroidWifi368,YoutubeSafety368,Host368}.kt -include-runtime -d host.jar
+          java -cp host.jar org.olcbox.app.vpn.Host368Kt corpus
