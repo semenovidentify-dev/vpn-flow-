@@ -1,0 +1,113 @@
+name: Obhodus 367 versus 368 native ARM64 replay
+on:
+  push:
+    branches: [audit/obhodus-367-stability-r1]
+    paths:
+      - '.github/workflows/obhodus-368-replay.yml'
+      - 'ghostlane-ui/youtube-local-lab/recovery/368/traffic.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Materialize exact 367 and 368 native source trees
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = aarch64
+          rustup toolchain install 1.96.0 --profile minimal
+          core="$RUNNER_TEMP/current"
+          git init "$core"
+          git -C "$core" fetch --depth 1 https://github.com/ghostlane-project/xray-rust.git 3c1e17bc4ce02035db23ed578fc81af73b8adbfb
+          git -C "$core" checkout --detach FETCH_HEAD
+          test "$(git -C "$core" rev-parse HEAD)" = 3c1e17bc4ce02035db23ed578fc81af73b8adbfb
+          gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/17859117272/zip" > "$RUNNER_TEMP/native355.zip"
+          python3 - "$core" "$RUNNER_TEMP/native355.zip" <<'PY'
+          import sys,pathlib,hashlib,zipfile,tarfile,io,json
+          p=pathlib.Path(sys.argv[1]).resolve(); data=pathlib.Path(sys.argv[2]).read_bytes()
+          assert hashlib.sha256(data).hexdigest()=='ab4001cf69c1bc0766d01a5fbeca6319513c113a2b1ea50dd0c690b45082462a'
+          z=zipfile.ZipFile(io.BytesIO(data)); raw=z.read('effective-native-source.tar.gz')
+          assert hashlib.sha256(raw).hexdigest()=='7375da8ee85c7785bfa1158b8486fac9951bcc3941e5c75663cba28d441eeb77'
+          manifest=json.loads(z.read('source-sha256.json')); t=tarfile.open(fileobj=io.BytesIO(raw))
+          assert len(t.getmembers())==len(manifest)==1678
+          assert {m.name for m in t.getmembers()}==set(manifest)
+          for m in t.getmembers():
+           assert m.isfile()
+           out=(p/m.name).resolve(); assert out.is_relative_to(p)
+           b=t.extractfile(m).read(); assert hashlib.sha256(b).hexdigest()==manifest[m.name]
+           out.parent.mkdir(parents=True,exist_ok=True); out.write_bytes(b)
+          print('NATIVE355_EFFECTIVE_MANIFEST_PASS',len(manifest),flush=True)
+          PY
+          stale=ghostlane-ui/youtube-local-lab/recovery/prepare_stale_receive_358.py
+          test "$(sha256sum "$stale"|cut -d' ' -f1)" = 6a76861950729d24691ad1b4bd72cffb1cfce717ccf2179846d632e13614b181
+          python3 "$stale" "$core" test
+          python3 "$stale" "$core" candidate
+          git -C "$core" diff --check
+          mkdir -p "$RUNNER_TEMP/ref"
+          cp -a "$core" "$RUNNER_TEMP/ref/core"
+          fix=ghostlane-ui/youtube-local-lab/recovery/368/cancel.py
+          python3 "$fix" "$core" test
+          python3 "$fix" "$core" apply
+          git -C "$core" diff --check
+          mkdir -p "$GITHUB_WORKSPACE/out-367-368"
+      - name: Paired stream and small transactions through authenticated host adapter
+        run: |
+          set -euo pipefail
+          lab=ghostlane-ui/youtube-local-lab
+          r="$lab/recovery/368"
+          git init upstream-dpi
+          git -C upstream-dpi fetch --depth 1 https://github.com/hufrea/byedpi.git 97bdf6b4735ae0d004bed76aee4af0372cd55ab7
+          git -C upstream-dpi checkout --detach FETCH_HEAD
+          python3 "$lab/prepare_byedpi.py" upstream-dpi original
+          cp "$lab"/{dpi_session.c,dpi_session.h,dpi_jni.c,test_dpi_session.c} original/
+          python3 "$lab/udp/prepare_pinned_udp.py" original
+          python3 "$lab/udp/prepare_typed_program.py" original
+          python3 "$lab/probe/prepare_media_probe.py" original
+          cp -a original patched
+          python3 "$r/dpi.py" patched
+          for p in original patched; do
+            (cd "$p" && gcc -D_DEFAULT_SOURCE -std=c11 -O2 -fPIC -shared -pthread -Wl,--no-undefined -o liblab.so packets.c main.c conev.c proxy.c desync.c mpool.c extend.c wifi_egress.c socks_auth.c dpi_session.c dpi_program.c media_probe.c test_dpi_session.c)
+          done
+          timeout 120 python3 "$r/traffic.py" original/liblab.so patched/liblab.so out-367-368/traffic.csv 40
+      - name: Compare eight idle probes and identical CPU workloads
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/out-367-368"
+          python3 - "$RUNNER_TEMP/ref/core" "$RUNNER_TEMP/current" <<'PY' | tee out-367-368/replay.log
+          import sys,pathlib,os,json,hashlib
+          sys.path[:0]=['tools/pixel330','tools/pixel332']
+          import replay,idle
+          roots=dict(zip(('367','368'),map(pathlib.Path,sys.argv[1:])))
+          out=pathlib.Path('out-367-368').resolve()
+          rows={tag:{'/'.join(map(str,k)):v for k,v in idle.probe(root,True).items()} for tag,root in roots.items()}
+          (out/'idle-matrix.json').write_text(json.dumps(rows,indent=2))
+          print('IDLE_EQUIVALENCE',rows['367']==rows['368'],flush=True)
+          bins={}
+          for tag,root in roots.items():
+           b=out/('host-'+tag); replay.build(root,b,out/('target-'+tag)); bins[tag]=b
+           print('HOST_BINARY',tag,hashlib.sha256(b.read_bytes()).hexdigest(),flush=True)
+          os.sched_setaffinity(0,{max(os.sched_getaffinity(0))})
+          for tag,b in bins.items():
+           for mode in replay.MODES: print('warmup',tag,mode,replay.run(b,mode),flush=True)
+          replay.measure(bins,out/'results.csv',40)
+          assert rows['367']==rows['368'],'Idle matrix differs; review metrics before claiming equivalence'
+          print('NATIVE_367_368_HOST_REPLAY_EQUIVALENCE_PASS',flush=True)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Obhodus-367-368-native-replay
+          path: |
+            out-367-368/idle-matrix.json
+            out-367-368/results.csv
+            out-367-368/traffic.csv
+            out-367-368/replay.log
+          if-no-files-found: warn
