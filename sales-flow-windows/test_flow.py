@@ -96,6 +96,7 @@ class Sandbox:
             self.approved()
             return NS(chats=[self.target])
         assert isinstance(r,F.SendMessageRequest)
+        assert len(bytes(r))>20  # real Telethon serialization, with no transport
         self.sent.append(r)
         if self.send_error:
             raise self.send_error
@@ -153,6 +154,14 @@ class Rules(unittest.TestCase):
             self.assertTrue(v.relevant,title)
             self.assertFalse(e['sendable'],title)
         self.assertFalse(self.score('Лендинг под ключ, предлагаю свои услуги')[0].relevant)
+
+    def test_rescope_and_priority(self):
+        for body in ('Переделать презентацию для компании','Обновить презентацию для партнёров'):
+            self.assertEqual(self.score(body)[1]['topic'],'presentation')
+        self.assertFalse(self.score('Нужен дизайн проект дома под ключ')[0].relevant)
+        self.assertFalse(self.score('Backend-разработчик, нужна доработка API кабинета')[0].relevant)
+        self.assertEqual(self.score('Нужен дизайн упаковки, логотип предоставим')[1]['topic'],'packaging')
+        self.assertEqual(self.score('Нужно сделать макеты для этикеток на флаконы')[1]['topic'],'packaging')
 
     def test_scope_and_rubric(self):
         for t in ('Ищу дизайнера, чтобы внести залог за доступ 2000 ₽',
