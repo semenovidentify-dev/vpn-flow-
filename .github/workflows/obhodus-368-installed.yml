@@ -1,9 +1,14 @@
 name: Obhodus 368 installed ARM64 smoke, import, Wi-Fi and diagnostics
 on:
+  workflow_call:
+    inputs:
+      cases:
+        description: JSON matrix of just the isolated cases to exercise
+        required: true
+        type: string
   push:
     branches: [audit/obhodus-367-stability-r1]
     paths:
-      - '.github/workflows/obhodus-368-installed.yml'
       - 'ghostlane-ui/youtube-local-lab/recovery/368/installed.py'
 permissions:
   contents: read
@@ -15,12 +20,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {api: 35, scenario: network}
-          - {api: 33, scenario: network}
-          - {api: 37, scenario: network}
-          - {api: 35, scenario: consent}
-          - {api: 35, scenario: screen}
+        include: >-
+          ${{ fromJSON(inputs.cases ||
+            '[{"api":35,"scenario":"network"},{"api":33,"scenario":"network"},{"api":37,"scenario":"network"},{"api":35,"scenario":"consent"},{"api":35,"scenario":"screen"}]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,10 +50,24 @@ jobs:
       - name: Start Android test emulator
         run: |
           set -euo pipefail
-          sdkmanager "emulator" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "system-images;android-${{ matrix.api }};google_apis;x86_64"
+          api=${{ matrix.api }}
+          image="system-images;android-$api;google_apis;x86_64"
+          if [[ "$api" = 37 ]]; then
+            sdkmanager --list > "$RUNNER_TEMP/available-packages"
+            image=''
+            for kind in google_apis google_apis_ps16k; do
+              expected="system-images;android-37.0;$kind;x86_64"
+              if awk '{print $1}' "$RUNNER_TEMP/available-packages" | grep -Fx "$expected"; then
+                image="$expected"
+                break
+              fi
+            done
+            test -n "$image" || { grep -E 'system-images;android-37' "$RUNNER_TEMP/available-packages"; exit 1; }
+          fi
+          sdkmanager "emulator" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "$image"
           test -e /dev/kvm
           sudo chmod 666 /dev/kvm
-          echo no | avdmanager create avd --force --name obhodus364 --package 'system-images;android-${{ matrix.api }};google_apis;x86_64' --device pixel_7
+          echo no | avdmanager create avd --force --name obhodus364 --package "$image" --device pixel_7
           nohup "$ANDROID_HOME/emulator/emulator" -avd obhodus364 -no-window -noaudio -no-boot-anim -no-snapshot -wipe-data -gpu swiftshader_indirect >emulator.log 2>&1 &
           timeout 240 adb wait-for-device
           for i in {1..120}; do
@@ -67,6 +83,8 @@ jobs:
           adb shell wm size 1080x2424
           adb shell wm density 420
           adb shell getprop ro.product.cpu.abilist
+          test "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" = "$api"
+          adb shell getconf PAGE_SIZE || true
       - name: Confirm emulator arm64 execution support
         id: abi
         run: |

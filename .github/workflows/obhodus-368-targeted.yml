@@ -1,0 +1,14 @@
+name: Obhodus 368 targeted installed tests
+on:
+  push:
+    branches: [audit/obhodus-367-stability-r1]
+    paths:
+      - '.github/workflows/obhodus-368-targeted.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  installed:
+    uses: ./.github/workflows/obhodus-368-installed.yml
+    with:
+      cases: '[{"api":37,"scenario":"network"}]'
