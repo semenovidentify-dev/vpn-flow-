@@ -7,7 +7,8 @@ import time
 
 from aiohttp import web
 from sf import analyze
-from sf.models import SERVICE_LABELS, Incoming
+from sf.models import SERVICE_LABELS as BASE_LABELS, Incoming
+SERVICE_LABELS={**BASE_LABELS,'integration':'Интеграции'}
 from sf.store import Store
 
 # The old tables remain compatible with 0.1.5. A log item for a duplicate
@@ -116,7 +117,7 @@ def text_match(body, title, raw, services, needle):
 
 def item(row, journal=False):
     user,ambiguous=contact(row['contact_json'])
-    keys=[x for x in unpack(row['services'],[]) if isinstance(x,str) and x in SERVICE_LABELS]
+    keys=[x for x in unpack(row['services'],[]) if isinstance(x,str) and (x in SERVICE_LABELS or x=='integration')]
     status='rejected' if row['status'] in ('rejected','stale') else 'order'
     repeated=journal and row['duplicate']
     when=row['stamp'] if journal else row['created_at']
@@ -175,6 +176,9 @@ class MobileStore(Store):
         require(value in ('yes','no',None) if key=='rating' else type(value) is bool)
         with self.lock:
             current=self.single(lid)
+            if key=='replied' and hasattr(self,'has_outbox') and self.db.execute(
+                "SELECT 1 FROM sf_reviews WHERE lead=? AND state='sending'",(lid,)).fetchone():
+                raise web.HTTPConflict()
             require(key=='rating' or current['status']=='order')
             require(key!='replied' or not current['sent'])
             old=bool(current[key]) if key=='replied' else current[key]
@@ -286,13 +290,14 @@ def preview(core,d):
     require(set(d)=={'text'} and isinstance(d['text'],str) and 0<len(d['text'].strip())<=4096)
     now=time.time()
     inc=Incoming('','Проверка',0,0,d['text'],now,now)
-    v=analyze.analyze(inc,core.s.filters,now)
+    from qualify import assess
+    v,review=assess(inc,core.outbox.profile(),now,core.s.filters.max_age_minutes)
     original=core.db.db.execute('SELECT id FROM leads WHERE dedupe_key=?',
                 (analyze.dedupe_key(inc.text,v.contact),)).fetchone()
     return dict(id=0,status='duplicate' if original else 'order' if v.relevant else 'rejected',
         original=original[0] if original else None,when=int(now*1000),source='Проверка текста',
         text=d['text'],services=v.services,contact=v.contact.username,ambiguous=v.contact.ambiguous,
-        budget=v.budget or 0,why=v.reason or 'Текст соответствует фильтрам поиска')
+        budget=v.budget or 0,why=str(review['score'])+' / 100 · '+review['reason'])
 
 
 def mobile_api(core,name,d):

@@ -1,4 +1,4 @@
-"""Windows runner only. Check an actual 0.1.5 database before/after setup."""
+"""Windows runner only. Check an actual 0.1.6 database before/after setup."""
 import hashlib
 import json
 import os
@@ -16,10 +16,11 @@ case=sys.argv[1]
 if case=='seed':
     assert json.loads((state/'settings.json').read_text())['sources'][0]['id']=='fixture'
     with closing(sqlite3.connect(state/'server.db')) as db:
-        assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='sf_marks'").fetchone()
+        assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='sf_reviews'").fetchone()
         db.execute("""INSERT INTO leads(dedupe_key,chat_id,msg_id,source_id,source_title,text,
             status,created_at,notified_at) VALUES('ci-history',-100001,365,'fixture','CI',
             'Sample order','notified',?,?)""",(time.time(),time.time()))
+        db.execute("INSERT INTO sf_marks(lead,star,rating,version) SELECT id,1,'yes',2 FROM leads")
         db.execute("INSERT INTO progress VALUES(-100001,365)")
         db.execute("INSERT INTO kv VALUES('bot_offset','12345')")
         db.commit()
@@ -28,9 +29,9 @@ if case=='seed':
         db.execute('INSERT INTO ci_fixture VALUES(365)')
         db.commit()
     (state/'secrets.json').write_text('{"ci_fixture":"preserve"}',encoding='utf-8')
-    print('Seeded unmodified 0.1.5 schema with a synthetic order, bot cursor and disconnected session fixture.')
+    print('Seeded unmodified 0.1.6 schema with a synthetic order, bot cursor and disconnected session fixture.')
 elif case=='verify':
-    latest=max((root/'Backups').glob('pre-0.1.6-*'),key=lambda p:p.stat().st_mtime_ns)
+    latest=max((root/'Backups').glob('pre-0.1.7-*'),key=lambda p:p.stat().st_mtime_ns)
     manifest=json.loads((latest/'SHA256.json').read_text())
     for name,value in manifest.items():
         assert hashlib.sha256((latest/name).read_bytes()).hexdigest()==value
@@ -43,10 +44,12 @@ elif case=='verify':
             assert db.execute('SELECT text FROM leads').fetchall()==[('Sample order',)]
             assert db.execute('SELECT last_msg_id FROM progress').fetchall()==[(365,)]
             assert db.execute("SELECT value FROM kv WHERE key='bot_offset'").fetchone()==('12345',)
+            assert db.execute('SELECT star,rating,version FROM sf_marks').fetchone()==(1,'yes',2)
             if folder==state:
+                assert db.execute('SELECT COUNT(*) FROM sf_reviews').fetchone()==(0,)
                 assert db.execute('SELECT count(*) FROM sf_journal').fetchone()==(1,)
             else:
-                assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='sf_marks'").fetchone()
+                assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='sf_reviews'").fetchone()
         with closing(sqlite3.connect((folder/'telegram.session').as_uri()+'?mode=ro',uri=True)) as db:
             assert db.execute('SELECT number FROM ci_fixture').fetchall()==[(365,)]
     print('Integrity, pre-migration snapshot, owner, session fixture, settings, orders and cursors retained.')

@@ -5,7 +5,7 @@ const bridge = mini && window.Telegram?.WebApp;
 let launch = mini ? bridge?.initData : location.hash.slice(1);
 if (!mini) history.replaceState(null,'','/');
 if (bridge) bridge.ready();
-$('place').textContent = mini ? 'Управление' : 'Windows · 0.1.6';
+$('place').textContent = mini ? 'Управление' : 'Windows · 0.1.7';
 let token, state, lastView = '', waiting = false, revision = 0, dialogs = [], qrURL = '', expired = false;
 let generation = 0, polling = false, networkError = false, noticeTimer, pendingConfirm = null;
 const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
@@ -97,8 +97,8 @@ function dashboard(s){
   const count=s.sources.filter(a=>a.enabled).length;
   const last=s.last?new Date(s.last*1000).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'';
   const live=s.running&&s.online;
-  const status='<section class="status"><div class="hero"><div><span class="mode"><i class="dot '+(live?'live':'')+'"></i>Только поиск</span><h1>'+esc(s.label)+'</h1><p>'+
-    (!count?'Включите хотя бы один источник.':last?'Последнее уведомление · '+esc(last):'Автоматические отклики отключены')+'</p></div>'+
+  const status='<section class="status"><div class="hero"><div><span class="mode"><i class="dot '+(live?'live':'')+'"></i>'+(s.replyMode==='auto'?'Автоотклики':s.replyMode==='draft'?'Черновики':'Только поиск')+'</span><h1>'+esc(s.label)+'</h1><p>'+
+    (!count?'Включите хотя бы один источник.':s.replyMode==='auto'||s.replyMode==='draft'?'В очереди — '+s.queued:last?'Последнее уведомление · '+esc(last):'Автоматические отклики отключены')+'</p></div>'+
     '<button data-act="run" '+(!s.ready&&!s.running?'disabled':'')+' class="'+(s.running?'light':'')+'">'+icon(s.running?'pause':'play')+(s.running?'Поставить на паузу':'Запустить поиск')+'</button></div>'+
     '<div class="stats"><div><span>За сегодня</span><strong>'+s.today+'</strong></div><div><span>За всё время</span><strong>'+s.total+'</strong></div><div><span>Источники</span><strong>'+count+'<em> / '+s.sources.length+'</em></strong></div></div></section>';
   const sources='<section class="sources"><div class="row'+(!mini?' section-heading':'')+'"><h2>'+icon('stack')+'Источники</h2>'+(!mini?'<button class="soft" data-act="list">'+icon('plus')+'Добавить</button>':'')+'</div><div>'+

@@ -1,4 +1,4 @@
-"""One local service, separate desktop and Telegram surfaces. No outreach client."""
+"""One local service, separate desktop and Telegram surfaces. Owner-authorized, isolated response queue."""
 from __future__ import annotations
 import asyncio
 import datetime
@@ -21,6 +21,8 @@ from sf.config import Secrets, SettingsManager, Source
 from sf.engine import Engine, render_card
 from mobile import MobileStore, mobile_api
 from sf.tgclient import TelegramService
+from outbox import Outbox, PolicyError, restricted
+from membership import Membership, DENIED
 
 LOCAL, MINI = 47824, 47825
 UI = Path(__file__).resolve().parent / "ui"
@@ -36,6 +38,9 @@ class Problem(Exception):
 class Reader(TelegramService):
     device_name, platform = 'Sales Flow PC', 'Windows'
     connection_retries = 2
+    flood_sleep_threshold = 0
+    request_retries = 0
+    raise_last_call_error = True
     stable_reset_s = 60
     terminal_api_errors = ('ApiIdInvalidError','ApiIdPublishedFloodError')
 
@@ -97,14 +102,40 @@ class Reader(TelegramService):
                             await self.on_message(incoming)
                     except Exception as exc:
                         # Do not let a later live message jump past this failed one.
+                        if isinstance(exc,(*DENIED,PermissionError)) and hasattr(self,'lost'):
+                            self.lost()
                         self.problems.add(src.id)
                         log.warning('live source needs restoration: %s',type(exc).__name__)
                 return
+
+    @staticmethod
+    def _eligible_chat(entity):
+        return TelegramService._eligible_chat(entity) and not any(
+            getattr(entity,k,None) for k in ('restricted','scam','fake'))
+
+    async def verify_source(self,src):
+        from telethon import utils
+        if hasattr(self.client,'get_entity'):
+            entity=await self.client.get_entity(src.chat_id)
+            if not self._eligible_chat(entity) or utils.get_peer_id(entity)!=src.chat_id:
+                raise PermissionError()
+
+    async def _to_incoming(self,m,src,received):
+        chat=m.chat or await m.get_chat()
+        from telethon import types
+        if chat is None or isinstance(chat,(types.ChannelForbidden,types.ChatForbidden)) or any(getattr(chat,k,None) for k in
+            ('left','kicked','deactivated','migrated_to','noforwards','restricted','scam','fake')):
+            raise PermissionError()
+        inc=await super()._to_incoming(m,src,received)
+        if inc:
+            inc.restricted_reply=restricted(m)
+        return inc
 
     async def _restore(self, src, last):
         async with self.lock_for(src):
             if not self.active() or self._sources().get(src.chat_id) is not src:
                 return
+            await self.verify_source(src)
             if last is None:
                 rows = await self.client.get_messages(src.chat_id, limit=1)
                 self.set_progress(src.chat_id, rows[0].id if rows else 0)
@@ -129,6 +160,8 @@ class Reader(TelegramService):
                 if (msg.message or '').strip() and (msg.post or not msg.out):
                     incoming = await self._to_incoming(msg, src, time.time())
                     if incoming is not None:
+                        if hasattr(incoming,'__dict__'):
+                            incoming.restored=True
                         if await self.on_message(incoming) == 'not_running':
                             return
                         continue
@@ -147,6 +180,10 @@ class Reader(TelegramService):
                     try:
                         await self._restore(src, last)
                         self.problems.discard(src.id)
+                    except (*DENIED, PermissionError):
+                        if src.id not in self.problems and hasattr(self,'lost'):
+                            self.lost()
+                        self.problems.add(src.id)
                     except Exception:
                         self.problems.add(src.id)
         finally:
@@ -318,7 +355,10 @@ class Search(Engine):
         self.inflight.add(lead_id)
         try:
             try:
-                text=render_card(lead,note or lead.get('note') or '',self.clock())
+                # Group recipients may not be members of the private source.
+                text=(render_card(lead,note or lead.get('note') or '',self.clock())
+                      if re.fullmatch(r'https://t\.me/[A-Za-z][A-Za-z0-9_]{3,31}/[0-9]+',lead.get('link') or '')
+                      else 'Новый заказ №'+str(lead_id)+'. Подробности доступны владельцу в Mini App.')
             except Exception as exc:
                 self._retry(lead_id,tries,exc)
                 return
@@ -357,6 +397,8 @@ class Core:
         self.jobs, self.setup_lock = set(), asyncio.Lock()
         self.notify_wake = asyncio.Event()
         self.maintenance_issue = ''
+        self.outbox = Outbox(self)
+        self.members = Membership(self)
         self.reader = self.new_reader()
         self.mini_available = True
         self.last_test = 0.0
@@ -379,12 +421,15 @@ class Core:
         r = Reader(self.home, pair, self.accept,
                    lambda: [s for s in self.s.sources if s.chat_id != self.s.bot_chat_id],
                    self.db.get_progress, self.db.set_progress, on_login=self.logged_in)
+        r.lost = lambda: self.outbox.stop('Нет доступа к источнику')
         r.active = lambda: self.engine.running
         return r
 
     def logged_in(self, me):
         if self.s.owner_user_id and me.id != self.s.owner_user_id:
             raise Problem('Другой аккаунт')
+        if getattr(me,'bot',False) or getattr(me,'deleted',False):
+            raise Problem('Требуется личный аккаунт владельца')
         if self.s.owner_user_id != me.id or self.s.owner_username != (me.username or ''):
             self.persist(owner_user_id=me.id, owner_username=me.username or '')
 
@@ -404,7 +449,7 @@ class Core:
     async def accept(self, message):
         if any(s.enabled and s.id == message.source_id and s.chat_id == message.chat_id
                and s.chat_id != self.s.bot_chat_id for s in self.s.sources):
-            return await self.engine.handle(message)
+            return await self.outbox.accept(message)
 
     def state(self, mini):
         now = datetime.datetime.now()
@@ -457,6 +502,9 @@ class Core:
                              for x in s.sources],
                     online=self.bot.online and self.reader.state=='online',
                     issue=' '.join(hints))
+        profile=self.outbox.profile()
+        data.update(replyMode=profile['mode'],queued=self.db.db.execute(
+            "SELECT count(*) FROM sf_reviews WHERE state='queued'").fetchone()[0])
         if mini:
             data.update(revision=self.db.revision)
         if not mini:
@@ -484,7 +532,7 @@ class Core:
     def check_workers(self):
         # Setup can deliberately replace a reader or bot while holding the setup lock.
         if not self.setup_lock.locked():
-            for task in (self.reader_job,self.bot_job,self.maintenance_job):
+            for task in (self.reader_job,self.bot_job,self.maintenance_job,self.reply_job):
                 if task.done():
                     raise RuntimeError('critical worker exited')
 
@@ -496,6 +544,8 @@ class Core:
         old = self.s.running
         self.persist(running=value)
         self.engine.running = value
+        if not value:
+            self.outbox.stop('Поиск остановлен')
         if value and not old:
             self.request_restore()
             self.notify_wake.set()
@@ -516,6 +566,9 @@ class Core:
             source.enabled = enabled
             raise
         self.engine.running = run
+        if remove or not source.enabled:
+            if source.id in self.outbox.profile()['sources'] or not run:
+                self.outbox.stop('Источник выключен')
         if remove:
             self.reader.problems.discard(source.id)
             self.reader.truncated.discard(source.id)
@@ -543,8 +596,9 @@ class Core:
         await self.bot.call('setChatMenuButton',{'chat_id':self.s.owner_user_id,'menu_button':button})
         self.db.set_kv('menu_url',url)
         self.access.revoke_mini()
+        self.outbox.stop('Адрес панели изменён')
 
-    async def setup(self, d):
+    async def setup(self, d, reauthorize=None):
         action = d.get('action')
         s, r = self.s, self.reader
         if action == 'pair' and (not s.owner_user_id or not r.api or r.error in Reader.terminal_api_errors):
@@ -585,6 +639,7 @@ class Core:
                 self.bot_job = self.spawn(self.bot.run())
                 raise
             self.access.revoke_mini()
+            self.outbox.stop('Данные подключения изменены')
             self.bot.username = name
             self.bot_job = self.spawn(self.bot.run())
         elif action == 'group' and not s.bot_chat_id and self.bot.online:
@@ -612,6 +667,8 @@ class Core:
                 info=await r.add_dialog_source(ident)
             except ValueError:
                 raise Problem('Группа недоступна, уже добавлена или защищена от копирования.')
+            if reauthorize:
+                reauthorize()
             new_source=Source(id=uuid.uuid4().hex,title=info['title'],chat_id=ident)
             self.persist(sources=s.sources+[new_source])
             if self.s.running:
@@ -637,6 +694,7 @@ class Core:
                     recovered = True
                 if self.engine.running:
                     await self.reader.retry_pending()
+                    await self.members.recheck()
                     if self.bot.online:
                         await self.engine.flush_notifications()
                 self.maintenance_issue = ''
@@ -654,6 +712,7 @@ class Core:
         self.reader_job = self.spawn(self.reader.run())
         self.bot_job = self.spawn(self.bot.run())
         self.maintenance_job = self.spawn(self.maintenance())
+        self.reply_job = self.spawn(self.outbox.worker())
 
     async def close(self):
         jobs = list(self.jobs | self.reader._tasks)
@@ -662,6 +721,7 @@ class Core:
         await asyncio.gather(*jobs,return_exceptions=True)
         if self.bot._session:
             await self.bot._session.close()
+        self.members.close()
         self.access.db.close()
         self.db.close()
 
@@ -704,7 +764,7 @@ def panel(core, mini=False, port=LOCAL):
             resp = await handler(req)
         except web.HTTPException as e:
             resp = web.json_response({'error':'Проверьте выбранное действие.'},status=e.status)
-        except Problem as e:
+        except (Problem,PolicyError) as e:
             resp = web.json_response({'error':str(e)},status=400)
         except BotApiError as e:
             error=str(e).lower()
@@ -723,7 +783,7 @@ def panel(core, mini=False, port=LOCAL):
                   "; style-src 'self'; connect-src 'self'; img-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors "+frames})
         return resp
 
-    extra_files = {'app.mjs': 'application/javascript', 'ui.mjs': 'application/javascript', 'data.mjs': 'application/javascript', 'rules.mjs': 'application/javascript', 'motion.mjs': 'application/javascript', 'contacts.mjs': 'application/javascript'} if mini else {}
+    extra_files = {'flow.mjs':'application/javascript','app.mjs': 'application/javascript', 'ui.mjs': 'application/javascript', 'data.mjs': 'application/javascript', 'rules.mjs': 'application/javascript', 'motion.mjs': 'application/javascript', 'contacts.mjs': 'application/javascript'} if mini else {}
     assets = UI / "mini" if mini else UI
 
     async def static(req):
@@ -742,7 +802,7 @@ def panel(core, mini=False, port=LOCAL):
     async def proof(req):
         return web.Response(text=sign(core.access.key,'server:'+req.match_info['nonce']))
 
-    views=('orders','journal','dashboard','mark','item','preview')
+    views=('orders','journal','dashboard','mark','item','preview','outbox','membership')
 
     async def api(req):
         name=req.path[5:]
@@ -767,6 +827,11 @@ def panel(core, mini=False, port=LOCAL):
                     return web.json_response({'error':'Откройте панель заново из меню бота.' if mini
                                             else 'Откройте Sales Flow ярлыком на рабочем столе.'},status=401)
                 return web.json_response({'token':token})
+            if mini and name=='membership':
+                async with core.setup_lock:
+                    return web.json_response(await core.members.api(d,req.headers.get('Authorization','')))
+            if mini and name=='outbox':
+                return web.json_response(core.outbox.api(d))
             if mini and name in views:
                 return web.json_response(mobile_api(core,name,d))
             if name=='setup':

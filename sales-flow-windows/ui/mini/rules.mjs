@@ -10,6 +10,7 @@ export default {
     "packaging": "Упаковка",
     "design": "Графический дизайн",
     "ai": "Нейросети",
+    "integration": "Интеграции",
     "automation": "Автоматизация",
     "tools": "Цифровые инструменты"
   },

@@ -258,3 +258,15 @@ textarea{display:block;resize:vertical;min-height:115px;line-height:1.44}
 }
 @media(prefers-reduced-motion:reduce){*,dialog::backdrop{transition:none!important;animation:none!important}}
 @media(prefers-reduced-transparency:reduce){.glass{background:var(--card);backdrop-filter:none!important;-webkit-backdrop-filter:none!important}dialog::backdrop{backdrop-filter:none}}
+
+.sf-flow{padding:0 2px 6px;overflow-wrap:anywhere}
+.sf-flow .wide{margin:8px 0;white-space:normal;height:auto}
+.sf-flow .caption{margin:10px 0 15px}
+.sf-field{display:block;color:var(--sub);font-size:.875rem;margin:14px 0}
+.sf-field input,.sf-field select{display:block;margin-top:5px;width:100%;min-height:44px}
+.sf-tick{display:flex;align-items:center;font-size:.95rem;min-height:43px;gap:12px;line-height:1.28}
+.sf-tick input{width:21px;height:21px;flex-shrink:0;accent-color:var(--ink);appearance:auto;padding:0}
+.sf-review{border-top:1px solid var(--control);padding:16px 0 8px}
+.sf-review .postbody{margin:12px 0;white-space:pre-line}
+.sf-flow h3{margin:13px 0 6px;font-size:1.04rem}
+.sf-copy{background:var(--control);padding:16px;border-radius:20px;line-height:1.4;margin:11px 0;user-select:text;-webkit-user-select:text}

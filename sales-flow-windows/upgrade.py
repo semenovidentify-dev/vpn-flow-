@@ -66,7 +66,7 @@ def digest(path):
 
 
 def snapshot(root):
-    # Called as administrator after stopping 0.1.5 and before the first
+    # Called as administrator after stopping 0.1.6 and before the first
     # service launch. The Backups folder already has an admin/SYSTEM-only ACL.
     home=root/'State'
     parent=root/'Backups'
@@ -75,7 +75,7 @@ def snapshot(root):
     if not home.is_dir() or not any(home.iterdir()):
         return None
     check_state(home)
-    tag='pre-0.1.6-'+time.strftime('%Y%m%d-%H%M%S')+'-'+uuid.uuid4().hex[:8]
+    tag='pre-0.1.7-'+time.strftime('%Y%m%d-%H%M%S')+'-'+uuid.uuid4().hex[:8]
     stage=parent/(tag+'.partial')
     final=parent/tag
     stage.mkdir(exist_ok=False)

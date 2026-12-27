@@ -20,6 +20,10 @@ export class Windows {
       if(response.status===401){this.token='';throw Error('Заново откройте Sales Flow из меню бота.')}
       if(!response.ok){
         const err=new Error(response.status===409?'Запись изменилась на другом устройстве.':'Сервер не смог выполнить действие.');
+        if(response.status===400 && ['membership','outbox'].includes(path)){
+          const data=await response.json();
+          if(typeof data.error==='string')err.message=data.error;
+        }
         err.status=response.status;throw err;
       }
       return await response.json();

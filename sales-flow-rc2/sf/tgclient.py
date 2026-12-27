@@ -121,6 +121,9 @@ class TelegramService:
         self.client = TelegramClient(
             session, api_id, api_hash, device_model=getattr(self, "device_name", "Mac mini"), system_version=getattr(self, "platform", "macOS"),
             app_version="Sales Flow", lang_code="ru", system_lang_code="ru",
+            request_retries=getattr(self,'request_retries',5),
+            flood_sleep_threshold=getattr(self,'flood_sleep_threshold',60),
+            raise_last_call_error=getattr(self,'raise_last_call_error',False),
             connection_retries=getattr(self,'connection_retries',-1), retry_delay=3, auto_reconnect=True)
         self.state = "connecting"
         await self.client.connect()

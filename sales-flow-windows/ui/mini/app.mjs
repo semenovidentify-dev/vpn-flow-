@@ -1,3 +1,4 @@
+import {flow} from './flow.mjs';
 import {Windows,decode,states,title,periods} from './data.mjs';
 import {esc,ico,btn,money,age,art,dt,plural,spark,glass} from './ui.mjs';
 
@@ -14,6 +15,7 @@ try{look=localStorage.getItem('sf-tone')||look}catch{}
 const platform=matchMedia('(prefers-color-scheme:dark)');
 const supports=v=>{try{return !!tg?.isVersionAtLeast(v)}catch{return false}};
 const layers=sheets(sheet,tg,supports,backButton);
+const handleFlow=flow(provider,modal,layers,sync,endSession);
 const find=id=>[...s.events,...dash.recent].find(e=>e.id===Number(id));
 const active=()=>s.enabled.filter(Boolean).length;
 const srcText=()=>plural(active(),['источник','источника','источников']);
@@ -64,7 +66,7 @@ function hero(){
   const run=s.running,ok=active()>0;
   const stateText=provider.raw.label,reconnect=run&&!provider.raw.online;
   const can=provider.raw.ready||run;
-  const desc=!can?(names.length&&!ok?'Включите источник':'Настройка на компьютере'):srcText();
+  const desc=provider.raw.replyMode==='auto'?'Автоотклики · '+provider.raw.queued:provider.raw.replyMode==='draft'?'Черновики · '+provider.raw.queued:!can?(names.length&&!ok?'Включите источник':'Настройка на компьютере'):srcText();
   const control=can?btn('run',ico(run?'pause':'play',true)+(run?'Пауза':'Запустить'),'run primary'):btn('page','Источники','run secondary','sources');
   return '<div class="status '+(run?(reconnect?'reconnect':''):'paused')+'"><div class="status-copy"><h2><i class="dot"></i>'+esc(stateText)+'</h2><div class="status-sub">'+btn('page',esc(desc),'','sources')+
     '</div></div>'+control+'</div>'+
@@ -160,14 +162,14 @@ function feed(){
 }
 function sources(){
   return (page==='home'?heading('Источники'):'<div class="section-name">Включено '+active()+' из '+names.length+'</div>')+
-  '<div class="group sources">'+names.map((ch,i)=>{
+  '<div class="group sources">'+btn('sf-dialogs',ico('radio')+'Добавить источник','pref')+names.map((ch,i)=>{
     const src=provider.raw.sources[i],total=dash.counts[src.id]||0;
     return '<div class="source-row"><span class="folder-icon">'+ico('radio')+'</span><div class="flex"><strong>'+esc(ch)+'</strong><small>'+
       (s.enabled[i]?(src.warning?esc(src.warning):plural(total,['заявка','заявки','заявок'])):'Выключен')+
       '</small></div>'+btn('toggle','','switch',i,'role="switch" '+label(ch)+' aria-checked="'+!!s.enabled[i]+'"')+'</div>';
   }).join('')+'</div><div class="section-name">Проверка</div><div class="group">'+
     btn('composer',ico('note')+'Проверить пост','pref')+btn('journal',ico('history')+'Журнал проверок','pref')+
-    '</div><p class="caption">Добавление и удаление каналов доступны на компьютере. Если выключить все источники, поиск встанет на паузу.</p>';
+    '</div><p class="caption">Чтобы удалить канал, откройте панель на компьютере. Если выключить все источники, поиск встанет на паузу.</p>';
 }
 function journalRows(){
   const more=archiveFooter();
@@ -181,6 +183,8 @@ function settings(){
   const row=(id,ic,t)=>btn(id,ico(ic)+t,'pref');
   return '<div class="section-name">Оформление</div><section class="group prefs">'+seg('theme',{auto:'Авто',light:'Светлая',dark:'Тёмная'},look)+'</section>'+
     '<div class="section-name">Управление</div><section class="group">'+
+    row('sf-filters','settings','Поиск и отклики')+row('sf-list','plane','Отклики и журнал')+
+    (provider.raw.replyMode!=='search'&&provider.raw.replyMode?row('sf-stop','pause','Остановить отклики'):'')+
     row('journal','history','Журнал проверок')+row('report','document','Отчёт об оценках')+
     row('info','info','О панели')+'</section><p class="caption">Поиск выполняет домашний сервер. Для выхода закройте окно.</p>';
 }
@@ -241,12 +245,13 @@ function detail(e){
   const why={order:a.why,duplicate:'Такая публикация уже была. Счётчик заявок не изменился.',rejected:a.why};
   const diagnostic=order?'':' open';
   const actions=e.id>0&&order?'<div class="detail-actions">'+(e.sent?'':btn('reply',ico(e.replied?'check':'plane')+(e.replied?'Снять отметку':'Отметить отклик'),(e.replied?'done':'primary')+' wide',e.id,'aria-pressed="'+!!e.replied+'"'))+
-    btn('star',ico('book',e.star)+(e.star?'Отложено':'На потом'),'secondary wide',e.id,'aria-pressed="'+!!e.star+'"')+'</div><small class="center">Только для статистики. Сообщение не отправится.</small>':'';
+    btn('star',ico('book',e.star)+(e.star?'Отложено':'На потом'),'secondary wide',e.id,'aria-pressed="'+!!e.star+'"')+'</div><small class="center">Отметка отклика отменит ожидающую отправку.</small>':'';
   modal('detail',order?'Заявка':states[e.status],
     '<div class="detail-by"><strong>'+esc(e.source||names[e.src])+'</strong><time>'+dt(e.when)+'</time></div>'+
     (order?'<h3>'+esc(title(e))+'</h3><div class="budget">'+money(a.budget)+'</div>':'')+
     (order?contactPanel(e):'')+'<p class="postbody">'+esc(e.text)+'</p>'+
     (order&&e.replied?'<div class="response-time">'+ico('check')+(e.sent?'Отклик отправлен':'Отклик отмечен')+' · '+dt(e.replied)+'</div>':'')+actions+
+    (rate?btn('sf-item',ico('note')+'Оценка и отклик','secondary wide',e.id):'')+
     (rate?'<div class="votes"><span>Вам подходит?</span>'+['yes','no'].map((k,i)=>btn(k,(i?'Мимо':'Подходит'),'vote',e.id,'aria-pressed="'+(e.rating===k)+'"')).join('')+'</div>':'')+
     ((order?'<details'+diagnostic+'><summary>Почему в заявках</summary>':'')+
     '<div class="explain">'+esc(why[e.status])+(order?'<small>'+esc(a.tags.join(' · '))+'</small><small>'+(a.ambiguous?'Несколько контактов':contacts(e).length?'Контакт указан':'Нет прямого контакта')+'</small>':'')+'</div>'+
@@ -270,7 +275,7 @@ function composer(){
   };
 }
 function info(){
-  modal('info','О панели','<p>Sales Flow 0.1.6 · Поиск работает на компьютере, даже если закрыть Telegram. Уведомления приходят в подключённую группу.</p><p>Кнопка «Отметить отклик» меняет статистику без отправки сообщения. Отложенные заявки и оценки доступны на всех устройствах владельца.</p>'+
+  modal('info','О панели','<p>Sales Flow 0.1.7 · Поиск работает на компьютере, даже если закрыть Telegram. Уведомления приходят в подключённую группу.</p><p>Кнопка «Отметить отклик» меняет статистику без отправки сообщения. Отложенные заявки и оценки доступны на всех устройствах владельца.</p>'+
     line('Последняя заявка',provider.raw.lastLead?dt(provider.raw.lastLead*1000):'Пока нет')+
     line('Уведомление',provider.raw.last?dt(provider.raw.last*1000):'Пока нет')+
     btn('close','Готово','primary wide'));
@@ -326,6 +331,7 @@ document.addEventListener('click',async ev=>{
   const b=ev.target.closest('button[data-act]');if(!b)return;
   const {act,id}=b.dataset;
   if(!s||!dash||sessionEnded)return;
+  if(act.startsWith('sf-'))return handleFlow(act.slice(3),id);
   if(act==='close')return layers.close();
   if(act==='back')return back();
   if(act==='page'){
