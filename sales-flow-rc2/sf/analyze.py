@@ -160,6 +160,12 @@ def analyze(inc: Incoming, f, now: float | None = None) -> Verdict:
     if MARKETPLACE_CARD_RX.search(t):
         return _reject(v, "карточки товаров не входят в мои услуги")
 
+    # Explicit provider tag combined with first-person project seeking.
+    # A buyer saying "помогу с материалами" is still a valid lead.
+    if (re.search(r"(?:^|\s)#помогу(?=\s|[.,!?:;]|$)", t)
+            and re.search(r"(?:в поиске (?:новых )?проектов|ищу (?:новые )?проекты|открыт[аы]? к новым проектам)", t)):
+        return _reject(v, "самореклама исполнителя")
+
     providers = {m.group(0) for m in PROVIDER_RX.finditer(t)}
     masked = PROVIDER_RX.sub(" ", t)
     seekers = {m.group(0) for m in SEEKER_RX.finditer(masked)}

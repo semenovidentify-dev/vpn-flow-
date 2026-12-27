@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="ru" data-mode="mini">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#fcfcfc">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <title>Sales Flow · Мобильная панель</title>
+  <link rel="icon" href="./icon.svg">
+  <link rel="stylesheet" href="./style.css">
+  <!--bridge-->
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <div class="shell">
+    <header id="head"></header>
+    <main id="view"><div class="loading">Загружаем Sales Flow…</div></main>
+  </div>
+  <div id="dock"></div>
+  <dialog id="sheet" aria-labelledby="modal-heading"></dialog>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+  <svg aria-hidden="true" class="filter-defs" width="0" height="0"><defs id="lenses"></defs></svg>
+  <noscript>Для работы Sales Flow включите JavaScript в браузере.</noscript>
+</body>
+</html>

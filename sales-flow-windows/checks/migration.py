@@ -1,0 +1,54 @@
+"""Windows runner only. Check an actual 0.1.5 database before/after setup."""
+import hashlib
+import json
+import os
+import sqlite3
+import sys
+import time
+from pathlib import Path
+from contextlib import closing
+
+if os.environ.get('GITHUB_ACTIONS')!='true' or os.environ.get('RUNNER_ENVIRONMENT')!='github-hosted':
+    raise RuntimeError('Disposable runner required')
+root=Path(os.environ['ProgramFiles'])/'SalesFlowPC'
+state=root/'State'
+case=sys.argv[1]
+if case=='seed':
+    assert json.loads((state/'settings.json').read_text())['sources'][0]['id']=='fixture'
+    with closing(sqlite3.connect(state/'server.db')) as db:
+        assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='sf_marks'").fetchone()
+        db.execute("""INSERT INTO leads(dedupe_key,chat_id,msg_id,source_id,source_title,text,
+            status,created_at,notified_at) VALUES('ci-history',-100001,365,'fixture','CI',
+            'Sample order','notified',?,?)""",(time.time(),time.time()))
+        db.execute("INSERT INTO progress VALUES(-100001,365)")
+        db.execute("INSERT INTO kv VALUES('bot_offset','12345')")
+        db.commit()
+    with closing(sqlite3.connect(state/'telegram.session')) as db:
+        db.execute('CREATE TABLE ci_fixture(number INTEGER)')
+        db.execute('INSERT INTO ci_fixture VALUES(365)')
+        db.commit()
+    (state/'secrets.json').write_text('{"ci_fixture":"preserve"}',encoding='utf-8')
+    print('Seeded unmodified 0.1.5 schema with a synthetic order, bot cursor and disconnected session fixture.')
+elif case=='verify':
+    latest=max((root/'Backups').glob('pre-0.1.6-*'),key=lambda p:p.stat().st_mtime_ns)
+    manifest=json.loads((latest/'SHA256.json').read_text())
+    for name,value in manifest.items():
+        assert hashlib.sha256((latest/name).read_bytes()).hexdigest()==value
+    assert 'Control/entry.key' in manifest
+    for folder in (state,latest/'State'):
+        assert json.loads((folder/'settings.json').read_text())['owner_user_id']==89
+        assert json.loads((folder/'secrets.json').read_text())['ci_fixture']=='preserve'
+        with closing(sqlite3.connect((folder/'server.db').as_uri()+'?mode=ro',uri=True)) as db:
+            assert db.execute('PRAGMA integrity_check').fetchone()==('ok',)
+            assert db.execute('SELECT text FROM leads').fetchall()==[('Sample order',)]
+            assert db.execute('SELECT last_msg_id FROM progress').fetchall()==[(365,)]
+            assert db.execute("SELECT value FROM kv WHERE key='bot_offset'").fetchone()==('12345',)
+            if folder==state:
+                assert db.execute('SELECT count(*) FROM sf_journal').fetchone()==(1,)
+            else:
+                assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='sf_marks'").fetchone()
+        with closing(sqlite3.connect((folder/'telegram.session').as_uri()+'?mode=ro',uri=True)) as db:
+            assert db.execute('SELECT number FROM ci_fixture').fetchall()==[(365,)]
+    print('Integrity, pre-migration snapshot, owner, session fixture, settings, orders and cursors retained.')
+else:
+    raise ValueError('unknown migration action')

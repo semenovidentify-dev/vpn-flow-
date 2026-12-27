@@ -5,10 +5,34 @@ from pathlib import Path
 import sys
 from playwright.async_api import async_playwright
 from control import ticket
+import http.client
+
+def packaged_mini():
+    def request(method,path,body=None):
+        con=http.client.HTTPConnection('127.0.0.1',47825,timeout=5)
+        try:
+            con.request(method,path,body=body,headers={'Content-Type':'application/json'})
+            response=con.getresponse()
+            assert response.headers.get('Access-Control-Allow-Origin') is None
+            return response.status,response.read()
+        finally:
+            con.close()
+    code,html=request('GET','/')
+    assert code==200 and b'data-mode="mini"' in html and b'telegram-web-app.js' in html
+    for name in ['app.mjs','contacts.mjs','data.mjs','motion.mjs','rules.mjs','style.css',
+                 'ui.mjs','icon.svg']:
+        code,blob=request('GET','/'+name)
+        assert code==200 and blob and b'anna_demo' not in blob
+        assert blob==(Path(__file__).parent/'ui'/'mini'/name).read_bytes(),name
+    assert request('POST','/api/auth',b'{}')[0]==401
+    for path in ('orders','journal','mark','preview','dashboard','item','run','source'):
+        assert request('POST','/api/'+path,b'{}')[0]==401
+    print('Installed Mini App matches bundled v4 files, no anonymous access.')
 
 async def main():
     if os.environ.get('GITHUB_ACTIONS') != 'true':
         raise RuntimeError('CI smoke test only')
+    packaged_mini()
     root = Path(os.environ['ProgramFiles']) / 'SalesFlowPC'
     chrome = Path(os.environ['ProgramFiles']) / 'Google/Chrome/Application/chrome.exe'
     async with async_playwright() as pw:
@@ -26,7 +50,7 @@ async def main():
             assert '#' not in page.url
             await page.reload()
             await page.wait_for_selector('input[name=hash]',timeout=8000)
-            assert '0.1.5' in await page.locator('#place').inner_text()
+            assert '0.1.6' in await page.locator('#place').inner_text()
             Path('previews-installed').mkdir(exist_ok=True)
             await page.screenshot(path='previews-installed/installed-setup.png',full_page=True)
             assert not errors, errors

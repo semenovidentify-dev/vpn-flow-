@@ -21,6 +21,7 @@ import win32service as svc
 import win32serviceutil
 
 from control import sign, ticket
+from upgrade import snapshot, check_plain
 from server import LOCAL, serve
 
 SERVICE = 'SalesFlowSearch'
@@ -112,6 +113,12 @@ def permissions(path, grants):
 
 def install():
     stop()
+    check_plain(ROOT)
+    base=[(win32security.ConvertStringSidToSid(s),0x1f01ff) for s in ('S-1-5-18','S-1-5-32-544')]
+    # No migration, key rotation or service start unless the old state can
+    # first be read and snapshotted. Only admins and SYSTEM can read a backup.
+    permissions(ROOT/'Backups',base)
+    snapshot(ROOT)
     if status() is None:
         manager=svc.OpenSCManager(None,None,svc.SC_MANAGER_CREATE_SERVICE)
         try:
@@ -131,12 +138,15 @@ def install():
     sid=win32security.LookupAccountName(None,'NT SERVICE\\'+SERVICE)[0]
     tok=win32security.OpenProcessToken(win32api.GetCurrentProcess(),win32con.TOKEN_QUERY)
     user=win32security.GetTokenInformation(tok,win32security.TokenUser)[0]
-    base=[(win32security.ConvertStringSidToSid(s),0x1f01ff) for s in ('S-1-5-18','S-1-5-32-544')]
     permissions(DATA,base+[(sid,0x1301bf)])
     permissions(KEY.parent,base+[(sid,0x1200a9),(user,0x1200a9)])
-    KEY.unlink(missing_ok=True)
-    with KEY.open('xb') as f:
+    stage=KEY.with_suffix('.next')
+    stage.unlink(missing_ok=True)
+    with stage.open('xb') as f:
         f.write(secrets.token_bytes(32))
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(stage,KEY)
     sc('start',SERVICE)
     launch(True)
 
@@ -151,7 +161,7 @@ def get(method,path,data=None,token=None):
         response=con.getresponse()
         if response.status!=200:
             raise ConnectionError('http')
-        return response.read(65536)
+        return response.read(4*1024*1024)
     finally:
         con.close()
 

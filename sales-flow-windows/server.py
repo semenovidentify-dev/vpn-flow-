@@ -12,13 +12,14 @@ import uuid
 from urllib.parse import urlsplit
 from aiohttp import web
 from control import Access, sign
+from upgrade import check_state
 
 if not getattr(sys, 'frozen', False):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'sales-flow-rc2'))
 from sf.botapi import BotService, BotApiError, BotApiRejected
 from sf.config import Secrets, SettingsManager, Source
 from sf.engine import Engine, render_card
-from sf.store import Store
+from mobile import MobileStore, mobile_api
 from sf.tgclient import TelegramService
 
 LOCAL, MINI = 47824, 47825
@@ -116,6 +117,7 @@ class Reader(TelegramService):
                 if not self.active():
                     return
                 if msg.date and msg.date.timestamp() < cutoff:
+                    self.truncated.add(src.id)
                     break
                 if len(messages) == 1000:
                     self.truncated.add(src.id)
@@ -341,11 +343,12 @@ class Search(Engine):
 
 class Core:
     def __init__(self, home, key):
+        check_state(home)
         self.home = home
         self.cfg, self.vault = SettingsManager(home), Secrets(home)
         self.s = self.cfg.settings
         self.s.mode, self.s.ai.enabled = 'search', False
-        self.db = Store(str(home / 'server.db'))
+        self.db = MobileStore(str(home / 'server.db'))
         self.access = Access(home / 'tickets.db', key)
         self.bot = Notifications(self)
         self.engine = Search(self.db, lambda:self.s, self.bot, None)
@@ -382,8 +385,21 @@ class Core:
     def logged_in(self, me):
         if self.s.owner_user_id and me.id != self.s.owner_user_id:
             raise Problem('Другой аккаунт')
-        self.s.owner_user_id, self.s.owner_username = me.id, me.username or ''
-        self.cfg.save()
+        if self.s.owner_user_id != me.id or self.s.owner_username != (me.username or ''):
+            self.persist(owner_user_id=me.id, owner_username=me.username or '')
+
+    def persist(self, **fields):
+        # No await while values are tentative. Keep the same Settings object and
+        # the same unchanged Source instances used by the live reader.
+        old = {k:getattr(self.s,k) for k in fields}
+        try:
+            for k,v in fields.items():
+                setattr(self.s,k,v)
+            self.cfg.save()
+        except Exception:
+            for k,v in old.items():
+                setattr(self.s,k,v)
+            raise
 
     async def accept(self, message):
         if any(s.enabled and s.id == message.source_id and s.chat_id == message.chat_id
@@ -400,6 +416,9 @@ class Core:
                  'Восстанавливаем связь' if not self.bot.online or self.reader.state != 'online'
                  else 'Поиск работает')
         last = self.db.db.execute("SELECT MAX(notified_at) FROM leads").fetchone()[0]
+        last_lead = self.db.db.execute(
+            "SELECT MAX(created_at) FROM leads WHERE status NOT IN ('rejected','stale')"
+        ).fetchone()[0]
         failed = self.db.db.execute(
             "SELECT COUNT(*) FROM leads WHERE notified_at IS NULL AND status='notified' AND notify_tries>0"
         ).fetchone()[0]
@@ -416,6 +435,7 @@ class Core:
             hints.append('Нет связи с Telegram. Проверьте интернет на ПК. Сервер повторит подключение сам.')
         uncertain=self.db.db.execute("""SELECT COUNT(*) FROM leads JOIN kv ON kv.key='pc_notify:'||leads.id
             WHERE leads.status='notified' AND leads.notified_at IS NULL AND kv.value IN ('inflight','uncertain')""").fetchone()[0]
+        uncertain=max(0,uncertain-len(self.engine.inflight))
         if uncertain:
             hints.append('Результат отправки '+str(uncertain)+' уведомл. неизвестен. Проверьте группу: повторять автоматически не будем.')
         if failed>uncertain:
@@ -430,13 +450,15 @@ class Core:
             hints.append('Завершите вход в Telegram на компьютере.')
         data = dict(label=label, running=s.running, ready=self.ready,
                     today=self.db.counts(today)['found'], total=self.db.counts()['found'],
-                    last=last, failed=failed,
+                    last=last, lastLead=last_lead, failed=failed,
                     sources=[dict(id=x.id,title=x.title,enabled=x.enabled,
                               warning=('Проверьте доступ к чату' if x.id in self.reader.problems else
-                                       'Восстановлены последние 1000 сообщений' if x.id in self.reader.truncated else ''))
+                                       'Проверьте пропуски за пределами 12 часов или 1000 сообщений' if x.id in self.reader.truncated else ''))
                              for x in s.sources],
                     online=self.bot.online and self.reader.state=='online',
                     issue=' '.join(hints))
+        if mini:
+            data.update(revision=self.db.revision)
         if not mini:
             data.update(botOnline=self.bot.online,miniAvailable=self.mini_available,telegram=self.reader.state, username=s.owner_username, owner=bool(s.owner_user_id),
                         qr=self.reader.qr_rev if self.reader.qr_url else 0,
@@ -472,12 +494,7 @@ class Core:
         if value and not self.ready:
             raise Problem('Сначала подключите группу и включите хотя бы один источник.')
         old = self.s.running
-        self.s.running = value
-        try:
-            self.cfg.save()
-        except Exception:
-            self.s.running = old
-            raise
+        self.persist(running=value)
         self.engine.running = value
         if value and not old:
             self.request_restore()
@@ -487,19 +504,24 @@ class Core:
         source = next((s for s in self.s.sources if s.id == data.get('id')), None)
         if not source or (not remove and type(data.get('enabled')) is not bool):
             raise Problem('Источник недоступен. Обновите список.')
+        enabled = source.enabled
+        remaining = [s for s in self.s.sources if not remove or s is not source]
+        if not remove:
+            source.enabled = data['enabled']
+        run = bool(self.s.running and self.s.owner_user_id and self.vault.get('bot')
+                   and self.s.bot_chat_id and any(s.enabled for s in remaining))
+        try:
+            self.persist(sources=remaining, running=run)
+        except Exception:
+            source.enabled = enabled
+            raise
+        self.engine.running = run
         if remove:
-            self.s.sources.remove(source)
             self.reader.problems.discard(source.id)
             self.reader.truncated.discard(source.id)
             self.reader.locks.pop(source.id,None)
-        else:
-            source.enabled = data['enabled']
-        if not self.ready:
-            self.set_running(False)
-        else:
-            self.cfg.save()
-            if self.s.running and source.enabled and not remove:
-                self.request_restore()
+        elif run and source.enabled and not enabled:
+            self.request_restore()
 
     async def configure_menu(self, url):
         if not self.bot.online or not self.s.owner_user_id:
@@ -520,6 +542,7 @@ class Core:
             button={'type':'default'}
         await self.bot.call('setChatMenuButton',{'chat_id':self.s.owner_user_id,'menu_button':button})
         self.db.set_kv('menu_url',url)
+        self.access.revoke_mini()
 
     async def setup(self, d):
         action = d.get('action')
@@ -534,7 +557,13 @@ class Core:
             if s.owner_user_id and r.api and r.error not in Reader.terminal_api_errors:
                 self.reader_job = self.spawn(r.run())
                 raise Problem('Вход уже выполнен.')
-            self.vault.set('pair',json.dumps([int(ident),secret]))
+            try:
+                self.vault.set('pair',json.dumps([int(ident),secret]))
+            except Exception:
+                # Preserve the last working pair and replace the cancelled worker.
+                self.reader = self.new_reader()
+                self.reader_job = self.spawn(self.reader.run())
+                raise
             self.reader = self.new_reader()
             self.reader_job = self.spawn(self.reader.run())
             self.reader.start_login()
@@ -553,10 +582,9 @@ class Core:
             try:
                 self.vault.set('bot',token)
             except Exception:
-                self.vault.reload()
                 self.bot_job = self.spawn(self.bot.run())
                 raise
-            self.access.sessions = {k:v for k,v in self.access.sessions.items() if not v[0]}
+            self.access.revoke_mini()
             self.bot.username = name
             self.bot_job = self.spawn(self.bot.run())
         elif action == 'group' and not s.bot_chat_id and self.bot.online:
@@ -565,8 +593,7 @@ class Core:
                 raise Problem('Отправьте /start в группе уведомлений от своего имени.')
             await self.bot.call('sendMessage',dict(chat_id=chat['id'],
                                 text='Sales Flow для Windows подключён. Сюда будут приходить заказы.'))
-            s.bot_chat_id,s.bot_chat_title = chat['id'],chat['title']
-            self.cfg.save()
+            self.persist(bot_chat_id=chat['id'],bot_chat_title=chat['title'])
         elif action == 'test' and s.bot_chat_id:
             if not self.bot.online:
                 raise Problem('Бот ещё не подключился. Повторите проверку, когда появится связь.')
@@ -585,8 +612,10 @@ class Core:
                 info=await r.add_dialog_source(ident)
             except ValueError:
                 raise Problem('Группа недоступна, уже добавлена или защищена от копирования.')
-            s.sources.append(Source(id=uuid.uuid4().hex,title=info['title'],chat_id=ident))
-            self.cfg.save()
+            new_source=Source(id=uuid.uuid4().hex,title=info['title'],chat_id=ident)
+            self.persist(sources=s.sources+[new_source])
+            if self.s.running:
+                self.request_restore()
         elif action=='menu' and s.bot_chat_id and isinstance(d.get('url'),str):
             if d['url'] and not self.mini_available:
                 raise Problem('Нет доступа к порту Mini App на сервере.')
@@ -637,10 +666,34 @@ class Core:
         self.db.close()
 
 
+def strict_json(data):
+    def pairs(values):
+        obj=dict(values)
+        if len(obj)!=len(values):
+            raise ValueError('duplicate field')
+        return obj
+    def invalid(_):
+        raise ValueError('invalid number')
+    return json.loads(data,object_pairs_hook=pairs,parse_constant=invalid)
+
+
 def panel(core, mini=False, port=LOCAL):
     @web.middleware
     async def guard(req, handler):
         authority = '127.0.0.1:' + str(port)
+        if len(req.headers.getall('Authorization',[]))>1 or len(req.headers.getall('Origin',[]))>1:
+            return web.Response(status=400)
+        if mini and req.path.startswith('/api/'):
+            # No CORS. A published tunnel can terminate TLS and rewrite Host.
+            # When the desktop has pinned a menu, compare browser Origin to that URL.
+            origin=req.headers.get('Origin')
+            pinned=core.db.get_kv('menu_url').rstrip('/')
+            if req.headers.get('Sec-Fetch-Site') not in (None,'same-origin'):
+                return web.Response(status=403)
+            if origin and pinned and origin!=pinned:
+                return web.Response(status=403)
+            if req.headers.get('Content-Encoding','identity')!='identity':
+                return web.Response(status=415)
         if not mini and (req.host != authority or req.headers.get('Origin', 'http://'+authority) != 'http://'+authority
                          or req.headers.get('Sec-Fetch-Site') not in (None, 'none','same-origin')):
             return web.Response(status=403)
@@ -650,7 +703,7 @@ def panel(core, mini=False, port=LOCAL):
         try:
             resp = await handler(req)
         except web.HTTPException as e:
-            return web.Response(status=e.status)
+            resp = web.json_response({'error':'Проверьте выбранное действие.'},status=e.status)
         except Problem as e:
             resp = web.json_response({'error':str(e)},status=400)
         except BotApiError as e:
@@ -662,48 +715,60 @@ def panel(core, mini=False, port=LOCAL):
             resp = web.json_response({'error':reason},status=502)
         except Exception:
             resp = web.json_response({'error':'Не удалось выполнить действие. Проверьте подключение.'},status=503)
-        extra = ' https://telegram.org' if mini else ''
-        frames = 'https://web.telegram.org https://*.telegram.org' if mini else "'none'"
+        extra = ' https://telegram.org/js/telegram-web-app.js' if mini else ''
+        frames = 'https://web.telegram.org https://webk.telegram.org https://webz.telegram.org' if mini else "'none'"
         resp.headers.update({'Cache-Control':'no-store', 'Referrer-Policy':'no-referrer',
             'X-Content-Type-Options':'nosniff',
             'Content-Security-Policy':"default-src 'none'; script-src 'self'"+extra+
                   "; style-src 'self'; connect-src 'self'; img-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors "+frames})
         return resp
 
+    extra_files = {'app.mjs': 'application/javascript', 'ui.mjs': 'application/javascript', 'data.mjs': 'application/javascript', 'rules.mjs': 'application/javascript', 'motion.mjs': 'application/javascript', 'contacts.mjs': 'application/javascript'} if mini else {}
+    assets = UI / "mini" if mini else UI
+
     async def static(req):
         name=req.path.strip('/') or 'index.html'
         if name == 'index.html':
-            content=(UI/name).read_text('utf-8')
+            content=(assets/name).read_text('utf-8')
             script='<script src="https://telegram.org/js/telegram-web-app.js"></script>' if mini else ''
             return web.Response(text=content.replace('<!--bridge-->',script).replace('PANEL_KIND','mini' if mini else 'pc'),
                                 content_type='text/html')
         kind={'app.js':'application/javascript','style.css':'text/css','icon.svg':'image/svg+xml'}
+        kind.update(extra_files)
         if name=='favicon.ico':
             name='icon.svg'
-        return web.Response(body=(UI/name).read_bytes(), content_type=kind[name])
+        return web.Response(body=(assets/name).read_bytes(), content_type=kind[name])
 
     async def proof(req):
         return web.Response(text=sign(core.access.key,'server:'+req.match_info['nonce']))
+
+    views=('orders','journal','dashboard','mark','item','preview')
 
     async def api(req):
         name=req.path[5:]
         if name=='qr':
             return web.Response(body=core.reader.qr_svg() or b'', content_type='image/svg+xml')
         if req.method=='POST':
-            if req.content_type!='application/json':
+            if req.content_type!='application/json' or (req.charset or 'utf-8').lower() not in ('utf-8','utf8'):
                 raise web.HTTPUnsupportedMediaType()
             try:
-                d=await req.json()
+                d=await req.json(loads=strict_json)
             except (ValueError,RecursionError):
                 raise web.HTTPBadRequest()
             if not isinstance(d,dict):
                 raise web.HTTPBadRequest()
+            # Reading a request body yields to the event loop. Recheck a revoked
+            # or expired session immediately before using the parsed action.
+            if name!='auth' and not core.access.valid(req.headers.get('Authorization',''),mini,core.s.owner_user_id):
+                raise web.HTTPUnauthorized()
             if name=='auth':
                 token=core.access.begin(d.get('value'),mini,core.vault.get('bot'),core.s.owner_user_id)
                 if not token:
                     return web.json_response({'error':'Откройте панель заново из меню бота.' if mini
                                             else 'Откройте Sales Flow ярлыком на рабочем столе.'},status=401)
                 return web.json_response({'token':token})
+            if mini and name in views:
+                return web.json_response(mobile_api(core,name,d))
             if name=='setup':
                 async with core.setup_lock:
                     return web.json_response(await core.setup(d))
@@ -713,10 +778,14 @@ def panel(core, mini=False, port=LOCAL):
                 core.switch(d)
         return web.json_response(core.state(mini))
 
-    app=web.Application(client_max_size=16*1024,middlewares=[guard])
-    for route in ['/', '/app.js', '/style.css','/icon.svg','/favicon.ico']:
+    app=web.Application(client_max_size=24*1024,middlewares=[guard],handler_args={'auto_decompress':False})
+    scripts = ['/'+n for n in extra_files] if mini else ['/app.js']
+    for route in ['/', '/style.css','/icon.svg','/favicon.ico'] + scripts:
         app.router.add_get(route,static)
     app.router.add_get('/api/state',api)
+    if mini:
+        for name in views:
+            app.router.add_post('/api/'+name,api)
     for endpoint in ['auth','run','source']:
         app.router.add_post('/api/'+endpoint,api)
     if not mini:

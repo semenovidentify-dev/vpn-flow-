@@ -70,7 +70,11 @@ class Suite(unittest.IsolatedAsyncioTestCase):
 
     async def test_static_assets(self):
         for app in [self.local,self.mini]:
-            for path,mime in [('/app.js','application/javascript'),('/style.css','text/css'),
+            js = '/app.js' if app is self.local else '/app.mjs'
+            other = '/app.mjs' if app is self.local else '/app.js'
+            self.assertEqual((await app.get(other)).status,404)
+            self.assertIn(js[1:], await (await app.get('/')).text())
+            for path,mime in [(js,'application/javascript'),('/style.css','text/css'),
                               ('/icon.svg','image/svg+xml'),('/favicon.ico','image/svg+xml')]:
                 resp=await app.get(path)
                 self.assertEqual(resp.status,200)

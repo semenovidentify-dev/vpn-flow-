@@ -29,7 +29,7 @@ def local_identity(value, key):
 
 
 def mini_identity(raw, bot_token, owner):
-    if not raw or not isinstance(raw, str) or not bot_token or not owner or len(raw) > 8192:
+    if not raw or not isinstance(raw, str) or not isinstance(bot_token,str) or not bot_token or type(owner) is not int or owner<=0 or len(raw) > 8192:
         return None
     try:
         pairs = parse_qsl(raw, strict_parsing=True, keep_blank_values=True, max_num_fields=40, errors="strict")
@@ -37,6 +37,8 @@ def mini_identity(raw, bot_token, owner):
         if len(fields) != len(pairs) or any(not re.fullmatch("[a-z_]+", k) or "\n" in v for k,v in pairs):
             return None
         signature = fields.pop("hash")
+        if not re.fullmatch('[a-f0-9]{64}',signature) or not re.fullmatch('[0-9]{10}',fields['auth_date']):
+            return None
         check = "\n".join(f"{k}={fields[k]}" for k in sorted(fields))
         key = hmac.digest(b"WebAppData", bot_token.encode("utf-8"), "sha256")
         if not hmac.compare_digest(sign(key, check), signature):
@@ -69,12 +71,20 @@ class Access:
         if self.db.execute("INSERT OR IGNORE INTO used VALUES(?,?)", (identity, now+360)).rowcount != 1:
             return None
         token = secrets.token_urlsafe(32)
-        self.sessions[token] = (mini, now + (900 if mini else 28800), uid if mini else None)
+        seconds=900 if mini else 28800
+        self.sessions[token]=(mini,now+seconds,uid if mini else None,time.monotonic()+seconds)
+        # Bound independent sessions per surface, evict the oldest first.
+        matching=[k for k,v in self.sessions.items() if v[0]==mini]
+        for k in matching[:-24]:
+            self.sessions.pop(k,None)
         return token
+
+    def revoke_mini(self):
+        self.sessions={key:value for key,value in self.sessions.items() if not value[0]}
 
     def valid(self, auth, mini, uid):
         if not auth.startswith("Bearer "):
             return False
         session = self.sessions.get(auth[7:])
-        return bool(session and session[0] == mini and session[1] > time.time()
+        return bool(session and session[0] == mini and session[1] > time.time() and session[3]>time.monotonic()
                     and (not mini or (uid and session[2] == uid)))

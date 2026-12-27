@@ -143,7 +143,7 @@ class SettingsManager:
         self.settings = Settings()
         if self.path.exists():
             try:
-                self.settings = settings_from_dict(json.loads(self.path.read_text(encoding="utf-8")))
+                self.settings = settings_from_dict(json.loads(self.path.read_text(encoding="utf-8-sig")))
             except Exception:
                 os.replace(self.path, self.path.with_suffix(".broken"))  # keep, never crash on startup
 
@@ -195,7 +195,7 @@ class Secrets:
 
     def reload(self) -> None:
         try:
-            self.data = json.loads(self.path.read_text(encoding="utf-8"))
+            self.data = json.loads(self.path.read_text(encoding="utf-8-sig"))
         except Exception:
             self.data = {}
 
@@ -203,8 +203,9 @@ class Secrets:
         return self.data.get(key, default)
 
     def set(self, key: str, value: str) -> None:
-        self.data[key] = value
-        _atomic_write(self.path, json.dumps(self.data), 0o600)
+        updated = {**self.data, key:value}
+        _atomic_write(self.path, json.dumps(updated), 0o600)
+        self.data = updated
 
     def web_token(self) -> str:
         t = self.get("web_token")

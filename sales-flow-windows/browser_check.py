@@ -63,7 +63,7 @@ async def check():
                 servers.append(runner)
                 await web.TCPSite(runner,'127.0.0.1',port).start()
             async with async_playwright() as pw:
-                browser=await pw.chromium.launch(executable_path=shutil.which('google-chrome'))
+                browser=await pw.chromium.launch(executable_path=shutil.which('google-chrome') or shutil.which('chromium'))
                 desktop=await browser.new_page(viewport=dict(width=1080,height=780),locale='ru-RU')
                 desktop.set_default_timeout(10000)
                 desktop.on('pageerror',lambda exc:issues.append(str(exc)))
@@ -231,20 +231,25 @@ async def check():
                 mob.on('console',lambda msg: issues.append(msg.text[:130]) if msg.type=='error' else None)
                 mob.set_default_timeout(10000)
                 init=json.dumps(payload(c.vault.get('bot'),89))
-                await mob.route('https://telegram.org/js/telegram-web-app.js',lambda route:route.fulfill(body='window.Telegram={WebApp:{ready(){},initData:'+init+'}};',content_type='application/javascript'))
+                await mob.route('https://telegram.org/js/telegram-web-app.js',lambda route:route.fulfill(body='window.Telegram={WebApp:{ready(){},expand(){},onEvent(){},initData:'+init+'}};',content_type='application/javascript'))
                 await mob.goto('http://127.0.0.1:'+str(MINI)+'/')
-                await mob.wait_for_selector('.live')
-                assert await mob.locator(".switch").count()==3
+                await mob.wait_for_selector('.status [data-act=run]:has-text("Пауза")')
+                await mob.wait_for_selector('.overview .recent')
+                assert await mob.locator('.overview .metrics .metric').count()==2
                 assert await mob.locator('input[name=token]').count()==0
                 await mob.screenshot(path='previews/mobile.png',full_page=True)
                 await mob.tap('[data-act=run]')
-                await mob.wait_for_selector('h1:text("Поиск на паузе")')
+                await mob.wait_for_selector('h2:text("Поиск на паузе")')
                 assert not c.engine.running
-                await mob.tap('.switch[data-id=b]')
-                await mob.wait_for_selector('[aria-checked=false]')
+                await mob.tap('nav [data-id=sources]')
+                await mob.wait_for_selector('.switch')
+                assert await mob.locator(".switch").count()==3
+                await mob.tap('.switch[aria-label="Работа для креаторов"]')
+                await mob.wait_for_selector('.switch[aria-label="Работа для креаторов"][aria-checked=false]')
                 assert c.s.sources[1].enabled==False
+                await mob.tap('nav [data-id=home]')
                 await mob.tap('[data-act=run]')
-                await mob.wait_for_selector('.live')
+                await mob.wait_for_selector('.status [data-act=run]:has-text("Пауза")')
                 assert c.engine.running
                 for width in (320,375,430,768):
                     await mob.set_viewport_size(dict(width=width,height=740))

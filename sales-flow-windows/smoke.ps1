@@ -1,8 +1,9 @@
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
+if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable hosted Windows runner required.' }
 $root = "$env:ProgramFiles\SalesFlowPC"
 $exe = "$root\SalesFlow.exe"
-$installer = "$PSScriptRoot\output\SalesFlow-Setup-x64.exe"
+$installer = "$PSScriptRoot\output\SalesFlow-0.1.6-Setup-x64.exe"
 function Invoke-VerifiedProcess($file, $opts) {
   $p = Start-Process -FilePath $file -ArgumentList $opts -PassThru
   if (!$p.WaitForExit(90000)) { throw "Timeout $file" }
@@ -70,6 +71,7 @@ function Test-Recovery {
   Write-Host 'Forced service crash recovered with a new PID, authenticated panel and retained fixture settings.'
 }
 
+if ((Test-Path $root) -or (Get-Service SalesFlowSearch -ErrorAction SilentlyContinue)) { throw 'Not an empty runner.' }
 try {
   Invoke-VerifiedProcess $installer '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=install.log'
   Test-Server
@@ -86,10 +88,13 @@ try {
   Test-Server
   Uninstall-TestInstance
   Write-Host 'Install, restart, upgrade and removal verified.'
+  if (!(Test-Path "$root\State\settings.json")) {throw 'Uninstall lost user settings'}
+  Rename-Item -LiteralPath "$root\State" -NewName 'State-CI-retained'
   $previous = "$PSScriptRoot\previous\SalesFlow-Setup-x64.exe"
+  if (!(Test-Path $previous)) { throw 'Missing 0.1.5 installer' }
   if (Test-Path $previous) {
     $oldHash=(Get-FileHash -Algorithm SHA256 $previous).Hash.ToLowerInvariant()
-    if ($oldHash -ne '7d94d25a81bca92ceb23b7ab78e156c97ddde0fcb4e2f2fc3ef061a7a2690bca') {
+    if ($oldHash -ne 'd19f1db50cf255a5aaf9e2813234194d7058e1c3990c3db16e35bf720949bf56') {
       throw 'Unexpected previous installer hash'
     }
     Invoke-VerifiedProcess $previous '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=old.log'
@@ -97,14 +102,27 @@ try {
     Stop-Service SalesFlowSearch
     # Synthetic source only. No account, external network traffic or credentials.
     $settings = "$root\State\settings.json"
-    '{"mode":"search","sources":[{"title":"CI mock","id":"fixture","chat_id":-100001,"enabled":false}]}' | Set-Content $settings -Encoding ascii
+    '{"mode":"search","owner_user_id":89,"sources":[{"title":"CI mock","id":"fixture","chat_id":-100001,"enabled":false}]}' | Set-Content $settings -Encoding ascii
+    python checks/migration.py seed
+    if ($LASTEXITCODE) {throw 'Old DB fixture failed'}
     Invoke-VerifiedProcess $installer '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=fromold.log'
+    python checks/migration.py verify
+    if ($LASTEXITCODE) {throw 'DB migration check failed'}
+    $backupAcl = Get-Acl "$root\Backups"
+    $allowed = @('S-1-5-18','S-1-5-32-544')
+    if (!$backupAcl.AreAccessRulesProtected) {throw 'Backup inherited access'}
+    foreach ($rule in $backupAcl.Access) {
+      $sid = $rule.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value
+      if ($sid -notin $allowed) { throw 'Backup ACL too permissive' }
+    }
+    Write-Host 'Protected backup verified.'
+
     Test-Server
     if ((Get-Content $settings -Raw | ConvertFrom-Json).sources[0].id -ne 'fixture') { throw 'Lost old settings' }
     python installed_check.py
     if ($LASTEXITCODE) {throw 'Upgrade failed browser test'}
     Uninstall-TestInstance
-    Write-Host 'Verified 0.1.4 -> 0.1.5 upgrade with preserved settings.'
+    Write-Host 'Verified 0.1.5 -> 0.1.6 upgrade with source, history, cursor, backup and preserved settings.'
   }
 } catch {
   Get-Content "$root\setup-error.log",install.log,upgrade.log,old.log,fromold.log -ErrorAction SilentlyContinue -Tail 18
