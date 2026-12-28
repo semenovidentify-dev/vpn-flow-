@@ -1,0 +1,66 @@
+name: AWG 36.0.4 full-row actual UI capture only
+on:
+  push:
+    branches: [audit/obhodus-36-0-4-awg-capture-only]
+    paths: ['ghostlane-ui/awg-lab/screenshots/capture_full_row_364.py','.github/workflows/obhodus-awg-capture-364.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  actual-deep-ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Restore exact verified x86 UI-only debug build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52346804373" --jq .head_sha | grep -Fx d55f899848544964cf754640e011577f3dac3869
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/161903905267" --jq '.steps[]|select(.name=="Build exact RC Compose source for x86_64 UI-only emulator")|.conclusion' | grep -Fx success
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/161903905267" --jq '.steps[]|select(.name=="Run existing signed APK packaging tests")|.conclusion' | grep -Fx success
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18072956633/zip" > "$RUNNER_TEMP/ui-apk.zip"
+          echo "fec7e0b6db25cbf8d7e383ee9787c2bb3f51c9f97e324336674deaefa2db1685  $RUNNER_TEMP/ui-apk.zip" | sha256sum -c
+          mkdir ui-build
+          unzip -q "$RUNNER_TEMP/ui-apk.zip" -d ui-build
+          (cd ui-build;sha256sum -c SHA256SUMS.txt)
+      - name: Boot emulator and capture real update and import UI (no VPN activation)
+        run: |
+          set -euo pipefail
+          sdkmanager "platforms;android-35" "emulator" "build-tools;36.0.0" "system-images;android-35;google_apis;x86_64"
+          if [ -e /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
+          echo no | avdmanager create avd --name awg-deep-ui --package "system-images;android-35;google_apis;x86_64" --force
+          mkdir -p deep-ui
+          "$ANDROID_HOME/emulator/emulator" -avd awg-deep-ui -no-window -no-audio -no-snapshot -wipe-data -gpu swiftshader_indirect > deep-ui/emulator.log 2>&1 &
+          emu=$!
+          trap 'adb logcat -d -s AndroidRuntime > deep-ui/app-errors.txt || true;kill "$emu" || true' EXIT
+          timeout 240 adb wait-for-device
+          for i in $(seq 1 80);do
+            boot=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
+            if [ "$boot" = 1 ];then break;fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          apk=ui-build/Obhodus-RC-x86_64-UI-only-debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > deep-ui/badging.txt
+          pkg=$(awk -F"'" '/^package: name=/{print $2;exit}' deep-ui/badging.txt)
+          launch=$(awk -F"'" '/launchable-activity: name=/{print $2;exit}' deep-ui/badging.txt)
+          if [ -z "$launch" ]; then launch=org.olcbox.app.AppActivity; fi
+          adb install -g "$apk" | grep -Fx Success
+          python3 ghostlane-ui/awg-lab/screenshots/capture_full_row_364.py deep-ui "$pkg" "$launch" | tee deep-ui/capture.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: AWG-RC-genuine-Android-updater-import-screenshots
+          path: deep-ui/
