@@ -1,0 +1,192 @@
+BLOCK 1 original
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     18012 ns/op	  66.62 MB/s	     18009 cpu-ns/op	    5561 B/op	      27 allocs/op
+PASS
+BLOCK 1 timer
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     17431 ns/op	  68.84 MB/s	     17428 cpu-ns/op	    5305 B/op	      23 allocs/op
+PASS
+BLOCK 1 both
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     15795 ns/op	  75.97 MB/s	     15794 cpu-ns/op	     728 B/op	      16 allocs/op
+PASS
+BLOCK 1 buffers
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     16743 ns/op	  71.67 MB/s	     16741 cpu-ns/op	     984 B/op	      20 allocs/op
+PASS
+BLOCK 2 timer
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     17508 ns/op	  68.54 MB/s	     17506 cpu-ns/op	    5305 B/op	      23 allocs/op
+PASS
+BLOCK 2 buffers
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     16560 ns/op	  72.46 MB/s	     16558 cpu-ns/op	     984 B/op	      20 allocs/op
+PASS
+BLOCK 2 original
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     17947 ns/op	  66.86 MB/s	     17945 cpu-ns/op	    5561 B/op	      27 allocs/op
+PASS
+BLOCK 2 both
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     15683 ns/op	  76.51 MB/s	     15681 cpu-ns/op	     728 B/op	      16 allocs/op
+PASS
+BLOCK 3 buffers
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     16245 ns/op	  73.87 MB/s	     16243 cpu-ns/op	     984 B/op	      20 allocs/op
+PASS
+BLOCK 3 both
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     15997 ns/op	  75.01 MB/s	     15996 cpu-ns/op	     728 B/op	      16 allocs/op
+PASS
+BLOCK 3 timer
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     17405 ns/op	  68.94 MB/s	     17403 cpu-ns/op	    5305 B/op	      23 allocs/op
+PASS
+BLOCK 3 original
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     18079 ns/op	  66.38 MB/s	     18076 cpu-ns/op	    5561 B/op	      27 allocs/op
+PASS
+BLOCK 4 both
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     15704 ns/op	  76.41 MB/s	     15702 cpu-ns/op	     728 B/op	      16 allocs/op
+PASS
+BLOCK 4 original
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     18187 ns/op	  65.98 MB/s	     18184 cpu-ns/op	    5561 B/op	      27 allocs/op
+PASS
+BLOCK 4 buffers
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     16064 ns/op	  74.70 MB/s	     16063 cpu-ns/op	     984 B/op	      20 allocs/op
+PASS
+BLOCK 4 timer
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     17280 ns/op	  69.45 MB/s	     17278 cpu-ns/op	    5305 B/op	      23 allocs/op
+PASS
+BLOCK 5 original
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     18213 ns/op	  65.89 MB/s	     18211 cpu-ns/op	    5561 B/op	      27 allocs/op
+PASS
+BLOCK 5 timer
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     17552 ns/op	  68.37 MB/s	     17548 cpu-ns/op	    5305 B/op	      23 allocs/op
+PASS
+BLOCK 5 both
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     16038 ns/op	  74.82 MB/s	     15973 cpu-ns/op	     728 B/op	      16 allocs/op
+PASS
+BLOCK 5 buffers
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     16244 ns/op	  73.87 MB/s	     16243 cpu-ns/op	     984 B/op	      20 allocs/op
+PASS
+BLOCK 6 timer
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     17503 ns/op	  68.56 MB/s	     17500 cpu-ns/op	    5305 B/op	      23 allocs/op
+PASS
+BLOCK 6 buffers
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     16199 ns/op	  74.08 MB/s	     16197 cpu-ns/op	     984 B/op	      20 allocs/op
+PASS
+BLOCK 6 original
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     18960 ns/op	  63.29 MB/s	     18957 cpu-ns/op	    5561 B/op	      27 allocs/op
+PASS
+BLOCK 6 both
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     15815 ns/op	  75.88 MB/s	     15813 cpu-ns/op	     728 B/op	      16 allocs/op
+PASS
+BLOCK 7 buffers
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     16148 ns/op	  74.31 MB/s	     16145 cpu-ns/op	     984 B/op	      20 allocs/op
+PASS
+BLOCK 7 both
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     15868 ns/op	  75.62 MB/s	     15866 cpu-ns/op	     728 B/op	      16 allocs/op
+PASS
+BLOCK 7 timer
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     17443 ns/op	  68.79 MB/s	     17441 cpu-ns/op	    5305 B/op	      23 allocs/op
+PASS
+BLOCK 7 original
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     18256 ns/op	  65.73 MB/s	     18252 cpu-ns/op	    5561 B/op	      27 allocs/op
+PASS
+BLOCK 8 both
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     15715 ns/op	  76.36 MB/s	     15713 cpu-ns/op	     728 B/op	      16 allocs/op
+PASS
+BLOCK 8 original
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     18258 ns/op	  65.72 MB/s	     18255 cpu-ns/op	    5561 B/op	      27 allocs/op
+PASS
+BLOCK 8 buffers
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     16298 ns/op	  73.63 MB/s	     16296 cpu-ns/op	     984 B/op	      20 allocs/op
+PASS
+BLOCK 8 timer
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkBoundary 	   24000	     17679 ns/op	  67.88 MB/s	     17677 cpu-ns/op	    5305 B/op	      23 allocs/op
+PASS

@@ -1,0 +1,308 @@
+== tun/versions ==
+go version go1.25.0 linux/arm64
+gvisor.dev/gvisor v0.0.0-20231202080848-1f7806d17489 h1:ze1vwAdliUAr68RQ5NtufWaXaOg8WUO2OACzEV+TNdE=
+github.com/amnezia-vpn/amneziawg-go/v3 v3.1.20260814 h1:l2AhBD+sFycU8Im81n/bZORMxW7fWtlZJEuJ4Hh0+z0=
+original
+a87fb7e618ec493b090e789a0b254a800fd57050250902012684b5d9e58fcf58  vendor/gvisor.dev/gvisor/pkg/tcpip/adapters/gonet/gonet.go
+a5c29a6d68b63012d012a2c978fbfff9e144407fb0a75215593f77781802fe82  vendor/github.com/amnezia-vpn/amneziawg-go/v3/tun/netstack/tun.go
+38293a695d74cff4738342ef27f5eb1d42aebd751a11132e9f3a9354c3111e84  proxy.go
+timer
+fdbed2acb005ffe67c24f5bf26b028f6dd28ba793d1c91726c172d13af40559d  vendor/gvisor.dev/gvisor/pkg/tcpip/adapters/gonet/gonet.go
+a5c29a6d68b63012d012a2c978fbfff9e144407fb0a75215593f77781802fe82  vendor/github.com/amnezia-vpn/amneziawg-go/v3/tun/netstack/tun.go
+38293a695d74cff4738342ef27f5eb1d42aebd751a11132e9f3a9354c3111e84  proxy.go
+buffers
+a87fb7e618ec493b090e789a0b254a800fd57050250902012684b5d9e58fcf58  vendor/gvisor.dev/gvisor/pkg/tcpip/adapters/gonet/gonet.go
+0d952616ca4075f4bc528d58a8155d4e7e84765eb8b48ba4df96fe3eac38cf89  vendor/github.com/amnezia-vpn/amneziawg-go/v3/tun/netstack/tun.go
+38293a695d74cff4738342ef27f5eb1d42aebd751a11132e9f3a9354c3111e84  proxy.go
+both
+fdbed2acb005ffe67c24f5bf26b028f6dd28ba793d1c91726c172d13af40559d  vendor/gvisor.dev/gvisor/pkg/tcpip/adapters/gonet/gonet.go
+0d952616ca4075f4bc528d58a8155d4e7e84765eb8b48ba4df96fe3eac38cf89  vendor/github.com/amnezia-vpn/amneziawg-go/v3/tun/netstack/tun.go
+38293a695d74cff4738342ef27f5eb1d42aebd751a11132e9f3a9354c3111e84  proxy.go
+logical CPU 0, GOMAXPROCS=1
+== tun/cas.log ==
+standalone, regular
+arm64 CAS(1,1,2) success=true value=2
+standalone, race
+arm64 CAS(1,1,2) success=false value=1
+== tun/checks.log ==
+original
+=== RUN   TestAdapterRoundTrips
+=== RUN   TestAdapterRoundTrips/v6=false/size=8
+=== RUN   TestAdapterRoundTrips/v6=false/size=511
+=== RUN   TestAdapterRoundTrips/v6=false/size=1200
+=== RUN   TestAdapterRoundTrips/v6=false/size=1372
+=== RUN   TestAdapterRoundTrips/v6=true/size=8
+=== RUN   TestAdapterRoundTrips/v6=true/size=511
+=== RUN   TestAdapterRoundTrips/v6=true/size=1200
+=== RUN   TestAdapterRoundTrips/v6=true/size=1372
+--- PASS: TestAdapterRoundTrips (0.17s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=8 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=511 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=1200 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=1372 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=8 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=511 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=1200 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=1372 (0.02s)
+=== RUN   TestAdapterQueued
+--- PASS: TestAdapterQueued (0.00s)
+=== RUN   TestAdapterSharedTCP
+--- PASS: TestAdapterSharedTCP (0.01s)
+=== RUN   TestAdapterRoundTrips
+=== RUN   TestAdapterRoundTrips/v6=false/size=8
+=== RUN   TestAdapterRoundTrips/v6=false/size=511
+=== RUN   TestAdapterRoundTrips/v6=false/size=1200
+=== RUN   TestAdapterRoundTrips/v6=false/size=1372
+=== RUN   TestAdapterRoundTrips/v6=true/size=8
+=== RUN   TestAdapterRoundTrips/v6=true/size=511
+=== RUN   TestAdapterRoundTrips/v6=true/size=1200
+=== RUN   TestAdapterRoundTrips/v6=true/size=1372
+--- PASS: TestAdapterRoundTrips (0.17s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=8 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=511 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=1200 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=1372 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=8 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=511 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=1200 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=1372 (0.02s)
+=== RUN   TestAdapterQueued
+--- PASS: TestAdapterQueued (0.00s)
+=== RUN   TestAdapterSharedTCP
+--- PASS: TestAdapterSharedTCP (0.01s)
+PASS
+ok  	github.com/semenovidentify-dev/vpn-flow-/awg-lab	1.386s
+timer
+=== RUN   TestAdapterRoundTrips
+=== RUN   TestAdapterRoundTrips/v6=false/size=8
+=== RUN   TestAdapterRoundTrips/v6=false/size=511
+=== RUN   TestAdapterRoundTrips/v6=false/size=1200
+=== RUN   TestAdapterRoundTrips/v6=false/size=1372
+=== RUN   TestAdapterRoundTrips/v6=true/size=8
+=== RUN   TestAdapterRoundTrips/v6=true/size=511
+=== RUN   TestAdapterRoundTrips/v6=true/size=1200
+=== RUN   TestAdapterRoundTrips/v6=true/size=1372
+--- PASS: TestAdapterRoundTrips (0.17s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=8 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=511 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=1200 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=1372 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=8 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=511 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=1200 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=1372 (0.02s)
+=== RUN   TestAdapterQueued
+--- PASS: TestAdapterQueued (0.00s)
+=== RUN   TestAdapterSharedTCP
+--- PASS: TestAdapterSharedTCP (0.01s)
+=== RUN   TestAdapterRoundTrips
+=== RUN   TestAdapterRoundTrips/v6=false/size=8
+=== RUN   TestAdapterRoundTrips/v6=false/size=511
+=== RUN   TestAdapterRoundTrips/v6=false/size=1200
+=== RUN   TestAdapterRoundTrips/v6=false/size=1372
+=== RUN   TestAdapterRoundTrips/v6=true/size=8
+=== RUN   TestAdapterRoundTrips/v6=true/size=511
+=== RUN   TestAdapterRoundTrips/v6=true/size=1200
+=== RUN   TestAdapterRoundTrips/v6=true/size=1372
+--- PASS: TestAdapterRoundTrips (0.16s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=8 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=511 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=1200 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=1372 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=8 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=511 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=1200 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=1372 (0.02s)
+=== RUN   TestAdapterQueued
+--- PASS: TestAdapterQueued (0.00s)
+=== RUN   TestAdapterSharedTCP
+--- PASS: TestAdapterSharedTCP (0.01s)
+PASS
+ok  	github.com/semenovidentify-dev/vpn-flow-/awg-lab	1.379s
+buffers
+=== RUN   TestAdapterRoundTrips
+=== RUN   TestAdapterRoundTrips/v6=false/size=8
+=== RUN   TestAdapterRoundTrips/v6=false/size=511
+=== RUN   TestAdapterRoundTrips/v6=false/size=1200
+=== RUN   TestAdapterRoundTrips/v6=false/size=1372
+=== RUN   TestAdapterRoundTrips/v6=true/size=8
+=== RUN   TestAdapterRoundTrips/v6=true/size=511
+=== RUN   TestAdapterRoundTrips/v6=true/size=1200
+=== RUN   TestAdapterRoundTrips/v6=true/size=1372
+--- PASS: TestAdapterRoundTrips (0.17s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=8 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=511 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=1200 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=1372 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=8 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=511 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=1200 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=1372 (0.02s)
+=== RUN   TestAdapterQueued
+--- PASS: TestAdapterQueued (0.00s)
+=== RUN   TestAdapterSharedTCP
+--- PASS: TestAdapterSharedTCP (0.01s)
+=== RUN   TestAdapterRoundTrips
+=== RUN   TestAdapterRoundTrips/v6=false/size=8
+=== RUN   TestAdapterRoundTrips/v6=false/size=511
+=== RUN   TestAdapterRoundTrips/v6=false/size=1200
+=== RUN   TestAdapterRoundTrips/v6=false/size=1372
+=== RUN   TestAdapterRoundTrips/v6=true/size=8
+=== RUN   TestAdapterRoundTrips/v6=true/size=511
+=== RUN   TestAdapterRoundTrips/v6=true/size=1200
+=== RUN   TestAdapterRoundTrips/v6=true/size=1372
+--- PASS: TestAdapterRoundTrips (0.16s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=8 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=511 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=1200 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=1372 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=8 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=511 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=1200 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=1372 (0.02s)
+=== RUN   TestAdapterQueued
+--- PASS: TestAdapterQueued (0.00s)
+=== RUN   TestAdapterSharedTCP
+--- PASS: TestAdapterSharedTCP (0.01s)
+PASS
+ok  	github.com/semenovidentify-dev/vpn-flow-/awg-lab	1.380s
+both
+=== RUN   TestAdapterRoundTrips
+=== RUN   TestAdapterRoundTrips/v6=false/size=8
+=== RUN   TestAdapterRoundTrips/v6=false/size=511
+=== RUN   TestAdapterRoundTrips/v6=false/size=1200
+=== RUN   TestAdapterRoundTrips/v6=false/size=1372
+=== RUN   TestAdapterRoundTrips/v6=true/size=8
+=== RUN   TestAdapterRoundTrips/v6=true/size=511
+=== RUN   TestAdapterRoundTrips/v6=true/size=1200
+=== RUN   TestAdapterRoundTrips/v6=true/size=1372
+--- PASS: TestAdapterRoundTrips (0.17s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=8 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=511 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=1200 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=1372 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=8 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=511 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=1200 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=1372 (0.02s)
+=== RUN   TestAdapterQueued
+--- PASS: TestAdapterQueued (0.00s)
+=== RUN   TestAdapterSharedTCP
+--- PASS: TestAdapterSharedTCP (0.01s)
+=== RUN   TestAdapterRoundTrips
+=== RUN   TestAdapterRoundTrips/v6=false/size=8
+=== RUN   TestAdapterRoundTrips/v6=false/size=511
+=== RUN   TestAdapterRoundTrips/v6=false/size=1200
+=== RUN   TestAdapterRoundTrips/v6=false/size=1372
+=== RUN   TestAdapterRoundTrips/v6=true/size=8
+=== RUN   TestAdapterRoundTrips/v6=true/size=511
+=== RUN   TestAdapterRoundTrips/v6=true/size=1200
+=== RUN   TestAdapterRoundTrips/v6=true/size=1372
+--- PASS: TestAdapterRoundTrips (0.16s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=8 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=511 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=1200 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=1372 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=8 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=511 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=1200 (0.02s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=1372 (0.02s)
+=== RUN   TestAdapterQueued
+--- PASS: TestAdapterQueued (0.00s)
+=== RUN   TestAdapterSharedTCP
+--- PASS: TestAdapterSharedTCP (0.01s)
+PASS
+ok  	github.com/semenovidentify-dev/vpn-flow-/awg-lab	1.384s
+== tun/plain.log ==
+=== RUN   TestAdapterRoundTrips
+=== RUN   TestAdapterRoundTrips/v6=false/size=8
+=== RUN   TestAdapterRoundTrips/v6=false/size=511
+=== RUN   TestAdapterRoundTrips/v6=false/size=1200
+=== RUN   TestAdapterRoundTrips/v6=false/size=1372
+=== RUN   TestAdapterRoundTrips/v6=true/size=8
+=== RUN   TestAdapterRoundTrips/v6=true/size=511
+=== RUN   TestAdapterRoundTrips/v6=true/size=1200
+=== RUN   TestAdapterRoundTrips/v6=true/size=1372
+--- PASS: TestAdapterRoundTrips (0.04s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=8 (0.01s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=511 (0.01s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=1200 (0.01s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=1372 (0.01s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=8 (0.00s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=511 (0.01s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=1200 (0.01s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=1372 (0.01s)
+=== RUN   TestAdapterQueued
+--- PASS: TestAdapterQueued (0.00s)
+=== RUN   TestAdapterSharedTCP
+--- PASS: TestAdapterSharedTCP (0.01s)
+PASS
+=== RUN   TestAdapterRoundTrips
+=== RUN   TestAdapterRoundTrips/v6=false/size=8
+=== RUN   TestAdapterRoundTrips/v6=false/size=511
+=== RUN   TestAdapterRoundTrips/v6=false/size=1200
+=== RUN   TestAdapterRoundTrips/v6=false/size=1372
+=== RUN   TestAdapterRoundTrips/v6=true/size=8
+=== RUN   TestAdapterRoundTrips/v6=true/size=511
+=== RUN   TestAdapterRoundTrips/v6=true/size=1200
+=== RUN   TestAdapterRoundTrips/v6=true/size=1372
+--- PASS: TestAdapterRoundTrips (0.04s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=8 (0.01s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=511 (0.01s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=1200 (0.01s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=1372 (0.01s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=8 (0.00s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=511 (0.01s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=1200 (0.01s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=1372 (0.01s)
+=== RUN   TestAdapterQueued
+--- PASS: TestAdapterQueued (0.00s)
+=== RUN   TestAdapterSharedTCP
+--- PASS: TestAdapterSharedTCP (0.01s)
+PASS
+=== RUN   TestAdapterRoundTrips
+=== RUN   TestAdapterRoundTrips/v6=false/size=8
+=== RUN   TestAdapterRoundTrips/v6=false/size=511
+=== RUN   TestAdapterRoundTrips/v6=false/size=1200
+=== RUN   TestAdapterRoundTrips/v6=false/size=1372
+=== RUN   TestAdapterRoundTrips/v6=true/size=8
+=== RUN   TestAdapterRoundTrips/v6=true/size=511
+=== RUN   TestAdapterRoundTrips/v6=true/size=1200
+=== RUN   TestAdapterRoundTrips/v6=true/size=1372
+--- PASS: TestAdapterRoundTrips (0.04s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=8 (0.01s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=511 (0.00s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=1200 (0.00s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=1372 (0.00s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=8 (0.00s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=511 (0.00s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=1200 (0.00s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=1372 (0.00s)
+=== RUN   TestAdapterQueued
+--- PASS: TestAdapterQueued (0.00s)
+=== RUN   TestAdapterSharedTCP
+--- PASS: TestAdapterSharedTCP (0.01s)
+PASS
+=== RUN   TestAdapterRoundTrips
+=== RUN   TestAdapterRoundTrips/v6=false/size=8
+=== RUN   TestAdapterRoundTrips/v6=false/size=511
+=== RUN   TestAdapterRoundTrips/v6=false/size=1200
+=== RUN   TestAdapterRoundTrips/v6=false/size=1372
+=== RUN   TestAdapterRoundTrips/v6=true/size=8
+=== RUN   TestAdapterRoundTrips/v6=true/size=511
+=== RUN   TestAdapterRoundTrips/v6=true/size=1200
+=== RUN   TestAdapterRoundTrips/v6=true/size=1372
+--- PASS: TestAdapterRoundTrips (0.04s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=8 (0.01s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=511 (0.00s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=1200 (0.01s)
+    --- PASS: TestAdapterRoundTrips/v6=false/size=1372 (0.00s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=8 (0.00s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=511 (0.00s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=1200 (0.00s)
+    --- PASS: TestAdapterRoundTrips/v6=true/size=1372 (0.01s)
+=== RUN   TestAdapterQueued
+--- PASS: TestAdapterQueued (0.00s)
+=== RUN   TestAdapterSharedTCP
+--- PASS: TestAdapterSharedTCP (0.01s)
+PASS

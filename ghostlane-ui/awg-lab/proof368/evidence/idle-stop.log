@@ -1,0 +1,10 @@
+=== RUN   TestStopDuringWrite
+    scopes_test.go:44: Proxy.Close with blocked deadline-aware net.Pipe write: 8.000170238s
+--- PASS: TestStopDuringWrite (8.00s)
+=== RUN   TestQuietAssociation
+    scopes_test.go:84: idle 1 wall_ns=10000088923 cpu_ns=122000 cpu_pct=0.00122 total_alloc_delta=448 heap=651800 fds=14->14 go=7->7 dials=1 down=16
+    scopes_test.go:84: idle 2 wall_ns=10000090285 cpu_ns=49000 cpu_pct=0.00049 total_alloc_delta=0 heap=657800 fds=14->14 go=7->7 dials=1 down=16
+    scopes_test.go:84: idle 3 wall_ns=10000089978 cpu_ns=93000 cpu_pct=0.00093 total_alloc_delta=0 heap=662264 fds=14->14 go=7->7 dials=1 down=16
+    scopes_test.go:84: idle 4 wall_ns=10000106331 cpu_ns=157000 cpu_pct=0.00157 total_alloc_delta=192 heap=666920 fds=14->14 go=7->6 dials=1 down=16
+--- PASS: TestQuietAssociation (40.15s)
+PASS

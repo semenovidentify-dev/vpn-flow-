@@ -1,0 +1,338 @@
+== ab/original.cpu.txt ==
+File: original.test
+Build ID: 872524a7e7e0ccef5d4e6e342600f7b97a89a8e9
+Type: cpu
+Time: 2026-12-28 20:57:06 UTC
+Duration: 1.50s, Total samples = 1.37s (91.21%)
+Showing nodes accounting for 1.26s, 91.97% of 1.37s total
+Showing top 50 nodes out of 255
+      flat  flat%   sum%        cum   cum%
+     0.48s 35.04% 35.04%      0.48s 35.04%  internal/runtime/syscall.Syscall6
+     0.06s  4.38% 39.42%      0.06s  4.38%  gvisor.dev/gvisor/pkg/sync.(*CrossGoroutineRWMutex).RLock (inline)
+     0.05s  3.65% 43.07%      0.05s  3.65%  internal/sync.(*Mutex).Lock (inline)
+     0.05s  3.65% 46.72%      0.05s  3.65%  runtime.lock2
+     0.03s  2.19% 48.91%      0.03s  2.19%  gvisor.dev/gvisor/pkg/sync.(*CrossGoroutineRWMutex).RUnlock
+     0.03s  2.19% 51.09%      0.03s  2.19%  internal/sync.(*Mutex).Unlock (inline)
+     0.03s  2.19% 53.28%      0.03s  2.19%  runtime.nanotime (inline)
+     0.02s  1.46% 54.74%      0.02s  1.46%  gvisor.dev/gvisor/pkg/atomicbitops.(*Int64).Add (inline)
+     0.02s  1.46% 56.20%      0.02s  1.46%  gvisor.dev/gvisor/pkg/buffer.(*Buffer).PullUp
+     0.02s  1.46% 57.66%      0.02s  1.46%  gvisor.dev/gvisor/pkg/tcpip/stack.(*addressStateRWMutex).RLock
+     0.02s  1.46% 59.12%      0.12s  8.76%  gvisor.dev/gvisor/pkg/tcpip/transport/udp.(*endpoint).HandlePacket
+     0.02s  1.46% 60.58%      0.02s  1.46%  internal/runtime/atomic.(*Uint32).CompareAndSwap (inline)
+     0.02s  1.46% 62.04%      0.02s  1.46%  runtime.chanrecv
+     0.02s  1.46% 63.50%      0.02s  1.46%  runtime.duffzero
+     0.02s  1.46% 64.96%      0.11s  8.03%  runtime.findRunnable
+     0.02s  1.46% 66.42%      0.02s  1.46%  runtime.nextFreeFast (inline)
+     0.02s  1.46% 67.88%      0.02s  1.46%  sync/atomic.(*Uint64).Add
+     0.01s  0.73% 68.61%      0.27s 19.71%  github.com/semenovidentify-dev/vpn-flow-/awg-lab.BenchmarkUDP.func1.3
+     0.01s  0.73% 69.34%      0.01s  0.73%  gvisor.dev/gvisor/pkg/atomicbitops.(*Uint64).Add (inline)
+     0.01s  0.73% 70.07%      0.01s  0.73%  gvisor.dev/gvisor/pkg/buffer.(*View).AsSlice (inline)
+     0.01s  0.73% 70.80%      0.01s  0.73%  gvisor.dev/gvisor/pkg/buffer.(*viewEntry).SetNext
+     0.01s  0.73% 71.53%      0.01s  0.73%  gvisor.dev/gvisor/pkg/buffer.getChunkPool
+     0.01s  0.73% 72.26%      0.03s  2.19%  gvisor.dev/gvisor/pkg/sync.(*Mutex).Unlock
+     0.01s  0.73% 72.99%      0.01s  0.73%  gvisor.dev/gvisor/pkg/tcpip/header.IPv4.DestinationAddress
+     0.01s  0.73% 73.72%      0.23s 16.79%  gvisor.dev/gvisor/pkg/tcpip/network/ipv4.(*endpoint).handleValidatedPacket
+     0.01s  0.73% 74.45%      0.03s  2.19%  gvisor.dev/gvisor/pkg/tcpip/stack.(*addressState).GetKind
+     0.01s  0.73% 75.18%      0.04s  2.92%  gvisor.dev/gvisor/pkg/tcpip/stack.(*nic).getAddressOrCreateTempInner
+     0.01s  0.73% 75.91%      0.02s  1.46%  gvisor.dev/gvisor/pkg/tcpip/transport/internal/network.(*Endpoint).Info
+     0.01s  0.73% 76.64%      0.01s  0.73%  internal/runtime/atomic.(*Int32).Add
+     0.01s  0.73% 77.37%      0.01s  0.73%  internal/runtime/atomic.(*Uint32).Add
+     0.01s  0.73% 78.10%      0.01s  0.73%  internal/runtime/atomic.(*Uintptr).CompareAndSwap (inline)
+     0.01s  0.73% 78.83%      0.02s  1.46%  internal/runtime/maps.(*Map).getWithKeySmall
+     0.01s  0.73% 79.56%      0.01s  0.73%  internal/runtime/maps.ctrlGroupMatchH2 (inline)
+     0.01s  0.73% 80.29%      0.01s  0.73%  io.(*LimitedReader).Read
+     0.01s  0.73% 81.02%      0.02s  1.46%  runtime.(*mheap).allocSpan
+     0.01s  0.73% 81.75%      0.01s  0.73%  runtime.(*sysMemStat).add
+     0.01s  0.73% 82.48%      0.01s  0.73%  runtime.(*timers).cleanHead
+     0.01s  0.73% 83.21%      0.01s  0.73%  runtime.(*timers).siftDown
+     0.01s  0.73% 83.94%      0.01s  0.73%  runtime.acquirem (inline)
+     0.01s  0.73% 84.67%      0.03s  2.19%  runtime.chansend
+     0.01s  0.73% 85.40%      0.01s  0.73%  runtime.cheaprand
+     0.01s  0.73% 86.13%      0.02s  1.46%  runtime.execute
+     0.01s  0.73% 86.86%      0.03s  2.19%  runtime.exitsyscall
+     0.01s  0.73% 87.59%      0.02s  1.46%  runtime.exitsyscallfast
+     0.01s  0.73% 88.32%      0.01s  0.73%  runtime.exitsyscallfast_reacquired
+     0.01s  0.73% 89.05%      0.01s  0.73%  runtime.gogo
+     0.01s  0.73% 89.78%      0.01s  0.73%  runtime.ifaceeq
+     0.01s  0.73% 90.51%      0.07s  5.11%  runtime.mallocgc
+     0.01s  0.73% 91.24%      0.05s  3.65%  runtime.mallocgcSmallScanNoHeader
+     0.01s  0.73% 91.97%      0.01s  0.73%  runtime.mapaccess1_fast32
+== ab/reuse.cpu.txt ==
+File: reuse.test
+Build ID: f71d429586e855c5391657fc837f5515cc20c570
+Type: cpu
+Time: 2026-12-28 20:57:20 UTC
+Duration: 1.50s, Total samples = 1.34s (89.28%)
+Showing nodes accounting for 1.30s, 97.01% of 1.34s total
+Showing top 50 nodes out of 221
+      flat  flat%   sum%        cum   cum%
+     0.53s 39.55% 39.55%      0.53s 39.55%  internal/runtime/syscall.Syscall6
+     0.04s  2.99% 42.54%      0.04s  2.99%  gvisor.dev/gvisor/pkg/atomicbitops.(*Int64).Add (inline)
+     0.04s  2.99% 45.52%      0.04s  2.99%  gvisor.dev/gvisor/pkg/sync.(*CrossGoroutineRWMutex).RUnlock
+     0.04s  2.99% 48.51%      0.04s  2.99%  internal/sync.(*Mutex).Lock (inline)
+     0.04s  2.99% 51.49%      0.04s  2.99%  internal/sync.(*Mutex).Unlock (inline)
+     0.03s  2.24% 53.73%      0.06s  4.48%  runtime.mallocgcSmallScanNoHeader
+     0.03s  2.24% 55.97%      0.03s  2.24%  runtime.nanotime (inline)
+     0.03s  2.24% 58.21%      0.03s  2.24%  time.now
+     0.02s  1.49% 59.70%      0.02s  1.49%  gvisor.dev/gvisor/pkg/atomicbitops.(*Uint64).Add (inline)
+     0.02s  1.49% 61.19%      0.02s  1.49%  gvisor.dev/gvisor/pkg/buffer.(*chunkRefs).IncRef
+     0.02s  1.49% 62.69%      0.04s  2.99%  gvisor.dev/gvisor/pkg/sync.(*CrossGoroutineRWMutex).Lock
+     0.02s  1.49% 64.18%      0.02s  1.49%  gvisor.dev/gvisor/pkg/sync.(*CrossGoroutineRWMutex).RLock (inline)
+     0.02s  1.49% 65.67%      0.03s  2.24%  gvisor.dev/gvisor/pkg/tcpip/stack.(*PacketBuffer).headerView
+     0.02s  1.49% 67.16%      0.13s  9.70%  gvisor.dev/gvisor/pkg/tcpip/stack.(*nic).DeliverTransportPacket
+     0.02s  1.49% 68.66%      0.02s  1.49%  runtime.ifaceeq
+     0.02s  1.49% 70.15%      0.02s  1.49%  runtime.lock2
+     0.02s  1.49% 71.64%      0.03s  2.24%  runtime.selectgo
+     0.02s  1.49% 73.13%      0.02s  1.49%  sync.(*poolDequeue).popHead
+     0.01s  0.75% 73.88%      0.01s  0.75%  aeshashbody
+     0.01s  0.75% 74.63%      0.01s  0.75%  bytes.(*Reader).Reset
+     0.01s  0.75% 75.37%      0.01s  0.75%  bytes.Repeat
+     0.01s  0.75% 76.12%      0.01s  0.75%  encoding/binary.bigEndian.Uint16 (inline)
+     0.01s  0.75% 76.87%      0.01s  0.75%  gvisor.dev/gvisor/pkg/buffer.(*Buffer).PullUp
+     0.01s  0.75% 77.61%      0.01s  0.75%  gvisor.dev/gvisor/pkg/buffer.(*View).sharesChunk (inline)
+     0.01s  0.75% 78.36%      0.01s  0.75%  gvisor.dev/gvisor/pkg/tcpip.(*Subnet).IsBroadcast
+     0.01s  0.75% 79.10%      0.01s  0.75%  gvisor.dev/gvisor/pkg/tcpip/header.IsV4MulticastAddress
+     0.01s  0.75% 79.85%      0.06s  4.48%  gvisor.dev/gvisor/pkg/tcpip/network/ipv4.(*endpoint).AcquireAssignedAddress
+     0.01s  0.75% 80.60%      0.02s  1.49%  gvisor.dev/gvisor/pkg/tcpip/network/ipv4.(*endpoint).getID
+     0.01s  0.75% 81.34%      0.25s 18.66%  gvisor.dev/gvisor/pkg/tcpip/network/ipv4.(*endpoint).handleValidatedPacket
+     0.01s  0.75% 82.09%      0.04s  2.99%  gvisor.dev/gvisor/pkg/tcpip/stack.(*AddressableEndpointState).decAddressRef
+     0.01s  0.75% 82.84%      0.04s  2.99%  gvisor.dev/gvisor/pkg/tcpip/stack.PacketHeader.Slice
+     0.01s  0.75% 83.58%      0.03s  2.24%  gvisor.dev/gvisor/pkg/tcpip/transport/internal/network.(*Endpoint).AcquireContextForWrite
+     0.01s  0.75% 84.33%      0.07s  5.22%  gvisor.dev/gvisor/pkg/tcpip/transport/udp.(*endpoint).Read
+     0.01s  0.75% 85.07%      0.51s 38.06%  gvisor.dev/gvisor/pkg/tcpip/transport/udp.(*endpoint).write
+     0.01s  0.75% 85.82%      0.01s  0.75%  internal/poll.(*fdMutex).rwunlock
+     0.01s  0.75% 86.57%      0.01s  0.75%  internal/runtime/atomic.(*Uint32).CompareAndSwap (inline)
+     0.01s  0.75% 87.31%      0.01s  0.75%  internal/runtime/atomic.(*Uint64).Add
+     0.01s  0.75% 88.06%      0.03s  2.24%  io.copyBuffer
+     0.01s  0.75% 88.81%      0.01s  0.75%  runtime.acquireSudog
+     0.01s  0.75% 89.55%      0.01s  0.75%  runtime.bool2int (inline)
+     0.01s  0.75% 90.30%      0.03s  2.24%  runtime.casgstatus
+     0.01s  0.75% 91.04%      0.01s  0.75%  runtime.duffzero
+     0.01s  0.75% 91.79%      0.01s  0.75%  runtime.exitsyscallfast_reacquired
+     0.01s  0.75% 92.54%      0.02s  1.49%  runtime.makeSpanClass (inline)
+     0.01s  0.75% 93.28%      0.02s  1.49%  runtime.mallocgcTiny
+     0.01s  0.75% 94.03%      0.01s  0.75%  runtime.memclrNoHeapPointers
+     0.01s  0.75% 94.78%      0.03s  2.24%  runtime.netpoll
+     0.01s  0.75% 95.52%      0.01s  0.75%  runtime.nextFreeFast (inline)
+     0.01s  0.75% 96.27%      0.06s  4.48%  runtime.park_m
+     0.01s  0.75% 97.01%      0.01s  0.75%  runtime.runqget (inline)
+== ab/original.alloc_space.txt ==
+File: original.test
+Build ID: 872524a7e7e0ccef5d4e6e342600f7b97a89a8e9
+Type: alloc_space
+Time: 2026-12-28 20:57:08 UTC
+Showing nodes accounting for 165.78MB, 100% of 165.78MB total
+Showing top 50 nodes out of 61
+      flat  flat%   sum%        cum   cum%
+   39.01MB 23.53% 23.53%    50.01MB 30.17%  gvisor.dev/gvisor/pkg/tcpip/transport/udp.(*endpoint).HandlePacket
+      20MB 12.07% 35.60%       20MB 12.07%  time.newTimer
+   17.50MB 10.56% 46.15%    17.50MB 10.56%  gvisor.dev/gvisor/pkg/waiter.NewChannelEntry (inline)
+      16MB  9.65% 55.81%       16MB  9.65%  gvisor.dev/gvisor/pkg/tcpip/stack.makeRouteInner
+   14.50MB  8.75% 64.55%    46.50MB 28.05%  gvisor.dev/gvisor/pkg/tcpip/adapters/gonet.(*UDPConn).ReadFrom
+      13MB  7.84% 72.40%    96.01MB 57.92%  gvisor.dev/gvisor/pkg/tcpip/adapters/gonet.(*UDPConn).WriteTo
+      11MB  6.64% 79.03%       11MB  6.64%  gvisor.dev/gvisor/pkg/tcpip/stack.(*PacketBuffer).Network
+    7.50MB  4.52% 83.56%       25MB 15.08%  gvisor.dev/gvisor/pkg/tcpip/adapters/gonet.commonRead
+       7MB  4.22% 87.78%        7MB  4.22%  gvisor.dev/gvisor/pkg/tcpip/adapters/gonet.fullToUDPAddr (inline)
+    6.50MB  3.92% 91.70%     6.50MB  3.92%  gvisor.dev/gvisor/pkg/tcpip/stack.(*TransportEndpointInfo).AddrNetProtoLocked
+    5.50MB  3.32% 95.02%     5.50MB  3.32%  gvisor.dev/gvisor/pkg/tcpip/transport/internal/network.(*WriteContext).TryNewPacketBuffer
+       3MB  1.81% 96.83%        3MB  1.81%  gvisor.dev/gvisor/pkg/buffer.(*Buffer).WriteFromReader
+       2MB  1.21% 98.03%        2MB  1.21%  gvisor.dev/gvisor/pkg/tcpip.MaskFromBytes (inline)
+    1.16MB   0.7% 98.73%     1.16MB   0.7%  runtime/pprof.StartCPUProfile
+    1.10MB  0.66% 99.40%     1.10MB  0.66%  compress/flate.newDeflateFast (inline)
+       1MB   0.6%   100%       21MB 12.67%  gvisor.dev/gvisor/pkg/tcpip/adapters/gonet.(*deadlineTimer).setDeadline
+         0     0%   100%     1.10MB  0.66%  compress/flate.(*compressor).init
+         0     0%   100%     1.10MB  0.66%  compress/flate.NewWriter (inline)
+         0     0%   100%     1.10MB  0.66%  compress/gzip.(*Writer).Write
+         0     0%   100%    42.51MB 25.64%  github.com/semenovidentify-dev/vpn-flow-/awg-lab.(*Proxy).accept.func1
+         0     0%   100%    42.51MB 25.64%  github.com/semenovidentify-dev/vpn-flow-/awg-lab.(*Proxy).handle
+         0     0%   100%    42.51MB 25.64%  github.com/semenovidentify-dev/vpn-flow-/awg-lab.(*Proxy).udpAssociate
+         0     0%   100%    28.50MB 17.19%  github.com/semenovidentify-dev/vpn-flow-/awg-lab.(*Proxy).udpAssociate.func3
+         0     0%   100%    92.51MB 55.80%  github.com/semenovidentify-dev/vpn-flow-/awg-lab.BenchmarkUDP.func1.1
+         0     0%   100%        2MB  1.21%  gvisor.dev/gvisor/pkg/tcpip.AddressWithPrefix.Subnet
+         0     0%   100%       20MB 12.07%  gvisor.dev/gvisor/pkg/tcpip/adapters/gonet.(*UDPConn).Read
+         0     0%   100%       30MB 18.10%  gvisor.dev/gvisor/pkg/tcpip/adapters/gonet.(*UDPConn).Write
+         0     0%   100%     8.50MB  5.13%  gvisor.dev/gvisor/pkg/tcpip/adapters/gonet.(*deadlineTimer).SetReadDeadline
+         0     0%   100%    12.50MB  7.54%  gvisor.dev/gvisor/pkg/tcpip/adapters/gonet.(*deadlineTimer).SetWriteDeadline
+         0     0%   100%    52.01MB 31.37%  gvisor.dev/gvisor/pkg/tcpip/network/ipv4.(*endpoint).WritePacket
+         0     0%   100%    50.01MB 30.17%  gvisor.dev/gvisor/pkg/tcpip/network/ipv4.(*endpoint).deliverPacketLocally
+         0     0%   100%    52.01MB 31.37%  gvisor.dev/gvisor/pkg/tcpip/network/ipv4.(*endpoint).handleLocalPacket
+         0     0%   100%    52.01MB 31.37%  gvisor.dev/gvisor/pkg/tcpip/network/ipv4.(*endpoint).handleValidatedPacket
+         0     0%   100%    52.01MB 31.37%  gvisor.dev/gvisor/pkg/tcpip/network/ipv4.(*endpoint).writePacket
+         0     0%   100%    52.01MB 31.37%  gvisor.dev/gvisor/pkg/tcpip/network/ipv4.(*endpoint).writePacketPostRouting
+         0     0%   100%    52.01MB 31.37%  gvisor.dev/gvisor/pkg/tcpip/stack.(*Route).WritePacket
+         0     0%   100%       16MB  9.65%  gvisor.dev/gvisor/pkg/tcpip/stack.(*Stack).FindRoute
+         0     0%   100%       16MB  9.65%  gvisor.dev/gvisor/pkg/tcpip/stack.(*Stack).findLocalRouteFromNICRLocked
+         0     0%   100%       16MB  9.65%  gvisor.dev/gvisor/pkg/tcpip/stack.(*Stack).findLocalRouteRLocked
+         0     0%   100%    50.01MB 30.17%  gvisor.dev/gvisor/pkg/tcpip/stack.(*endpointsByNIC).handlePacket
+         0     0%   100%    50.01MB 30.17%  gvisor.dev/gvisor/pkg/tcpip/stack.(*nic).DeliverTransportPacket
+         0     0%   100%    50.01MB 30.17%  gvisor.dev/gvisor/pkg/tcpip/stack.(*transportDemuxer).deliverPacket
+         0     0%   100%       16MB  9.65%  gvisor.dev/gvisor/pkg/tcpip/stack.makeLocalRoute
+         0     0%   100%    22.50MB 13.57%  gvisor.dev/gvisor/pkg/tcpip/transport/internal/network.(*Endpoint).AcquireContextForWrite
+         0     0%   100%     6.50MB  3.92%  gvisor.dev/gvisor/pkg/tcpip/transport/internal/network.(*Endpoint).checkV4Mapped
+         0     0%   100%       16MB  9.65%  gvisor.dev/gvisor/pkg/tcpip/transport/internal/network.(*Endpoint).connectRouteRLocked
+         0     0%   100%    52.01MB 31.37%  gvisor.dev/gvisor/pkg/tcpip/transport/internal/network.(*WriteContext).WritePacket
+         0     0%   100%    83.01MB 50.08%  gvisor.dev/gvisor/pkg/tcpip/transport/udp.(*endpoint).Write
+         0     0%   100%    25.50MB 15.38%  gvisor.dev/gvisor/pkg/tcpip/transport/udp.(*endpoint).prepareForWrite
+         0     0%   100%    83.01MB 50.08%  gvisor.dev/gvisor/pkg/tcpip/transport/udp.(*endpoint).write
+== ab/reuse.alloc_space.txt ==
+File: reuse.test
+Build ID: f71d429586e855c5391657fc837f5515cc20c570
+Type: alloc_space
+Time: 2026-12-28 20:57:21 UTC
+Showing nodes accounting for 129.55MB, 99.13% of 130.69MB total
+Dropped 6 nodes (cum <= 0.65MB)
+Showing top 50 nodes out of 54
+      flat  flat%   sum%        cum   cum%
+   30.51MB 23.34% 23.34%    38.51MB 29.46%  gvisor.dev/gvisor/pkg/tcpip/transport/udp.(*endpoint).HandlePacket
+      22MB 16.84% 40.18%       22MB 16.84%  gvisor.dev/gvisor/pkg/tcpip/stack.makeRouteInner
+      15MB 11.48% 51.66%       15MB 11.48%  gvisor.dev/gvisor/pkg/waiter.NewChannelEntry (inline)
+   13.50MB 10.33% 61.99%    89.01MB 68.11%  gvisor.dev/gvisor/pkg/tcpip/adapters/gonet.(*UDPConn).WriteTo
+      10MB  7.65% 69.64%    38.50MB 29.46%  gvisor.dev/gvisor/pkg/tcpip/adapters/gonet.(*UDPConn).ReadFrom
+       8MB  6.12% 75.76%        8MB  6.12%  gvisor.dev/gvisor/pkg/tcpip/stack.(*PacketBuffer).Network
+    7.50MB  5.74% 81.50%    22.50MB 17.22%  gvisor.dev/gvisor/pkg/tcpip/adapters/gonet.commonRead
+       6MB  4.59% 86.09%        6MB  4.59%  gvisor.dev/gvisor/pkg/tcpip/adapters/gonet.fullToUDPAddr (inline)
+       6MB  4.59% 90.68%        6MB  4.59%  gvisor.dev/gvisor/pkg/tcpip/transport/internal/network.(*WriteContext).TryNewPacketBuffer
+       4MB  3.06% 93.75%        4MB  3.06%  gvisor.dev/gvisor/pkg/tcpip/stack.(*TransportEndpointInfo).AddrNetProtoLocked
+       3MB  2.30% 96.04%        3MB  2.30%  gvisor.dev/gvisor/pkg/tcpip.MaskFromBytes (inline)
+       2MB  1.53% 97.57%        2MB  1.53%  gvisor.dev/gvisor/pkg/buffer.(*Buffer).WriteFromReader
+    1.16MB  0.88% 98.46%     1.16MB  0.88%  runtime/pprof.StartCPUProfile
+    0.88MB  0.67% 99.13%     1.52MB  1.16%  compress/flate.NewWriter (inline)
+         0     0% 99.13%     1.52MB  1.16%  compress/gzip.(*Writer).Write
+         0     0% 99.13%       26MB 19.90%  github.com/semenovidentify-dev/vpn-flow-/awg-lab.(*Proxy).accept.func1
+         0     0% 99.13%       26MB 19.90%  github.com/semenovidentify-dev/vpn-flow-/awg-lab.(*Proxy).handle
+         0     0% 99.13%       26MB 19.90%  github.com/semenovidentify-dev/vpn-flow-/awg-lab.(*Proxy).udpAssociate
+         0     0% 99.13%    20.50MB 15.69%  github.com/semenovidentify-dev/vpn-flow-/awg-lab.(*Proxy).udpAssociate.func3
+         0     0% 99.13%    81.01MB 61.99%  github.com/semenovidentify-dev/vpn-flow-/awg-lab.BenchmarkUDP.func1.1
+         0     0% 99.13%        3MB  2.30%  gvisor.dev/gvisor/pkg/tcpip.AddressWithPrefix.Subnet
+         0     0% 99.13%    20.50MB 15.69%  gvisor.dev/gvisor/pkg/tcpip/adapters/gonet.(*UDPConn).Read
+         0     0% 99.13%       26MB 19.90%  gvisor.dev/gvisor/pkg/tcpip/adapters/gonet.(*UDPConn).Write
+         0     0% 99.13%    41.51MB 31.76%  gvisor.dev/gvisor/pkg/tcpip/network/ipv4.(*endpoint).WritePacket
+         0     0% 99.13%    38.51MB 29.46%  gvisor.dev/gvisor/pkg/tcpip/network/ipv4.(*endpoint).deliverPacketLocally
+         0     0% 99.13%    41.51MB 31.76%  gvisor.dev/gvisor/pkg/tcpip/network/ipv4.(*endpoint).handleLocalPacket
+         0     0% 99.13%    41.51MB 31.76%  gvisor.dev/gvisor/pkg/tcpip/network/ipv4.(*endpoint).handleValidatedPacket
+         0     0% 99.13%    41.51MB 31.76%  gvisor.dev/gvisor/pkg/tcpip/network/ipv4.(*endpoint).writePacket
+         0     0% 99.13%    41.51MB 31.76%  gvisor.dev/gvisor/pkg/tcpip/network/ipv4.(*endpoint).writePacketPostRouting
+         0     0% 99.13%    41.51MB 31.76%  gvisor.dev/gvisor/pkg/tcpip/stack.(*Route).WritePacket
+         0     0% 99.13%       22MB 16.84%  gvisor.dev/gvisor/pkg/tcpip/stack.(*Stack).FindRoute
+         0     0% 99.13%       22MB 16.84%  gvisor.dev/gvisor/pkg/tcpip/stack.(*Stack).findLocalRouteFromNICRLocked
+         0     0% 99.13%       22MB 16.84%  gvisor.dev/gvisor/pkg/tcpip/stack.(*Stack).findLocalRouteRLocked
+         0     0% 99.13%    38.51MB 29.46%  gvisor.dev/gvisor/pkg/tcpip/stack.(*endpointsByNIC).handlePacket
+         0     0% 99.13%    38.51MB 29.46%  gvisor.dev/gvisor/pkg/tcpip/stack.(*nic).DeliverTransportPacket
+         0     0% 99.13%    38.51MB 29.46%  gvisor.dev/gvisor/pkg/tcpip/stack.(*transportDemuxer).deliverPacket
+         0     0% 99.13%       22MB 16.84%  gvisor.dev/gvisor/pkg/tcpip/stack.makeLocalRoute
+         0     0% 99.13%       26MB 19.90%  gvisor.dev/gvisor/pkg/tcpip/transport/internal/network.(*Endpoint).AcquireContextForWrite
+         0     0% 99.13%        4MB  3.06%  gvisor.dev/gvisor/pkg/tcpip/transport/internal/network.(*Endpoint).checkV4Mapped
+         0     0% 99.13%       22MB 16.84%  gvisor.dev/gvisor/pkg/tcpip/transport/internal/network.(*Endpoint).connectRouteRLocked
+         0     0% 99.13%    41.51MB 31.76%  gvisor.dev/gvisor/pkg/tcpip/transport/internal/network.(*WriteContext).WritePacket
+         0     0% 99.13%    75.51MB 57.78%  gvisor.dev/gvisor/pkg/tcpip/transport/udp.(*endpoint).Write
+         0     0% 99.13%       28MB 21.43%  gvisor.dev/gvisor/pkg/tcpip/transport/udp.(*endpoint).prepareForWrite
+         0     0% 99.13%    75.51MB 57.78%  gvisor.dev/gvisor/pkg/tcpip/transport/udp.(*endpoint).write
+         0     0% 99.13%     1.16MB  0.88%  main.main
+         0     0% 99.13%     1.16MB  0.88%  runtime.main
+         0     0% 99.13%     1.52MB  1.16%  runtime/pprof.(*profileBuilder).appendLocsForStack
+         0     0% 99.13%     1.52MB  1.16%  runtime/pprof.(*profileBuilder).build
+         0     0% 99.13%     1.52MB  1.16%  runtime/pprof.(*profileBuilder).emitLocation
+         0     0% 99.13%     1.52MB  1.16%  runtime/pprof.(*profileBuilder).flush
+== ab/original.alloc_objects.txt ==
+File: original.test
+Build ID: 872524a7e7e0ccef5d4e6e342600f7b97a89a8e9
+Type: alloc_objects
+Time: 2026-12-28 20:57:08 UTC
+Showing nodes accounting for 2605127, 100% of 2605140 total
+Dropped 15 nodes (cum <= 13025)
+      flat  flat%   sum%        cum   cum%
+    480605 18.45% 18.45%     480605 18.45%  gvisor.dev/gvisor/pkg/tcpip/stack.(*PacketBuffer).Network
+    253964  9.75% 28.20%    1601352 61.47%  gvisor.dev/gvisor/pkg/tcpip/adapters/gonet.(*UDPConn).WriteTo
+    240304  9.22% 37.42%     240304  9.22%  gvisor.dev/gvisor/pkg/tcpip/transport/internal/network.(*WriteContext).TryNewPacketBuffer
+    237582  9.12% 46.54%     750974 28.83%  gvisor.dev/gvisor/pkg/tcpip/adapters/gonet.(*UDPConn).ReadFrom
+    196613  7.55% 54.09%     360469 13.84%  gvisor.dev/gvisor/pkg/tcpip/adapters/gonet.commonRead
+    187265  7.19% 61.28%     187265  7.19%  time.newTimer
+    170432  6.54% 67.82%     651037 24.99%  gvisor.dev/gvisor/pkg/tcpip/transport/udp.(*endpoint).HandlePacket
+    163856  6.29% 74.11%     163856  6.29%  gvisor.dev/gvisor/pkg/waiter.NewChannelEntry (inline)
+    152923  5.87% 79.98%     152923  5.87%  gvisor.dev/gvisor/pkg/tcpip/adapters/gonet.fullToUDPAddr (inline)
+    131074  5.03% 85.01%     131074  5.03%  gvisor.dev/gvisor/pkg/buffer.(*Buffer).WriteFromReader
+    131074  5.03% 90.04%     131074  5.03%  gvisor.dev/gvisor/pkg/tcpip.MaskFromBytes (inline)
+    106502  4.09% 94.13%     106502  4.09%  gvisor.dev/gvisor/pkg/tcpip/stack.(*TransportEndpointInfo).AddrNetProtoLocked
+     87397  3.35% 97.48%      87397  3.35%  gvisor.dev/gvisor/pkg/tcpip/stack.makeRouteInner
+     65536  2.52%   100%     252801  9.70%  gvisor.dev/gvisor/pkg/tcpip/adapters/gonet.(*deadlineTimer).setDeadline
+         0     0%   100%     710948 27.29%  github.com/semenovidentify-dev/vpn-flow-/awg-lab.(*Proxy).accept.func1
+         0     0%   100%     710948 27.29%  github.com/semenovidentify-dev/vpn-flow-/awg-lab.(*Proxy).handle
+         0     0%   100%     710948 27.29%  github.com/semenovidentify-dev/vpn-flow-/awg-lab.(*Proxy).udpAssociate
+         0     0%   100%     453316 17.40%  github.com/semenovidentify-dev/vpn-flow-/awg-lab.(*Proxy).udpAssociate.func3
+         0     0%   100%    1440863 55.31%  github.com/semenovidentify-dev/vpn-flow-/awg-lab.BenchmarkUDP.func1.1
+         0     0%   100%     131074  5.03%  gvisor.dev/gvisor/pkg/tcpip.AddressWithPrefix.Subnet
+         0     0%   100%     345642 13.27%  gvisor.dev/gvisor/pkg/tcpip/adapters/gonet.(*UDPConn).Read
+         0     0%   100%     565821 21.72%  gvisor.dev/gvisor/pkg/tcpip/adapters/gonet.(*UDPConn).Write
+         0     0%   100%     107674  4.13%  gvisor.dev/gvisor/pkg/tcpip/adapters/gonet.(*deadlineTimer).SetReadDeadline
+         0     0%   100%     145127  5.57%  gvisor.dev/gvisor/pkg/tcpip/adapters/gonet.(*deadlineTimer).SetWriteDeadline
+         0     0%   100%     782111 30.02%  gvisor.dev/gvisor/pkg/tcpip/network/ipv4.(*endpoint).WritePacket
+         0     0%   100%     651037 24.99%  gvisor.dev/gvisor/pkg/tcpip/network/ipv4.(*endpoint).deliverPacketLocally
+         0     0%   100%     782111 30.02%  gvisor.dev/gvisor/pkg/tcpip/network/ipv4.(*endpoint).handleLocalPacket
+         0     0%   100%     782111 30.02%  gvisor.dev/gvisor/pkg/tcpip/network/ipv4.(*endpoint).handleValidatedPacket
+         0     0%   100%     782111 30.02%  gvisor.dev/gvisor/pkg/tcpip/network/ipv4.(*endpoint).writePacket
+         0     0%   100%     782111 30.02%  gvisor.dev/gvisor/pkg/tcpip/network/ipv4.(*endpoint).writePacketPostRouting
+         0     0%   100%     782111 30.02%  gvisor.dev/gvisor/pkg/tcpip/stack.(*Route).WritePacket
+         0     0%   100%      87397  3.35%  gvisor.dev/gvisor/pkg/tcpip/stack.(*Stack).FindRoute
+         0     0%   100%      87397  3.35%  gvisor.dev/gvisor/pkg/tcpip/stack.(*Stack).findLocalRouteFromNICRLocked
+         0     0%   100%      87397  3.35%  gvisor.dev/gvisor/pkg/tcpip/stack.(*Stack).findLocalRouteRLocked
+         0     0%   100%     651037 24.99%  gvisor.dev/gvisor/pkg/tcpip/stack.(*endpointsByNIC).handlePacket
+         0     0%   100%     651037 24.99%  gvisor.dev/gvisor/pkg/tcpip/stack.(*nic).DeliverTransportPacket
+         0     0%   100%     651037 24.99%  gvisor.dev/gvisor/pkg/tcpip/stack.(*transportDemuxer).deliverPacket
+         0     0%   100%      87397  3.35%  gvisor.dev/gvisor/pkg/tcpip/stack.makeLocalRoute
+         0     0%   100%     193899  7.44%  gvisor.dev/gvisor/pkg/tcpip/transport/internal/network.(*Endpoint).AcquireContextForWrite
+         0     0%   100%     106502  4.09%  gvisor.dev/gvisor/pkg/tcpip/transport/internal/network.(*Endpoint).checkV4Mapped
+         0     0%   100%      87397  3.35%  gvisor.dev/gvisor/pkg/tcpip/transport/internal/network.(*Endpoint).connectRouteRLocked
+         0     0%   100%     782111 30.02%  gvisor.dev/gvisor/pkg/tcpip/transport/internal/network.(*WriteContext).WritePacket
+         0     0%   100%    1347388 51.72%  gvisor.dev/gvisor/pkg/tcpip/transport/udp.(*endpoint).Write
+         0     0%   100%     324973 12.47%  gvisor.dev/gvisor/pkg/tcpip/transport/udp.(*endpoint).prepareForWrite
+         0     0%   100%    1347388 51.72%  gvisor.dev/gvisor/pkg/tcpip/transport/udp.(*endpoint).write
+         0     0%   100%     187265  7.19%  time.AfterFunc
+== ab/reuse.alloc_objects.txt ==
+File: reuse.test
+Build ID: f71d429586e855c5391657fc837f5515cc20c570
+Type: alloc_objects
+Time: 2026-12-28 20:57:21 UTC
+Showing nodes accounting for 2100622, 99.84% of 2103903 total
+Dropped 19 nodes (cum <= 10519)
+      flat  flat%   sum%        cum   cum%
+    349531 16.61% 16.61%     349531 16.61%  gvisor.dev/gvisor/pkg/tcpip/stack.(*PacketBuffer).Network
+    264887 12.59% 29.20%    1479557 70.32%  gvisor.dev/gvisor/pkg/tcpip/adapters/gonet.(*UDPConn).WriteTo
+    262149 12.46% 41.66%     262149 12.46%  gvisor.dev/gvisor/pkg/tcpip/transport/internal/network.(*WriteContext).TryNewPacketBuffer
+    196611  9.35% 51.01%     196611  9.35%  gvisor.dev/gvisor/pkg/tcpip.MaskFromBytes (inline)
+    185690  8.83% 59.83%     326139 15.50%  gvisor.dev/gvisor/pkg/tcpip/adapters/gonet.commonRead
+    163849  7.79% 67.62%     621065 29.52%  gvisor.dev/gvisor/pkg/tcpip/adapters/gonet.(*UDPConn).ReadFrom
+    140449  6.68% 74.30%     140449  6.68%  gvisor.dev/gvisor/pkg/waiter.NewChannelEntry (inline)
+    133286  6.34% 80.63%     482817 22.95%  gvisor.dev/gvisor/pkg/tcpip/transport/udp.(*endpoint).HandlePacket
+    131077  6.23% 86.86%     131077  6.23%  gvisor.dev/gvisor/pkg/tcpip/adapters/gonet.fullToUDPAddr (inline)
+    120171  5.71% 92.58%     120171  5.71%  gvisor.dev/gvisor/pkg/tcpip/stack.makeRouteInner
+     87382  4.15% 96.73%      87382  4.15%  gvisor.dev/gvisor/pkg/buffer.(*Buffer).WriteFromReader
+     65540  3.12% 99.84%      65540  3.12%  gvisor.dev/gvisor/pkg/tcpip/stack.(*TransportEndpointInfo).AddrNetProtoLocked
+         0     0% 99.84%     550525 26.17%  github.com/semenovidentify-dev/vpn-flow-/awg-lab.(*Proxy).accept.func1
+         0     0% 99.84%     550525 26.17%  github.com/semenovidentify-dev/vpn-flow-/awg-lab.(*Proxy).handle
+         0     0% 99.84%     550525 26.17%  github.com/semenovidentify-dev/vpn-flow-/awg-lab.(*Proxy).udpAssociate
+         0     0% 99.84%     328868 15.63%  github.com/semenovidentify-dev/vpn-flow-/awg-lab.(*Proxy).udpAssociate.func3
+         0     0% 99.84%    1221229 58.05%  github.com/semenovidentify-dev/vpn-flow-/awg-lab.BenchmarkUDP.func1.1
+         0     0% 99.84%     196611  9.35%  gvisor.dev/gvisor/pkg/tcpip.AddressWithPrefix.Subnet
+         0     0% 99.84%     328868 15.63%  gvisor.dev/gvisor/pkg/tcpip/adapters/gonet.(*UDPConn).Read
+         0     0% 99.84%     550525 26.17%  gvisor.dev/gvisor/pkg/tcpip/adapters/gonet.(*UDPConn).Write
+         0     0% 99.84%     679428 32.29%  gvisor.dev/gvisor/pkg/tcpip/network/ipv4.(*endpoint).WritePacket
+         0     0% 99.84%     482817 22.95%  gvisor.dev/gvisor/pkg/tcpip/network/ipv4.(*endpoint).deliverPacketLocally
+         0     0% 99.84%     679428 32.29%  gvisor.dev/gvisor/pkg/tcpip/network/ipv4.(*endpoint).handleLocalPacket
+         0     0% 99.84%     679428 32.29%  gvisor.dev/gvisor/pkg/tcpip/network/ipv4.(*endpoint).handleValidatedPacket
+         0     0% 99.84%     679428 32.29%  gvisor.dev/gvisor/pkg/tcpip/network/ipv4.(*endpoint).writePacket
+         0     0% 99.84%     679428 32.29%  gvisor.dev/gvisor/pkg/tcpip/network/ipv4.(*endpoint).writePacketPostRouting
+         0     0% 99.84%     679428 32.29%  gvisor.dev/gvisor/pkg/tcpip/stack.(*Route).WritePacket
+         0     0% 99.84%     120171  5.71%  gvisor.dev/gvisor/pkg/tcpip/stack.(*Stack).FindRoute
+         0     0% 99.84%     120171  5.71%  gvisor.dev/gvisor/pkg/tcpip/stack.(*Stack).findLocalRouteFromNICRLocked
+         0     0% 99.84%     120171  5.71%  gvisor.dev/gvisor/pkg/tcpip/stack.(*Stack).findLocalRouteRLocked
+         0     0% 99.84%     482817 22.95%  gvisor.dev/gvisor/pkg/tcpip/stack.(*endpointsByNIC).handlePacket
+         0     0% 99.84%     482817 22.95%  gvisor.dev/gvisor/pkg/tcpip/stack.(*nic).DeliverTransportPacket
+         0     0% 99.84%     482817 22.95%  gvisor.dev/gvisor/pkg/tcpip/stack.(*transportDemuxer).deliverPacket
+         0     0% 99.84%     120171  5.71%  gvisor.dev/gvisor/pkg/tcpip/stack.makeLocalRoute
+         0     0% 99.84%     185711  8.83%  gvisor.dev/gvisor/pkg/tcpip/transport/internal/network.(*Endpoint).AcquireContextForWrite
+         0     0% 99.84%      65540  3.12%  gvisor.dev/gvisor/pkg/tcpip/transport/internal/network.(*Endpoint).checkV4Mapped
+         0     0% 99.84%     120171  5.71%  gvisor.dev/gvisor/pkg/tcpip/transport/internal/network.(*Endpoint).connectRouteRLocked
+         0     0% 99.84%     679428 32.29%  gvisor.dev/gvisor/pkg/tcpip/transport/internal/network.(*WriteContext).WritePacket
+         0     0% 99.84%    1214670 57.73%  gvisor.dev/gvisor/pkg/tcpip/transport/udp.(*endpoint).Write
+         0     0% 99.84%     273093 12.98%  gvisor.dev/gvisor/pkg/tcpip/transport/udp.(*endpoint).prepareForWrite
+         0     0% 99.84%    1214670 57.73%  gvisor.dev/gvisor/pkg/tcpip/transport/udp.(*endpoint).write

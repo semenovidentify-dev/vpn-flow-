@@ -1,0 +1,208 @@
+== ab/versions ==
+go version go1.25.0 linux/arm64
+gvisor.dev/gvisor v0.0.0-20231202080848-1f7806d17489 h1:ze1vwAdliUAr68RQ5NtufWaXaOg8WUO2OACzEV+TNdE=
+github.com/amnezia-vpn/amneziawg-go/v3 v3.1.20260814 h1:l2AhBD+sFycU8Im81n/bZORMxW7fWtlZJEuJ4Hh0+z0=
+a87fb7e618ec493b090e789a0b254a800fd57050250902012684b5d9e58fcf58  vendor/gvisor.dev/gvisor/pkg/tcpip/adapters/gonet/gonet.go
+38293a695d74cff4738342ef27f5eb1d42aebd751a11132e9f3a9354c3111e84  proxy.go
+fdbed2acb005ffe67c24f5bf26b028f6dd28ba793d1c91726c172d13af40559d  vendor/gvisor.dev/gvisor/pkg/tcpip/adapters/gonet/gonet.go
+38293a695d74cff4738342ef27f5eb1d42aebd751a11132e9f3a9354c3111e84  proxy.go
+logical CPU 0, GOMAXPROCS=1
+== ab/original.oneway.log ==
+=== RUN   TestProofSendOnly
+    proxy_test.go:361: send-only redial t=35.003339241s packets=36 source_changed=true
+--- PASS: TestProofSendOnly (35.00s)
+PASS
+== ab/original.proxy.log ==
+=== RUN   TestProofHOL
+=== RUN   TestProofHOL/dial
+    proxy_test.go:209: dial same=250.442485ms different=45.02µs
+=== RUN   TestProofHOL/write
+    proxy_test.go:209: write same=250.941707ms different=30.76µs
+--- PASS: TestProofHOL (0.50s)
+    --- PASS: TestProofHOL/dial (0.25s)
+    --- PASS: TestProofHOL/write (0.25s)
+=== RUN   TestProofCancelDial
+--- PASS: TestProofCancelDial (0.00s)
+=== RUN   TestProofAuthCap
+--- PASS: TestProofAuthCap (0.00s)
+=== RUN   TestProofSocket
+--- PASS: TestProofSocket (0.13s)
+=== RUN   TestProofLifecycle
+    proxy_test.go:396: cycles=96 fds=9->9 goroutines=2->2
+--- PASS: TestProofLifecycle (0.17s)
+PASS
+== ab/original.race.log ==
+=== RUN   TestProofSemantics
+--- PASS: TestProofSemantics (0.00s)
+=== RUN   TestProofCallbackAlreadyRunning
+--- PASS: TestProofCallbackAlreadyRunning (0.00s)
+=== RUN   TestProofReplacedChannel
+--- PASS: TestProofReplacedChannel (0.00s)
+=== RUN   TestProofContended
+--- PASS: TestProofContended (0.03s)
+=== RUN   TestProofQuiescence
+--- PASS: TestProofQuiescence (0.05s)
+=== RUN   TestProofSemantics
+--- PASS: TestProofSemantics (0.00s)
+=== RUN   TestProofCallbackAlreadyRunning
+--- PASS: TestProofCallbackAlreadyRunning (0.00s)
+=== RUN   TestProofReplacedChannel
+--- PASS: TestProofReplacedChannel (0.00s)
+=== RUN   TestProofContended
+--- PASS: TestProofContended (0.03s)
+=== RUN   TestProofQuiescence
+--- PASS: TestProofQuiescence (0.05s)
+PASS
+ok  	gvisor.dev/gvisor/pkg/tcpip/adapters/gonet	1.175s
+=== RUN   TestProofHOL
+=== RUN   TestProofHOL/dial
+    proxy_test.go:209: dial same=250.596818ms different=63.336µs
+=== RUN   TestProofHOL/write
+    proxy_test.go:209: write same=250.559874ms different=79.971µs
+--- PASS: TestProofHOL (0.50s)
+    --- PASS: TestProofHOL/dial (0.25s)
+    --- PASS: TestProofHOL/write (0.25s)
+=== RUN   TestProofCancelDial
+--- PASS: TestProofCancelDial (0.00s)
+=== RUN   TestProofAuthCap
+--- PASS: TestProofAuthCap (0.00s)
+=== RUN   TestProofSocket
+--- PASS: TestProofSocket (0.19s)
+=== RUN   TestProofLifecycle
+    proxy_test.go:396: cycles=96 fds=9->9 goroutines=2->2
+--- PASS: TestProofLifecycle (0.19s)
+=== RUN   TestProofHOL
+=== RUN   TestProofHOL/dial
+    proxy_test.go:209: dial same=250.467402ms different=74.992µs
+=== RUN   TestProofHOL/write
+    proxy_test.go:209: write same=250.51169ms different=71.331µs
+--- PASS: TestProofHOL (0.50s)
+    --- PASS: TestProofHOL/dial (0.25s)
+    --- PASS: TestProofHOL/write (0.25s)
+=== RUN   TestProofCancelDial
+--- PASS: TestProofCancelDial (0.00s)
+=== RUN   TestProofAuthCap
+--- PASS: TestProofAuthCap (0.00s)
+=== RUN   TestProofSocket
+--- PASS: TestProofSocket (0.20s)
+=== RUN   TestProofLifecycle
+    proxy_test.go:396: cycles=96 fds=9->9 goroutines=2->2
+--- PASS: TestProofLifecycle (0.19s)
+PASS
+ok  	github.com/semenovidentify-dev/vpn-flow-/awg-lab	2.799s
+== ab/original.timer.log ==
+=== RUN   TestProofSemantics
+--- PASS: TestProofSemantics (0.00s)
+=== RUN   TestProofCallbackAlreadyRunning
+--- PASS: TestProofCallbackAlreadyRunning (0.00s)
+=== RUN   TestProofReplacedChannel
+--- PASS: TestProofReplacedChannel (0.00s)
+=== RUN   TestProofContended
+--- PASS: TestProofContended (0.01s)
+=== RUN   TestProofQuiescence
+--- PASS: TestProofQuiescence (0.01s)
+PASS
+ok  	gvisor.dev/gvisor/pkg/tcpip/adapters/gonet	0.026s
+== ab/reuse.oneway.log ==
+=== RUN   TestProofSendOnly
+    proxy_test.go:361: send-only redial t=36.00030282s packets=37 source_changed=true
+--- PASS: TestProofSendOnly (36.00s)
+PASS
+== ab/reuse.proxy.log ==
+=== RUN   TestProofHOL
+=== RUN   TestProofHOL/dial
+    proxy_test.go:209: dial same=250.45031ms different=68.428µs
+=== RUN   TestProofHOL/write
+    proxy_test.go:209: write same=255.289524ms different=25.104µs
+--- PASS: TestProofHOL (0.51s)
+    --- PASS: TestProofHOL/dial (0.25s)
+    --- PASS: TestProofHOL/write (0.26s)
+=== RUN   TestProofCancelDial
+--- PASS: TestProofCancelDial (0.00s)
+=== RUN   TestProofAuthCap
+--- PASS: TestProofAuthCap (0.00s)
+=== RUN   TestProofSocket
+--- PASS: TestProofSocket (0.13s)
+=== RUN   TestProofLifecycle
+    proxy_test.go:396: cycles=96 fds=9->9 goroutines=2->2
+--- PASS: TestProofLifecycle (0.17s)
+PASS
+== ab/reuse.race.log ==
+=== RUN   TestProofSemantics
+--- PASS: TestProofSemantics (0.00s)
+=== RUN   TestProofCallbackAlreadyRunning
+--- PASS: TestProofCallbackAlreadyRunning (0.00s)
+=== RUN   TestProofReplacedChannel
+--- PASS: TestProofReplacedChannel (0.00s)
+=== RUN   TestProofContended
+--- PASS: TestProofContended (0.03s)
+=== RUN   TestProofQuiescence
+--- PASS: TestProofQuiescence (0.04s)
+=== RUN   TestProofSemantics
+--- PASS: TestProofSemantics (0.00s)
+=== RUN   TestProofCallbackAlreadyRunning
+--- PASS: TestProofCallbackAlreadyRunning (0.00s)
+=== RUN   TestProofReplacedChannel
+--- PASS: TestProofReplacedChannel (0.00s)
+=== RUN   TestProofContended
+--- PASS: TestProofContended (0.03s)
+=== RUN   TestProofQuiescence
+--- PASS: TestProofQuiescence (0.03s)
+PASS
+ok  	gvisor.dev/gvisor/pkg/tcpip/adapters/gonet	1.138s
+=== RUN   TestProofHOL
+=== RUN   TestProofHOL/dial
+    proxy_test.go:209: dial same=251.230224ms different=98.788µs
+=== RUN   TestProofHOL/write
+    proxy_test.go:209: write same=250.652421ms different=70.948µs
+--- PASS: TestProofHOL (0.50s)
+    --- PASS: TestProofHOL/dial (0.25s)
+    --- PASS: TestProofHOL/write (0.25s)
+=== RUN   TestProofCancelDial
+--- PASS: TestProofCancelDial (0.00s)
+=== RUN   TestProofAuthCap
+--- PASS: TestProofAuthCap (0.00s)
+=== RUN   TestProofSocket
+--- PASS: TestProofSocket (0.20s)
+=== RUN   TestProofLifecycle
+    proxy_test.go:396: cycles=96 fds=9->9 goroutines=2->2
+--- PASS: TestProofLifecycle (0.19s)
+=== RUN   TestProofHOL
+=== RUN   TestProofHOL/dial
+    proxy_test.go:209: dial same=250.56677ms different=80.701µs
+=== RUN   TestProofHOL/write
+    proxy_test.go:209: write same=250.572088ms different=65.796µs
+--- PASS: TestProofHOL (0.50s)
+    --- PASS: TestProofHOL/dial (0.25s)
+    --- PASS: TestProofHOL/write (0.25s)
+=== RUN   TestProofCancelDial
+--- PASS: TestProofCancelDial (0.00s)
+=== RUN   TestProofAuthCap
+--- PASS: TestProofAuthCap (0.00s)
+=== RUN   TestProofSocket
+--- PASS: TestProofSocket (0.18s)
+=== RUN   TestProofLifecycle
+    proxy_test.go:396: cycles=96 fds=9->9 goroutines=2->2
+--- PASS: TestProofLifecycle (0.19s)
+PASS
+ok  	github.com/semenovidentify-dev/vpn-flow-/awg-lab	2.785s
+== ab/reuse.timer.log ==
+=== RUN   TestProofSemantics
+--- PASS: TestProofSemantics (0.00s)
+=== RUN   TestProofCallbackAlreadyRunning
+--- PASS: TestProofCallbackAlreadyRunning (0.00s)
+=== RUN   TestProofReplacedChannel
+--- PASS: TestProofReplacedChannel (0.00s)
+=== RUN   TestProofContended
+--- PASS: TestProofContended (0.01s)
+=== RUN   TestProofQuiescence
+--- PASS: TestProofQuiescence (0.01s)
+PASS
+ok  	gvisor.dev/gvisor/pkg/tcpip/adapters/gonet	0.018s
+== extra/controls/versions ==
+go version go1.25.0 linux/arm64
+gvisor.dev/gvisor v0.0.0-20231202080848-1f7806d17489 h1:ze1vwAdliUAr68RQ5NtufWaXaOg8WUO2OACzEV+TNdE=
+github.com/amnezia-vpn/amneziawg-go/v3 v3.1.20260814 h1:l2AhBD+sFycU8Im81n/bZORMxW7fWtlZJEuJ4Hh0+z0=
+fdbed2acb005ffe67c24f5bf26b028f6dd28ba793d1c91726c172d13af40559d  vendor/gvisor.dev/gvisor/pkg/tcpip/adapters/gonet/gonet.go
+38293a695d74cff4738342ef27f5eb1d42aebd751a11132e9f3a9354c3111e84  proxy.go
+logical CPU 0, GOMAXPROCS=1

@@ -1,0 +1,260 @@
+PAIR 1 original
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkDeadline/Write8s         	  600000	       402.4 ns/op	       402.4 cpu-ns/op	     128 B/op	       2 allocs/op
+BenchmarkDeadline/Read35s         	  600000	       404.9 ns/op	       404.8 cpu-ns/op	     128 B/op	       2 allocs/op
+BenchmarkDeadline/Pair            	  600000	       848.5 ns/op	       848.5 cpu-ns/op	     256 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkUDP/1200         	   24000	     16199 ns/op	  74.08 MB/s	     16199 cpu-ns/op	    2016 B/op	      37 allocs/op
+PASS
+PAIR 1 reuse
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkDeadline/Write8s         	  600000	       262.9 ns/op	       262.9 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDeadline/Read35s         	  600000	       262.1 ns/op	       262.1 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDeadline/Pair            	  600000	       522.5 ns/op	       522.5 cpu-ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkUDP/1200         	   24000	     15807 ns/op	  75.91 MB/s	     15807 cpu-ns/op	    1760 B/op	      33 allocs/op
+PASS
+PAIR 2 reuse
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkDeadline/Write8s         	  600000	       263.6 ns/op	       263.6 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDeadline/Read35s         	  600000	       262.8 ns/op	       262.8 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDeadline/Pair            	  600000	       523.6 ns/op	       523.6 cpu-ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkUDP/1200         	   24000	     15763 ns/op	  76.13 MB/s	     15763 cpu-ns/op	    1760 B/op	      33 allocs/op
+PASS
+PAIR 2 original
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkDeadline/Write8s         	  600000	       402.9 ns/op	       402.9 cpu-ns/op	     128 B/op	       2 allocs/op
+BenchmarkDeadline/Read35s         	  600000	       404.3 ns/op	       404.3 cpu-ns/op	     128 B/op	       2 allocs/op
+BenchmarkDeadline/Pair            	  600000	       847.4 ns/op	       847.4 cpu-ns/op	     256 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkUDP/1200         	   24000	     16198 ns/op	  74.09 MB/s	     16198 cpu-ns/op	    2016 B/op	      37 allocs/op
+PASS
+PAIR 3 original
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkDeadline/Write8s         	  600000	       402.4 ns/op	       402.4 cpu-ns/op	     128 B/op	       2 allocs/op
+BenchmarkDeadline/Read35s         	  600000	       403.1 ns/op	       403.1 cpu-ns/op	     128 B/op	       2 allocs/op
+BenchmarkDeadline/Pair            	  600000	       847.2 ns/op	       847.2 cpu-ns/op	     256 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkUDP/1200         	   24000	     16188 ns/op	  74.13 MB/s	     16187 cpu-ns/op	    2016 B/op	      37 allocs/op
+PASS
+PAIR 3 reuse
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkDeadline/Write8s         	  600000	       262.9 ns/op	       262.9 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDeadline/Read35s         	  600000	       261.9 ns/op	       261.9 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDeadline/Pair            	  600000	       522.5 ns/op	       522.5 cpu-ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkUDP/1200         	   24000	     15709 ns/op	  76.39 MB/s	     15709 cpu-ns/op	    1760 B/op	      33 allocs/op
+PASS
+PAIR 4 reuse
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkDeadline/Write8s         	  600000	       263.5 ns/op	       263.5 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDeadline/Read35s         	  600000	       262.6 ns/op	       262.6 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDeadline/Pair            	  600000	       523.4 ns/op	       523.4 cpu-ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkUDP/1200         	   24000	     15734 ns/op	  76.27 MB/s	     15734 cpu-ns/op	    1760 B/op	      33 allocs/op
+PASS
+PAIR 4 original
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkDeadline/Write8s         	  600000	       400.2 ns/op	       400.1 cpu-ns/op	     128 B/op	       2 allocs/op
+BenchmarkDeadline/Read35s         	  600000	       401.4 ns/op	       401.4 cpu-ns/op	     128 B/op	       2 allocs/op
+BenchmarkDeadline/Pair            	  600000	       851.8 ns/op	       851.8 cpu-ns/op	     256 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkUDP/1200         	   24000	     16185 ns/op	  74.14 MB/s	     16184 cpu-ns/op	    2016 B/op	      37 allocs/op
+PASS
+PAIR 5 original
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkDeadline/Write8s         	  600000	       404.9 ns/op	       404.8 cpu-ns/op	     128 B/op	       2 allocs/op
+BenchmarkDeadline/Read35s         	  600000	       407.7 ns/op	       407.7 cpu-ns/op	     128 B/op	       2 allocs/op
+BenchmarkDeadline/Pair            	  600000	       856.8 ns/op	       856.8 cpu-ns/op	     256 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkUDP/1200         	   24000	     16157 ns/op	  74.27 MB/s	     16157 cpu-ns/op	    2016 B/op	      37 allocs/op
+PASS
+PAIR 5 reuse
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkDeadline/Write8s         	  600000	       263.0 ns/op	       263.0 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDeadline/Read35s         	  600000	       262.0 ns/op	       262.0 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDeadline/Pair            	  600000	       522.4 ns/op	       522.4 cpu-ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkUDP/1200         	   24000	     15830 ns/op	  75.81 MB/s	     15830 cpu-ns/op	    1760 B/op	      33 allocs/op
+PASS
+PAIR 6 reuse
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkDeadline/Write8s         	  600000	       263.0 ns/op	       263.0 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDeadline/Read35s         	  600000	       262.6 ns/op	       262.6 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDeadline/Pair            	  600000	       522.6 ns/op	       522.6 cpu-ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkUDP/1200         	   24000	     15814 ns/op	  75.88 MB/s	     15814 cpu-ns/op	    1760 B/op	      33 allocs/op
+PASS
+PAIR 6 original
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkDeadline/Write8s         	  600000	       407.3 ns/op	       407.3 cpu-ns/op	     128 B/op	       2 allocs/op
+BenchmarkDeadline/Read35s         	  600000	       407.9 ns/op	       407.9 cpu-ns/op	     128 B/op	       2 allocs/op
+BenchmarkDeadline/Pair            	  600000	       856.7 ns/op	       856.7 cpu-ns/op	     256 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkUDP/1200         	   24000	     16236 ns/op	  73.91 MB/s	     16235 cpu-ns/op	    2016 B/op	      37 allocs/op
+PASS
+PAIR 7 original
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkDeadline/Write8s         	  600000	       405.0 ns/op	       404.9 cpu-ns/op	     128 B/op	       2 allocs/op
+BenchmarkDeadline/Read35s         	  600000	       412.0 ns/op	       412.0 cpu-ns/op	     128 B/op	       2 allocs/op
+BenchmarkDeadline/Pair            	  600000	       889.9 ns/op	       889.8 cpu-ns/op	     256 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkUDP/1200         	   24000	     16120 ns/op	  74.44 MB/s	     16120 cpu-ns/op	    2016 B/op	      37 allocs/op
+PASS
+PAIR 7 reuse
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkDeadline/Write8s         	  600000	       263.1 ns/op	       263.1 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDeadline/Read35s         	  600000	       262.0 ns/op	       262.0 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDeadline/Pair            	  600000	       522.3 ns/op	       522.3 cpu-ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkUDP/1200         	   24000	     15750 ns/op	  76.19 MB/s	     15749 cpu-ns/op	    1760 B/op	      33 allocs/op
+PASS
+PAIR 8 reuse
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkDeadline/Write8s         	  600000	       263.4 ns/op	       263.3 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDeadline/Read35s         	  600000	       262.4 ns/op	       262.4 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDeadline/Pair            	  600000	       523.4 ns/op	       523.4 cpu-ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkUDP/1200         	   24000	     15767 ns/op	  76.11 MB/s	     15767 cpu-ns/op	    1760 B/op	      33 allocs/op
+PASS
+PAIR 8 original
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkDeadline/Write8s         	  600000	       398.6 ns/op	       398.6 cpu-ns/op	     128 B/op	       2 allocs/op
+BenchmarkDeadline/Read35s         	  600000	       401.8 ns/op	       401.7 cpu-ns/op	     128 B/op	       2 allocs/op
+BenchmarkDeadline/Pair            	  600000	       853.4 ns/op	       853.4 cpu-ns/op	     256 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkUDP/1200         	   24000	     16105 ns/op	  74.51 MB/s	     16104 cpu-ns/op	    2016 B/op	      37 allocs/op
+PASS
+PAIR 9 original
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkDeadline/Write8s         	  600000	       400.9 ns/op	       400.9 cpu-ns/op	     128 B/op	       2 allocs/op
+BenchmarkDeadline/Read35s         	  600000	       405.3 ns/op	       405.3 cpu-ns/op	     128 B/op	       2 allocs/op
+BenchmarkDeadline/Pair            	  600000	       848.4 ns/op	       848.4 cpu-ns/op	     256 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkUDP/1200         	   24000	     16165 ns/op	  74.23 MB/s	     16165 cpu-ns/op	    2016 B/op	      37 allocs/op
+PASS
+PAIR 9 reuse
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkDeadline/Write8s         	  600000	       263.1 ns/op	       263.1 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDeadline/Read35s         	  600000	       262.4 ns/op	       262.4 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDeadline/Pair            	  600000	       523.0 ns/op	       523.0 cpu-ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkUDP/1200         	   24000	     15770 ns/op	  76.10 MB/s	     15769 cpu-ns/op	    1760 B/op	      33 allocs/op
+PASS
+PAIR 10 reuse
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkDeadline/Write8s         	  600000	       263.2 ns/op	       263.2 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDeadline/Read35s         	  600000	       262.3 ns/op	       262.3 cpu-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDeadline/Pair            	  600000	       523.0 ns/op	       523.0 cpu-ns/op	       0 B/op	       0 allocs/op
+PASS
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkUDP/1200         	   24000	     16151 ns/op	  74.30 MB/s	     16152 cpu-ns/op	    1760 B/op	      33 allocs/op
+PASS
+PAIR 10 original
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkDeadline/Write8s         	  600000	       398.3 ns/op	       398.3 cpu-ns/op	     128 B/op	       2 allocs/op
+BenchmarkDeadline/Read35s         	  600000	       400.2 ns/op	       400.2 cpu-ns/op	     128 B/op	       2 allocs/op
+BenchmarkDeadline/Pair            	  600000	       853.1 ns/op	       853.1 cpu-ns/op	     256 B/op	       4 allocs/op
+PASS
+goos: linux
+goarch: arm64
+pkg: github.com/semenovidentify-dev/vpn-flow-/awg-lab
+BenchmarkUDP/1200         	   24000	     16102 ns/op	  74.53 MB/s	     16101 cpu-ns/op	    2016 B/op	      37 allocs/op
+PASS

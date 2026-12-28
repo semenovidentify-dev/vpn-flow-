@@ -1,0 +1,25 @@
+original -> timer
+ns/op: 18200.00 -> 17473.00 paired -3.68%  range [-7.68,-2.45] lower 8/8
+cpu-ns/op: 18197.50 -> 17470.50 paired -3.68%  range [-7.69,-2.45] lower 8/8
+B/op: 5561.00 -> 5305.00 paired -4.60%  range [-4.60,-4.60] lower 8/8
+allocs/op: 27.00 -> 23.00 paired -14.81%  range [-14.81,-14.81] lower 8/8
+original -> buffers
+ns/op: 18200.00 -> 16244.50 paired -10.77%  range [-14.56,-7.05] lower 8/8
+cpu-ns/op: 18197.50 -> 16243.00 paired -10.77%  range [-14.56,-7.04] lower 8/8
+B/op: 5561.00 -> 984.00 paired -82.31%  range [-82.31,-82.31] lower 8/8
+allocs/op: 27.00 -> 20.00 paired -25.93%  range [-25.93,-25.93] lower 8/8
+original -> both
+ns/op: 18200.00 -> 15805.00 paired -12.85%  range [-16.59,-11.52] lower 8/8
+cpu-ns/op: 18197.50 -> 15803.50 paired -12.84%  range [-16.58,-11.51] lower 8/8
+B/op: 5561.00 -> 728.00 paired -86.91%  range [-86.91,-86.91] lower 8/8
+allocs/op: 27.00 -> 16.00 paired -40.74%  range [-40.74,-40.74] lower 8/8
+timer -> both
+ns/op: 17473.00 -> 15805.00 paired -9.25%  range [-11.11,-8.09] lower 8/8
+cpu-ns/op: 17470.50 -> 15803.50 paired -9.25%  range [-11.11,-8.08] lower 8/8
+B/op: 5305.00 -> 728.00 paired -86.28%  range [-86.28,-86.28] lower 8/8
+allocs/op: 23.00 -> 16.00 paired -30.43%  range [-30.43,-30.43] lower 8/8
+buffers -> both
+ns/op: 16244.50 -> 15805.00 paired -2.31%  range [-5.66,-1.27] lower 8/8
+cpu-ns/op: 16243.00 -> 15803.50 paired -2.31%  range [-5.66,-1.52] lower 8/8
+B/op: 984.00 -> 728.00 paired -26.02%  range [-26.02,-26.02] lower 8/8
+allocs/op: 20.00 -> 16.00 paired -20.00%  range [-20.00,-20.00] lower 8/8
