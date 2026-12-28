@@ -85,6 +85,20 @@ class Offers:
                     raise web.HTTPConflict()
                 v['rev']=old['rev']+1
                 self.q.store.set_kv(self.key(),json.dumps(v,ensure_ascii=False))
+                # Revalidate pending approvals in the same transaction. An in-flight
+                # media upload must pass Outbox.current() again before the final RPC.
+                for row in self.q.db.execute("""SELECT lead,detail FROM sf_reviews
+                          WHERE state IN ('draft','queued')""").fetchall():
+                    e=json.loads(row['detail'])
+                    if e.get('owner',self.q.core.works.uid)!=self.q.core.works.uid:
+                        continue
+                    key=e.get('offerTopic') or e.get('topic')
+                    item=v['services'].get(key)
+                    if not item or not item['active']:
+                        self.q.set(row['lead'],'manual','Услуга отключена. Проверьте прежний черновик.')
+                    elif item['confirmed'] and item['minimum'] and (
+                            not e.get('budget') or e['budget']<item['minimum']):
+                        self.q.set(row['lead'],'manual','Проверьте бюджет с учётом нового минимума.')
                 self.q.event('business','Коммерческий профиль обновлён')
             return dict(business=v,labels=TITLES)
         ensure(set(d)=={'action','id','pickRev','text','caseLinks'} and type(d['id']) is int

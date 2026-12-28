@@ -159,12 +159,14 @@ def compose(topic,t):
             return 'Серия презентаций', 'Для серии презентаций предложу шаблон с повторяемыми блоками по вашему стилю. Менеджер сможет сам обновлять цифры и примеры. В каком редакторе работает команда?'
         if re.search(r'готов\w* (?:текст|структур)|текст.{0,28}готов|структур\w* (?:есть|готов)',t):
             return 'Готовый текст', 'По готовому тексту могу собрать обложку, слайд с предложением и пример, чтобы согласовать подачу до вёрстки всей презентации. Её будут читать самостоятельно или смотреть на встрече?'
+    if topic=='web' and re.search(r'мобильн|смартфон|адаптаци',t) and 'лендинг' in t and not re.search(r'съезжа|исправ|доработ',t):
+        return 'Мобильный лендинг', specialization('web','мобильный лендинг')
     if topic=='integration' and re.search(r'тильд|tilda|форм|заявк',t):
         if 'utm' in t or 'метк' in t:
             return 'Метки заявки', 'Пройду путь тестовой заявки с UTM до CRM и сверю значения полей на каждом шаге. Так будет видно, где теряется источник обращения. Метки сохраняются в самой форме?'
         if re.search(r'дубл|дважды|по два раза',t):
             return 'Дубли в CRM', 'Проверю одну отправку с телефона и сопоставлю её с записями в CRM. Это поможет отличить повторную отправку формы от двойной обработки. Дубли появляются сразу или с задержкой?'
-        if re.search(r'тильд|tilda',t) and re.search(r'теря|не (?:доход|приход|попада|переда)|пропада',t):
+        if re.search(r'тильд|tilda',t) and re.search(r'теря|перестал|не (?:доход|приход|попада|переда)|пропада',t):
             return 'Заявки с Tilda', 'Проверю путь одной заявки с телефона от формы Tilda до получателя и покажу, где обрывается передача. В разделе «Заявки» самой Tilda запись появляется?'
     if topic in ('tools','web') and re.search(r'калькулятор|конфигуратор',t) and re.search(r'дизайн|figma|фигм|интерфейс|адаптив|макет',t):
         return 'Интерфейс расчёта', specialization('web','калькулятор')
@@ -172,6 +174,8 @@ def compose(topic,t):
         return 'Доработка сайта', 'Могу проверить проблемный блок на телефоне и компьютере и предложить правку в рамках текущего дизайна. Поделитесь ссылкой на страницу, где это видно?'
     if topic=='automation' and re.search(r'\bкп\b|коммерческ\w* предлож',t):
         return 'Автоматизация КП', specialization('automation','кп')
+    if topic=='automation' and re.search(r'остатк',t):
+        return 'Сверка остатков', 'Сопоставлю остатки на примере двух выгрузок и отдельно покажу расхождения и товары без пары. В обеих таблицах есть артикул или штрихкод?'
     if topic=='automation' and re.search(r'сверк|сверить',t):
         return 'Сверка данных', specialization('automation','прайс')
     for i,(category,rx,benefit,question) in enumerate(DETAILS,14):
@@ -185,7 +189,7 @@ def draft(topic,t):
 def brief(t):
     flags=[label for pattern,label in (
         (r'\btilda\b|тильд','Tilda'),(r'битрикс|bitrix','Битрикс24'),(r'amocrm','amoCRM'),
-        (r'\bcrm\b','CRM'),(r'\butm','UTM'),(r'дубл|дважды','Дубли'),(r'не приход|не доход|теря|пропада','Потеря заявок'),
+        (r'\bcrm\b','CRM'),(r'\butm','UTM'),(r'дубл|дважды','Дубли'),(r'не приход|не доход|перестал\w* приход|теря|пропада','Потеря заявок'),
         (r'телефон|смартфон|мобильн|адаптив','Телефон'),(r'калькулятор|конфигуратор','Калькулятор'),
         (r'формул\w* (?:есть|готов|работа)','Есть формула'),(r'figma|фигм','Figma'),
         (r'коммерческ\w* предлож|\bкп\b','КП'),(r'презентаци|питч[- ]?дек','Презентация'),
@@ -249,15 +253,15 @@ def assess(inc,p,now,max_age=60):
         if not hits: hits.add('design')
     # A deliverable takes precedence over the domain being presented.
     lead=''
-    if re.search(r'(?:форм\w*|заявк\w*|лид\w*).{0,70}(?:crm|битрикс|amo|utm)|(?:tilda|тильд\w*).{0,45}(?:теря|пропада|не приход|дубл)',t):
+    if re.search(r'(?:форм\w*|заявк\w*|лид\w*).{0,70}(?:crm|битрикс|amo|utm)|(?:tilda|тильд\w*).{0,45}(?:теря|пропада|не приход|не доход|перестал\w* (?:приход|доход|отправл)|дубл)',t):
         lead='integration'
     if re.search(r'калькулятор|конфигуратор',t):
         lead='web' if re.search(r'интерфейс|дизайн|figma|фигм|адаптив|макет',t) else 'tools'
-    if re.search(r'(?:автоматиз\w*|формирова\w*|генераци\w*|из (?:excel|прайс)).{0,55}(?:\bкп\b|коммерческ\w+ предлож)|\bкп\b.{0,45}(?:автоматич|из (?:прайс|excel|таблиц))',t):
+    if re.search(r'(?:автоматиз\w*|автоматически|формирова\w*|генераци\w*|из (?:excel|прайс)).{0,55}(?:\bкп\b|коммерческ\w+ предлож)|(?:\bкп\b|коммерческ\w+ предлож\w*).{0,45}(?:автоматич|из (?:прайс|excel|таблиц))',t):
         lead='automation'
     elif re.search(r'презентаци|питч[- ]?дек|pitch[- ]?deck|коммерческ\w* предлож|\bкп\b|слайд',t) and not re.search(r'вставить презентац|скачать презентац|форма.{0,20}скачиван',t):
         lead='presentation'
-    if re.search(r'сверк\w* (?:прайс|остатк|цен)|сверить прайс',t) and lead!='presentation':
+    if re.search(r'сверк\w* (?:прайс|остатк|цен)|сверить прайс|(?:автоматич\w* |автоматиз\w* )(?:проверк\w*|свер\w*) остатк',t) and lead!='presentation':
         lead='automation'
     if lead:hits.add(lead)
     topics=[k for k in ORDER if k in hits and k in p['services']]
@@ -307,7 +311,7 @@ def assess(inc,p,now,max_age=60):
         return stop('Нет подходящей услуги')
     headline=bool(len(t)<=150 and not base.PROVIDER_RX.search(t) and
         re.search(r'^(?:[\s#\W]*)(?:(?:мобильный |новый |недорогой |продающий |корпоративный |сметный )?(?:(?:ии|ai)[- ](?:помощник|агент|бот)|лендинг|сайт|логотип|дизайн|фирменный стиль|брендбук|презентаци[яи]|векторизация|баннер|чат[- ]бот|калькулятор|аудит|интеграция|seo|smm|контекстная реклама|автоматизация)|поддержка|доработка)\b',t))
-    if len(t.strip())<10 or not (NEED.search(t) or headline or rubles or re.search(r'разов|долгосроч|срок|в команду',t)):
+    if len(t.strip())<10 or not (NEED.search(t) or headline or rubles or (lead and re.search(r'\bхотим (?:автомат|заказать|собрать|оформить)',t)) or re.search(r'разов|долгосроч|срок|в команду',t)):
         return stop('Нет явной задачи')
     if rubles and rubles<p['minimum']:
         return stop('Ниже минимального бюджета')
@@ -332,9 +336,11 @@ def assess(inc,p,now,max_age=60):
     e['score']=score=max(1,min(100,score))
     v.confidence='high' if score>=90 else 'medium' if score>=60 else 'low'
     key,body=compose(topics[0],t)
-    if quality=='нет суммы' and not re.search(r'цену|смету|ставку|бюджет|условия|обсудим',t):
+    if quality=='нет суммы' and key.isdigit() and int(key)<=13 and not re.search(r'цену|смету|ставку|бюджет|условия|обсудим',t):
         body=body.rsplit('. ',1)[0]+'. На какой бюджет ориентируетесь?'
-    e.update(template=key,requirements=brief(t),budget=rubles if quality=='сумма' else None,
+    # The search taxonomy keeps web UI and formula engineering separate.
+    # The owner's calculator card also covers a design-only brief.
+    e.update(template=key,offerTopic='tools' if key=='Интерфейс расчёта' else topics[0],requirements=brief(t),budget=rubles if quality=='сумма' else None,
              draft='Здравствуйте! '+body,policy=10)
 
     reasons=[]

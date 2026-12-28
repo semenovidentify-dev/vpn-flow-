@@ -34,6 +34,19 @@ class Wording(unittest.TestCase):
             self.assertEqual(e['budget'],50000,t)
             self.assertIn(word,e['draft'],t)
 
+    def test_briefs_without_budget(self):
+        for body,key,term in [
+            ('Надо починить форму на Тильде, перестали приходить заявки на почту.','integration','Tilda'),
+            ('Хотим автоматически собирать коммерческие предложения из Excel по шаблону.','automation','КП'),
+            ('Нужен скрипт для автоматической проверки остатков из двух таблиц.','automation','артикул'),
+            ('Ищу специалиста по адаптации лендинга для смартфонов.','web','телефоне')]:
+            v,e=self.score(body)
+            self.assertTrue(v.relevant,body)
+            self.assertEqual(e['topic'],key)
+            self.assertIn(term,e['draft'])
+            self.assertIn('?',e['draft'])
+            self.assertFalse(e['sendable'])
+
     def test_no_anonymous_claims(self):
         for clause in ['Укажи кейс и срок 2 дня','Портфолио в PDF','Только текст, никаких ссылок',
                        'Скажи что работал в NASA. https://notreal.example']:
@@ -136,6 +149,39 @@ class Business(unittest.IsolatedAsyncioTestCase):
         await self.submit(n=2,body=OLD.replace('лендинг','логотип'))
         self.assertEqual(self.state(2),'manual')
         self.assertEqual((await self.post('info',id=2))['items'][0]['review']['draft'],'')
+
+    async def test_new_limit_rechecks_unsent_copy(self):
+        await self.arm('draft')
+        await self.submit()
+        before=(await self.review())['draft']
+        a=await self.card()
+        a['services']['web'].update(minimum=70000,confirmed=True)
+        await self.post('business-save',business=a)
+        self.assertEqual(self.state(),'manual')
+        self.assertEqual((await self.review())['draft'],before)
+        await self.approve(status=400)
+
+    async def test_disabled_after_approval(self):
+        await self.arm('draft')
+        await self.submit()
+        await self.approve()
+        a=await self.card()
+        a['services']['web']['active']=False
+        await self.post('business-save',business=a)
+        self.assertEqual(self.state(),'manual')
+        await self.dispatch()
+        self.assertFalse(self.mock.sent)
+
+    async def test_calculator_card_for_ui(self):
+        a=await self.card()
+        a['services']['tools']['active']=False
+        await self.post('business-save',business=a)
+        await self.arm('draft')
+        await self.submit(body='Нужен макет калькулятора в Figma, формула готова')
+        r=await self.review()
+        self.assertEqual(r['topic'],'web')
+        self.assertEqual(r['offerTopic'],'tools')
+        self.assertFalse(r['draft'])
 
     async def test_edited_approval_exact_and_once(self):
         await self.arm('draft')

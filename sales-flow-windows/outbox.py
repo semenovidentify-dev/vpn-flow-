@@ -253,7 +253,7 @@ class Outbox:
             if state in ('draft','manual'):
                 if c.s.owner_user_id:
                     business=self.offers.get()
-                    terms=business['services'][e['topic']]
+                    terms=business['services'][e.get('offerTopic') or e['topic']]
                     e.update(owner=c.s.owner_user_id,businessRev=business['rev'],caseLinks=True)
                     if not terms['active']:
                         state,reason='manual','Услуга отключена в коммерческом профиле'

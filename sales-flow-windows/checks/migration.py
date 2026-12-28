@@ -21,6 +21,11 @@ def fixture(size):
     return buf.getvalue()
 raw,safe,thumb=map(fixture,(180,120,60))
 work,file='c'*32,'a'*32
+def check_actions(db):
+    # Moving the seeded lead from search to manual in 0.1.9 fires sf_record.
+    actions=db.execute('SELECT action,reason FROM sf_actions ORDER BY seq').fetchall()
+    assert actions==[('search','history'),('manual','fixture')],actions
+
 if case=='seed':
     assert json.loads((state/'settings.json').read_text())['sources'][0]['id']=='fixture'
     with closing(sqlite3.connect(state/'server.db')) as db:
@@ -41,6 +46,7 @@ if case=='seed':
         db.execute("UPDATE sf_reviews SET detail=?,state='manual' WHERE fingerprint='fake'",
                    (json.dumps(dict(draft='Legacy reviewed text',topic='web',pickRev=3,
                      works=[dict(id=work,file=file,rev=2)])),))
+        check_actions(db)
         db.commit()
     with closing(sqlite3.connect(state/'telegram.session')) as db:
         db.execute('CREATE TABLE ci_fixture(number INTEGER)')
@@ -67,7 +73,7 @@ elif case=='verify':
             legacy=json.loads(db.execute('SELECT detail FROM sf_reviews').fetchone()[0])
             assert legacy['draft']=='Legacy reviewed text' and legacy['pickRev']==3
             assert legacy['works']==[dict(id=work,file=file,rev=2)]
-            assert db.execute('SELECT reason FROM sf_actions').fetchall()==[('history',)]
+            check_actions(db)
             assert json.loads(db.execute("SELECT value FROM kv WHERE key='flow17'").fetchone()[0])['minimum']==5000
             assert db.execute('SELECT owner,rev,title,cover FROM sf_works').fetchall()==[(89,2,'Landing',file)]
             assert db.execute('SELECT project,original,safe,thumb FROM sf_files').fetchall()==[(work,raw,safe,thumb)]

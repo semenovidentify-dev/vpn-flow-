@@ -17,7 +17,7 @@ const alertBox='<div class="biz-guard" role="alert" hidden id="biz-guard"><b>О�
   act('leave','Выйти без сохранения','','wide pf-danger')+'</div>';
 export function brief(r,labels){
   if(!r.topic||!r.draft)return '';
-  const name=labels?.[r.topic]||'Заказ';
+  const name=r.template==='Интерфейс расчёта'?'Интерфейс калькулятора':labels?.[r.topic]||'Заказ';
   return '<div class="biz-brief"><b>'+esc(name)+'</b><span>'+esc(money(r.budget)||(
     {'ставка':'За единицу','валюта':'Другая валюта','проверить сумму':'Уточнить сумму'}[r.payment]||'Бюджет не указан'))+'</span></div>'+
     (r.requirements?.length?'<div class="pf-tags">'+r.requirements.map(t=>'<span>'+esc(t)+'</span>').join('')+'</div>':'');
@@ -102,7 +102,7 @@ export function commercial(show,api,queue,layers){
   }
   function writer(item,result){
     order=item;profile=result.business;labels=result.labels;dirty=false;
-    const r=order.review,t=profile.services[r.topic];
+    const r=order.review,t=profile.services[r.offerTopic||r.topic];
     const canLink=(r.allowedMedia||['link']).includes('link');
     const parts=[['offer','Предложение',t?.offer],['intro','О себе',profile.intro],
       ['skills','Навыки',profile.skills],['portfolio','Портфолио',canLink&&profile.portfolio],
