@@ -89,6 +89,8 @@ jobs:
           cp ../ghostlane-ui/awg-lab/kotlin/AwgFrontLabTest.kt sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/
 
       - name: Official parser and encrypted storage source compile
+        env:
+          AWG_CI_METADATA_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           sdkmanager "platforms;android-36" "platforms;android-37.0" "build-tools;36.0.0" "ndk;$ANDROID_NDK_VERSION"

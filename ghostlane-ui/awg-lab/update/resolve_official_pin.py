@@ -1,15 +1,26 @@
 #!/usr/bin/env python3
 """Resolve only official AmneziaWG release tags and their exact module pin.
 No release assets/native executables are trusted or downloaded."""
-import json,re,subprocess,sys,urllib.request,pathlib
+import json,re,subprocess,sys,urllib.request,urllib.error,urllib.parse,pathlib,os
 root=pathlib.Path(sys.argv[1]).resolve();tag_requested=sys.argv[2];out=pathlib.Path(sys.argv[3])
 TAG=re.compile(r"v[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,9}\Z")
 SHA=re.compile(r"[0-9a-f]{40}\Z")
 SUM=re.compile(r"h1:[A-Za-z0-9+/]{43}=\Z")
 def run(*a, cwd=None):return subprocess.check_output(a,cwd=cwd,text=True).strip()
 def metadata(url):
- request=urllib.request.Request(url,headers={"Accept":"application/vnd.github+json","User-Agent":"Obhodus-AWG-CI"})
- with urllib.request.urlopen(request,timeout=12) as result:
+ assert urllib.parse.urlsplit(url).netloc=="api.github.com" and url.startswith("https://api.github.com/")
+ class NoRedirect(urllib.request.HTTPRedirectHandler):
+  def redirect_request(self,*args,**kwargs):raise ValueError("official GitHub metadata redirect refused")
+ headers={"Accept":"application/vnd.github+json","User-Agent":"Obhodus-AWG-CI"}
+ token=os.getenv("AWG_CI_METADATA_TOKEN")
+ if token:headers["Authorization"]="Bearer "+token
+ request=urllib.request.Request(url,headers=headers)
+ try:result=urllib.request.build_opener(NoRedirect()).open(request,timeout=12)
+ except urllib.error.HTTPError as error:
+  if not token or error.code not in (401,403,404):raise
+  headers.pop("Authorization",None)
+  result=urllib.request.build_opener(NoRedirect()).open(urllib.request.Request(url,headers=headers),timeout=12)
+ with result:
   if result.status!=200 or not result.geturl().startswith("https://api.github.com/"):raise ValueError("official GitHub metadata unavailable")
   raw=result.read(128*1024+1)
   if len(raw)>128*1024:raise ValueError("metadata too large")
