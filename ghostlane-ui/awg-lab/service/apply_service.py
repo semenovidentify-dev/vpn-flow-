@@ -14,8 +14,8 @@ def edit(old,new):
 edit("private val engine = RustEngineSession(engineHost)",'''private val engine = RustEngineSession(engineHost)
     private val awgLab=org.olcbox.app.vpn.service.engine.AwgLabRoutingSession(engineHost)
     @Volatile private var awgRequestedLab=false
-    @Volatile private var awgOwnerLab=false''')
-edit("private var currentNetwork: Network? = null","@Volatile private var currentNetwork: Network? = null")
+    @Volatile private var awgOwnerLab=false
+    @Volatile private var rtcLteRequestedLab=false''')
 edit("        when (startIntent.action) {",'''        val awgCommand=startIntent.action==org.olcbox.app.vpn.service.engine.AwgControlLab.START
         val rtcLteCommand=startIntent.action==org.olcbox.app.vpn.service.engine.AwgControlLab.START_RTC_LTE
         if(awgCommand||rtcLteCommand){
@@ -41,6 +41,10 @@ edit("            OlcboxVpnActions.ACTION_START_VPN -> {",'''            OlcboxV
                 }''')
 edit("                        loadStartOptions(startIntent) to YoutubeExperimentPrefs353.enabled(this@OlcboxVpnService)",'''                        if(awgCommand && org.olcbox.app.vpn.service.engine.AwgLabBackendAccess.backend?.hasProfile(this@OlcboxVpnService)!=true)
                             error("AWG profile unavailable")
+                        if(rtcLteCommand){
+                            val bundle=storedBundle()
+                            if(bundle.locations.firstOrNull{it.storageId==bundle.activeLocationId}?.location?.kind!=org.olcbox.app.net.LocationKind.Olcrtc)error("RTC location unavailable")
+                        }
                         loadStartOptions(startIntent) to YoutubeExperimentPrefs353.enabled(this@OlcboxVpnService)''')
 edit("            val baseline=if(bySystem)options.copy(connectionMode=AndroidConnectionMode.Tun) else options",'''            val baseline=if(bySystem||awgCommand||rtcLteCommand)options.copy(connectionMode=AndroidConnectionMode.Tun) else options
             if(awgCommand||rtcLteCommand){
@@ -52,12 +56,14 @@ edit("            val baseline=if(bySystem)options.copy(connectionMode=AndroidCo
                 }
                 SmartConnectionControl334.disarm(this@OlcboxVpnService)
                 awgRequestedLab=awgCommand
+                rtcLteRequestedLab=rtcLteCommand
+                org.olcbox.app.vpn.service.engine.AwgControlLab.publishRtc(if(rtcLteCommand)org.olcbox.app.vpn.service.engine.AwgControlLab.State.Starting else org.olcbox.app.vpn.service.engine.AwgControlLab.State.Off)
                 youtubeOnlyRequested=false
                 org.olcbox.app.vpn.service.engine.AwgControlLab.publish(
                     if(awgCommand)org.olcbox.app.vpn.service.engine.AwgControlLab.State.Starting
                     else org.olcbox.app.vpn.service.engine.AwgControlLab.State.Off)
             }
-            if(bySystem)awgRequestedLab=false''')
+            if(bySystem){awgRequestedLab=false;rtcLteRequestedLab=false}''')
 edit("youtubeRequested = experimentStillEnabled && !bySystem &&","youtubeRequested = experimentStillEnabled && !bySystem && !awgRequestedLab &&")
 edit("        return START_REDELIVER_INTENT\n    }","        return if(awgCommand||rtcLteCommand)START_NOT_STICKY else START_REDELIVER_INTENT\n    }")
 edit("                    if(prepareYoutubeSession(requestedGeneration))return@withLock",'''                    if(awgRequestedLab){
@@ -67,6 +73,11 @@ edit("                    if(prepareYoutubeSession(requestedGeneration))return@w
                     if(awgOwnerLab){
                         if(!stopBridge()){waitAndRetry361(requestedGeneration,"Waiting for tunnel","previous AWG bridge pending");return@withLock}
                         stopMobileAndWait()
+                    }
+                    if(rtcLteRequestedLab&&findActiveUpstreamNetwork()?.transportOrNull()!=UpstreamTransport.Cellular){
+                        stopBridgeForHold();stopMobileAndWait()
+                        setStatus(VpnStatus.Error("Подключите LTE"));updateNotification("Подключите LTE")
+                        return@withLock
                     }
                     if(prepareYoutubeSession(requestedGeneration))return@withLock''')
 edit("    private suspend fun startFullTunnel(",'''    private suspend fun startAwgLab(requestedGeneration:Long){
@@ -151,13 +162,23 @@ edit("if (engine.networkChanged()) {","if (!awgOwnerLab && engine.networkChanged
 edit('udp = if(local!=null)"udp" else engine.hevUdpLane()','udp = if(local!=null)"udp" else if(awgOwnerLab)"tcp" else engine.hevUdpLane()')
 edit("private fun isActiveTransportRunning(): Boolean = engine.isTransportRunning()","private fun isActiveTransportRunning(): Boolean = if(awgOwnerLab)awgLab.isRunning() else engine.isTransportRunning()")
 edit('if (activeCorePort != null) "core transport" else "olcRTC"','if(awgOwnerLab)"AmneziaWG" else if (activeCorePort != null) "core transport" else "olcRTC"')
-edit("if (status is VpnStatus.Connected) engine.connected()","if (status is VpnStatus.Connected && !awgOwnerLab) engine.connected()")
+edit("if (status is VpnStatus.Connected) engine.connected()",'''if (status is VpnStatus.Connected && !awgOwnerLab) engine.connected()
+        val r=org.olcbox.app.vpn.service.engine.AwgControlLab
+        val rtcActive=!awgRequestedLab&&currentNetworkTransport==UpstreamTransport.Cellular&&
+            OlcboxVpnState.activeLocation?.kind==org.olcbox.app.net.LocationKind.Olcrtc
+        r.publishRtc(when{
+            status is VpnStatus.Connected&&rtcActive->org.olcbox.app.vpn.service.engine.AwgControlLab.State.Active
+            rtcLteRequestedLab&&(status is VpnStatus.Connecting||status is VpnStatus.Reconnecting)->org.olcbox.app.vpn.service.engine.AwgControlLab.State.Starting
+            rtcLteRequestedLab&&vpnInterface!=null->org.olcbox.app.vpn.service.engine.AwgControlLab.State.Held
+            else->org.olcbox.app.vpn.service.engine.AwgControlLab.State.Off
+        })''')
 edit("private fun connectedNotificationText(): String = \"${activeModeLabel()} Connected\"","private fun connectedNotificationText(): String = if(awgOwnerLab)\"AmneziaWG подключена\" else \"${activeModeLabel()} Connected\"")
 edit("        engine.stop()\n    }",'''        if(awgOwnerLab){awgLab.stop();awgOwnerLab=false}else engine.stop()
     }''')
 edit("        val socksPort = socksListenPort\n        stopMobile()","        val socksPort = activeCorePort ?: socksListenPort\n        stopMobile()")
 edit("        startOptionsJob=null\n        cancelYoutubeUpdate364()",'''        startOptionsJob=null
         awgRequestedLab=false
+        rtcLteRequestedLab=false
         org.olcbox.app.vpn.service.engine.AwgControlLab.publish(org.olcbox.app.vpn.service.engine.AwgControlLab.State.Off)
         cancelYoutubeUpdate364()''')
 # Owner-bound YT enable added by separate verified stage3 patch.
