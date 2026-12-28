@@ -143,7 +143,15 @@ function loadArchive(append=false,delay=0,background=false){
       if(!provider.token)return endSession();
       if(error.status===409&&request===archive)return loadArchive();
       request.error=true;
-    }finally{if(request===archive){request.busy=false;refreshRows()}}
+    }finally{
+      if(request===archive){
+        request.busy=false;
+        refreshRows();
+        // A revision can arrive between typing a query and receiving its page.
+        // Consume it now, even if the user never scrolls or closes a sheet.
+        if(!request.error&&feedPending)recheck();
+      }
+    }
   },delay);
 }
 function feedItems(){
@@ -477,7 +485,7 @@ function connect(){
 }
 function recheck(){
   if(!s||!dash||!feedPending||archive.busy||sheet.open||document.hidden||!['feed','log'].includes(page))return;
-  if(window.scrollY<=1)loadArchive(false,0,true);
+  if(window.scrollY<=1||!s.events.length)loadArchive(false,0,true);
   else refreshRows();
 }
 async function sync(initial=false){

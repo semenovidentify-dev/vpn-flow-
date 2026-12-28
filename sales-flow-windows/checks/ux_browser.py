@@ -126,7 +126,26 @@ async def run():
                     await loc('#results .tile').first.click()
                     await check('detail','dialog .detail-by')
                     await close()
+                    # A dashboard revision arriving while a search is pending used
+                    # to leave only the refresh button in place of the empty result.
+                    if width==390:
+                        searching,resume=asyncio.Event(),asyncio.Event()
+                        async def stalled(route):
+                            searching.set()
+                            await resume.wait()
+                            await route.continue_()
+                        await p.route('**/api/orders',stalled,times=1)
                     await p.fill('#search','МоскваНетСовпадений')
+                    if width==390:
+                        try:
+                            await asyncio.wait_for(searching.wait(),5)
+                            c.db.set_kv('fixture_revision','search')
+                            async with p.expect_response('**/api/dashboard') as response:
+                                await p.evaluate("window.dispatchEvent(new Event('online'))")
+                            await (await response.value).finished()
+                            await p.evaluate("()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r())))")
+                        finally:
+                            resume.set()
                     await check('empty','#results .empty')
                     await p.fill('#search','')
                     await loc('#results .tile').first.wait_for()
