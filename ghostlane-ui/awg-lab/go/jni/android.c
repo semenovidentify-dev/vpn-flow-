@@ -106,6 +106,16 @@ JNIEXPORT jlong JNICALL Java_org_olcbox_app_awglab_AwgAndroidNative_nativeSent(J
 JNIEXPORT jboolean JNICALL Java_org_olcbox_app_awglab_AwgAndroidNative_nativeDirectRunning(JNIEnv *env,jclass cls,jlong id){
  (void)env;(void)cls;return ObhDirectRunning((uint64_t)id)==1?JNI_TRUE:JNI_FALSE;
 }
+JNIEXPORT jlongArray JNICALL Java_org_olcbox_app_awglab_AwgAndroidNative_nativeRuntimeMetrics367(JNIEnv *env,jclass cls,jlong id){
+ (void)cls;
+ uint64_t raw[6]={0};jlong result[6]={0};
+ if(ObhRuntimeMetrics367((uint64_t)id,raw,6)!=1)return NULL;
+ for(int i=0;i<6;i++)result[i]=(jlong)raw[i];
+ jlongArray array=(*env)->NewLongArray(env,6);
+ if(!array)return NULL;
+ (*env)->SetLongArrayRegion(env,array,0,6,result);
+ return array;
+}
 JNIEXPORT void JNICALL Java_org_olcbox_app_awglab_AwgAndroidNative_nativeStop(JNIEnv *env,jclass cls,jlong id){
  (void)cls;release(env,(protect_binding*)ObhStop((uint64_t)id));
 }

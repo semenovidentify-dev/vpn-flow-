@@ -137,6 +137,15 @@ func ObhDirectRunning(id C.uint64_t) C.int {
  if h==nil||h.id!=uint64(id)||h.direct==nil||!h.direct.Running(){return 0}
  return 1
 }
+//export ObhRuntimeMetrics367
+func ObhRuntimeMetrics367(id C.uint64_t,out *C.uint64_t,n C.int) C.int {
+ owner.Lock();defer owner.Unlock()
+ if owner.active==nil||owner.active.id!=uint64(id)||out==nil||int(n)!=awg.RuntimeMetrics367Count{return 0}
+ values,ok:=awg.RuntimeMetrics367();if !ok{return 0}
+ dst:=(*[awg.RuntimeMetrics367Count]C.uint64_t)(unsafe.Pointer(out))
+ for i,value:=range values{dst[i]=C.uint64_t(value)}
+ return 1
+}
 //export ObhStop
 func ObhStop(id C.uint64_t) unsafe.Pointer{
  owner.Lock();defer owner.Unlock()

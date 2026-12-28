@@ -1,9 +1,11 @@
 package awglab
 import(
  "bytes"
+ "context"
  "encoding/binary"
  "io"
  "net"
+ "sync/atomic"
  "testing"
  "time"
 )
@@ -32,9 +34,15 @@ func requestFixture(t *testing.T,c net.Conn,cmd byte,ip net.IP,port int)(byte,so
  a,e:=readAddress(c);if e!=nil{t.Fatal(e)}
  return h[1],a
 }
+type countingUdpDialer struct{session *Session;udpDials atomic.Int64}
+func(d *countingUdpDialer)DialContext(ctx context.Context,network,addr string)(net.Conn,error){
+ if network=="udp"{d.udpDials.Add(1)}
+ return d.session.DialContext(ctx,network,addr)
+}
 func testProxyOverAWG(t *testing.T,a *Session,b *Session){
  t.Helper()
- p,e:=NewProxy(a,"fixture-user","fixture-password");if e!=nil{t.Fatal(e)};defer p.Close()
+ dialer:=&countingUdpDialer{session:a}
+ p,e:=NewProxy(dialer,"fixture-user","fixture-password");if e!=nil{t.Fatal(e)};defer p.Close()
  if p.ReceivedBytes()!=0{t.Fatal("new native admission counter is nonzero")}
  unauth,ok:=authFixture(t,p.Port(),"wrong-password");unauth.Close();if ok{t.Fatal("bad credentials accepted")}
  ctl,ok:=authFixture(t,p.Port(),"fixture-password");if !ok{t.Fatal("valid credentials refused")}
@@ -89,14 +97,23 @@ func testProxyOverAWG(t *testing.T,a *Session,b *Session){
  buf=make([]byte,1500)
  wantReceived:=uint64(len(payload))
  header:=[]byte{0,0,0,1,10,77,0,2,byte(8083>>8),byte(8083&255)}
- for _,udpPayload:=range udpPayloads{
-  frame:=append(append([]byte(nil),header...),udpPayload...)
+ // All three SOCKS address encodings spell the same legacy destination.
+ // Domain literal first tests alias creation; mapped IPv6 and IPv4 must
+ // reuse the same authenticated per-destination flow.
+ requestWires:=[][]byte{
+  fixtureDomainWire("10.77.0.2",8083),
+  fixtureIPWire("::ffff:10.77.0.2",8083,true),
+  fixtureIPWire("10.77.0.2",8083,false),
+ }
+ for i,udpPayload:=range udpPayloads{
+  frame:=fixtureUDPFrame(requestWires[i%len(requestWires)],udpPayload)
   if _,e=u.WriteToUDP(frame,relay);e!=nil{t.Fatal(e)}
   n,_,e:=u.ReadFromUDP(buf);if e!=nil||n!=10+len(udpPayload){t.Fatal("SOCKS UDP echo failed",e,n)}
   if !bytes.Equal(buf[:10],header)||binary.BigEndian.Uint16(buf[8:10])!=8083||!bytes.Equal(buf[10:n],udpPayload){t.Fatal("UDP response mismatch")}
   wantReceived+=uint64(len(udpPayload))
  }
  if e=<-result;e!=nil{t.Fatal(e)}
+ if dialer.udpDials.Load()!=1{t.Fatal("same legacy destination opened multiple UDP flows",dialer.udpDials.Load())}
  ctl.Close()
  p.Close() // joins relay goroutines, including last UDP payload accounting
  if p.ReceivedBytes()!=wantReceived{t.Fatal("AWG received bytes proof incorrect",p.ReceivedBytes())}

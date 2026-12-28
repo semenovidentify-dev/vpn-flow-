@@ -24,8 +24,8 @@ grep -F -- '--- PASS: TestPinnedAWGNetstackTCPUDP' "$RUNNER_TEMP/awg-go-tests.tx
 grep -F -- '--- PASS: TestProtectionGate' "$RUNNER_TEMP/awg-go-tests.txt"
 grep -F -- '--- PASS: TestRoutingMatrix' "$RUNNER_TEMP/awg-go-tests.txt"
 grep -F -- '--- PASS: TestDirectAWGHandshakeAndPayloadFixture' "$RUNNER_TEMP/awg-go-tests.txt"
-go test -race -count=1 -timeout 120s -run 'TestDirect|TestUDPResponseFrame|TestIndependentUDPResponseFrames' ./... | tee -a "$RUNNER_TEMP/awg-go-tests.txt"
-go test -bench BenchmarkUDPResponseFraming -benchmem -run '^$' | tee -a "$RUNNER_TEMP/awg-go-tests.txt"
+go test -race -count=1 -timeout 120s -run 'TestDirect|TestUDPResponseFrame|TestIndependentUDPResponseFrames|TestUDPDatagramParseLegacyParity|TestUDPSenderAuthorizationParity|TestUDPFlowCacheLegacyAliasAndCapacity|TestUDPDomainOwnedOnMiss|TestExistingUDPFlowNoAllocations|TestPinnedAWGNetstackTCPUDP|TestRuntimeMetrics367' ./... | tee -a "$RUNNER_TEMP/awg-go-tests.txt"
+go test -bench 'BenchmarkUDP(ResponseFraming|DatagramExistingFlow)' -benchmem -run '^$' ./... | tee -a "$RUNNER_TEMP/awg-go-tests.txt"
 ndk="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin"
 export GOOS=android GOARCH=arm64 CGO_ENABLED=1 CC="$ndk/aarch64-linux-android24-clang"
 mkdir -p "$RUNNER_TEMP/awg-a" "$RUNNER_TEMP/awg-b"
@@ -35,7 +35,7 @@ cmp "$RUNNER_TEMP/awg-a/libobhodus_awg_lab.so" "$RUNNER_TEMP/awg-b/libobhodus_aw
 cp "$RUNNER_TEMP/awg-a/libobhodus_awg_lab.so" "$RUNNER_TEMP/awg-build1.so"
 echo AWG_ANDROID_NATIVE_REPRODUCIBILITY_PASS
 "$ndk/llvm-readelf" --dyn-syms --wide "$RUNNER_TEMP/awg-build1.so" > "$RUNNER_TEMP/awg-symbols.txt"
-for method in nativeStart nativeStartDirect nativeHandshakeMillis nativeDirectRunning nativeSent nativePort nativeReceived nativeStop; do grep -F "Java_org_olcbox_app_awglab_AwgAndroidNative_$method" "$RUNNER_TEMP/awg-symbols.txt";done
+for method in nativeStart nativeStartDirect nativeHandshakeMillis nativeDirectRunning nativeSent nativeRuntimeMetrics367 nativePort nativeReceived nativeStop; do grep -F "Java_org_olcbox_app_awglab_AwgAndroidNative_$method" "$RUNNER_TEMP/awg-symbols.txt";done
 "$ndk/llvm-readelf" -lW "$RUNNER_TEMP/awg-build1.so" | tee "$RUNNER_TEMP/awg-loads.txt"
 python3 - "$RUNNER_TEMP/awg-loads.txt" <<'PY'
 import sys,pathlib

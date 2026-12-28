@@ -9,6 +9,7 @@ import (
  "errors"
  "io"
  "net"
+ "net/netip"
  "strconv"
  "sync"
  "sync/atomic"
@@ -155,7 +156,109 @@ func(p *Proxy)relay(a,b net.Conn){
 }
 type receivedReader struct{r io.Reader;n *atomic.Uint64}
 func(r receivedReader)Read(b []byte)(int,error){n,e:=r.r.Read(b);if n>0{r.n.Add(uint64(n))};return n,e}
-type packetFlow struct{c net.Conn}
+type packetFlow struct{
+ c net.Conn
+ host string
+ port uint16
+ numeric netip.AddrPort
+}
+
+// UDP datagrams are parsed in the association's reusable receive buffer.
+// domain, wire and payload borrow that buffer; own wire/domain only on a
+// new destination flow. Numeric IPs use the old net.IP.String semantics:
+// IPv4-mapped IPv6 becomes the corresponding IPv4 destination.
+type udpDestination struct{
+ addr netip.Addr
+ domain []byte
+ port uint16
+ wire []byte
+ payload []byte
+}
+func parseUDPDestination(frame []byte)(udpDestination,bool){
+ var d udpDestination
+ if len(frame)<4||len(frame)>65535||frame[0]!=0||frame[1]!=0||frame[2]!=0{return d,false}
+ end:=0
+ switch frame[3]{
+ case 1:
+  end=3+1+4+2
+  if len(frame)<end{return d,false}
+  d.addr=netip.AddrFrom4([4]byte(frame[4:8]))
+ case 4:
+  end=3+1+16+2
+  if len(frame)<end{return d,false}
+  d.addr=netip.AddrFrom16([16]byte(frame[4:20])).Unmap()
+ case 3:
+  if len(frame)<5||frame[4]==0{return d,false}
+  end=3+1+1+int(frame[4])+2
+  if len(frame)<end{return d,false}
+  d.domain=frame[5:end-2]
+ default:return d,false
+ }
+ d.port=binary.BigEndian.Uint16(frame[end-2:end])
+ if d.port==0{return udpDestination{},false}
+ d.wire=frame[3:end]
+ d.payload=frame[end:]
+ return d,true
+}
+func(d udpDestination)host()string{
+ if d.addr.IsValid(){return d.addr.String()}
+ return string(d.domain)
+}
+func(d udpDestination)numericKey()netip.AddrPort{
+ return netip.AddrPortFrom(d.addr,d.port)
+}
+func udpSenderMatches(actual,expected netip.AddrPort)bool{
+ return actual.IsValid()&&expected.IsValid()&&actual.Port()==expected.Port()&&actual.Addr().Unmap()==expected.Addr().Unmap()
+}
+
+// Access is serialized by the association mutex. Each actual flow has one
+// host/port entry; numeric aliases never count as additional flows. The
+// host bucket also preserves legacy identity across SOCKS ATYP=3 containing
+// an exact canonical numeric literal and ATYP=1/4 using that same address.
+// Raw domain equality is case-sensitive and byte-exact, identical to the
+// previous net.JoinHostPort key. Domain string conversion used only for
+// map lookup does not retain the reused packet buffer.
+type udpFlowCache struct{
+ byHost map[string]map[uint16]*packetFlow
+ numeric map[netip.AddrPort]*packetFlow
+ size int
+}
+func newUDPFlowCache()udpFlowCache{
+ return udpFlowCache{byHost:make(map[string]map[uint16]*packetFlow),numeric:make(map[netip.AddrPort]*packetFlow)}
+}
+func(c *udpFlowCache)lookup(d udpDestination)*packetFlow{
+ if d.addr.IsValid(){
+  key:=d.numericKey()
+  if f:=c.numeric[key];f!=nil{return f}
+  // A domain literal may already own this destination. This one-time
+  // numeric alias does not create another connection or increase the cap.
+  f:=c.byHost[d.addr.String()][d.port]
+  if f!=nil{f.numeric=key;c.numeric[key]=f}
+  return f
+ }
+ // This exact m[string(bytes)] lookup avoids string allocation in Go.
+ return c.byHost[string(d.domain)][d.port]
+}
+func(c *udpFlowCache)insert(d udpDestination,host string,remote net.Conn)*packetFlow{
+ f:=&packetFlow{c:remote,host:host,port:d.port}
+ bucket:=c.byHost[host]
+ if bucket==nil{bucket=make(map[uint16]*packetFlow);c.byHost[host]=bucket}
+ bucket[d.port]=f
+ if d.addr.IsValid(){f.numeric=d.numericKey();c.numeric[f.numeric]=f}
+ c.size++
+ return f
+}
+func(c *udpFlowCache)remove(f *packetFlow){
+ bucket:=c.byHost[f.host]
+ if bucket[f.port]!=f{return}
+ delete(bucket,f.port)
+ if len(bucket)==0{delete(c.byHost,f.host)}
+ if f.numeric.IsValid()&&c.numeric[f.numeric]==f{delete(c.numeric,f.numeric)}
+ c.size--
+}
+func(c *udpFlowCache)closeAll(){
+ for _,bucket:=range c.byHost{for _,f:=range bucket{f.c.Close()}}
+}
 
 // One response frame belongs exclusively to a single destination-flow goroutine.
 // The fixed SOCKS5 RSV/FRAG/address header is written once; a synchronous
@@ -186,33 +289,40 @@ func(p *Proxy)udpAssociate(tcp net.Conn,client *net.UDPAddr){
  ctx,cancel:=context.WithCancel(p.ctx);defer cancel()
  var wg sync.WaitGroup
  var mu sync.Mutex
- flows:=map[string]*packetFlow{}
+ flows:=newUDPFlowCache()
+ // The authenticated sender was already validated by handle. Canonicalize
+ // once so ReadFromUDPAddrPort avoids allocating a UDPAddr on each datagram.
+ clientIP,ok:=netip.AddrFromSlice(client.IP)
+ if !ok||client.Port<=0||client.Port>65535{return}
+ expectedSender:=netip.AddrPortFrom(clientIP.Unmap(),uint16(client.Port))
  // When the authenticated controlling TCP closes, release relay + all flows.
  wg.Add(1);go func(){defer wg.Done();_,_=io.Copy(io.Discard,tcp);cancel();u.Close()}()
  defer func(){
   tcp.Close();cancel()
-  mu.Lock();for _,f:=range flows{f.c.Close()};mu.Unlock()
+  mu.Lock();flows.closeAll();mu.Unlock()
   wg.Wait()
  }()
  buf:=make([]byte,65535)
  for{
-  n,addr,e:=u.ReadFromUDP(buf);if e!=nil{return}
-  if addr.Port!=client.Port||!addr.IP.Equal(client.IP)||n<4||
-   buf[0]!=0||buf[1]!=0||buf[2]!=0{continue}
-  r:=bytes.NewReader(buf[3:n]);dst,e:=readAddress(r);if e!=nil||dst.port==0{continue}
-  data:=buf[n-r.Len():n];key:=dst.String()
-  mu.Lock();flow:=flows[key];size:=len(flows);mu.Unlock()
+  n,addr,e:=u.ReadFromUDPAddrPort(buf);if e!=nil{return}
+  if !udpSenderMatches(addr,expectedSender){continue}
+  dst,ok:=parseUDPDestination(buf[:n]);if !ok{continue}
+  mu.Lock();flow:=flows.lookup(dst);size:=flows.size;mu.Unlock()
   if flow==nil{
    if size>=maxAssocFlows{continue}
+   host:=dst.host()
+   key:=net.JoinHostPort(host,strconv.Itoa(int(dst.port)))
    dctx,dcancel:=context.WithTimeout(ctx,connectTimeout)
    remote,e:=p.dial.DialContext(dctx,"udp",key);dcancel()
    if e!=nil{continue}
-   flow=&packetFlow{c:remote}
-   mu.Lock();flows[key]=flow;mu.Unlock()
+   // Own the original header only after admission. The association receive
+   // buffer will be overwritten by the next datagram.
+   fallback:=append([]byte(nil),dst.wire...)
+   mu.Lock();flow=flows.insert(dst,host,remote);mu.Unlock()
    wg.Add(1)
-   go func(f *packetFlow,k string,fallback []byte){
+   go func(f *packetFlow,fallback []byte){
     defer wg.Done()
-    defer func(){f.c.Close();mu.Lock();if flows[k]==f{delete(flows,k)};mu.Unlock()}()
+    defer func(){f.c.Close();mu.Lock();flows.remove(f);mu.Unlock()}()
     wire:=numericWire(f.c.RemoteAddr());if len(wire)==0{wire=fallback}
     response:=newUDPResponseFrame(wire)
     for{
@@ -221,9 +331,9 @@ func(p *Proxy)udpAssociate(tcp net.Conn,client *net.UDPAddr){
      packet:=response.datagram(n);if packet==nil{continue}
      if _,e=u.WriteToUDP(packet,client);e!=nil{return};p.received.Add(uint64(n))
     }
-   }(flow,key,dst.wire)
+   }(flow,fallback)
   }
   _=flow.c.SetWriteDeadline(time.Now().Add(connectTimeout))
-  if _,e=flow.c.Write(data);e!=nil{flow.c.Close()}
+  if _,e=flow.c.Write(dst.payload);e!=nil{flow.c.Close()}
  }
 }

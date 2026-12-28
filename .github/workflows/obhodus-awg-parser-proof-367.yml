@@ -1,0 +1,46 @@
+name: Obhodus 36.0.7 native parser and passive runtime diagnostics proof
+on:
+  push:
+    branches: [audit/obhodus-36-0-7-awg-parser-proof]
+    paths: ['ghostlane-ui/awg-lab/go/**', 'ghostlane-ui/awg-lab/home367/**', '.github/workflows/obhodus-awg-parser-proof-367.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      ANDROID_NDK_VERSION: '28.2.13676358'
+      AWG_REQUESTED_TAG: 'v3.1.20260814'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.0'
+          cache: false
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Resolve verified official AWG source pin and install pinned NDK
+        env:
+          AWG_CI_METADATA_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sdkmanager "ndk;$ANDROID_NDK_VERSION"
+          python3 ghostlane-ui/awg-lab/update/resolve_official_pin.py "$GITHUB_WORKSPACE" "$AWG_REQUESTED_TAG" "$RUNNER_TEMP/verified-pins.json"
+          bash -n ghostlane-ui/awg-lab/update/build_verified_awg.sh
+      - name: Exact legacy parity, upstream TCP UDP fixtures, race and both parser benchmarks
+        working-directory: ghostlane-ui/awg-lab/go
+        run: bash ../update/build_verified_awg.sh "$RUNNER_TEMP/verified-pins.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: AWG-367-source-optimization-evidence
+          path: |
+            ${{ runner.temp }}/awg-go-tests.txt
+            ${{ runner.temp }}/awg-symbols.txt
+          retention-days: 7
+          if-no-files-found: warn
