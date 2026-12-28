@@ -34,6 +34,19 @@ class Wording(unittest.TestCase):
             self.assertEqual(e['budget'],50000,t)
             self.assertIn(word,e['draft'],t)
 
+    def test_closed_and_specific_requests(self):
+        for clause in ['исполнитель уже найден','дизайнер найден','заказ уже закрыт','больше не принимаем отклики']:
+            self.assertFalse(self.score('Нужна презентация, '+clause)[0].relevant,clause)
+        self.assertTrue(self.score('Нужна презентация, исполнитель пока не найден')[0].relevant)
+        self.assertIn('инвесторов',self.score('Нужна инвестиционная презентация')[1]['draft'])
+        self.assertIn('Сохраню ваш текст',self.score('Нужно оформить КП, текст трогать не надо')[1]['draft'])
+        self.assertIn('второму признаку',self.score('Нужна сверка остатков, одинаковые артикулы')[1]['draft'])
+        v,e=self.score('Требуется переделать слайды. Укажите стоимость и сроки. Только ссылкой на портфолио.')
+        self.assertFalse(e['sendable'])
+        self.assertIn('Просят условия',e['requirements'])
+        self.assertIn('Только ссылка',e['requirements'])
+        self.assertEqual(formats('Только ссылкой на портфолио'),['link'])
+
     def test_briefs_without_budget(self):
         for body,key,term in [
             ('Надо починить форму на Тильде, перестали приходить заявки на почту.','integration','Tilda'),
