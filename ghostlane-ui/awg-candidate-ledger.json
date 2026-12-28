@@ -1,0 +1,24 @@
+{
+  "source_commit": "97b54bec8fa3838f41c7dd400dc3f64699e9fad0",
+  "run_id": 52368880726,
+  "artifact_id": 18080228403,
+  "artifact_sha256": "f94eea3ceb1c5b5a46fbf76cb69004458efd426b9424e52d44e83baf6bd202b5",
+  "apk_sha256": "45d683b02a6ed42293be3626621386a2ffc475e3e5e2da10ed41fa36342eb1a9",
+  "version": "36.0.5",
+  "version_code": 100605,
+  "pins": {
+    "android": {
+      "commit": "5c16489e2cd9ed3a0a7a27c7445bba5238132f86",
+      "repository": "amnezia-vpn/amneziawg-android",
+      "tag": "v3.1.20260814"
+    },
+    "go": {
+      "commit": "1b86b2ae0e493e7ea93f8c1a0f0cb6735b1551f1",
+      "module": "github.com/amnezia-vpn/amneziawg-go/v3",
+      "repository": "amnezia-vpn/amneziawg-go",
+      "sum": "h1:l2AhBD+sFycU8Im81n/bZORMxW7fWtlZJEuJ4Hh0+z0=",
+      "tag": "v3.1.20260814"
+    }
+  },
+  "source_workflow": ".github/workflows/obhodus-awg-connections-365.yml"
+}
