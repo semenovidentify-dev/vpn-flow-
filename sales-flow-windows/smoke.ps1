@@ -27,6 +27,7 @@ function Uninstall-TestInstance {
 }
 function Test-Server {
   Invoke-VerifiedProcess $exe '--probe'
+  Write-Host 'Packaged PNG/PDF workers verified, ImageMath modules absent.'
   $service = Get-CimInstance Win32_Service -Filter "Name='SalesFlowSearch'"
   if ($service.State -ne 'Running' -or $service.StartMode -ne 'Auto' -or $service.StartName -notmatch 'LocalService$') { throw 'Wrong account, state or startup mode' }
   foreach ($port in @(47824,47825)) {

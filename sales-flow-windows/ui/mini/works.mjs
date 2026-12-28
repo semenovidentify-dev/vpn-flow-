@@ -224,6 +224,13 @@ export function portfolio(provider,show,back,endSession){
       }else if(act==='pick'){
         lead=items.find(r=>r.id===Number(id));
         if(!await load())return;
+        const media=lead.review.allowedMedia||['photo','pdf','link'];
+        list={...list,items:list.items.map(item=>{
+          const files=item.files.filter(f=>media.includes(f.mime==='application/pdf'?'pdf':'photo'));
+          const link=media.includes('link')?item.link:'';
+          const cover=files.some(f=>f.id===item.cover)?item.cover:files[0]?.id||'';
+          return {...item,files,link,cover};
+        }).filter(item=>item.files.length||item.link)};
         picks=(lead.review.works||[]).map(ref).filter(x=>project(x.id)?.rev===x.rev);
         sheet.scrollTop=0;choose();
       }else if(act==='toggle'){

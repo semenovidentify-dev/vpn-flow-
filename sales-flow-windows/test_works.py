@@ -69,7 +69,12 @@ class Works(unittest.IsolatedAsyncioTestCase):
     restart=test_flow.Contract.restart
     post=test_flow.Contract.post
     arm=test_flow.Contract.arm
-    submit=test_flow.Contract.submit
+    async def submit(self,*args,**kw):
+        # Rendering on a Windows runner can take longer than the old fixture's
+        # one-second offset. Advance the test clock before creating each post.
+        self.now=max(self.now,time.time()+1)
+        return await test_flow.Contract.submit(self,*args,**kw)
+
     state=test_flow.Contract.state
     dispatch=test_flow.Contract.dispatch
 
@@ -238,6 +243,33 @@ class Works(unittest.IsolatedAsyncioTestCase):
         picks=match_works(self.c.works.catalog().values(),['web'],OLD+' на Тильде')
         self.assertEqual(len(picks),3)
         self.assertEqual(picks[0]['id'],best['id'])
+
+    async def test_media_requirements(self):
+        pdf=await self.upload(sample(fmt='PDF'),PDF)
+        png=await self.upload(sample())
+        await self.project(link='https://portfolio.example/a',files=[png['id'],pdf['id']],cover=png['id'])
+        items=list(self.c.works.catalog().values())
+        for clause,choice in [('Портфолио в PDF',pdf['id']),('Только изображения',png['id']),
+                              ('Только ссылки','link'),('Без вложений','link'),
+                              ('Без ссылок',png['id']),('Только текст',None),
+                              ('Примеры не нужны',None),('Без портфолио',None)]:
+            found=match_works(items,['web'],OLD+' '+clause)
+            self.assertEqual(found[0]['file'] if found else None,choice,clause)
+
+    async def test_no_media_override(self):
+        w=await self.project('navy',link='https://portfolio.example/b')
+        await self.arm('draft')
+        await self.submit(body=OLD+'\nТолько ссылки')
+        review=await self.review()
+        self.assertEqual(review['works'][0]['file'],'link')
+        await self.post('select',id=1,works=[dict(id=w['id'],rev=1,file=w['cover'])],pickRev=1,status=400)
+
+    async def test_jpeg_and_webp_sanitized(self):
+        for fmt,mime in [('JPEG','image/jpeg'),('WEBP','image/webp')]:
+            meta=await self.upload(sample(fmt=fmt),mime)
+            self.assertEqual(meta['mime'],mime)
+            safe=self.q.db.execute('SELECT safe FROM sf_files WHERE id=?',(meta['id'],)).fetchone()[0]
+            self.assertTrue(safe.startswith(b'\xff\xd8'))
 
     async def test_disabled_auto_and_search_no_work(self):
         p=self.q.profile()

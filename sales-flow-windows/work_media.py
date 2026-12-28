@@ -82,7 +82,7 @@ def _worker(channel, raw, mime):
         for b in bufs:
             channel.send_bytes(b)
     except Exception:
-        pass
+        channel.send_bytes(b"\x00")
     finally:
         channel.close()
 

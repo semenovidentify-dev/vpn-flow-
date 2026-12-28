@@ -70,16 +70,19 @@ export const caption=r=>r.draft+(r.works||[]).filter(v=>v.link).map(v=>'\n'+v.li
 export function picked(r,id,editable){
   const works=r.works||[];
   const docs=works.some(p=>p.pdf);
+  const media=r.allowedMedia||['photo','pdf','link'];
+  const formats=media.map(k=>({photo:'изображения',pdf:'PDF',link:'ссылки'})[k]).join(', ');
   return '<div class="pf-picks"><b>Работы'+(works.length?' · '+works.length:'')+'</b>'+
     works.map(p=>'<div class="pf-row">'+picture(p.file==='link'?p.cover:p.file)+
       '<span class="pf-text"><b>'+esc(p.title)+'</b><small>'+(p.link?'Ссылка':p.pdf?'PDF':docs?'JPG как файл':'Фото')+
       (p.why?' · '+esc(p.why):'')+'</small></span></div>').join('')+
-    (!works.length?hint(r.pickRev?'Отклик без вложений.':'Подходящих работ пока нет.'):'')+
-    (editable?call('pick',works.length?'Изменить подборку':'Добавить из работ',id):'')+'</div>';
+    (media.length<3?hint(media.length?'Подходят только '+formats+'.':'По условиям заказа оставьте отклик без портфолио.'):'')+
+    (!works.length&&media.length?hint(r.pickRev?'Отклик без вложений.':'Подходящих работ пока нет.'):'')+
+    (editable&&media.length?call('pick',works.length?'Изменить подборку':'Добавить из работ',id):'')+'</div>';
 }
 export function choose(list,picks){
   const items=list.items.filter(w=>w.enabled);
-  if(!items.length)return hint('Для подбора добавьте работу и разрешите предлагать её в откликах.')+call('list','Открыть работы')+call('closepick','К отклику');
+  if(!items.length)return hint('Нет доступных работ для этого формата. Проверьте материалы и разрешение на подбор.')+call('list','Открыть работы')+call('closepick','К отклику');
   return '<div class="pf-summary"><b>Выбрано '+picks.length+' из 3</b>'+call('clear','Убрать все','','pf-clear')+'</div>'+
     hint('Выберите один файл или ссылку на каждый проект. Чтобы заменить работу, снимите с неё отметку.')+filter()+
     items.map(w=>{

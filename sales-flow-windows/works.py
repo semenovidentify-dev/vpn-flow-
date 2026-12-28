@@ -91,12 +91,43 @@ def terms(value):
     return out
 
 
+def formats(body):
+    """Use expressed restrictions as a ceiling. Never turn ambiguous media into a link."""
+    t=norm(body)
+    if re.search(r'(?:без|не присылать|не отправлять)\s+(?:примеров|работ|портфолио|кейсов)|'
+                 r'(?:портфолио|примеры|работы)\s+не (?:нуж|отправл|присыл)|только текст',t):
+        return []
+    choices={'pdf','photo','link'}
+    for fmt,pattern in [('link',r'ссыл\w*|url'),('pdf',r'pdf|пдф'),
+                        ('photo',r'фото|картин\w*|изображ\w*|jpg|jpeg|png')]:
+        if re.search(r'(?:без|не (?:присылать|отправлять|нужны|принимаю))\s+(?:'+pattern+r')\b',t):
+            choices.discard(fmt)
+        if re.search(r'(?:только|исключительно|портфолио|примеры работ|кейсы|присылайте|отправьте)\s+'
+                     r'(?:(?:в виде|в формате|в|как|только)\s+)?(?:'+pattern+r')\b',t):
+            choices.intersection_update({fmt})
+    if re.search(r'без (?:файлов|вложений)|вложения не (?:принима|нуж)',t):
+        choices.intersection_update({'link'})
+    return sorted(choices)
+
+
+def choices(work,allowed):
+    result=[f['id'] for f in work['files'] if ('pdf' if f['mime']=='application/pdf' else 'photo') in allowed]
+    if work['link'] and 'link' in allowed:
+        result.append('link')
+    return result
+
+
 def match_works(items, services, body):
+    allowed=formats(body)
     words=terms(body)
     rank=[]
     for w in items:
         if not w['enabled'] or w['category'] not in services:
             continue
+        files=choices(w,allowed)
+        if not files:
+            continue
+        selected=w['cover'] if w['cover'] in files else files[0]
         tags=[v for v in w['tags'] if terms(v) and terms(v)<=words]
         hits=terms(w['title']) & words
         detail=terms(w['description']) & words
@@ -104,7 +135,7 @@ def match_works(items, services, body):
             continue
         score=8*len(tags)+4*min(3,len(hits))+min(3,len(detail))+int(services[0]==w['category'])
         clue=tags[:2] or sorted(hits or detail)[:2]
-        rank.append((score,w['updated'],dict(id=w['id'],rev=w['rev'],file=w['cover'] or 'link',
+        rank.append((score,w['updated'],dict(id=w['id'],rev=w['rev'],file=selected,
                                             why=', '.join(clue))))
     return [v for _,_,v in sorted(rank,key=lambda v:v[:2],reverse=True)[:3]]
 
@@ -218,8 +249,9 @@ class Library:
             digest=hashlib.sha256(raw).hexdigest()
             hit=self.db.execute('SELECT id,project,mime FROM sf_files WHERE owner=? AND digest=?',(self.uid,digest)).fetchone()
             if hit:
-                ensure(not hit['project'],'Такой файл уже есть в портфолио.')
-                ensure(hit['mime']==u['mime'],'Содержимое не совпадает с форматом.')
+                if hit['project'] or hit['mime']!=u['mime']:
+                    self.drop_upload(key)
+                    raise PolicyError('Такой файл уже есть в портфолио.' if hit['project'] else 'Содержимое не совпадает с форматом.')
                 self.db.execute('UPDATE sf_files SET updated=? WHERE id=?',(time.time(),hit['id']))
                 self.drop_upload(key)
                 return self.file_meta(hit['id'])
@@ -350,7 +382,7 @@ class Library:
         if not e.get('draft') or not self.core.s.owner_user_id:
             return
         picks=match_works(self.catalog().values(),services,body)
-        e.update(works=picks,pickRev=int(bool(picks)))
+        e.update(works=picks,pickRev=int(bool(picks)),allowedMedia=formats(body))
 
     def present(self,e,catalog=None):
         result=[]
@@ -369,20 +401,21 @@ class Library:
         ensure(set(d)=={'action','id','pickRev','works'} and type(d['id']) is int and 0<d['id']<2**53
                and isinstance(d['works'],list) and len(d['works'])<=3 and type(d['pickRev']) is int)
         with atomic(self.db):
-            row=self.db.execute('SELECT * FROM sf_reviews WHERE lead=?',(d['id'],)).fetchone()
+            row=self.db.execute('SELECT r.*,l.text FROM sf_reviews r JOIN leads l ON l.id=r.lead WHERE r.lead=?',(d['id'],)).fetchone()
             ensure(row and row['state'] in ('draft','manual') and row['revision']==profile['rev'])
             e=json.loads(row['detail'])
             ensure(e.get('draft'))
             if d['pickRev']!=e.get('pickRev',0):
                 raise web.HTTPConflict()
             items=self.catalog()
+            e["allowedMedia"]=formats(row["text"])
             picks=[]
             for x in d['works']:
                 ensure(isinstance(x,dict) and set(x)=={'id','file','rev'} and type(x['rev']) is int)
                 w=items.get(token(x['id']))
                 ensure(w and w['enabled'] and w['rev']==x['rev'],'Работа изменилась. Откройте подборку заново.')
                 ensure(not any(p['id']==w['id'] for p in picks),'Проект уже выбран.')
-                ensure((x['file']=='link' and w['link']) or any(f['id']==x['file'] for f in w['files']),
+                ensure(x['file'] in choices(w,e['allowedMedia']),
                        'Проверьте вложение.')
                 picks.append({**x,'why':'Выбрано вручную'})
             e.update(works=picks,pickRev=d['pickRev']+1)

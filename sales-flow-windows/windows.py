@@ -189,6 +189,9 @@ def check_runtime():
     asyncio.run(offline())
     buf=io.BytesIO()
     segno.make('sales-flow-offline-check',error='m').save(buf,kind='svg')
+    from importlib.util import find_spec
+    if getattr(sys,'frozen',False) and any(find_spec(name) is not None for name in ('PIL.ImageMath','PIL._imagingmath')):
+        raise RuntimeError('unused arithmetic decoder included')
     from work_media import render
     from PIL import Image
     image=Image.new('RGB',(140,200),'white')
