@@ -1,71 +1,77 @@
-name: Obhodus private AWG upstream release watch
+name: Obhodus approved AWG upstream watch (public unsigned only)
 on:
-  # GitHub executes cron only when this workflow is installed on its default
-  # branch. This RC-branch copy is an audited activation template; no main
-  # or stable branch is modified until owner separately approves that step.
   schedule:
     - cron: '17 */6 * * *'
   workflow_dispatch:
     inputs:
       dry_run:
-        description: Check only, without dispatching a candidate
+        description: Check only without compiling a candidate
         type: boolean
         default: true
       allow_candidate:
-        description: Explicitly permit private candidate build for a new official upstream release
+        description: Permit unsigned candidate on new official release
         type: boolean
         default: false
-  push:
-    branches: [audit/obhodus-36-0-1-awg-update-rc]
-    paths: ['ghostlane-ui/awg-lab/watch/**','.github/workflows/obhodus-awg-upstream-watch.yml']
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: obhodus-awg-private-watch
+  group: obhodus-awg-approved-upstream-watch
   cancel-in-progress: false
 jobs:
   check:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       build: ${{ steps.watch.outputs.build }}
       tag: ${{ steps.watch.outputs.tag }}
       patch: ${{ steps.watch.outputs.patch }}
       source_ref: ${{ steps.watch.outputs.source_ref }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: audit/obhodus-36-0-1-awg-update-rc
-          persist-credentials: false
-      - name: Prove monotonic decision, moved-tag and dry-run behavior
-        run: python3 ghostlane-ui/awg-lab/watch/test_watch_policy.py
-      - name: Check official release and latest verified private artifact
+      - name: Check official release and monotonically verified candidate ledger
         id: watch
         env:
           GH_TOKEN: ${{ github.token }}
-          AWG_WATCH_DRY_RUN: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.allow_candidate == true && inputs.dry_run == false)) && 'false' || 'true' }}
-        run: python3 ghostlane-ui/awg-lab/watch/watch_official_awg.py
-  private-lab-candidate:
+          DRY_RUN: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.allow_candidate == true && inputs.dry_run == false)) && 'false' || 'true' }}
+          APPROVED_SOURCE: '97b54bec8fa3838f41c7dd400dc3f64699e9fad0'
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,subprocess,re,os,base64
+          def gh(path):return json.loads(subprocess.check_output(["gh","api",path],text=True))
+          def key(tag):
+              assert re.fullmatch(r"v[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,9}",tag)
+              return tuple(map(int,tag[1:].split(".")))
+          repo=os.environ["GITHUB_REPOSITORY"];assert repo=="semenovidentify-dev/vpn-flow-"
+          ledger_file=gh(f"repos/{repo}/contents/ghostlane-ui/awg-candidate-ledger.json?ref=audit/obhodus-awg-candidate-ledger")
+          ledger=json.loads(base64.b64decode(ledger_file["content"]))
+          assert ledger["source_commit"]==os.environ["APPROVED_SOURCE"]
+          current=ledger["pins"]["android"]["tag"];current_sha=ledger["pins"]["android"]["commit"]
+          assert re.fullmatch(r"[0-9a-f]{40}",current_sha)
+          release=gh("repos/amnezia-vpn/amneziawg-android/releases/latest")
+          assert release["draft"] is False and release["prerelease"] is False
+          tag=release["tag_name"];key(tag);key(current)
+          raw=subprocess.check_output(["git","ls-remote","--tags","https://github.com/amnezia-vpn/amneziawg-android.git","refs/tags/"+tag,"refs/tags/"+tag+"^{}"],text=True)
+          rows=dict(line.split("\t")[::-1] for line in raw.splitlines())
+          commit=rows.get("refs/tags/"+tag+"^{}") or rows.get("refs/tags/"+tag)
+          assert commit and re.fullmatch(r"[0-9a-f]{40}",commit)
+          if key(tag)==key(current):assert commit==current_sha,"Official existing tag moved; manual review required"
+          patch=ledger["version_code"]-100600
+          assert 5<=patch<9999 and ledger["version"]==f"36.0.{patch}"
+          build=key(tag)>key(current) and os.environ["DRY_RUN"]=="false"
+          outputs={"build":str(build).lower(),"tag":tag,"patch":str(patch+1),"source_ref":os.environ["APPROVED_SOURCE"]}
+          with open(os.environ["GITHUB_OUTPUT"],"a") as out:
+              for k,v in outputs.items():out.write(f"{k}={v}\n")
+          print(f"Official {tag}; last verified candidate {current}; dry-run={os.environ['DRY_RUN']}; build={build}")
+          PY
+  unsigned-candidate:
     needs: check
-    if: needs.check.outputs.build == 'true' && vars.AWG_RC_AUTO_SIGNER_ENABLED != 'true'
-    uses: semenovidentify-dev/vpn-flow-/.github/workflows/obhodus-awg-update-rc.yml@audit/obhodus-36-0-1-awg-update-rc
+    if: needs.check.outputs.build == 'true'
+    permissions:
+      contents: write
+      actions: read
+    uses: semenovidentify-dev/vpn-flow-/.github/workflows/obhodus-awg-approved-unsigned-candidate.yml@b04f92c13ad2c3561a1d01bdab7b0dea4296a92a
     with:
       awg_tag: ${{ needs.check.outputs.tag }}
       rc_patch: ${{ needs.check.outputs.patch }}
       source_ref: ${{ needs.check.outputs.source_ref }}
-      use_owner_signer: false
-  private-owner-candidate:
-    needs: check
-    if: needs.check.outputs.build == 'true' && vars.AWG_RC_AUTO_SIGNER_ENABLED == 'true'
-    uses: semenovidentify-dev/vpn-flow-/.github/workflows/obhodus-awg-update-rc.yml@audit/obhodus-36-0-1-awg-update-rc
-    with:
-      awg_tag: ${{ needs.check.outputs.tag }}
-      rc_patch: ${{ needs.check.outputs.patch }}
-      source_ref: ${{ needs.check.outputs.source_ref }}
-      use_owner_signer: true
-    secrets:
-      AWG_RC_SIGNING_KEY_B64: ${{ secrets.AWG_RC_SIGNING_KEY_B64 }}
-      AWG_RC_SIGNING_PASSWORD: ${{ secrets.AWG_RC_SIGNING_PASSWORD }}
-      AWG_RC_SIGNING_ALIAS: ${{ secrets.AWG_RC_SIGNING_ALIAS }}
-      AWG_RC_SIGNER_SHA256: ${{ secrets.AWG_RC_SIGNER_SHA256 }}
