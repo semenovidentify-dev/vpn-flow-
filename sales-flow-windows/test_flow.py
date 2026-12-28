@@ -230,6 +230,17 @@ class Rules(unittest.TestCase):
                      'Дизайн кухни с визуализацией','Перенос сайта на новый VDS']:
             self.assertFalse(self.score(text)[0].relevant,text)
 
+    def test_web_page_spellings_and_traffic_quality(self):
+        for text in ('Создание веб страницы для компании','Нужна новая веб-страница','Разработать вебстраницу'):
+            v,e=self.score(text)
+            self.assertTrue(v.relevant,text)
+            self.assertEqual(e['topic'],'web')
+            self.assertFalse(e['sendable'])
+        for text in ('Нужно налить трафик на сайт','Нужно оставить мнение о сайте',
+                     'Нужны крауд-ссылки на сайт','Необходимо вылечить сайт от вируса'):
+            self.assertFalse(self.score(text)[0].relevant,text)
+        self.assertTrue(self.score('Нужен аудит трафика сайта')[0].relevant)
+
     def test_questions_stay_on_topic(self):
         for body,word in [('Ищу специалиста для SEO-аудита сайта','консоли'),
                           ('Создать сайт перевозчика на Тильде','груза'),
