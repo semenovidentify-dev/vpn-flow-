@@ -1,4 +1,4 @@
-name: Obhodus 36.0.9 preliminary capture-only retry (no compilation)
+name: Obhodus 36.0.9 preliminary independent UI diagnostics (no compilation)
 on:
   push:
     branches: [audit/obhodus-36-0-9-ui-capture-retry]
@@ -42,7 +42,7 @@ jobs:
           set -euo pipefail
           sdkmanager "build-tools;36.0.0" "platforms;android-35" "emulator" "system-images;android-35;google_apis;x86_64"
           if [ -e /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
-          echo no | avdmanager create avd --name awg-ui --package "system-images;android-35;google_apis;x86_64" --force
+          echo no | avdmanager create avd --name awg-ui --package "system-images;android-35;google_apis;x86_64" --force --device pixel_7
           mkdir -p ui-evidence
           cp prior-evidence/source.sha256 prior-evidence/source-commit.txt ui-evidence/
           "$ANDROID_HOME/emulator/emulator" -avd awg-ui -no-window -no-audio -no-snapshot -wipe-data -gpu swiftshader_indirect > ui-evidence/emulator.log 2>&1 &
@@ -69,9 +69,9 @@ jobs:
           assert 'ObhodusLteTileLab' in s and 'ObhodusWifiTileLab' not in s and 'QuickSettingsTileService' not in s
           PYVERIFY
           adb install -g "$apk" | tee ui-evidence/install.txt
-          python3 ghostlane-ui/awg-lab/home369/capture_adaptive369.py ui-evidence "$pkg" "$launch" | tee ui-evidence/capture.txt
+          python3 .github/scripts/capture_preliminary_diagnostics369.py ui-evidence "$pkg" "$launch" | tee ui-evidence/capture.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: AWG369-preliminary-capture-only-evidence
+          name: AWG369-preliminary-independent-ui-evidence
           path: ui-evidence/
