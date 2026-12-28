@@ -170,6 +170,7 @@ jobs:
           cp ghostlane-ui/awg-lab/update/{AwgUpdateContract,AwgUpdateClientRc}.kt "$a/awgupdate/"
           cp ghostlane-ui/awg-lab/update/AwgUpdateSectionRc.kt "$a/ui/activities/"
           python3 ghostlane-ui/awg-lab/update/apply_update_ui.py upstream
+          python3 ghostlane-ui/awg-lab/update/apply_install_permission.py upstream
           python3 - "$RUNNER_TEMP/verified-pins.json" "$a/awgupdate/AwgEnginePinRc.kt" <<'PY'
           import json,sys,pathlib
           p=json.load(open(sys.argv[1]));a=p["android"];g=p["go"]
@@ -247,6 +248,8 @@ jobs:
           grep -F "package: name='org.proofkit.app.vpnflowpixel36updateawg'" dist-awgrc/badging.txt
           grep -F "versionName='$RC_VERSION_NAME'" dist-awgrc/badging.txt
           grep -F "versionCode='$RC_VERSION_CODE'" dist-awgrc/badging.txt
+          grep -Fx "uses-permission: name='android.permission.REQUEST_INSTALL_PACKAGES'" dist-awgrc/badging.txt
+          if grep -F "android.permission.QUERY_ALL_PACKAGES" dist-awgrc/badging.txt; then exit 1; fi
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 "$apk" > dist-awgrc/zipalign-16k.txt
           unzip -tq "$apk"
           strip="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
