@@ -163,6 +163,38 @@ class Rules(unittest.TestCase):
         self.assertEqual(self.score('Нужен дизайн упаковки, логотип предоставим')[1]['topic'],'packaging')
         self.assertEqual(self.score('Нужно сделать макеты для этикеток на флаконы')[1]['topic'],'packaging')
 
+    def test_distinguish_seeker_and_provider(self):
+        for text in ['Требуется дизайнер логотипа','Нужно обновить сайт, внесите правки в меню',
+                     'Ищу проектного дизайнера для сайта','Сайт-визитка. Требуется дизайнер для студии',
+                     'Рестайлинг фирменного стиля','Нужно мини-приложение для записи',
+                     'Запустить рекламу на маркетплейсах','Нужен контент-завод для студии']:
+            self.assertTrue(self.score(text)[0].relevant,text)
+        for text in ['Я дизайнер логотипов, ищу заказы','Нужен сайт, внесите 1000 рублей за участие','Вакансия на паузе. Нужен дизайн сайта',
+                     'Оставить отзыв о сайте за 500 рублей','Ищу партнёра по продажам услуг маркетинга',
+                     'Создать зацикленное ИИ-видео','Нужен системный администратор сайта']:
+            self.assertFalse(self.score(text)[0].relevant,text)
+
+    def test_ambiguous_currency_cannot_queue(self):
+        for value in ('50к','50 тыс','50 тысяч','50 000 р.'):
+            v,e=self.score(POST.replace('50 000 ₽',value))
+            self.assertTrue(v.relevant)
+            self.assertFalse(e['sendable'],value)
+            self.assertFalse(e['auto'],value)
+        for value in ('50 000 ₽','50 000 рублей','50000 руб'):
+            self.assertTrue(self.score(POST.replace('50 000 ₽',value))[1]['auto'],value)
+
+    def test_questions_stay_on_topic(self):
+        for body,word in [('Ищу специалиста для SEO-аудита сайта','консоли'),
+                          ('Создать сайт перевозчика на Тильде','груза'),
+                          ('Нужен ИИ-агент для переноса данных из PDF в Excel','Excel'),
+                          ('Связать две формы сайта и CRM','сделку')]:
+            self.assertIn(word,self.score(body)[1]['draft'],body)
+        from qualify import DETAILS
+        for _,_,subject,question in DETAILS:
+            self.assertEqual(question.count('?'),1)
+            self.assertLess(len(subject)+len(question),170)
+            self.assertNotRegex(subject+question,r'@|http|₽|гарантирую|кейс|портфолио')
+
     def test_scope_and_rubric(self):
         for t in ('Ищу дизайнера, чтобы внести залог за доступ 2000 ₽',
                   'Продам сайт за 5000 рублей','Нужен лендинг на WordPress за 10 000 ₽',
