@@ -36,7 +36,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DRY_RUN: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.allow_candidate == true && inputs.dry_run == false)) && 'false' || 'true' }}
-          APPROVED_SOURCE: '2f9b600b2767b53fc945840179ee443eccce2709'
+          APPROVED_SOURCE: '7e8af19cc4f0d75c311576af7d5f8ee5f8882032'
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -60,7 +60,7 @@ jobs:
           assert commit and re.fullmatch(r"[0-9a-f]{40}",commit)
           if key(tag)==key(current):assert commit==current_sha,"Official existing tag moved; manual review required"
           patch=ledger["version_code"]-100600
-          assert 6<=patch<9999 and ledger["version"]==f"36.0.{patch}"
+          assert 7<=patch<9999 and ledger["version"]==f"36.0.{patch}"
           build=key(tag)>key(current) and os.environ["DRY_RUN"]=="false"
           outputs={"build":str(build).lower(),"tag":tag,"patch":str(patch+1),"source_ref":os.environ["APPROVED_SOURCE"]}
           with open(os.environ["GITHUB_OUTPUT"],"a") as out:
@@ -73,7 +73,7 @@ jobs:
     permissions:
       contents: write
       actions: read
-    uses: semenovidentify-dev/vpn-flow-/.github/workflows/obhodus-awg-approved-unsigned-candidate.yml@12853e547d9ac6744685b07e09330579412fce03
+    uses: semenovidentify-dev/vpn-flow-/.github/workflows/obhodus-awg-approved-unsigned-candidate.yml@375873ac77bc875a3aba022b69ce7b4b3fd78b19
     with:
       awg_tag: ${{ needs.check.outputs.tag }}
       rc_patch: ${{ needs.check.outputs.patch }}
