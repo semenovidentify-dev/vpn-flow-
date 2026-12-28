@@ -86,13 +86,17 @@ internal fun AwgUpdateSectionRc(){
       else->"Официальная версия актуальна"
      }
      if(endpoint.isEmpty()){
-      status=latestInfo+". Подключите подписанный каталог или импортируйте пакет."
+      status=latestInfo+". Каталог подписанных обновлений не подключён."
      }else{
       status="Проверяем каталог…"
-      val catalog=client.checkCatalog(endpoint)
+      val catalog=try{client.checkCatalog(endpoint)}catch(_:AwgUpdateContract.AlreadyCurrent){
+       status=if(official!=null&&AwgUpdateContract.compareTag(official.tag,AwgEnginePinRc.TAG)>0)
+        "Новая версия у разработчиков; проверенная сборка ещё не готова"else"Уже установлена актуальная проверенная версия"
+       return@launch
+      }
       // A moved official tag is a trust error, never a silent upgrade.
       if(official!=null&&official.tag==catalog.catalog.awgTag)require(official.commit==catalog.catalog.androidCommit)
-      status="Загружаем подписанную версию ${catalog.catalog.versionName}…"
+      status="Загружаем Обходус ${catalog.catalog.versionName} · AWG ${catalog.catalog.awgTag}…"
       client.discard(staged);staged=null
       val apk=client.download(catalog){progress=it}
       staged=apk

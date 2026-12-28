@@ -14,6 +14,7 @@ internal data class AwgCatalog(
  val issuedAt:Long,val expiresAt:Long
 )
 internal object AwgUpdateContract{
+ class AlreadyCurrent:IllegalStateException("Нет более новой подписанной версии")
  const val MAX_CATALOG=16*1024
  const val MAX_APK=128L*1024*1024
  const val HEADER="OBHODUS-AWG-CATALOG-V1"
@@ -60,7 +61,7 @@ internal object AwgUpdateContract{
   val size=v("apkSize").toLong()
   val issued=v("issuedAt").toLong()
   val expires=v("expiresAt").toLong()
-  require(v("package")==installed.packageName&&version>installed.versionCode&&version in 1L..Int.MAX_VALUE.toLong())
+  require(v("package")==installed.packageName&&version in 1L..Int.MAX_VALUE.toLong())
   require(appVersion.matches(v("versionName"))&&tag.matches(v("awgTag"))&&tag.matches(v("goTag")))
   require(compareTag(v("awgTag"),installed.awgTag)>=0)
   require(git.matches(v("androidCommit"))&&git.matches(v("goCommit"))&&sum.matches(v("goSum")))
@@ -68,6 +69,8 @@ internal object AwgUpdateContract{
   require(size in 1024..MAX_APK&&hex.matches(v("apkSha256"))&&hex.matches(v("signerSha256")))
   require(v("signerSha256")==installed.signerSha256)
   require(issued in 1..now+300L&&expires>=now&&expires>issued&&expires-issued<=30L*86400)
+  if(version==installed.versionCode)throw AlreadyCurrent()
+  require(version>installed.versionCode){"Обновление старее установленной версии"}
   return AwgCatalog(v("package"),version,v("versionName"),v("awgTag"),v("androidCommit"),v("goTag"),v("goCommit"),v("goSum"),
    v("apkName"),size,v("apkSha256"),v("signerSha256"),issued,expires)
  }
