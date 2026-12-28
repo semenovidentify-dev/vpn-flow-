@@ -1,0 +1,454 @@
+name: Obhodus approved 36.0.9 upstream AWG unsigned candidate
+on:
+  workflow_call:
+    inputs:
+      awg_tag:
+        type: string
+        required: true
+      rc_patch:
+        type: string
+        required: true
+      source_ref:
+        type: string
+        required: true
+permissions:
+  contents: write
+  actions: read
+jobs:
+  patch-review-gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      android_commit: ${{ steps.review.outputs.android_commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.source_ref }}
+      - name: Review gate for the two exact local AWG patches
+        id: review
+        env:
+          REQUESTED_SOURCE: ${{ inputs.source_ref }}
+          REQUESTED_TAG: ${{ inputs.awg_tag }}
+          AWG_CI_METADATA_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "semenovidentify-dev/vpn-flow-"
+          test "$GITHUB_REF" = refs/heads/main
+          test "$REQUESTED_SOURCE" = '7bfb4982370ed3e0c005f76d637acbf90a75f9e3'
+          test "$(git rev-parse HEAD)" = "$REQUESTED_SOURCE"
+          python3 ghostlane-ui/awg-lab/update/resolve_official_pin.py "$GITHUB_WORKSPACE" "$REQUESTED_TAG" "$RUNNER_TEMP/patch-review-pins.json"
+          python3 - "$RUNNER_TEMP/patch-review-pins.json" <<'PY'
+          import json,os,sys
+          p=json.load(open(sys.argv[1]));g=p["go"]
+          expected=("v3.1.20260814","1b86b2ae0e493e7ea93f8c1a0f0cb6735b1551f1","h1:l2AhBD+sFycU8Im81n/bZORMxW7fWtlZJEuJ4Hh0+z0=")
+          if (g["tag"],g["commit"],g["sum"])!=expected:
+              raise SystemExit("Local AWG patches require review against the new official Go pin; no candidate or signer dispatch")
+          with open(os.environ["GITHUB_OUTPUT"],"a") as out: print("android_commit="+p["android"]["commit"],file=out)
+          print("AWG_EXACT_PATCH_REVIEW_GATE_PASS")
+          PY
+  baseline:
+    needs: patch-review-gate
+    permissions:
+      contents: read
+      actions: read
+    uses: semenovidentify-dev/vpn-flow-/.github/workflows/obhodus-immutable-native-baseline.yml@fb0dca50818cd2243708af9d825df096488cd133
+  awg-experimental-apk:
+    needs: [baseline, patch-review-gate]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      ANDROID_NDK_VERSION: '28.2.13676358'
+      UPSTREAM_COMMIT: '9bde5e4c023a96cabc04d43f3a111f9c5d7b433c'
+      AWG_REQUESTED_TAG: ${{ inputs.awg_tag }}
+      RC_PATCH: ${{ inputs.rc_patch }}
+      REQUESTED_SOURCE: ${{ inputs.source_ref }}
+      APPROVED_SOURCE: '7bfb4982370ed3e0c005f76d637acbf90a75f9e3'
+      LEDGER_BRANCH: 'audit/obhodus-awg-candidate-ledger'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.source_ref }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.0'
+          cache: false
+      - name: Validate requested RC identity and official tag input
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "semenovidentify-dev/vpn-flow-"
+          test "$GITHUB_REF" = refs/heads/main
+          test "$(git rev-parse HEAD)" = "$APPROVED_SOURCE"
+          test "$REQUESTED_SOURCE" = "$APPROVED_SOURCE"
+          [[ "$RC_PATCH" =~ ^[1-9][0-9]{0,3}$ ]]
+          test "$RC_PATCH" -gt 9
+          echo "RC_VERSION_NAME=36.0.$RC_PATCH" >> "$GITHUB_ENV"
+          echo "RC_VERSION_CODE=$((100600+RC_PATCH))" >> "$GITHUB_ENV"
+          if [ "$AWG_REQUESTED_TAG" != latest ]; then [[ "$AWG_REQUESTED_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; fi
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 583e9d0685e997c122a77817903b7c1d91d0a9ad
+          path: immutable-source
+          sparse-checkout: ghostlane-ui/awg-lab/source-freeze/frozen
+      - uses: actions/download-artifact@v4
+        with:
+          name: obhodus-3572-dns-core-arm64
+          path: core
+      - uses: actions/download-artifact@v4
+        with:
+          name: obhodus-dpi-source-rebuilt-arm64
+          path: dpi-verified
+      - name: Restore source-only archive and source-rebuilt exact native baseline
+        run: |
+          set -euo pipefail
+          frozen="immutable-source/ghostlane-ui/awg-lab/source-freeze/frozen"
+          test "$(git -C immutable-source rev-parse HEAD)" = 583e9d0685e997c122a77817903b7c1d91d0a9ad
+          echo "3d87e26bfb1f9af517a3f07b178ee96dade9e1880a6dc585f12b8ee64fbbfb1e  $frozen/source.tar.gz" | sha256sum -c
+          echo "26a544156563cf23e93912676068d325f709820cffc34cccf763978013f76981  $frozen/frame.patch" | sha256sum -c
+          echo "7a10c73e4c938d244ea949b32af82a553cc86d2e9e14062501b506c80739e8c0  $frozen/native-36.0.5.json" | sha256sum -c
+          echo "ee1b0f6fb0a6f0b08439f9cd70f5d4fb55f615a315ec364b6723909a3888df55  core/jniLibs/arm64-v8a/libghostlane_core.so" | sha256sum -c
+          echo "43cc0bd06d47a694b55a1b032f4e81e55ae8bb0c751e9fc070f1721deb2502c1  dpi-verified/libobhodus_youtube_dpi.so" | sha256sum -c
+          mkdir effective frame
+          cp "$frozen/source.tar.gz" effective/
+          cp "$frozen/frame.patch" frame/
+          cp "$frozen/native-36.0.5.json" immutable-native.json
+          git init upstream
+          cd upstream
+          git fetch --no-tags --depth=1 https://github.com/ghostlane-project/ghostlane.git "$UPSTREAM_COMMIT"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$UPSTREAM_COMMIT"
+          git apply ../frame/frame.patch
+          sed -i 's/\.vpnflowpixel357yt"/.vpnflowpixel36updateawg"/' androidApp/build.gradle.kts
+          rm -rf sharedUI/src/{commonMain,androidMain,jvmAndroidMain,commonTest,jvmTest}/kotlin sharedUI/src/commonMain/composeResources androidApp/src/main/res/xml
+          tar xzf ../effective/source.tar.gz
+          mkdir -p androidApp/src/main/jniLibs/arm64-v8a out/core
+          cp -a ../core/. out/core/
+          echo "ee1b0f6fb0a6f0b08439f9cd70f5d4fb55f615a315ec364b6723909a3888df55  out/core/jniLibs/arm64-v8a/libghostlane_core.so" | sha256sum -c
+          cp ../dpi-verified/libobhodus_youtube_dpi.so androidApp/src/main/jniLibs/arm64-v8a/libobhodus_youtube_dpi.so
+          cp ../ghostlane-ui/awg-lab/kotlin/AwgFrontLab.kt sharedUI/src/commonMain/kotlin/org/olcbox/app/net/core/
+          cp ../ghostlane-ui/awg-lab/kotlin/AwgFrontLabTest.kt sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/
+
+      - name: Official parser and encrypted storage source compile
+        env:
+          AWG_CI_METADATA_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sdkmanager "platforms;android-36" "platforms;android-37.0" "build-tools;36.0.0" "ndk;$ANDROID_NDK_VERSION"
+          python3 ghostlane-ui/awg-lab/update/resolve_official_pin.py "$GITHUB_WORKSPACE" "$AWG_REQUESTED_TAG" "$RUNNER_TEMP/verified-pins.json"
+          python3 - "$RUNNER_TEMP/verified-pins.json" "${{ needs.patch-review-gate.outputs.android_commit }}" <<'PY'
+          import json,sys
+          p=json.load(open(sys.argv[1]));g=p["go"]
+          assert p["android"]["commit"]==sys.argv[2],"official tag moved between preflight and build"
+          assert (g["tag"],g["commit"],g["sum"])==("v3.1.20260814","1b86b2ae0e493e7ea93f8c1a0f0cb6735b1551f1","h1:l2AhBD+sFycU8Im81n/bZORMxW7fWtlZJEuJ4Hh0+z0=")
+          PY
+          mkdir -p "$RUNNER_TEMP/awg-java/classes" "$RUNNER_TEMP/awg-java/stubs/android/os"
+          cd "$RUNNER_TEMP/awg-java"
+          curl --retry 3 --retry-all-errors -fsSL https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-jvm/1.7.1/annotation-jvm-1.7.1.jar -o annotation.jar
+          curl --retry 3 --retry-all-errors -fsSL https://repo.maven.apache.org/maven2/com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2.jar -o jsr305.jar
+          cat > stubs/android/os/Build.java <<'JAVA'
+          package android.os;
+          public class Build { public static class VERSION { public static final int SDK_INT=0; } }
+          JAVA
+          javac -d stubs stubs/android/os/Build.java
+          sdk="$ANDROID_HOME/platforms/android-36/android.jar"
+          base="$GITHUB_WORKSPACE/awg-official/tunnel/src/main/java/org/amnezia/awg"
+          javac -source 17 -target 17 -cp "$sdk:annotation.jar:jsr305.jar" -d classes $(find "$base/config" "$base/crypto" -name '*.java') "$base/util/NonNullForAll.java"
+          lab="$GITHUB_WORKSPACE/ghostlane-ui/awg-lab/kotlin"
+          kotlinc -cp "classes:$sdk:annotation.jar:jsr305.jar" "$lab/OfficialAwgProfileLab.kt" "$lab/OfficialAwgProfileLabTest.kt" -include-runtime -d profile.jar
+          java -cp "profile.jar:classes:stubs:$sdk:annotation.jar:jsr305.jar" org.olcbox.app.awglab.OfficialAwgProfileLabTestKt | grep -Fx AWG_OFFICIAL_PROFILE_FIXTURE_PASS
+          kotlinc -cp "$sdk" "$lab/AwgProfileStoreLab.kt" -d store.jar
+          echo AWG_ENCRYPTED_STORE_SOURCE_COMPILE_PASS
+      - name: Add pinned AWG native bridge interfaces to real Android source
+        run: |
+          set -euo pipefail
+          a=upstream/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine
+          cp ghostlane-ui/awg-lab/engine/AwgLabBackend.kt ghostlane-ui/awg-lab/engine/AwgLabRoutingSession.kt "$a/"
+          b=upstream/androidApp/src/main/java/org/olcbox/app
+          mkdir -p "$b/awglab" upstream/androidApp/src/main/java/org/amnezia/awg/util
+          cp ghostlane-ui/awg-lab/engine/AwgAndroidBackendLab.kt ghostlane-ui/awg-lab/kotlin/{AwgAndroidNative,OfficialAwgProfileLab,AwgProfileStoreLab}.kt "$b/awglab/"
+          official=awg-official/tunnel/src/main/java/org/amnezia/awg
+          cp -a "$official/config" "$official/crypto" upstream/androidApp/src/main/java/org/amnezia/awg/
+          cp "$official/util/NonNullForAll.java" upstream/androidApp/src/main/java/org/amnezia/awg/util/
+          cat >> upstream/androidApp/build.gradle.kts <<'GRADLE'
+
+          dependencies {
+              implementation("com.google.code.findbugs:jsr305:3.0.2")
+              implementation("androidx.annotation:annotation:1.7.1")
+          }
+          GRADLE
+      - name: Apply exact-source YouTube lifecycle patch and test truthful copy
+        run: |
+          set -euo pipefail
+          python3 ghostlane-ui/awg-lab/youtube/apply_3571.py upstream
+          kotlinc upstream/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/YoutubeExperimentUiState353.kt ghostlane-ui/awg-lab/youtube/TruthfulStatusTest.kt -include-runtime -d "$RUNNER_TEMP/yt-state.jar"
+          java -jar "$RUNNER_TEMP/yt-state.jar" | grep -Fx AWG_YT_TRUTHFUL_STATUS_PASS
+      - name: Apply exact owned AWG service control patch
+        run: |
+          set -euo pipefail
+          cp ghostlane-ui/awg-lab/service/AwgControlLab.kt upstream/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/
+          python3 ghostlane-ui/awg-lab/service/apply_service.py upstream
+      - name: Apply native-style AWG settings and two platform tiles
+        run: |
+          set -euo pipefail
+          cp ghostlane-ui/awg-lab/ui/AwgSettingsCardLab.kt upstream/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/
+          cp ghostlane-ui/awg-lab/ui/ObhodusRouteTileLab.kt upstream/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/
+          cp ghostlane-ui/awg-lab/res/drawable/ic_tile_obhodus_wifi.xml upstream/androidApp/src/main/res/drawable/obhodus_qs_wifi_lab.xml
+          cp ghostlane-ui/awg-lab/res/drawable/ic_tile_obhodus_lte.xml upstream/androidApp/src/main/res/drawable/obhodus_qs_lte_lab.xml
+          python3 ghostlane-ui/awg-lab/ui/apply_ui.py upstream
+      - name: Extend native routed HEV for alternate authenticated AWG endpoint and prove matrix
+        run: |
+          set -euo pipefail
+          python3 ghostlane-ui/awg-lab/combined/apply_hev_awg.py upstream
+          python3 ghostlane-ui/awg-lab/combined/apply_combined_android.py upstream
+          cp ghostlane-ui/awg-lab/combined/AwgSmartHandoffPolicyLab.kt upstream/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/
+          python3 ghostlane-ui/awg-lab/combined/apply_smart_handoff.py upstream
+          python3 ghostlane-ui/awg-lab/combined/apply_independent_youtube.py upstream
+          python3 ghostlane-ui/awg-lab/combined/apply_home_and_power.py upstream
+          a=upstream/sharedUI/src/androidMain/kotlin/org/olcbox/app
+          mkdir -p "$a/awgupdate"
+          cp ghostlane-ui/awg-lab/update/{AwgUpdateContract,AwgUpdateClientRc}.kt "$a/awgupdate/"
+          cp ghostlane-ui/awg-lab/update/AwgUpdateSectionRc.kt "$a/ui/activities/"
+          python3 ghostlane-ui/awg-lab/update/apply_update_ui.py upstream
+          python3 ghostlane-ui/awg-lab/update/apply_install_permission.py upstream
+          python3 ghostlane-ui/awg-lab/update/apply_network_polish.py upstream
+          cp ghostlane-ui/awg-lab/home363/HomeRoutesAndroid362.kt "$a/ui/activities/"
+          python3 ghostlane-ui/awg-lab/home365/apply_home_routes.py upstream
+          python3 ghostlane-ui/awg-lab/home365/restore_motion.py upstream
+          python3 ghostlane-ui/awg-lab/home368/apply_photo_home368.py upstream
+          python3 ghostlane-ui/awg-lab/home363/apply_deep_ux.py upstream
+          python3 ghostlane-ui/awg-lab/home365/apply_connections.py upstream
+          python3 ghostlane-ui/awg-lab/home366/apply_grouping.py upstream
+          cp ghostlane-ui/awg-lab/home366/AwgDirectPolicy366.kt "$a/vpn/service/engine/"
+          python3 ghostlane-ui/awg-lab/home366/apply_direct_service.py upstream
+          kotlinc ghostlane-ui/awg-lab/home366/{AwgDirectPolicy366,AwgDirectPolicy366Test}.kt -include-runtime -d "$RUNNER_TEMP/direct-policy.jar"
+          java -jar "$RUNNER_TEMP/direct-policy.jar"
+          cp ghostlane-ui/awg-lab/home367/AwgDirectStall367.kt "$a/vpn/service/engine/"
+          kotlinc ghostlane-ui/awg-lab/home367/{AwgDirectStall367,AwgDirectStall367Test}.kt -include-runtime -d "$RUNNER_TEMP/direct-stall.jar"
+          java -jar "$RUNNER_TEMP/direct-stall.jar" | grep -Fx AWG_DIRECT_STALL_IDLE_REKEY_CLOCK_RESET_AND_RECOVERY_MATRIX_PASS
+          python3 ghostlane-ui/awg-lab/home367/apply_thread_cpu367.py upstream
+          kotlinc ghostlane-ui/awg-lab/home367/{ThreadCpuInterval367,ThreadCpuInterval367Test}.kt -include-runtime -d "$RUNNER_TEMP/threadcpu367.jar"
+          java -jar "$RUNNER_TEMP/threadcpu367.jar" | grep -Fx AWG_RC_367_THREAD_CPU_INTERVAL_FIXTURES_PASS
+          cp ghostlane-ui/awg-lab/home367/AwgRuntimeDelta367.kt "$a/vpn/service/"
+          kotlinc ghostlane-ui/awg-lab/home367/{AwgRuntimeDelta367,AwgRuntimeDelta367Test}.kt -include-runtime -d "$RUNNER_TEMP/runtime367.jar"
+          java -jar "$RUNNER_TEMP/runtime367.jar" | grep -Fx AWG_RUNTIME_METRIC_DELTA_AND_RESET_MATRIX_PASS
+          python3 ghostlane-ui/awg-lab/home367/apply_runtime_metrics367.py upstream
+          python3 ghostlane-ui/awg-lab/home369/apply_adaptive_home369.py upstream
+          python3 ghostlane-ui/awg-lab/home369/apply_adaptive_tile369.py upstream
+          kotlinc upstream/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/ObhodusPhase.kt ghostlane-ui/awg-lab/home369/{AdaptiveHome369,AdaptiveHome369Test}.kt -include-runtime -d "$RUNNER_TEMP/adaptive369.jar"
+          java -jar "$RUNNER_TEMP/adaptive369.jar" | grep -Fx 'ADAPTIVE_HOME_369_MATRIX_PASS 3888; CALLBACK_ORDER_PASS'
+          kotlinc upstream/sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/UpstreamNetworkSelector.kt ghostlane-ui/awg-lab/update/AwgTileNetworkTest.kt -include-runtime -d "$RUNNER_TEMP/tile-network.jar"
+          java -jar "$RUNNER_TEMP/tile-network.jar" | grep -Fx AWG_RC_DUAL_NETWORK_SELECTION_MATRIX_PASS
+          python3 - "$RUNNER_TEMP/verified-pins.json" "$a/awgupdate/AwgEnginePinRc.kt" <<'PY'
+          import json,sys,pathlib
+          p=json.load(open(sys.argv[1]));a=p["android"];g=p["go"]
+          fields={"TAG":a["tag"],"ANDROID_COMMIT":a["commit"],"GO_TAG":g["tag"],"GO_COMMIT":g["commit"],"GO_SUM":g["sum"]}
+          text="package org.olcbox.app.awgupdate\ninternal object AwgEnginePinRc {\n"
+          for name,value in fields.items():text+=f' const val {name}="{value}"\n'
+          pathlib.Path(sys.argv[2]).write_text(text+"}\n")
+          PY
+          kotlinc ghostlane-ui/awg-lab/update/AwgUpdateContract.kt ghostlane-ui/awg-lab/update/AwgUpdateContractTest.kt -include-runtime -d "$RUNNER_TEMP/catalog-test.jar"
+          java -jar "$RUNNER_TEMP/catalog-test.jar" | grep -Fx AWG_SIGNED_CATALOG_TRUST_ROLLBACK_ORIGIN_DIGEST_MATRIX_PASS
+          mkdir -p upstream/androidApp/src/main/assets/third_party
+          cp ghostlane-ui/awg-lab/THIRD_PARTY_NOTICES.md upstream/androidApp/src/main/assets/third_party/AmneziaWG-NOTICES.md
+          kotlinc ghostlane-ui/awg-lab/combined/AwgSmartHandoffPolicyLab.kt ghostlane-ui/awg-lab/combined/AwgSmartHandoffTest.kt -include-runtime -d "$RUNNER_TEMP/smart.jar"
+          java -jar "$RUNNER_TEMP/smart.jar" | grep -Fx AWG_EXPLICIT_LTE_HANDOFF_MATRIX_PASS
+          h=upstream/androidApp/src/main/jni/hev-socks5-tunnel/src
+          mkdir -p "$RUNNER_TEMP/awgstub/lwip"
+          cp ghostlane-ui/awg-lab/combined/lwip_ip_stub.h "$RUNNER_TEMP/awgstub/lwip/ip_addr.h"
+          cc -std=c11 -O2 -Wall -Wextra -pthread -I"$RUNNER_TEMP/awgstub" -I"$h" "$h/hev-obhodus-route.c" ghostlane-ui/awg-lab/combined/test_force_route.c -o "$RUNNER_TEMP/force-route"
+          "$RUNNER_TEMP/force-route" | grep -Fx AWG_FORCE_ROUTE_NATIVE_MATRIX_PASS
+          v=upstream/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn
+          kotlinc "$v/YoutubeLocalPolicy.kt" "$v/YoutubeTransition353.kt" ghostlane-ui/awg-lab/combined/CombinedYoutubePolicyTest.kt -include-runtime -d "$RUNNER_TEMP/combined.jar"
+          java -jar "$RUNNER_TEMP/combined.jar" | grep -Fx AWG_COMBINED_YOUTUBE_CLASSIFIER_PASS
+      - name: Rebuild pinned official AWG native engine with reproducibility and exact traffic tests
+        working-directory: ghostlane-ui/awg-lab/go
+        run: bash ../update/build_verified_awg.sh "$RUNNER_TEMP/verified-pins.json"
+      - name: Reprove 36.0.9 stop lifecycle and long encrypted UDP before packaging
+        working-directory: ghostlane-ui/awg-lab/go
+        run: |
+          set -euo pipefail
+          export GOTOOLCHAIN=local
+          go test -mod=vendor -race -v -count=3 -timeout=120s -run 'TestUDP369(Stop|Reject|IdleState)' ./... | tee -a "$RUNNER_TEMP/awg-go-tests.txt"
+          OBHODUS_369_LONG=1 go test -mod=vendor -race -v -count=1 -timeout=150s -run '^TestUDP369EncryptedSendOnly$' . | tee -a "$RUNNER_TEMP/awg-go-tests.txt"
+          grep -F -- '--- PASS: TestUDP369EncryptedSendOnly' "$RUNNER_TEMP/awg-go-tests.txt"
+      - name: Package verified native AWG library and upstream license notices
+        run: |
+          set -euo pipefail
+          cp "$RUNNER_TEMP/awg-build1.so" upstream/androidApp/src/main/jniLibs/arm64-v8a/libobhodus_awg_lab.so
+          dst=upstream/androidApp/src/main/assets/third_party
+          mkdir -p "$dst"
+          cp awg-official/COPYING "$dst/AmneziaWG-Android-COPYING.txt"
+          module=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["Dir"])' "$RUNNER_TEMP/awg-module.json")
+          cp "$module/LICENSE" "$dst/AmneziaWG-Go-LICENSE.txt"
+          cp "$RUNNER_TEMP/verified-pins.json" "$dst/verified-awg-pins.json"
+          cp ghostlane-ui/awg-lab/home368/local-awg-patches.json "$dst/local-awg-patches.json"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compile real Android service and run existing regression
+        working-directory: upstream
+        run: |
+          set -euo pipefail
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
+          chmod +x gradlew
+          ./gradlew --no-daemon -Polcbox.version="$RC_VERSION_NAME" -Polcbox.versionCode="$RC_VERSION_CODE" -Polcbox.labSuffix=.vpnflowtheme -Polcbox.android.abiFilters=arm64-v8a -PghostlaneCoreDir="$PWD/out/core" -Pvpnflow.personalRelease=true :sharedUI:jvmTest :androidApp:assemblePlayRelease --stacktrace
+      - name: Stage unsigned experimental package
+        run: |
+          set -euo pipefail
+          mkdir -p dist-awgrc
+          apk="$(find upstream/androidApp/build/outputs/apk/play/release -maxdepth 1 -name '*.apk' -print -quit)"
+          test -s "$apk"
+          cp "$apk" dist-awgrc/VPNFlow-unsigned.apk
+          mkdir -p private-sign-input
+          cp "$apk" private-sign-input/VPNFlow-unsigned.apk
+          cp ghostlane-ui/awg-lab/THIRD_PARTY_NOTICES.md dist-awgrc/
+          cp "$RUNNER_TEMP/verified-pins.json" dist-awgrc/verified-pins.json
+          cp "$RUNNER_TEMP/awg-go-tests.txt" dist-awgrc/go-tests.txt
+          printf 'app_commit=%s\ncore_run=%s\ncore_sha256=%s\nawg_native_commit=%s\n' "$APPROVED_SOURCE" "$GITHUB_RUN_ID" ee1b0f6fb0a6f0b08439f9cd70f5d4fb55f615a315ec364b6723909a3888df55 "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["go"]["commit"])' "$RUNNER_TEMP/verified-pins.json")" > dist-awgrc/build-revisions.txt
+          printf '%s\n' 'awg_local_patch_set=obhodus-368-deadline-and-ownership' 'gonet_patch_sha256=ca2b992011a8b1a56620833d3195b306a82794a974fe4b35b93c718bec69e792' 'netstack_patch_sha256=147e0b310c7a0629eeaa6387dc5e6d1c954072da295c2214b1c64fa57af35d83' >> dist-awgrc/build-revisions.txt
+      - name: Sign lab RC and create catalog (ephemeral signer, no cross-run in-place update)
+        env:
+          AWG_SIGNING_MODE: lab
+        run: bash ghostlane-ui/awg-lab/update/sign_candidate.sh dist-awgrc "$RC_VERSION_NAME" "$RC_VERSION_CODE" "$RUNNER_TEMP/verified-pins.json"
+      - name: Prove baseline native identity, new AWG identity, JNI boundary and signed APK
+        run: |
+          set -euo pipefail
+          apk="dist-awgrc/Obhodus-$RC_VERSION_NAME-AWG-RC-arm64.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk" | grep -F 'Verified using v2 scheme (APK Signature Scheme v2): true'
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | tee dist-awgrc/badging.txt
+          grep -F "package: name='org.proofkit.app.vpnflowpixel36updateawg'" dist-awgrc/badging.txt
+          grep -F "versionName='$RC_VERSION_NAME'" dist-awgrc/badging.txt
+          grep -F "versionCode='$RC_VERSION_CODE'" dist-awgrc/badging.txt
+          grep -Fx "uses-permission: name='android.permission.REQUEST_INSTALL_PACKAGES'" dist-awgrc/badging.txt
+          if grep -F "android.permission.QUERY_ALL_PACKAGES" dist-awgrc/badging.txt; then exit 1; fi
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 "$apk" > dist-awgrc/zipalign-16k.txt
+          unzip -tq "$apk"
+          strip="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+          native=upstream/androidApp/src/main/jniLibs/arm64-v8a/libobhodus_awg_lab.so
+          "$strip" --strip-unneeded -o "$RUNNER_TEMP/awg-stripped.so" "$native"
+          python3 - "$apk" "$native" "$RUNNER_TEMP/awg-stripped.so" <<'PY'
+          import sys,zipfile,hashlib,struct
+          from pathlib import Path
+          def libraries(z):
+              return {n:z.read(n) for n in z.namelist() if n.startswith('lib/') and n.endswith('.so')}
+          import json
+          with zipfile.ZipFile(sys.argv[1]) as b:
+              new=libraries(b)
+              awg="lib/arm64-v8a/libobhodus_awg_lab.so"
+              assert len(new)==10 and awg in new
+              actual=new.pop(awg)
+              assert actual in [Path(sys.argv[2]).read_bytes(),Path(sys.argv[3]).read_bytes()]
+              baseline=json.load(open("immutable-native.json"))["libraries"];baseline.pop(awg)
+              assert set(new)==set(baseline)
+              for n,d in new.items():
+                  assert len(d)==baseline[n]["size"] and hashlib.sha256(d).hexdigest()==baseline[n]["sha256"],n
+              assert actual[:6]==b"\x7fELF\x02\x01" and struct.unpack_from("<H",actual,18)[0]==183
+              offset=struct.unpack_from("<Q",actual,32)[0];size,num=struct.unpack_from("<HH",actual,54)
+              for i in range(num):
+                  at=offset+i*size
+                  if struct.unpack_from("<I",actual,at)[0]==1:assert struct.unpack_from("<Q",actual,at+48)[0]>=16384
+              print("IMMUTABLE_NINE_NATIVE_LIBRARIES_AND_NEW_PINNED_AWG_PASS")
+              receipt=[n for n in b.namelist() if n.endswith("/local-awg-patches.json")]
+              assert len(receipt)==1 and json.loads(b.read(receipt[0]))["local_fork_patch_set"]=="obhodus-368-deadline-and-ownership"
+              art=[n for n in b.namelist() if n.endswith("/obhodus_photo_home_368.jpg")]
+              assert len(art)==1 and hashlib.sha256(b.read(art[0])).hexdigest()=="0bc83d0837ad360624c8f2db48a471f36112fda08e46dc24a6937fbd9c723774"
+          PY
+          python3 ghostlane-ui/youtube-local-lab/recovery/verify_all_jni_355.py "$apk"
+          python3 - <<'PY'
+          from pathlib import Path
+          src=Path("ghostlane-ui/youtube-local-lab/recovery/verify_all_jni_355.py").read_text()
+          target="with zipfile.ZipFile(sys.argv[1]) as z:"
+          extra="""BOUNDARIES.update({
+              'Lorg/olcbox/app/vpn/YoutubeHevRoute353;':{('nativeRun','(Ljava/lang/String;IILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lorg/olcbox/app/vpn/YoutubeHevRoute353$Classifier;)I'),
+                  ('nativeRunAwg','(Ljava/lang/String;IILjava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;Lorg/olcbox/app/vpn/YoutubeHevRoute353$Classifier;)I')},
+              'Lorg/olcbox/app/awglab/AwgAndroidNative;':{
+                  ('nativeStart','(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;Lorg/olcbox/app/awglab/AwgAndroidNative$Protector;)J'),
+                  ('nativeStartDirect','(ILjava/lang/String;Lorg/olcbox/app/awglab/AwgAndroidNative$Protector;)J'),('nativeHandshakeMillis','(J)J'),('nativeSent','(J)J'),('nativeDirectRunning','(J)Z'),('nativeRuntimeMetrics367','(J)[J'),('nativePort','(J)I'),('nativeReceived','(J)J'),('nativeStop','(J)V')},
+              'Lorg/olcbox/app/awglab/AwgAndroidNative$Protector;':{('protect','(I)Z')},
+          })
+          """
+          assert src.count(target)==1
+          Path("/tmp/awg-jni-check.py").write_text(src.replace(target,extra+target))
+          PY
+          python3 /tmp/awg-jni-check.py "$apk"
+          unzip -p "$apk" lib/arm64-v8a/libolcbox_tun2socks.so > "$RUNNER_TEMP/hev-route.so"
+          ndk="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          "$ndk/llvm-readelf" --dyn-syms --wide "$RUNNER_TEMP/hev-route.so" | grep -F Java_org_olcbox_app_vpn_YoutubeHevRoute353_nativeRunAwg
+          printf '%s\n' 'Experimental RC side-by-side APK; signed complete APK catalog provided; no public publication or hidden update; AWG Wi-Fi handover, actual Pixel networking, battery, and advertisement-free playback remain unverified; combined force-AWG route has synthetic C and Kotlin proof. No production key or server changes.' > dist-awgrc/LAB-LIMITS.txt
+          (cd dist-awgrc && sha256sum Obhodus-$RC_VERSION_NAME-AWG-RC-arm64.apk > SHA256SUMS.txt)
+      - name: Verify produced catalog cryptographically against actual signed APK
+        run: |
+          set -euo pipefail
+          kotlinc ghostlane-ui/awg-lab/update/AwgUpdateContract.kt ghostlane-ui/awg-lab/update/VerifyRealCatalog.kt -include-runtime -d "$RUNNER_TEMP/verify-catalog.jar"
+          tag=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["android"]["tag"])' "$RUNNER_TEMP/verified-pins.json")
+          java -jar "$RUNNER_TEMP/verify-catalog.jar" dist-awgrc/catalog.awg dist-awgrc/signer.der "dist-awgrc/Obhodus-$RC_VERSION_NAME-AWG-RC-arm64.apk" "$RC_VERSION_CODE" "$tag" | grep -Fx AWG_REAL_SIGNED_APK_CATALOG_MATCH_AND_ROLLBACK_REFUSAL_PASS
+      - name: Run existing signed APK packaging tests
+        working-directory: upstream
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon -Polcbox.version="$RC_VERSION_NAME" -Polcbox.versionCode="$RC_VERSION_CODE" -Polcbox.labSuffix=.vpnflowtheme -Pvpnflow.personalRelease=true -Polcbox.android.abiFilters=arm64-v8a -PghostlaneCoreDir="$PWD/out/core" -Pghostlane.apk="$PWD/../dist-awgrc/Obhodus-$RC_VERSION_NAME-AWG-RC-arm64.apk" :androidApp:testPlayDebugUnitTest --stacktrace
+      - name: Record actual test totals and source map
+        run: |
+          python3 - <<'PY' | tee dist-awgrc/tests.txt
+          import xml.etree.ElementTree as ET,pathlib
+          for module in ('sharedUI','androidApp'):
+              roots=[ET.parse(p).getroot() for p in pathlib.Path('upstream',module,'build/test-results').rglob('TEST-*.xml')]
+              assert roots
+              result={k:sum(int(r.attrib[k]) for r in roots) for k in ('tests','failures','errors','skipped')}
+              assert result['failures']==0 and result['errors']==0
+              print(module,len(roots),result)
+          PY
+      - name: Stage only the exact unsigned build and gate evidence for private signing
+        run: |
+          set -euo pipefail
+          cp dist-awgrc/{verified-pins.json,tests.txt,build-revisions.txt} private-sign-input/
+          printf '%s\n' "$APPROVED_SOURCE" > private-sign-input/source-commit.txt
+          printf '%s\n' "$RC_VERSION_NAME" > private-sign-input/version-name.txt
+          printf '%s\n' "$RC_VERSION_CODE" > private-sign-input/version-code.txt
+          (cd private-sign-input && sha256sum VPNFlow-unsigned.apk verified-pins.json tests.txt build-revisions.txt source-commit.txt version-name.txt version-code.txt > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        id: unsigned_upload
+        with:
+          name: Obhodus-${{ env.RC_VERSION_NAME }}-AWG-unsigned-verified-input
+          path: private-sign-input/
+          retention-days: 7
+          if-no-files-found: error
+      - name: Advance only approved non-secret candidate ledger after all gates
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.unsigned_upload.outputs.artifact-id }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,subprocess,os,base64,hashlib,pathlib,re
+          repo=os.environ["GITHUB_REPOSITORY"];branch=os.environ["LEDGER_BRANCH"]
+          assert repo=="semenovidentify-dev/vpn-flow-" and branch=="audit/obhodus-awg-candidate-ledger"
+          path="ghostlane-ui/awg-candidate-ledger.json"
+          def gh(*args):return json.loads(subprocess.check_output(["gh","api",*args],text=True))
+          old=gh(f"repos/{repo}/contents/{path}?ref={branch}")
+          previous=json.loads(base64.b64decode(old["content"]))
+          pins=json.loads(pathlib.Path("private-sign-input/verified-pins.json").read_text())
+          def tag(v):assert re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+",v);return tuple(map(int,v[1:].split(".")))
+          assert tag(pins["android"]["tag"])>tag(previous["pins"]["android"]["tag"])
+          version=os.environ["RC_VERSION_NAME"];code=int(os.environ["RC_VERSION_CODE"])
+          assert code>previous["version_code"] and code==100600+int(version.rsplit(".",1)[1])
+          artifact=gh(f"repos/{repo}/actions/artifacts/{os.environ['ARTIFACT_ID']}")
+          assert int(artifact["workflow_run"]["id"])==int(os.environ["GITHUB_RUN_ID"])
+          digest=artifact["digest"];assert re.fullmatch(r"sha256:[0-9a-f]{64}",digest)
+          assert artifact["name"]==f"Obhodus-{version}-AWG-unsigned-verified-input"
+          lock={"source_commit":os.environ["APPROVED_SOURCE"],"run_id":int(os.environ["GITHUB_RUN_ID"]),
+            "artifact_id":artifact["id"],"artifact_sha256":digest[7:],"apk_sha256":hashlib.sha256(pathlib.Path("private-sign-input/VPNFlow-unsigned.apk").read_bytes()).hexdigest(),
+            "version":version,"version_code":code,"pins":pins,"source_workflow":".github/workflows/obhodus-awg-upstream-watch.yml"}
+          body={"message":"Verified unsigned AWG candidate "+version,"content":base64.b64encode((json.dumps(lock,indent=2)+"\n").encode()).decode(),"branch":branch,"sha":old["sha"]}
+          subprocess.run(["gh","api","--method","PUT",f"repos/{repo}/contents/{path}","--input","-"],input=json.dumps(body),text=True,check=True,stdout=subprocess.DEVNULL)
+          print("VERIFIED_UNSIGNED_LEDGER_ADVANCED")
+          PY
