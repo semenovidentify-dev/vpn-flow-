@@ -216,6 +216,20 @@ class Rules(unittest.TestCase):
                      'Нужно накрутить подписчиков и оформить сайт']:
             self.assertFalse(self.score(text)[0].relevant,text)
 
+    def test_mobile_design_is_not_app_development(self):
+        for text,kind in [('Нужен логотип мобильного приложения','logo'),
+                          ('Разработка UI-кита для Android в Figma','design'),
+                          ('Нужен дизайнер мобильного приложения для iOS','design'),
+                          ('Необходимо отрисовать наклейку для аппарата','design')]:
+            v,e=self.score(text)
+            self.assertTrue(v.relevant,text)
+            self.assertEqual(e['topic'],kind)
+            self.assertFalse(e['sendable'])
+        for text in ['Нужно разработать мобильное приложение по готовому дизайну',
+                     'Нужен Android-разработчик, дизайн готов','Создать сайт и мобильное приложение для бизнеса',
+                     'Дизайн кухни с визуализацией','Перенос сайта на новый VDS']:
+            self.assertFalse(self.score(text)[0].relevant,text)
+
     def test_questions_stay_on_topic(self):
         for body,word in [('Ищу специалиста для SEO-аудита сайта','консоли'),
                           ('Создать сайт перевозчика на Тильде','груза'),
