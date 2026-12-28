@@ -109,6 +109,7 @@ func TestPinnedAWGNetstackTCPUDP(t *testing.T){
  got=make([]byte,256);n,e:=uc.Read(got)
  if e!=nil||string(got[:n])!=payload{t.Fatal("UDP payload mismatch",e)}
  if e=<-done;e!=nil{t.Fatal(e)}
+ testProxyOverAWG(t,a,b)
  a.Close();a.Close()
  if _,e=a.DialContext(ctx,"tcp","10.77.0.2:8080");!errors.Is(e,net.ErrClosed){t.Fatal("stopped session remained available")}
 }

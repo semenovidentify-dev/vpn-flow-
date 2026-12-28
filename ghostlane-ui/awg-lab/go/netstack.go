@@ -20,18 +20,25 @@ import (
 // retain FDs. Never replace the callback with a no-op on Android.
 type ProtectedBind struct {
  conn.Bind
- protect func(conn.Bind) error
+ protect func(conn.Bind, []conn.ReceiveFunc) error
 }
 
 func NewProtectedBind(base conn.Bind, protect func(conn.Bind) error) (*ProtectedBind, error) {
  if base == nil || protect == nil { return nil, errors.New("missing socket protection") }
- return &ProtectedBind{Bind: base, protect: protect}, nil
+ return &ProtectedBind{Bind: base, protect: func(b conn.Bind,_ []conn.ReceiveFunc)error{return protect(b)}}, nil
+}
+
+// NewProtectedBindWithReceivers is used by Android to prove precisely which
+// families the native bind opened; it must protect every active descriptor.
+func NewProtectedBindWithReceivers(base conn.Bind, protect func(conn.Bind,[]conn.ReceiveFunc)error)(*ProtectedBind,error){
+ if base==nil||protect==nil{return nil,errors.New("missing socket protection")}
+ return &ProtectedBind{Bind:base,protect:protect},nil
 }
 
 func (b *ProtectedBind) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
  funcs, assigned, err := b.Bind.Open(port)
  if err != nil { return nil, 0, err }
- if err := b.protect(b.Bind); err != nil {
+ if err := b.protect(b.Bind, funcs); err != nil {
   _ = b.Bind.Close()
   return nil, 0, errors.New("physical socket protection failed")
  }

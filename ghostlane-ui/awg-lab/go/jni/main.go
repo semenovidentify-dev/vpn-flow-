@@ -1,0 +1,103 @@
+//go:build android && cgo
+
+// SPDX-License-Identifier: Apache-2.0
+package main
+/*
+#include <stdint.h>
+int obh_protect(void *callback, int fd);
+*/
+import "C"
+import(
+ "context"
+ "errors"
+ "net/netip"
+ "strings"
+ "sync"
+ "time"
+ "unsafe"
+ "github.com/amnezia-vpn/amneziawg-go/v3/conn"
+ awg "github.com/semenovidentify-dev/vpn-flow-/awg-lab"
+)
+type nativeHandle struct{
+ id uint64
+ session *awg.Session
+ proxy *awg.Proxy
+ callback unsafe.Pointer // C-owned memory, released only after joined shutdown
+}
+var owner struct{
+ sync.Mutex
+ sequence uint64
+ active *nativeHandle
+}
+func parseList(s string)([]netip.Addr,error){
+ if strings.TrimSpace(s)==""{return nil,nil}
+ parts:=strings.Split(s,",")
+ if len(parts)>16{return nil,errors.New("too many addresses")}
+ out:=make([]netip.Addr,0,len(parts))
+ for _,part:=range parts{
+  ip,e:=netip.ParseAddr(strings.TrimSpace(part));if e!=nil{return nil,e}
+  out=append(out,ip)
+ }
+ return out,nil
+}
+func checkUAPI(s string)bool{
+ if len(s)==0||len(s)>65536||strings.ContainsRune(s,0){return false}
+ // Never let AWG initiate hostname resolution on an unselected physical
+ // network. The Android importer must have pinned the endpoint already.
+ for _,line:=range strings.Split(s,"\n"){
+  key,val,ok:=strings.Cut(line,"=")
+  if !ok{continue}
+  if key=="fwmark"{return false}
+  if key=="endpoint"{if _,e:=netip.ParseAddrPort(val);e!=nil{return false}}
+ }
+ return true
+}
+func newAndroidBind(callback unsafe.Pointer)(*awg.ProtectedBind,error){
+ return awg.NewProtectedBindWithReceivers(conn.NewDefaultBind(),func(b conn.Bind,fns []conn.ReceiveFunc)error{
+  peek,ok:=b.(conn.PeekLookAtSocketFd)
+  if !ok||len(fns)==0{return errors.New("AWG bind cannot prove opened socket families")}
+  seen:=map[int]bool{}
+  for _,fn:=range fns{
+   var fd int;var e error
+   switch fn.PrettyName(){case "v4":fd,e=peek.PeekLookAtSocketFd4();case "v6":fd,e=peek.PeekLookAtSocketFd6();default:return errors.New("unknown socket family")}
+   if e!=nil||fd<0{return errors.New("cannot protect opened socket")}
+   if !seen[fd]{
+    if C.obh_protect(callback,C.int(fd))!=1{return errors.New("socket rejected by Android owner")}
+    seen[fd]=true
+   }
+  }
+  return nil
+ })
+}
+//export ObhStart
+func ObhStart(uapi,addresses,dns *C.char,mtu C.int,user,pass *C.char,callback unsafe.Pointer) C.uint64_t{
+ if callback==nil||uapi==nil||addresses==nil||dns==nil||user==nil||pass==nil{return 0}
+ owner.Lock();defer owner.Unlock()
+ if owner.active!=nil{return 0}
+ conf:=C.GoString(uapi)
+ if !checkUAPI(conf){return 0}
+ ips,e:=parseList(C.GoString(addresses));if e!=nil{return 0}
+ names,e:=parseList(C.GoString(dns));if e!=nil{return 0}
+ bind,e:=newAndroidBind(callback);if e!=nil{return 0}
+ ctx,cancel:=context.WithTimeout(context.Background(),15*time.Second);defer cancel()
+ s,e:=awg.NewSession(ctx,awg.NetstackConfig{Addresses:ips,DNS:names,MTU:int(mtu),UAPI:conf},bind);if e!=nil{return 0}
+ proxy,e:=awg.NewProxy(s,C.GoString(user),C.GoString(pass));if e!=nil{s.Close();return 0}
+ owner.sequence++;if owner.sequence==0{owner.sequence++}
+ owner.active=&nativeHandle{id:owner.sequence,session:s,proxy:proxy,callback:callback}
+ return C.uint64_t(owner.sequence)
+}
+//export ObhPort
+func ObhPort(id C.uint64_t) C.int {
+ owner.Lock();defer owner.Unlock()
+ h:=owner.active;if h==nil||h.id!=uint64(id){return 0}
+ return C.int(h.proxy.Port())
+}
+//export ObhStop
+func ObhStop(id C.uint64_t) unsafe.Pointer{
+ owner.Lock();defer owner.Unlock()
+ h:=owner.active
+ if h==nil||h.id!=uint64(id){return nil}
+ h.proxy.Close();h.session.Close();owner.active=nil
+ return h.callback
+}
+func main(){}

@@ -1,0 +1,55 @@
+package org.olcbox.app.awglab
+
+import android.net.Network
+import android.net.VpnService
+import android.os.ParcelFileDescriptor
+import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * JNI lab seam. Do not call it from an unprepared or superseded VpnService.
+ * The caller must parse official AWG config, check current generation and
+ * prepare consent. Native callbacks occur on Go threads: validity callback
+ * reads immutable/atomic state only, never blocks on a UI or service mutex.
+ * R8 keep rules for JNI and the exact callback method are needed at packaging.
+ */
+internal object AwgAndroidNative {
+ init {System.loadLibrary("obhodus_awg_lab")}
+ class Protector(
+  private val service:VpnService,
+  private val network:Network,
+  private val isStillOwner:()->Boolean
+ ) {
+  @Suppress("unused") // JNI calls exact protect(I)Z
+  fun protect(fd:Int):Boolean {
+   if(fd<0||!isStillOwner())return false
+   return try {
+    if(!service.protect(fd))return false
+    // Duplicate descriptor only to obtain a FileDescriptor without taking
+    // native ownership. bindSocket binds the actual socket, not the duplicate
+    // handle itself. Close only the duplicate.
+    ParcelFileDescriptor.fromFd(fd).use {network.bindSocket(it.fileDescriptor)}
+    isStillOwner()
+   } catch(_:Exception){false}
+  }
+ }
+ @JvmStatic private external fun nativeStart(
+  uapi:String,addresses:String,dns:String,mtu:Int,user:String,password:String,protector:Protector
+ ):Long
+ @JvmStatic private external fun nativePort(id:Long):Int
+ @JvmStatic private external fun nativeStop(id:Long)
+
+ class Handle internal constructor(id:Long,val port:Int):AutoCloseable{
+  private val owner=AtomicLong(id)
+  // Blocking native close must be joined on Dispatchers.IO before switching.
+  override fun close(){val old=owner.getAndSet(0);if(old!=0L)nativeStop(old)}
+ }
+ fun start(uapi:String,addresses:String,dns:String,mtu:Int,
+           user:String,password:String,protector:Protector):Handle?{
+  require(addresses.isNotBlank())
+  val id=nativeStart(uapi,addresses,dns,mtu,user,password,protector)
+  if(id==0L)return null
+  val port=nativePort(id)
+  if(port !in 1024..65535){nativeStop(id);return null}
+  return Handle(id,port)
+ }
+}

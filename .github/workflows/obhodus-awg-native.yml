@@ -1,0 +1,73 @@
+name: Obhodus 36.0 AWG native bridge lab
+on:
+  push:
+    branches: [audit/obhodus-36-0-awg-lab]
+    paths: ['ghostlane-ui/awg-lab/go/**','.github/workflows/obhodus-awg-native.yml','ghostlane-ui/awg-lab/kotlin/AwgAndroidNative.kt']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.0'
+          cache: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Verify native upstream pin and module
+        working-directory: ghostlane-ui/awg-lab/go
+        run: |
+          set -euo pipefail
+          git ls-remote --tags https://github.com/amnezia-vpn/amneziawg-go.git refs/tags/v3.1.20260814 'refs/tags/v3.1.20260814^{}' | grep -F '1b86b2ae0e493e7ea93f8c1a0f0cb6735b1551f1'
+          export GOTOOLCHAIN=local GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org
+          go mod tidy
+          test "$(go list -m -f '{{.Version}}' github.com/amnezia-vpn/amneziawg-go/v3)" = v3.1.20260814
+          go mod verify
+      - name: Exercise authenticated SOCKS TCP and bound UDP over synthetic AWG peers
+        working-directory: ghostlane-ui/awg-lab/go
+        run: |
+          set -euo pipefail
+          go test -v -count=1 -timeout 80s ./... | tee native-tests.txt
+          grep -F -- '--- PASS: TestPinnedAWGNetstackTCPUDP' native-tests.txt
+          grep -F -- '--- PASS: TestProtectionGate' native-tests.txt
+      - name: Build native ARM64 JNI library and compile Android protector
+        run: |
+          set -euo pipefail
+          sdkmanager "platforms;android-36" "ndk;28.2.13676358"
+          ndk="$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          mkdir -p native-evidence
+          cd ghostlane-ui/awg-lab/go
+          export GOOS=android GOARCH=arm64 CGO_ENABLED=1 CC="$ndk/aarch64-linux-android24-clang"
+          go build -trimpath -buildmode=c-shared -ldflags="-s -w -extldflags=-Wl,-z,max-page-size=16384" -o "$GITHUB_WORKSPACE/native-evidence/libobhodus_awg_lab.so" ./jni
+          cd "$GITHUB_WORKSPACE"
+          "$ndk/llvm-readelf" --dyn-syms --wide native-evidence/libobhodus_awg_lab.so | tee native-evidence/symbols.txt
+          for method in nativeStart nativePort nativeStop; do grep -F "Java_org_olcbox_app_awglab_AwgAndroidNative_$method" native-evidence/symbols.txt; done
+          "$ndk/llvm-readelf" -lW native-evidence/libobhodus_awg_lab.so | tee native-evidence/program-headers.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          loads=[line.split() for line in Path('native-evidence/program-headers.txt').read_text().splitlines() if line.strip().startswith('LOAD')]
+          assert loads and all(int(x[-1],16)>=16384 for x in loads), loads
+          PY
+          kotlinc -jvm-target 17 -cp "$ANDROID_HOME/platforms/android-36/android.jar" ghostlane-ui/awg-lab/kotlin/AwgAndroidNative.kt -d native-evidence/protector.jar
+          javap -p -classpath native-evidence/protector.jar org.olcbox.app.awglab.AwgAndroidNative | tee native-evidence/protector-api.txt
+          grep -F 'native long nativeStart' native-evidence/protector-api.txt
+          javap -p -classpath native-evidence/protector.jar 'org.olcbox.app.awglab.AwgAndroidNative$Protector' | grep -F 'boolean protect(int)'
+          sha256sum native-evidence/libobhodus_awg_lab.so
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: awg-native-bridge-evidence-not-apk
+          path: |
+            native-evidence/
+            ghostlane-ui/awg-lab/go/native-tests.txt
