@@ -161,7 +161,9 @@ type packetFlow struct{
  host string
  port uint16
  numeric netip.AddrPort
+ closeOnce sync.Once
 }
+func(f *packetFlow) close(){f.closeOnce.Do(func(){_ = f.c.Close()})}
 
 // UDP datagrams are parsed in the association's reusable receive buffer.
 // domain, wire and payload borrow that buffer; own wire/domain only on a
@@ -256,8 +258,10 @@ func(c *udpFlowCache)remove(f *packetFlow){
  if f.numeric.IsValid()&&c.numeric[f.numeric]==f{delete(c.numeric,f.numeric)}
  c.size--
 }
-func(c *udpFlowCache)closeAll(){
- for _,bucket:=range c.byHost{for _,f:=range bucket{f.c.Close()}}
+func(c *udpFlowCache)snapshot()[]*packetFlow{
+ out:=make([]*packetFlow,0,c.size)
+ for _,bucket:=range c.byHost{for _,f:=range bucket{out=append(out,f)}}
+ return out
 }
 
 // One response frame belongs exclusively to a single destination-flow goroutine.
@@ -290,39 +294,48 @@ func(p *Proxy)udpAssociate(tcp net.Conn,client *net.UDPAddr){
  var wg sync.WaitGroup
  var mu sync.Mutex
  flows:=newUDPFlowCache()
+ closing:=false
+ var abortOnce sync.Once
+ // One existing owner watcher closes registered endpoints before joining
+ // the reader/writer. Never hold the cache lock across endpoint I/O.
+ abort:=func(){abortOnce.Do(func(){
+  mu.Lock();closing=true;active:=flows.snapshot();mu.Unlock()
+  cancel();_ = u.Close()
+  for _,f:=range active{f.close()}
+ })}
  // The authenticated sender was already validated by handle. Canonicalize
  // once so ReadFromUDPAddrPort avoids allocating a UDPAddr on each datagram.
  clientIP,ok:=netip.AddrFromSlice(client.IP)
  if !ok||client.Port<=0||client.Port>65535{return}
  expectedSender:=netip.AddrPortFrom(clientIP.Unmap(),uint16(client.Port))
  // When the authenticated controlling TCP closes, release relay + all flows.
- wg.Add(1);go func(){defer wg.Done();_,_=io.Copy(io.Discard,tcp);cancel();u.Close()}()
+ wg.Add(1);go func(){defer wg.Done();_,_=io.Copy(io.Discard,tcp);abort()}()
  defer func(){
-  tcp.Close();cancel()
-  mu.Lock();flows.closeAll();mu.Unlock()
-  wg.Wait()
+  _=tcp.Close();abort();wg.Wait()
  }()
  buf:=make([]byte,65535)
  for{
   n,addr,e:=u.ReadFromUDPAddrPort(buf);if e!=nil{return}
   if !udpSenderMatches(addr,expectedSender){continue}
   dst,ok:=parseUDPDestination(buf[:n]);if !ok{continue}
-  mu.Lock();flow:=flows.lookup(dst);size:=flows.size;mu.Unlock()
+  mu.Lock();if closing||ctx.Err()!=nil{mu.Unlock();return};flow:=flows.lookup(dst);size:=flows.size;mu.Unlock()
   if flow==nil{
    if size>=maxAssocFlows{continue}
    host:=dst.host()
    key:=net.JoinHostPort(host,strconv.Itoa(int(dst.port)))
    dctx,dcancel:=context.WithTimeout(ctx,connectTimeout)
-   remote,e:=p.dial.DialContext(dctx,"udp",key);dcancel()
-   if e!=nil{continue}
+   remote,e:=p.dial.DialContext(dctx,"udp",key);dialErr:=dctx.Err();dcancel()
+   if e!=nil||dialErr!=nil||remote==nil{if remote!=nil{_ = remote.Close()};if ctx.Err()!=nil{return};continue}
    // Own the original header only after admission. The association receive
    // buffer will be overwritten by the next datagram.
    fallback:=append([]byte(nil),dst.wire...)
-   mu.Lock();flow=flows.insert(dst,host,remote);mu.Unlock()
+   mu.Lock()
+   if closing||ctx.Err()!=nil{mu.Unlock();_ = remote.Close();return}
+   flow=flows.insert(dst,host,remote);mu.Unlock()
    wg.Add(1)
    go func(f *packetFlow,fallback []byte){
     defer wg.Done()
-    defer func(){f.c.Close();mu.Lock();flows.remove(f);mu.Unlock()}()
+    defer func(){f.close();mu.Lock();flows.remove(f);mu.Unlock()}()
     wire:=numericWire(f.c.RemoteAddr());if len(wire)==0{wire=fallback}
     response:=newUDPResponseFrame(wire)
     for{
@@ -334,6 +347,6 @@ func(p *Proxy)udpAssociate(tcp net.Conn,client *net.UDPAddr){
    }(flow,fallback)
   }
   _=flow.c.SetWriteDeadline(time.Now().Add(connectTimeout))
-  if _,e=flow.c.Write(dst.payload);e!=nil{flow.c.Close()}
+  if _,e=flow.c.Write(dst.payload);e!=nil{flow.close()}
  }
 }

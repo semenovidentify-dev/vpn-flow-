@@ -1,0 +1,25 @@
+name: Obhodus 36.0.9 UDP lifecycle source-only
+on:
+  push:
+    branches: [audit/obhodus-36-0-9-udp-lifecycle-proof]
+    paths: ['ghostlane-ui/awg-lab/go/proxy.go','ghostlane-ui/awg-lab/go/udp_lifecycle369_test.go','.github/workflows/obhodus-awg-udp-lifecycle-proof-369.yml']
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: ghostlane-ui/awg-lab/go
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.0'
+          cache: false
+      - name: Test actual SOCKS proxy lifecycle on x86_64
+        run: |
+          go test -race -v -count=3 -timeout=120s proxy.go udp_lifecycle369_test.go
