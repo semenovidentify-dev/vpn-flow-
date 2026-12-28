@@ -12,8 +12,12 @@
     "sum": "h1:l2AhBD+sFycU8Im81n/bZORMxW7fWtlZJEuJ4Hh0+z0="
   },
   "lab": {
-    "base": "0d953d633a6236e828f50b77e6cf0952eb0e7b6f",
-    "nativeCore": "587783106cbc09fcbfd0ebb38101f23b8bf4f6c376e70b831ccea32cfeeddf1e",
+    "base": "8c600ac0d396973c8ef6fd75b598dd1a7dcef1cb",
+    "effectiveSourceArtifact": 18045634560,
+    "baselineApkArtifact": 18048611181,
+    "nativeCoreArtifact": 18047468023,
+    "nativeCore": "ee1b0f6fb0a6f0b08439f9cd70f5d4fb55f615a315ec364b6723909a3888df55",
+    "awgNativeArtifact": 18047239202,
     "releaseReady": false
   }
 }

@@ -1,11 +1,12 @@
-# 36.0 AWG lab, based on verified Android source + DNS 35.7.2
-The production/main and 35.7.2 branches remain unchanged.
-- 35.7.2 CI 52286041381 / 8c600ac0d396973c8ef6fd75b598dd1a7dcef1cb; signed APK artifact 18048611181; native artifact 18047468023 SHA 076767ce8569c4b47cdf7df8fd1f9f264cec4151ac990afc616cbd344602708f; exact ghostlane core SHA ee1b0f6fb0a6f0b08439f9cd70f5d4fb55f615a315ec364b6723909a3888df55.
-- Android source identity validated against exact 35.7.1, with owner-bound YouTube enable and truthful readiness status patch.
-- AWG parser and Go engine pinned at v3.1.20260814; official tag commits and module checksums pinned in upstream-pin.json. Native loopback TCP/UDP and authentication/protection proven. 
-- Native Android proof artifact 18047239202 (run 52290277671) includes received tunneled bytes counter and 16KiB ABI checks.
-- Shared routing follows the existing Rust front and existing app TUN configuration. Real Android endpoint binding, handover, profile encryption persistence, performance/battery and actual service networking still require device verification.
-- Wi-Fi AWG and LTE RTC are explicit controls; no second VpnService, no new always-on mechanism. Unknown direct-route classification must not bypass policy. 
-- Local YouTube route is intentionally held while AWG runs; combined-route native credential and classifier contract is not yet proven. Do not claim functionality or attempt to weaken unknown-UID policy.
-- Manual upstream version check is not an update installer. A future stable signing key and CI verification pipeline must produce a trusted APK. No downloading arbitrary shared libraries to a running device.
-- The lab APK has a separate package ID and temporary signing key, never replace known stable installs. 
+# 36.0 AWG + YouTube lab status
+- Exact source base: successful 35.7.2 DNS run 52286041381 / 8c600ac0d396973c8ef6fd75b598dd1a7dcef1cb; APK artifact 18048611181; native artifact 18047468023 SHA 076767ce8569c4b47cdf7df8fd1f9f264cec4151ac990afc616cbd344602708f; exact ghostlane core SHA ee1b0f6fb0a6f0b08439f9cd70f5d4fb55f615a315ec364b6723909a3888df55.
+- Effective Android source pinned and byte-comparison verified equal to prior 35.7.1, then applies controlled patches.
+- AWG Android parser and Go engine pinned at v3.1.20260814 and verified native artifact 18047239202. Synthetic two-peer TCP/UDP, authenticated proxy and socket protection proof passed. Separate authenticated remote proof required before reporting Connected.
+- Integration shares existing Android TUN, app bypass lists and Rust routing (Russia/LAN/custom). No second VpnService. Native-only local YouTube route is opt-in. Unknown UID and non-local UDP forced to separate authenticated AWG listener via backward-compatible HEV ABI. Synthetic C and Kotlin policy tests passed; not proof of actual media or ads.
+- Native HEV route extension changes only libhev-socks5-tunnel.so and libolcbox_tun2socks.so. Build checks seven existing 35.7.2 native binaries unchanged and pinned AWG library identity, 16 KiB alignment, DEX/JNI.
+- Manual WLAN AWG; explicit LTE RTC tile; preservation of an already armed LTE-only automation preference only when current owned TUN + validated actual cellular network + RTC profile and current generation. Explicit OFF or revoke disarms, no silent recapture. 
+- Local YouTube OFF does not stop AWG; local worker/bridge detached and baseline app split restored, failure may perform one explicit restart. Manual restore allowed from AWG fallback.
+- Settings use app styling and a local AES-GCM profile store. No real profile uploaded or stored on GitHub; import an official AWG .conf locally on test phone. The parser supports initial one-peer full IPv4 route.
+- Actual Pixel networking, foreign VPN transitions, profile encryption persistence, battery/throughput and advertisement-free playback remain unverified. Report those as device tests, not accomplished.
+- Manual official upstream version check is included. Automatic dynamic code replacement is deliberately forbidden. Future stable signed update pipeline: fetch official release tag & verified commit/module digest, build and test candidate in CI, sign with stable owner-controlled key, publish a signed manifest and APK, install via Android explicit confirmation (must preserve existing signing identity). No embedded GitHub token or arbitrary code downloads. This lab uses disposable test signer, so do not claim in-place one-button updates.
+- Main and 35.7.2 stable branch untouched. License notices: THIRD_PARTY_NOTICES.md.
