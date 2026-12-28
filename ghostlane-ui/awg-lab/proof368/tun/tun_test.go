@@ -9,12 +9,23 @@ import (
     "io"
     "net"
     "net/netip"
+    "fmt"
+    "runtime"
     "syscall"
     "testing"
     "time"
 
     "github.com/amnezia-vpn/amneziawg-go/v3/tun/netstack"
 )
+
+// TCP creates one worker per P at construction. The pinned arm64 + race
+// sleep primitive spins (see standalone probe), so create just one TCP
+// worker per fixture and immediately restore parallelism for all I/O.
+// This is a test-only resource bound. Timed runs already have just one P.
+func oneWorker() func() {
+    old:=runtime.GOMAXPROCS(1)
+    return func(){runtime.GOMAXPROCS(old)}
+}
 
 // Model only the plaintext AWG netstack boundary. No peer, real interface,
 // external traffic or key. Use a distinct synthetic destination so HandleLocal
@@ -45,7 +56,9 @@ func boundary(t testing.TB, v6 bool, size int) func(int) {
         msg=append(msg,frame(9000,size)[10:]...)
     }
     body:=msg[len(msg)-size:]
+    restore:=oneWorker()
     dev,s,err:=netstack.CreateNetTUN([]netip.Addr{own},nil,1420)
+    restore()
     must(t,err)
     t.Cleanup(func(){dev.Close()})
     l:=associate(t,proxy(t,s))
@@ -75,8 +88,10 @@ func boundary(t testing.TB, v6 bool, size int) func(int) {
 func TestAdapterRoundTrips(t *testing.T) {
     for _,v6:=range []bool{false,true} {
         for _,size:=range []int{8,511,1200,1372}{
-            run:=boundary(t,v6,size)
-            for i:=0;i<80;i++{run(i)}
+            t.Run(fmt.Sprintf("v6=%t/size=%d",v6,size),func(t *testing.T){
+                run:=boundary(t,v6,size)
+                for i:=0;i<80;i++{run(i)}
+            })
         }
     }
 }
@@ -84,7 +99,9 @@ func TestAdapterRoundTrips(t *testing.T) {
 // Queue 16 different replies before the client reads any of them. Reuse
 // caller storage immediately. Old datagrams must retain their exact bytes.
 func TestAdapterQueued(t *testing.T) {
+    restore:=oneWorker()
     dev,s,e:=netstack.CreateNetTUN([]netip.Addr{netip.MustParseAddr("192.0.2.6")},nil,1420)
+    restore()
     must(t,e)
     defer dev.Close()
     c,e:=s.DialUDPAddrPort(netip.AddrPort{},netip.AddrPortFrom(host,9000))
@@ -119,7 +136,9 @@ func TestAdapterQueued(t *testing.T) {
 // TCP embeds the same deadlineTimer. This smoke check uses an in-memory
 // local connection and tests the timer, not TCP over the TUN boundary.
 func TestAdapterSharedTCP(t *testing.T) {
+    restore:=oneWorker()
     s,_:=memory(t)
+    restore()
     addr:=netip.AddrPortFrom(host,9002)
     listener,e:=s.ListenTCPAddrPort(addr)
     must(t,e)

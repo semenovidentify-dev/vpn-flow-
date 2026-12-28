@@ -25,6 +25,12 @@ src=vendor/$path/gonet.go
 echo "a87fb7e618ec493b090e789a0b254a800fd57050250902012684b5d9e58fcf58  $src" | sha256sum -c
 adapter=vendor/github.com/amnezia-vpn/amneziawg-go/v3/tun/netstack
 echo "a5c29a6d68b63012d012a2c978fbfff9e144407fb0a75215593f77781802fe82  $adapter/tun.go" | sha256sum -c
+mkdir probe
+cp "$proof/tun/probe.go" probe/main.go
+echo 'standalone, regular' | tee "$out/cas.log"
+go run -mod=vendor ./probe | tee -a "$out/cas.log"
+echo 'standalone, race' | tee -a "$out/cas.log"
+go run -mod=vendor -race ./probe | tee -a "$out/cas.log"
 cp "$proof/tun/tun_test.go" .
 gofmt -w proxy_test.go tun_test.go
 cp "$src" original-gonet
@@ -42,8 +48,9 @@ for v in original timer buffers both; do
   case $v in buffers|both) cp changed-netstack "$adapter/tun.go";; esac
   echo "$v" | tee -a "$out/versions" "$out/checks.log"
   sha256sum "$src" "$adapter/tun.go" proxy.go >> "$out/versions"
-  go test -mod=vendor -race -v -count=2 -timeout 45s -run '^TestAdapter' . | tee -a "$out/checks.log"
+  GOMAXPROCS=4 go test -mod=vendor -race -v -count=2 -timeout 45s -run '^TestAdapter' . | tee -a "$out/checks.log"
   go test -mod=vendor -c -o "$v.test" .
+  GOMAXPROCS=4 "./$v.test" -test.run '^TestAdapter' -test.v -test.timeout=45s | tee -a "$out/plain.log"
 done
 export GOMAXPROCS=1
 cpu=$(python3 -c 'import os;print(min(os.sched_getaffinity(0)))')
