@@ -1,8 +1,8 @@
-name: Obhodus 36.0 AWG experimental APK (lab)
+name: Obhodus 36.0 AWG + YouTube combined experimental APK
 on:
   push:
     branches: [audit/obhodus-36-0-awg-lab]
-    paths: ['ghostlane-ui/awg-lab/ui/**', '.github/workflows/obhodus-awg-apk.yml']
+    paths: ['ghostlane-ui/awg-lab/ui/**', 'ghostlane-ui/awg-lab/combined/**', 'ghostlane-ui/awg-lab/engine/**', '.github/workflows/obhodus-awg-apk.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -129,6 +129,19 @@ jobs:
           cp ghostlane-ui/awg-lab/res/drawable/ic_tile_obhodus_wifi.xml upstream/androidApp/src/main/res/drawable/obhodus_qs_wifi_lab.xml
           cp ghostlane-ui/awg-lab/res/drawable/ic_tile_obhodus_lte.xml upstream/androidApp/src/main/res/drawable/obhodus_qs_lte_lab.xml
           python3 ghostlane-ui/awg-lab/ui/apply_ui.py upstream
+      - name: Extend native routed HEV for alternate authenticated AWG endpoint and prove matrix
+        run: |
+          set -euo pipefail
+          python3 ghostlane-ui/awg-lab/combined/apply_hev_awg.py upstream
+          python3 ghostlane-ui/awg-lab/combined/apply_combined_android.py upstream
+          h=upstream/androidApp/src/main/jni/hev-socks5-tunnel/src
+          mkdir -p "$RUNNER_TEMP/awgstub/lwip"
+          cp ghostlane-ui/awg-lab/combined/lwip_ip_stub.h "$RUNNER_TEMP/awgstub/lwip/ip_addr.h"
+          cc -std=c11 -O2 -Wall -Wextra -pthread -I"$RUNNER_TEMP/awgstub" -I"$h" "$h/hev-obhodus-route.c" ghostlane-ui/awg-lab/combined/test_force_route.c -o "$RUNNER_TEMP/force-route"
+          "$RUNNER_TEMP/force-route" | grep -Fx AWG_FORCE_ROUTE_NATIVE_MATRIX_PASS
+          v=upstream/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn
+          kotlinc "$v/YoutubeLocalPolicy.kt" "$v/YoutubeTransition353.kt" ghostlane-ui/awg-lab/combined/CombinedYoutubePolicyTest.kt -include-runtime -d "$RUNNER_TEMP/combined.jar"
+          java -jar "$RUNNER_TEMP/combined.jar" | grep -Fx AWG_COMBINED_YOUTUBE_CLASSIFIER_PASS
       - name: Restore exact verified AWG native payload-proof library
         env:
           GH_TOKEN: ${{ github.token }}
@@ -204,13 +217,22 @@ jobs:
               assert len(new)==10 and awg in new
               actual=new.pop(awg)
               assert actual in [Path(sys.argv[2]).read_bytes(),Path(sys.argv[3]).read_bytes()]
-              assert old==new,sorted(k for k in old if old[k]!=new.get(k))
+              changed={k for k in old if old[k]!=new.get(k)}
+              assert set(old)==set(new)
+              assert changed=={"lib/arm64-v8a/libhev-socks5-tunnel.so","lib/arm64-v8a/libolcbox_tun2socks.so"},changed
+              for n in changed:
+                  d=new[n]
+                  assert d[:6]==b"\x7fELF\x02\x01" and struct.unpack_from("<H",d,18)[0]==183,n
+                  offset=struct.unpack_from("<Q",d,32)[0];size,num=struct.unpack_from("<HH",d,54)
+                  for i in range(num):
+                      at=offset+i*size
+                      if struct.unpack_from("<I",d,at)[0]==1:assert struct.unpack_from("<Q",d,at+48)[0]>=16384,n
               assert actual[:6]==b"\x7fELF\x02\x01" and struct.unpack_from("<H",actual,18)[0]==183
               offset=struct.unpack_from("<Q",actual,32)[0];size,num=struct.unpack_from("<HH",actual,54)
               for i in range(num):
                   at=offset+i*size
                   if struct.unpack_from("<I",actual,at)[0]==1:assert struct.unpack_from("<Q",actual,at+48)[0]>=16384
-              print("EXACT_9_BASELINE_NATIVE_LIBRARIES_AND_PINNED_AWG_PASS")
+              print("EXACT_7_BASELINE_NATIVE_LIBRARIES_AND_2_REVIEWED_HEV_LIBRARIES_PLUS_PINNED_AWG_PASS")
           PY
           python3 ghostlane-ui/youtube-local-lab/recovery/verify_all_jni_355.py "$apk"
           python3 - <<'PY'
@@ -218,6 +240,8 @@ jobs:
           src=Path("ghostlane-ui/youtube-local-lab/recovery/verify_all_jni_355.py").read_text()
           target="with zipfile.ZipFile(sys.argv[1]) as z:"
           extra="""BOUNDARIES.update({
+              'Lorg/olcbox/app/vpn/YoutubeHevRoute353;':{('nativeRun','(Ljava/lang/String;IILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lorg/olcbox/app/vpn/YoutubeHevRoute353$Classifier;)I'),
+                  ('nativeRunAwg','(Ljava/lang/String;IILjava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;Lorg/olcbox/app/vpn/YoutubeHevRoute353$Classifier;)I')},
               'Lorg/olcbox/app/awglab/AwgAndroidNative;':{
                   ('nativeStart','(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;Lorg/olcbox/app/awglab/AwgAndroidNative$Protector;)J'),
                   ('nativePort','(J)I'),('nativeReceived','(J)J'),('nativeStop','(J)V')},
@@ -228,7 +252,10 @@ jobs:
           Path("/tmp/awg-jni-check.py").write_text(src.replace(target,extra+target))
           PY
           python3 /tmp/awg-jni-check.py "$apk"
-          printf '%s\n' 'Experimental side-by-side APK; AWG Wi-Fi handover, actual Pixel networking, battery, and local YouTube-over-AWG remain unverified. No production key or server changes.' > dist360awg/LAB-LIMITS.txt
+          unzip -p "$apk" lib/arm64-v8a/libolcbox_tun2socks.so > "$RUNNER_TEMP/hev-route.so"
+          ndk="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          "$ndk/llvm-readelf" --dyn-syms --wide "$RUNNER_TEMP/hev-route.so" | grep -F Java_org_olcbox_app_vpn_YoutubeHevRoute353_nativeRunAwg
+          printf '%s\n' 'Experimental side-by-side APK; AWG Wi-Fi handover, actual Pixel networking, battery, and advertisement-free playback remain unverified; combined force-AWG route has synthetic C and Kotlin proof. No production key or server changes.' > dist360awg/LAB-LIMITS.txt
           (cd dist360awg && sha256sum Obhodus-36.0.0-AWG-LAB-arm64.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:

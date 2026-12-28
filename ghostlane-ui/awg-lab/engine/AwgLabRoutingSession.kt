@@ -38,6 +38,8 @@ internal class AwgLabRoutingSession(private val host:EngineHost) {
  private var awgLoginActive:SocksLogin?=null
  private val random=SecureRandom()
  private fun randomSecret()=ByteArray(24).also(random::nextBytes).joinToString(""){"%02x".format(it.toInt() and 255)}
+ data class ForceEndpoint(val port:Int,val login:SocksLogin)
+ fun forceEndpoint():ForceEndpoint?=synchronized(lock){val n=native;val l=awgLoginActive;if(n!=null&&l!=null&&coreOwned)ForceEndpoint(n.port,l)else null}
  fun receivedBytes():Long=synchronized(lock){native?.receivedBytes() ?: 0L}
  fun isRunning():Boolean=synchronized(lock){native!=null&&coreOwned&&RustCore.backend?.isCoreRunning()==true}
 
