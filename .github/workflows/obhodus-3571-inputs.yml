@@ -30,6 +30,7 @@ jobs:
           }
           scan ghostlane 9bde5e4c023a96cabc04d43f3a111f9c5d7b433c 45103abdba665194a7a26d06a57685cb751fb040 app
           scan xray-rust 3c1e17bc4ce02035db23ed578fc81af73b8adbfb 5807988b23bc6c0e4f0dba8ab88cec2a1a704a8b core
+          git log -1 --format=%H > snapshots/branch-source
           scan xray-rust 5807988b23bc6c0e4f0dba8ab88cec2a1a704a8b c54d7be4e224cbe83b3f64fe45cf45e197d21298 next
       - name: Resolve previous emulator checks and 337 package identity
         env:
@@ -38,7 +39,7 @@ jobs:
           for run in 52120417965 52118861596 52118615097; do
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.path,.head_sha]|@tsv' >> snapshots/runs
           done
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '.artifacts[] | [.name,.id]|@tsv' | grep -Ei '337|power|obhodus' > snapshots/prior
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" --jq '.artifacts[] | [.name,.id]|@tsv' > snapshots/prior
       - uses: actions/upload-artifact@v4
         with:
           name: source-comparison
