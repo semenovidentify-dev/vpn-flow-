@@ -1,0 +1,69 @@
+name: Obhodus AWG source-only freeze
+on:
+  push:
+    branches: [audit/obhodus-awg-source-freeze]
+    paths:
+      - '.github/workflows/obhodus-awg-source-freeze.yml'
+      - 'ghostlane-ui/awg-lab/source-freeze/verify_freeze.py'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  freeze-public-source-only:
+    if: github.ref == 'refs/heads/audit/obhodus-awg-source-freeze'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Require authorized public source-only branch and exact successful builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "semenovidentify-dev/vpn-flow-"
+          test "$GITHUB_REF" = "refs/heads/audit/obhodus-awg-source-freeze"
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)" = public
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52282578189" --jq '[.conclusion,.head_sha]|join(" ")' | grep -Fx 'success 0d953d633a6236e828f50b77e6cf0952eb0e7b6f'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52286041381" --jq '[.conclusion,.head_sha]|join(" ")' | grep -Fx 'success 8c600ac0d396973c8ef6fd75b598dd1a7dcef1cb'
+      - name: Fetch four immutable public CI archives into temporary runner storage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/awg-source-freeze"
+          mkdir -p "$d"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18042634998/zip" > "$d/previous.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18045634560/zip" > "$d/effective.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18043174970/zip" > "$d/frame.zip"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18080228403/zip" > "$d/unsigned.zip"
+      - name: Verify source-only paths, exact source equality, frame and native metadata
+        run: |
+          set -euo pipefail
+          d=ghostlane-ui/awg-lab/source-freeze/frozen
+          python3 ghostlane-ui/awg-lab/source-freeze/verify_freeze.py "$RUNNER_TEMP/awg-source-freeze" "$d"
+          (cd "$d"; sha256sum -c SHA256SUMS)
+      - name: Commit only approved source-only freeze files to this branch
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/audit/obhodus-awg-source-freeze"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          d=ghostlane-ui/awg-lab/source-freeze/frozen
+          git add -- "$d/source.tar.gz" "$d/frame.patch" "$d/source-files.json" "$d/native-36.0.5.json" "$d/SHA256SUMS"
+          actual="$(git diff --cached --name-only | sort)"
+          expected="$(printf '%s\n' "$d/source.tar.gz" "$d/frame.patch" "$d/source-files.json" "$d/native-36.0.5.json" "$d/SHA256SUMS" | sort)"
+          if test -z "$actual"; then echo SOURCE_FREEZE_ALREADY_PRESENT; exit 0; fi
+          test "$actual" = "$expected"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Archive verified public Android source-only baseline and native hashes"
+          git push origin HEAD:refs/heads/audit/obhodus-awg-source-freeze
+          echo "SOURCE_FREEZE_COMMIT=$(git rev-parse HEAD)"
+      - name: Remove temporary unsigned APK archive and inputs
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/awg-source-freeze"
