@@ -505,7 +505,8 @@ class Core:
                     online=self.bot.online and self.reader.state=='online',
                     issue=' '.join(hints))
         profile=self.outbox.profile()
-        data.update(replyMode=profile['mode'],queued=self.db.db.execute(
+        data.update(replyMode=profile['mode'],drafts=self.db.db.execute(
+            "SELECT count(*) FROM sf_reviews WHERE state='draft'").fetchone()[0],queued=self.db.db.execute(
             "SELECT count(*) FROM sf_reviews WHERE state='queued'").fetchone()[0])
         if mini:
             data.update(revision=self.db.revision)

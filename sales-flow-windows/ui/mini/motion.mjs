@@ -67,8 +67,13 @@ export function sheets(el,tg,supports,update){
     }
     update();
   }
-  function close(){
+  function close(force=false){
     if(!el.open||closing)return;
+    if(force!==true&&!el.dispatchEvent(new Event('sf-back',{cancelable:true}))){
+      drag=null;delete el.dataset.dragging;
+      flight?.cancel();flight=null;el.style.removeProperty('transform');
+      el.style.setProperty('--veil','1');reserve();return;
+    }
     closing=true;drag=null;release();
     const from=getComputedStyle(el).transform;
     const target=innerHeight-el.offsetTop+8;

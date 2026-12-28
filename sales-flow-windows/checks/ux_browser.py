@@ -1,0 +1,235 @@
+"""Responsive and recovery checks against a real temporary server, with Telegram stubbed."""
+import asyncio
+import json
+import os
+from pathlib import Path
+import secrets
+import shutil
+import sys
+import tempfile
+import time
+
+from aiohttp.test_utils import TestServer
+from playwright.async_api import async_playwright
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+from server import Core, Source, panel
+from test_flow import bind, OLD
+from test_works import Media, sample
+from test_server import payload
+
+ENGINE=os.getenv('SF_ENGINE','chromium')
+SIZES=[(390,844,'light'),(320,568,'dark'),(844,390,'light'),(768,1024,'dark'),(1280,800,'light')]
+OUT=Path(os.getenv('SF_CAPTURE','previews'))
+OUT.mkdir(parents=True,exist_ok=True)
+
+async def run():
+    with tempfile.TemporaryDirectory() as td:
+        c=Core(Path(td),secrets.token_bytes(32))
+        tg=Media()
+        token='12345678:'+secrets.token_urlsafe(27)
+        c.logged_in(tg.me)
+        c.vault.set('bot',token)
+        c.s.bot_chat_id=-50
+        c.s.sources=[Source(id='a',title='Проекты для студий',chat_id=-100),
+                     Source(id='b',title='Источники'+'Дизайн'*12,chat_id=-101,enabled=False)]
+        bind(c,tg)
+        c.cfg.save()
+        profile=c.outbox.profile()
+        profile.update(mode='draft',sources=['a'])
+        c.outbox.save(dict(action='save',profile=profile,confirm='allow-draft'))
+        await c.reader._safe_handle(tg.msg(1,OLD),c.s.sources[0],time.time())
+        assert c.state(True)['drafts']==1 and c.state(True)['queued']==0
+        errors=[]
+        try:
+            async with TestServer(panel(c,True)) as srv, async_playwright() as pw:
+                args={'executable_path':shutil.which('google-chrome') or shutil.which('chromium')} if ENGINE=='chromium' else {}
+                browser=await getattr(pw,ENGINE).launch(**args)
+                print(ENGINE,browser.version,flush=True)
+                p=await browser.new_page(viewport=dict(width=390,height=844),is_mobile=ENGINE!='firefox',
+                    has_touch=True,locale='ru-RU',reduced_motion='reduce')
+                p.set_default_timeout(8500)
+                p.on('pageerror',lambda e: errors.append(str(e)))
+                bridge="""window.Telegram={WebApp:{ready(){},expand(){},onEvent(){},
+                    isVersionAtLeast(){return true},contentSafeAreaInset:{top:8,bottom:9},
+                    safeAreaInset:{top:9,bottom:13,left:0,right:0},
+                    BackButton:{show(){},hide(){},onClick(x){window.testBack=x}},initData:"""+json.dumps(payload(token,89))+'}};'
+                await p.route('https://telegram.org/js/telegram-web-app.js',
+                              lambda route:route.fulfill(body=bridge,content_type='application/javascript'))
+                axe=os.getenv('SF_AXE')
+                if axe:
+                    await p.add_init_script(path=axe)
+                # Connectivity must not be confused with a rejected owner.
+                await p.route('**/api/auth',lambda r:r.abort(),times=1)
+                await p.goto(str(srv.make_url('/')))
+                await p.locator('[data-act=reconnect]').click()
+                loc=p.locator
+                async def act(key,scope=''):
+                    await loc(scope+' [data-act="'+key+'"]:visible').first.click()
+                async def nav(key):
+                    await loc('nav [data-id="'+key+'"]').click()
+                async def close():
+                    await loc('dialog .grip').click()
+                    await loc('dialog[open]').wait_for(state='hidden')
+                findings=[]
+                async def check(name,selector):
+                    await loc(selector).first.wait_for()
+                    await p.evaluate("()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r())))")
+                    metrics=await p.evaluate("""()=> {
+                        const s=document.querySelector('dialog[open]');
+                        const root=s||document.documentElement;
+                        const targets=[...root.querySelectorAll('button,select,input:not([hidden]),textarea')].filter(el=>el.offsetWidth);
+                        return [document.documentElement.scrollWidth-innerWidth,root.scrollWidth-root.clientWidth,
+                          targets.filter(e=>e.getBoundingClientRect().right>innerWidth+2||e.getBoundingClientRect().left< -2)
+                          .filter(e=>!e.closest('.seg')).map(e=>[e.id,e.dataset.act]),
+                          targets.filter(e=>!e.textContent.trim()&&!e.getAttribute('aria-label')&&!e.labels?.length&&e.type!=='file'&&e.tagName==='BUTTON').map(e=>e.dataset.act)];
+                    }""")
+                    if width==390 or os.getenv('SF_CAPTURE'):
+                        await p.screenshot(path=str(OUT/f'ux-{width}-{name}.png'))
+                    if metrics[0]>1 or metrics[1]>1 or metrics[2] or metrics[3]:
+                        errors.append((width,name,metrics))
+                        print('layout',width,name,metrics,flush=True)
+                    if axe and width in (320,390):
+                        violations=await p.evaluate("""async()=> {
+                            const result=await axe.run(document.querySelector('dialog[open]')||document);
+                            return result.violations.map(v=>[v.id,v.impact,v.nodes.map(n=>n.target.join(' ')),v.nodes[0].failureSummary])
+                        }""")
+                        if violations:findings.append([width,name,violations])
+                        (OUT/'axe.json').write_text(json.dumps(findings,ensure_ascii=False))
+                    seen.append(name)
+                for width,height,tone in SIZES:
+                    seen=[]
+                    await p.set_viewport_size(dict(width=width,height=height))
+                    await p.emulate_media(color_scheme=tone)
+                    await nav('home')
+                    await check('home','.overview .tile')
+                    assert await loc('.status-sub [data-act=sf-list]').inner_text()=='Черновики · 1'
+                    assert await loc('html').get_attribute('data-tone')==tone
+                    await act('sf-list','.status-sub')
+                    await check('draft','[data-act=sf-ask]')
+                    await act('sf-ask')
+                    await check('confirm','[data-act=sf-approve]')
+                    await act('sf-list','dialog')
+                    await act('sf-all','dialog')
+                    await check('all','dialog [data-act=sf-all][aria-pressed=true]')
+                    await act('sf-events','dialog')
+                    await check('events','dialog [data-act=sf-events][aria-pressed=true]')
+                    await close()
+                    await act('period')
+                    await check('period','dialog .choice')
+                    await close()
+                    await act('stats')
+                    await check('stats','dialog .charts')
+                    await close()
+                    await nav('feed')
+                    await check('feed','#results .tile')
+                    await loc('#results .tile').first.click()
+                    await check('detail','dialog .detail-by')
+                    await close()
+                    await p.fill('#search','МоскваНетСовпадений')
+                    await check('empty','#results .empty')
+                    await p.fill('#search','')
+                    await loc('#results .tile').first.wait_for()
+                    await nav('sources')
+                    await check('sources','.source-row')
+                    await act('composer')
+                    await check('composer','#post')
+                    await close()
+                    await act('sf-dialogs')
+                    await check('chats','[data-act=sf-invite]')
+                    await act('sf-invite')
+                    await check('invite','#sf-link')
+                    await close()
+                    await nav('settings')
+                    await check('settings','.prefs')
+                    await act('info')
+                    await check('about','dialog[data-kind=info][open]')
+                    await close()
+                    await act('report')
+                    await check('report','#report')
+                    await close()
+                    await act('sf-filters')
+                    await check('rules','#sf-mode')
+                    await loc('#sf-day').scroll_into_view_if_needed()
+                    await check('limits','#sf-hour')
+                    await close()
+                    await act('journal','#view')
+                    await check('journal','.log-entry')
+                    await nav('settings')
+                    await act('sf-w-list')
+                    await check('catalog','.pf-empty')
+                    await act('sf-w-new')
+                    await check('new','#pf-title')
+                    await p.fill('#pf-title','Обложка тестового проекта')
+                    await p.select_option('#pf-category','web')
+                    await p.evaluate('window.testBack()')
+                    await check('guard','#pf-warning:not([hidden])')
+                    await act('sf-w-stay')
+                    assert await loc('#pf-title').input_value()=='Обложка тестового проекта'
+                    await p.evaluate('history.back()')
+                    await loc('#pf-warning:not([hidden])').wait_for()
+                    await act('sf-w-leave')
+                    await loc('.pf-empty').wait_for()
+                    await close()
+                    print(width,height,tone,len(seen),'screens',flush=True)
+                await p.set_viewport_size(dict(width=390,height=844))
+                entered,release=asyncio.Event(),asyncio.Event()
+                async def slow(route):
+                    entered.set()
+                    await release.wait()
+                    await route.continue_()
+                await p.route('**/api/outbox',slow,times=1)
+                await act('sf-list','#view')
+                await asyncio.wait_for(entered.wait(),5)
+                await close()
+                await p.wait_for_timeout(40)
+                release.set()
+                await p.wait_for_timeout(180)
+                assert not await loc('dialog[open]').count()
+                await act('sf-w-list')
+                await act('sf-w-new')
+                await p.fill('#pf-title','Подборка работ')
+                await p.select_option('#pf-category','web')
+                shots=[]
+                def count(r):
+                    if r.url.endswith('/api/works') and r.post_data_json.get('action')=='image':
+                        shots.append(r.post_data_json['id'])
+                p.on('request',count)
+                files=[dict(name=x+'.png',mimeType='image/png',buffer=sample(x)) for x in ('blue','red','blue','navy')]
+                await loc('#pf-input').set_input_files(files)
+                await loc('#pf-upload [role=alert]').wait_for(timeout=35000)
+                assert await loc('#pf-files .pf-row').count()==3
+                assert 'уже добавлен' in await loc('#pf-upload').inner_text()
+                await act('sf-w-cancel')
+                await p.wait_for_function("()=>document.querySelectorAll('#pf-files .pf-ready').length===3")
+                for i in [1,0,2]:
+                    await loc('[data-act=sf-w-cover]').nth(i).click()
+                    await p.wait_for_function("()=>document.querySelectorAll('#pf-files .pf-ready').length===3")
+                assert len(shots)==3,shots
+                await loc('[data-act=sf-w-editview]').first.click()
+                await loc('.pf-zoom .pf-ready').wait_for()
+                await p.evaluate('window.testBack()')
+                await loc('#pf-title').wait_for()
+                assert await loc('#pf-files .pf-row').count()==3
+                await act('sf-w-save')
+                await loc('[data-act=sf-w-edit]').wait_for()
+                await act('sf-w-list','dialog')
+                await p.fill('#pf-find','подборка')
+                await act('sf-w-open')
+                await act('sf-w-list','dialog')
+                assert await loc('#pf-find').input_value()=='подборка'
+                await act('sf-w-new')
+                await p.fill('#pf-title','Скрыть при потере доступа')
+                c.access.revoke_mini()
+                await p.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+                await p.get_by_text('Откройте Sales Flow заново',exact=False).wait_for()
+                assert not await loc('#pf-form').count()
+                assert not tg.sent and not tg.joins
+                await browser.close()
+        finally:
+            await c.close()
+    assert not errors,errors[:8]
+    print('Responsive screens, back navigation, duplicate batch, thumbnail requests, search and logout OK')
+
+if __name__=='__main__':
+    asyncio.run(run())

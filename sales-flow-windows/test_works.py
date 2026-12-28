@@ -419,6 +419,31 @@ class Works(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.mock.sent)
         self.assertEqual(self.state(),'draft')
 
+    async def test_batch_same_digest_no_double_charge(self):
+        raw=sample('green')
+        a,b=await asyncio.gather(self.upload(raw),self.upload(raw))
+        self.assertEqual(a,b)
+        self.assertEqual(self.q.db.execute('SELECT count(*) FROM sf_files').fetchone()[0],1)
+        self.assertEqual(self.q.db.execute('SELECT count(*) FROM sf_parts').fetchone()[0],0)
+
+    async def test_parallel_replay_same_ticket(self):
+        raw=sample('blue')
+        key=(await self.work('begin',size=len(raw),mime=PNG))['id']
+        await self.part(key,raw)
+        results=await asyncio.gather(*(self.work('finish',id=key) for _ in range(3)))
+        self.assertTrue(all(f['id']==key for f in results))
+        self.assertIsNone(self.c.works.upload(key))
+
+    async def test_parallel_independent_uploads(self):
+        files=await asyncio.gather(*(self.upload(sample(c)) for c in ('red','blue','green')))
+        ids=[f['id'] for f in files]
+        self.assertEqual(len(set(ids)),3)
+        w=await self.project(files=ids,cover=ids[-1])
+        await self.restart()
+        item=self.c.works.catalog()[w['id']]
+        self.assertEqual(item['cover'],ids[-1])
+        self.assertEqual([x['id'] for x in item['files']],ids)
+
     async def test_backup_integrity(self):
         w=await self.project('green')
         root=self.path

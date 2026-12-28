@@ -10,7 +10,7 @@ python -m PyInstaller --icon SalesFlow.ico --noconfirm --clean --onedir --window
 if ($LASTEXITCODE) { throw 'PyInstaller failed' }
 & $compiler /Qp setup.iss
 if ($LASTEXITCODE) { throw 'Installer build failed' }
-$file = 'SalesFlow-0.1.8-Setup-x64.exe'
+$file = 'SalesFlow-0.1.9-Setup-x64.exe'
 $hash = (Get-FileHash "output\$file" -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  $file" | Set-Content "output\$file.sha256" -Encoding ascii
 Write-Host "SHA256 $hash"

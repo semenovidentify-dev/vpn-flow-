@@ -145,7 +145,9 @@ class Library:
         self.core=core
         self.db=core.db.db
         self.db.executescript(SCHEMA)
-        self.lock=asyncio.Lock()
+        # Only one large decode (including PDFs) at a time. Two total workers.
+        self.heavy=asyncio.Lock()
+        self.slots=asyncio.Semaphore(2)
         self.expire()
 
     @property
@@ -238,7 +240,24 @@ class Library:
     async def finish(self,d,check):
         ensure(set(d)=={'action','id'})
         key=token(d['id'])
-        async with self.lock:
+        upload=self.upload(key)
+        if upload and (upload['mime']=='application/pdf' or upload['size']>PART):
+            async with self.heavy:
+                return await self._decode(key,check)
+        return await self._decode(key,check)
+
+    def reused(self,key,digest,mime):
+        hit=self.db.execute('SELECT id,project,mime FROM sf_files WHERE owner=? AND digest=?',(self.uid,digest)).fetchone()
+        if hit:
+            if hit['project'] or hit['mime']!=mime:
+                self.drop_upload(key)
+                raise PolicyError('Такой файл уже есть в портфолио.' if hit['project'] else 'Содержимое не совпадает с форматом.')
+            self.db.execute('UPDATE sf_files SET updated=? WHERE id=?',(time.time(),hit['id']))
+            self.drop_upload(key)
+            return self.file_meta(hit['id'])
+
+    async def _decode(self,key,check):
+        async with self.slots:
             check()
             if ready:=self.file_meta(key):
                 return ready
@@ -247,20 +266,23 @@ class Library:
             raw=b''.join(r[0] for r in self.db.execute('SELECT data FROM sf_parts WHERE upload=? ORDER BY offset',(key,)))
             ensure(len(raw)==u['size'])
             digest=hashlib.sha256(raw).hexdigest()
-            hit=self.db.execute('SELECT id,project,mime FROM sf_files WHERE owner=? AND digest=?',(self.uid,digest)).fetchone()
-            if hit:
-                if hit['project'] or hit['mime']!=u['mime']:
-                    self.drop_upload(key)
-                    raise PolicyError('Такой файл уже есть в портфолио.' if hit['project'] else 'Содержимое не совпадает с форматом.')
-                self.db.execute('UPDATE sf_files SET updated=? WHERE id=?',(time.time(),hit['id']))
-                self.drop_upload(key)
-                return self.file_meta(hit['id'])
+            if ready:=self.reused(key,digest,u['mime']):
+                return ready
             try:
                 thumb,safe,*pages=await asyncio.to_thread(render,raw,u['mime'])
             except Exception:
+                check()
+                if ready:=self.file_meta(key):
+                    return ready
                 self.drop_upload(key)
                 raise PolicyError('Не удалось открыть файл. Проверьте формат, размер и защиту PDF. Максимум 16 страниц.')
             check()
+            # Another request may have finished this ticket or identical bytes.
+            # No await from this second check through the atomic write.
+            if ready:=self.file_meta(key):
+                return ready
+            if ready:=self.reused(key,digest,u['mime']):
+                return ready
             cost=len(thumb)+len(safe)+len(raw)+sum(map(len,pages))
             ensure(self.upload(key) and self.quota()+cost<=MAX_TOTAL,'Не удалось сохранить файл. Проверьте место.')
             with atomic(self.db):

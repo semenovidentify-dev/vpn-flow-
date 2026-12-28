@@ -340,3 +340,54 @@ textarea{display:block;resize:vertical;min-height:115px;line-height:1.44}
 .sf-copy{white-space:pre-wrap;overflow-wrap:anywhere}
 @media (max-width:355px){.pf-grid{gap:9px}.pf-tile-meta{padding:9px}.pf-which{gap:6px}.pf-summary{gap:6px}}
 
+
+/* Keep tap targets usable in narrow WebViews and when the keyboard opens. */
+:root:not([data-tone=dark]){--blue:#006fa8}
+.status-copy,.client,.source-row>div,.detail-by strong,.pf-tags span,.sf-field select{min-width:0;max-width:100%;overflow-wrap:anywhere}
+dialog{scroll-padding-top:72px;scroll-padding-bottom:84px}
+dialog[data-kind=flow] h2{padding-right:40px}
+.sf-close{position:absolute;right:-7px;top:15px;width:44px;height:44px;color:var(--sub)}
+.sf-close:before{content:'';position:absolute;inset:7px;background:var(--control);border-radius:50%}
+.sf-close .icon{position:relative;width:17px;height:17px;stroke-width:2.1}
+.sf-tools{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:-5px 0 8px}
+.sf-tools button{min-height:44px;white-space:nowrap;flex:none;font-size:.86rem}
+.sf-tools small{margin:0}
+.sf-tabs.seg{padding:3px;background:var(--control);border-radius:24px;margin:6px 0 15px;gap:2px}
+.sf-tabs.seg button{flex:1;font-size:.88rem;padding:7px 4px;min-height:42px}
+.sf-tabs.seg button[aria-pressed=true]{background:var(--card);box-shadow:0 1px 5px #0000000c}
+#pf-warning{border-radius:19px;padding:15px 16px 5px;background:var(--control);margin-bottom:14px}
+#pf-warning .hint{margin:6px 0 12px}
+#pf-warning .wide{margin:0}
+.pf-actions{display:flex;align-items:center;gap:12px;box-shadow:0 -1px var(--rule)}
+.pf-actions .wide{flex:1;margin:5px 0}
+.pf-save .pf-clear{flex:none;padding:0 6px}
+.pf-actions:not(.pf-save) .secondary{order:-1;flex:0 0 31%}
+.pf-again{font-size:.76rem}
+.pf-actions .primary{padding-inline:8px}
+.pf-which select,.sf-field select,.sf-field textarea,.sf-field input{font-size:1rem}
+.sf-field select,#pf-form textarea{max-width:100%;width:100%}
+.pf-choose{width:100%}
+.pf-cover{white-space:normal;text-align:left;justify-content:flex-start}
+.pf-zoom .pf-photo img{max-height:calc(100dvh - var(--st) - var(--sb) - 232px)}
+#pf-upload .error{margin:12px 0}
+#pf-upload .pf-clear{width:100%}
+.sf-flow .error:empty{margin:0}
+@media (max-height:480px){
+  .pf-actions{position:static}
+  dialog{scroll-padding-bottom:10px}
+  .pf-zoom .pf-photo img{max-height:80dvh}
+}
+@media (max-width:360px){
+  .pf-save{gap:4px}
+  .pf-save .wide{font-size:.9rem}
+  #pf-files .pf-photo{width:60px;height:60px}
+  .pf-which select{font-size:.91rem}
+}
+
+
+@media (min-height:481px){
+  .pf-actions:after{content:'';position:absolute;inset:100% 0 auto;height:calc(38px + var(--sb));background:var(--card);pointer-events:none}
+  .pf-actions{box-shadow:0 -1px var(--rule),0 -10px 12px -4px var(--card)}
+}
+.sf-tools small{overflow-wrap:normal}
+.pf-actions .wide{white-space:normal}

@@ -66,15 +66,15 @@ function hero(){
   const run=s.running,ok=active()>0;
   const stateText=provider.raw.label,reconnect=run&&!provider.raw.online;
   const can=provider.raw.ready||run;
-  const desc=provider.raw.replyMode==='auto'?'Автоотклики · '+provider.raw.queued:provider.raw.replyMode==='draft'?'Черновики · '+provider.raw.queued:!can?(names.length&&!ok?'Включите источник':'Настройка на компьютере'):srcText();
+  const desc=provider.raw.replyMode==='auto'?'Автоотклики · '+provider.raw.queued:provider.raw.replyMode==='draft'?'Черновики · '+(provider.raw.drafts??0):!can?(names.length&&!ok?'Включите источник':'Настройка на компьютере'):srcText();
   const control=can?btn('run',ico(run?'pause':'play',true)+(run?'Пауза':'Запустить'),'run primary'):btn('page','Источники','run secondary','sources');
-  return '<div class="status '+(run?(reconnect?'reconnect':''):'paused')+'"><div class="status-copy"><h2><i class="dot"></i>'+esc(stateText)+'</h2><div class="status-sub">'+btn('page',esc(desc),'','sources')+
+  return '<div class="status '+(run?(reconnect?'reconnect':''):'paused')+'"><div class="status-copy"><h2><i class="dot"></i>'+esc(stateText)+'</h2><div class="status-sub">'+(provider.raw.replyMode==='draft'||provider.raw.replyMode==='auto'?btn('sf-list',esc(desc)):btn('page',esc(desc),'','sources'))+
     '</div></div>'+control+'</div>'+
     (provider.raw.issue?'<p class="notice">'+esc(provider.raw.issue)+'</p>':'');
 }
 function metric(id,text,n,key){
-  const inner='<span class="metric-name">'+text+'</span><span class="metric-num"><b>'+esc(n)+'</b>'+art(key)+'</span>';
-  return id?btn('metric',inner,'metric',id,label(text+' · '+n+' · '+periods[period])):'<div class="metric">'+inner+'</div>';
+  const inner='<span class="metric-name">'+text+'</span> <span class="metric-num"><b>'+esc(n)+'</b>'+art(key)+'</span>';
+  return id?btn('metric',inner,'metric',id,label(text+' '+n+' · '+periods[period])):'<div class="metric">'+inner+'</div>';
 }
 function tile(e,brief=false){
   const answered=e.replied?'<span class="answered" aria-label="Есть отклик">'+ico('check')+'</span>':'';
@@ -110,7 +110,7 @@ let feedPending=false,archive={before:0},searchTimer;
 function endSession(){
   sessionEnded=true;provider.token='';provider.raw=null;s=null;dash=null;query='';detailItem=null;
   clearTimeout(searchTimer);dashSerial++;archive={before:0};feedPending=false;
-  if(sheet.open)layers.close();
+  if(sheet.open)layers.close(true);
   sheet.replaceChildren();$('dock').replaceChildren();$('head').replaceChildren();
   $('view').innerHTML=empty('Откройте Sales Flow заново через меню бота.');
 }
@@ -191,7 +191,7 @@ function settings(){
 function render(){
   if(sessionEnded)return;
   header();
-  if(!s||!dash){$('view').innerHTML=loadError?empty(loadError):'<div class="loading">Подключаемся…</div>';return}
+  if(!s||!dash){$('view').innerHTML=loadError?empty(loadError)+btn('reconnect','Повторить подключение','wide secondary'):'<div class="loading">Подключаемся…</div>';return}
   $('view').innerHTML=(loadError?'<p class="notice">'+esc(loadError)+'</p>':'')+({home:overview,feed,sources,settings,log:journal})[page]();
   dock();
   const segment=document.querySelector('.seg');
@@ -225,7 +225,8 @@ function openFeed(kind,limit,search=false,term=''){
 function modal(type,t,body){
   $('toast').hidden=true;
   const grip=btn('close','<span class="handle"></span>','grip','',label('Закрыть'));
-  layers.show(type,'<div class="modal-head">'+grip+'<h2 id="modal-heading">'+esc(t)+'</h2></div><div class="modal-body">'+body+'</div>');
+  const exit=type==='flow'?btn('close',ico('close'),'sf-close','',label('Закрыть окно')):'';
+  layers.show(type,'<div class="modal-head">'+grip+exit+'<h2 id="modal-heading">'+esc(t)+'</h2></div><div class="modal-body">'+body+'</div>');
 }
 function choosePeriod(){
   returnStats=sheet.open&&sheet.dataset.kind==='stats';
@@ -236,7 +237,7 @@ function contactPanel(e){
   const users=contacts(e);
   if(!users.length)return '';
   return '<div class="contacts">'+(users.length>1||e.analysis.ambiguous?'<small>В заявке несколько контактов</small>':'')+
-    users.map(key=>btn('client','<span>@'+esc(key)+'</span><span>Все заявки '+ico('back')+'</span>','client',key,label('Все заявки @'+key))).join('')+'</div>';
+    users.map(key=>btn('client','<span>@'+esc(key)+'</span> <span>Все заявки '+ico('back')+'</span>','client',key)).join('')+'</div>';
 }
 function detail(e){
   const a=e.analysis;
@@ -275,7 +276,7 @@ function composer(){
   };
 }
 function info(){
-  modal('info','О панели','<p>Sales Flow 0.1.8 · Поиск работает на компьютере, даже если закрыть Telegram. Уведомления приходят в подключённую группу.</p><p>Кнопка «Отметить отклик» меняет статистику без отправки сообщения. Отложенные заявки и оценки доступны на всех устройствах владельца.</p>'+
+  modal('info','О панели','<p>Sales Flow 0.1.9 · Поиск работает на компьютере, даже если закрыть Telegram. Уведомления приходят в подключённую группу.</p><p>Кнопка «Отметить отклик» меняет статистику без отправки сообщения. Отложенные заявки и оценки доступны на всех устройствах владельца.</p>'+
     line('Последняя заявка',provider.raw.lastLead?dt(provider.raw.lastLead*1000):'Пока нет')+
     line('Уведомление',provider.raw.last?dt(provider.raw.last*1000):'Пока нет')+
     btn('close','Готово','primary wide'));
@@ -330,6 +331,9 @@ document.addEventListener('click',async ev=>{
   }
   const b=ev.target.closest('button[data-act]');if(!b)return;
   const {act,id}=b.dataset;
+  if(act==='reconnect'&&!sessionEnded&&!refreshing){
+    loadError='';render();return sync(!provider.token);
+  }
   if(!s||!dash||sessionEnded)return;
   if(act.startsWith('sf-'))return handleFlow(act.slice(3),id);
   if(act==='close')return layers.close();
@@ -454,6 +458,10 @@ function updateBounds(){
   const bottom=(tg?.safeAreaInset?.bottom||0)+(tg?.contentSafeAreaInset?.bottom||0);
   document.documentElement.style.setProperty('--top',top+'px');
   document.documentElement.style.setProperty('--bottom',bottom+'px');
+  for(const side of ['left','right']){
+    const inset=(tg?.safeAreaInset?.[side]||0)+(tg?.contentSafeAreaInset?.[side]||0);
+    document.documentElement.style.setProperty('--'+side,inset+'px');
+  }
   requestAnimationFrame(glass);
 }
 function connect(){
@@ -502,8 +510,13 @@ async function sync(initial=false){
       render();
       if(sheet.open&&sheet.dataset.kind==='stats')statistics();
     }
-  }catch{
-    if(!provider.token)return endSession();
+  }catch(e){
+    if(!provider.token){
+      if(initial&&(e instanceof TypeError||e.name==='AbortError'||e.status>=500)){
+        loadError='Не удалось подключиться. Проверьте сеть и повторите вход.';render();return;
+      }
+      return endSession();
+    }
     loadError='Связь прервана. Повторяем подключение…';render();
   }finally{refreshing=false;if(syncNeeded&&!pending)queueMicrotask(()=>sync())}
 }
@@ -511,7 +524,7 @@ connect();render();
 sync(true);
 setInterval(()=>sync(),12000);
 document.addEventListener('visibilitychange',()=>sync());
-window.addEventListener('online',()=>sync());
+window.addEventListener('online',()=>sync(!provider.token&&!!loadError));
 window.addEventListener('scroll',()=>{if(window.scrollY<=1)recheck()},{passive:true});
 sheet.addEventListener('close',recheck);
 tg?.onEvent?.('activated',()=>sync());

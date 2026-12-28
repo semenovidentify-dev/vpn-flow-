@@ -17,8 +17,18 @@ const tick=(key,t,v,on)=>'<label class="sf-tick"><input name="'+key+'" type="che
 export function flow(provider,modal,layers,sync,endSession){
   let current,confirm,invites=[],busy=false;
   const $=k=>document.getElementById('sf-'+k);
-  const api=d=>provider.request('outbox',d);
-  const member=d=>provider.request('membership',d);
+  // A slow request must not reopen an old dialog after the owner has left it.
+  let epoch=0;
+  const sheet=document.getElementById('sheet');
+  const stale=Symbol('dismissed');
+  sheet.addEventListener('close',()=>{epoch++;busy=false;current=confirm=null;invites=[]});
+  async function request(path,data){
+    const stamp=epoch;
+    try{return await provider.request(path,data)}
+    finally{if(stamp!==epoch&&provider.token)throw stale}
+  }
+  const api=d=>request('outbox',d);
+  const member=d=>request('membership',d);
   const show=(t,body)=>{modal('flow',t,'<div class="sf-flow">'+body+'<p class="error" role="alert" id="sf-error"></p></div>');
     works.hydrate()};
   const works=portfolio(provider,show,result=>queue(result,'all',true),endSession);
@@ -66,10 +76,13 @@ export function flow(provider,modal,layers,sync,endSession){
   function queue(result,view='active',single=false){
     current=result;
     const p=result.profile;
-    const actions=call('list','На проверке')+call('all','Все решения')+call('events','Журнал действий');
+    const actions='<div class="seg sf-tabs" role="group" aria-label="Отклики">'+
+      [['active','list','Проверка'],['all','all','Все'],['events','events','Журнал']].map(([key,act,name])=>
+        btn('sf-'+act,name,'','','aria-pressed="'+(view===key)+'"')).join('')+'</div>';
     const cards=view==='events'?result.events.map(e=>'<div class="sf-review"><small>'+dt(e.ts*1000)+(e.lead?' · №'+e.lead:'')+
       '</small><p>'+esc(states[e.action]||e.action)+' · '+esc(joins[e.reason]||e.reason)+'</p></div>').join(''):result.items.map(review).join('');
-    show('Отклики',hint(modes[p.mode])+(p.mode==='search'?'':call('stop','Остановить все отклики','','primary'))+
+    show('Отклики','<div class="sf-tools"><small>'+esc(modes[p.mode])+'</small>'+
+      (p.mode==='search'?'':btn('sf-stop','Остановить','pf-danger','','aria-label="Остановить все отклики"'))+'</div>'+
       (result.pause>Date.now()?hint('Ограничение Telegram до '+dt(result.pause)):'')+
       (single?'':actions)+(cards||hint(single?'У заказа нет сохранённой оценки. Ранее полученные заказы автоматически не обрабатываются.':'Здесь пока пусто.'))+
       (result.before?call(view==='active'?'list':view,'Следующие записи',result.before):'')+(single?actions:''));
@@ -87,7 +100,11 @@ export function flow(provider,modal,layers,sync,endSession){
     if(act.startsWith('w-'))return works.handle(act.slice(2),id,current?.items||[]);
     if(busy && act!=='stop')return;
     busy=true;
+    const generation=epoch;
     try{
+      if(['filters','item','list','all','events','dialogs'].includes(act)&&!sheet.open){
+        show(act==='dialogs'?'Источники':act==='filters'?'Поиск и отклики':'Отклики','<p class="hint" role="status">Загружаем…</p>');
+      }
       if(act==='dismiss')return layers.close();
       if(act==='filters')return editor(await api({action:'info'}));
       if(act==='save'){
@@ -98,7 +115,7 @@ export function flow(provider,modal,layers,sync,endSession){
         if(p.mode==='auto')throw Error('Включите режим черновиков.');
         confirm=p;
         show('Подтвердить режим','<h3>'+esc(modes[p.mode])+'</h3>'+hint((names.length?'Проверенные источники — '+names.join(', '):'Без отправки')+
-          '. Лимит '+p.hour+' в час и '+p.day+' в сутки. Порог '+p.threshold+' из 100.')+
+          '. Лимит '+p.hour+' в час и '+p.day+' в сутки.')+
           hint(p.mode==='auto'?'Sales Flow сможет писать от вашего имени без отдельного подтверждения. Только новым авторам с явным разрешением на автоотклик и ЛС. На отмену есть минута. После перезапуска автоотклики выключатся.':
           'Перед каждой отправкой вы увидите адресата и точный текст. Для неоднозначных объявлений доступен только ручной ответ.')+
           call('arm',p.mode==='auto'?'Разрешаю автоотклики':'Включить черновики','','primary')+call('dismiss','Отмена'));
@@ -121,7 +138,7 @@ export function flow(provider,modal,layers,sync,endSession){
       if(['approve','cancel','stop'].includes(act)){
         const result=await api(act==='stop'?{action:act}:{action:act,id:Number(id),rev:current.profile.rev,
           ...(act==='approve'?{pickRev:current.items.find(x=>x.id===Number(id)).review.pickRev||0}:{})});
-        await sync();return queue(result);
+        await sync();if(epoch===generation&&provider.token)return queue(result);return;
       }
       if(act==='dialogs'){
         const result=await member({action:'list'});
@@ -134,18 +151,19 @@ export function flow(provider,modal,layers,sync,endSession){
       if(act==='choose')return join({...invites[Number(id)],result:'add'});
       if(act==='invite')return show('Приглашение',field('link','Ссылка из Telegram','')+hint('Проверка не отправляет заявку. Для вступления потребуется отдельное действие.')+call('check','Проверить','','primary'));
       if(act==='check'){
-        const link=$('link').value;$('link').value='';
+        const link=$('link').value.trim();
         return join(await member({action:'check',link}));
       }
       if(act==='join'){
         const result=await member({action:'confirm',ticket:confirm.ticket,consent:confirm.result});
-        confirm=null;await sync();return join(result);
+        confirm=null;await sync();if(epoch===generation&&provider.token)return join(result);return;
       }
     }catch(e){
+      if(e===stale)return;
       if(!provider.token)return endSession();
       if(!$('error'))show('Sales Flow','');
-      if($('error')){$('error').textContent=e.name==='AbortError'?'Проверьте результат перед повтором.':e.message;$('error').scrollIntoView({block:'nearest'})}
-    }finally{busy=false}
+      if($('error')){$('error').textContent=e.name==='AbortError'||e instanceof TypeError?'Нет связи с сервером. Проверьте результат перед повтором.':e.message;$('error').scrollIntoView({block:'nearest'})}
+    }finally{if(generation===epoch)busy=false}
   }
   return handle;
 }

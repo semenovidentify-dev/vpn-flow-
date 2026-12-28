@@ -9,7 +9,27 @@ export function portfolio(provider,show,back,endSession){
   let list,w,job,active,viewer,lead,picks,operation,editing=false,session=0;
   const {call,hint}=view;
   const api=(action,d={})=>provider.request('works',{action,...d});
-  const urls=new Map();
+  // Blobs stay only in this open sheet. Full previews are always authorized afresh.
+  const urls=new Map(),thumbs=new Map(),waiting=[];
+  let fetching=0,original='',listPos=0,listSearch='',pickPos=0,pickSearch='';
+  async function pixels(img){
+    const id=img.dataset.pixel,page=Number(img.dataset.pg);
+    const cached=!page&&thumbs.get(id);
+    if(cached)return cached;
+    if(fetching>=4)await new Promise(resolve=>waiting.push(resolve));
+    fetching++;
+    try{
+      if(!img.isConnected||!provider.token||!sheet.open)return;
+      if(!page&&thumbs.has(id))return await thumbs.get(id);
+      const request=api('image',{id,page});
+      if(!page){
+        if(thumbs.size>=36)thumbs.delete(thumbs.keys().next().value);
+        thumbs.set(id,request);
+      }
+      try{return await request}
+      catch(e){if(thumbs.get(id)===request)thumbs.delete(id);throw e}
+    }finally{fetching--;waiting.shift()?.()}
+  }
   const fail=e=>{
     if(!provider.token)return endSession();
     const message=e.status===409?'Запись изменилась на другом устройстве. Вернитесь и обновите список.':
@@ -26,8 +46,8 @@ export function portfolio(provider,show,back,endSession){
     if(!isIntersecting||!img.isConnected)return;
     observer.unobserve(img);
     try{
-      const data=await api('image',{id:img.dataset.pixel,page:Number(img.dataset.pg)});
-      if(!img.isConnected||!provider.token)return;
+      const data=await pixels(img);
+      if(!data||!img.isConnected||!provider.token||!sheet.open)return;
       const src=URL.createObjectURL(data);urls.set(img,src);img.src=src;
       img.parentElement.classList.add('pf-ready');
     }catch(e){
@@ -35,6 +55,8 @@ export function portfolio(provider,show,back,endSession){
       if(img.isConnected){
         const retry=document.createElement('span');
         retry.className='pf-again';retry.textContent='Повторить';
+        retry.setAttribute('role','button');retry.tabIndex=0;
+        retry.onkeydown=ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();retry.click()}};
         retry.onclick=ev=>{ev.stopPropagation();retry.remove();observer.observe(img)};
         img.parentElement.append(retry);
       }
@@ -55,14 +77,19 @@ export function portfolio(provider,show,back,endSession){
   }
   function stop(){
     session++;active=null;job=null;viewer=null;editing=false;operation=null;
-    clearImages();
+    clearImages();thumbs.clear();
+    listPos=pickPos=0;listSearch=pickSearch=original='';
     list=w=lead=picks=null;
   }
   sheet.addEventListener('close',()=>{if(!sheet.open)stop()});
   const project=id=>list.items.find(x=>x.id===id);
+  function restoreSearch(search,pos){
+    if($('find')){$('find').value=search;$('find').oninput()}
+    sheet.scrollTop=pos;
+  }
   function paintList(){
     editing=false;job=null;operation=null;
-    show('Работы',view.catalog(list));
+    show('Работы',view.catalog(list));restoreSearch(listSearch,listPos);
   }
   async function load(){
     const n=session;
@@ -84,10 +111,32 @@ export function portfolio(provider,show,back,endSession){
   function grid(){
     if(!$('files'))return;
     $('files').innerHTML=view.files(w);
+    $('count').textContent=w.files.length?'Файлы · '+w.files.length+' из 8':'До 8 файлов';
     hydrate();
   }
+  function dirty(){
+    if(!$('form'))return false;
+    collect();
+    return !!job||JSON.stringify(w)!==original;
+  }
+  function warn(){
+    const n=$('warning');
+    if(!n)return;
+    n.hidden=false;n.scrollIntoView({block:'nearest'});
+    n.querySelector('button').focus({preventScroll:true});
+  }
+  sheet.addEventListener('sf-back',e=>{
+    if(!provider.token)return;
+    if(sheet.querySelector('[data-act=sf-w-return]')){
+      e.preventDefault();handle('return');
+    }else if($('form')&&(active||dirty())){
+      e.preventDefault();
+      if(!active)warn();
+    }
+  });
   function edit(initial=false){
     if(initial){w={...w,files:w.files.slice(),tags:w.tags.slice()};operation=null}
+    if(initial)original=JSON.stringify(w);
     editing=true;
     show(w.id?'Редактировать':'Добавить работу',view.fields(w));grid();
     $('form').onsubmit=e=>{e.preventDefault()};
@@ -100,56 +149,78 @@ export function portfolio(provider,show,back,endSession){
       if(selected.some(f=>!types.includes(f.type)||!f.size||f.size>12*1024*1024)){
         return fail(Error('Выберите JPG, PNG, WebP или PDF до 12 МБ. Для HEIC сначала сохраните копию в JPEG.'));
       }
-      job={files:selected,index:0,offset:0};
+      document.getElementById('sf-error').textContent='';
+      $('warning').hidden=true;
+      job={base:w.files.slice(),cover:w.cover,tasks:selected.map(file=>({file,offset:0}))};
       upload(job);
     };
   }
   function disable(value){
-    sheet.querySelectorAll('#pf-form button:not(#pf-upload button)').forEach(b=>b.disabled=value);
+    sheet.querySelectorAll('#pf-form button:not(#pf-upload button,#pf-warning button)').forEach(b=>b.disabled=value);
     if($('input'))$('input').disabled=value;
   }
   async function upload(j){
     if(!j||j.busy)return;
     const current=()=>j===job&&!!$('upload')&&provider.token;
     j.busy=true;disable(true);
-    function progress(title){
+    const tasks=j.tasks,total=tasks.reduce((n,t)=>n+t.file.size,0);
+    function progress(){
       if(!current())return;
-      const pct=Math.round((j.index+j.offset/j.files[j.index].size)*100/j.files.length);
-      $('upload').innerHTML='<div class="pf-summary"><b>'+esc(title)+'</b><span>'+pct+'%</span></div>'+
-        '<progress value="'+pct+'" max="100"></progress>'+call('cancel','Отменить загрузку','','pf-clear');
+      const settled=tasks.filter(t=>t.meta||t.failed).length;
+      const bytes=tasks.reduce((n,t)=>n+(t.meta?t.file.size:t.offset*.94),0);
+      const pct=Math.min(99,Math.round(bytes*100/total));
+      const title=tasks.every(t=>t.failed||t.offset===t.file.size)?'Готовим предпросмотр':
+        'Загружаем · '+Math.min(tasks.length,settled+1)+' из '+tasks.length;
+      $('upload').innerHTML='<div class="pf-summary"><b>'+title+'</b><span>'+pct+'%</span></div>'+
+        '<progress aria-label="Загрузка файлов" value="'+pct+'" max="100"></progress>'+call('cancel','Отменить загрузку','','pf-clear');
     }
-    try{
-      while(j.index<j.files.length&&current()){
-        const file=j.files[j.index];
-        progress('Файл '+(j.index+1)+' из '+j.files.length);
-        if(!j.ticket)j.ticket=await api('begin',{mime:file.type,size:file.size});
-        while(j.offset<file.size&&current()){
-          const part=file.slice(j.offset,j.offset+j.ticket.part);
-          const reply=await provider.request('works/part?id='+j.ticket.id+'&at='+j.offset,part);
-          if(reply.offset!==j.offset+part.size)throw Error('Повторите загрузку.');
-          j.offset=reply.offset;
-          progress('Файл '+(j.index+1)+' из '+j.files.length);
+    function refresh(){
+      if(!current())return;
+      w.files=[...j.base,...tasks.filter(t=>t.meta).map(t=>t.meta)];
+      w.cover=j.cover||w.files[0]?.id||'';
+      grid();disable(true);
+    }
+    async function send(t){
+      const file=t.file;
+      try{
+        if(!t.ticket)t.ticket=await api('begin',{mime:file.type,size:file.size});
+        while(t.offset<file.size&&current()){
+          const part=file.slice(t.offset,t.offset+t.ticket.part);
+          const reply=await provider.request('works/part?id='+t.ticket.id+'&at='+t.offset,part);
+          if(reply.offset!==t.offset+part.size)throw Error('Повторите загрузку.');
+          t.offset=reply.offset;
+          progress();
         }
         if(!current())return;
-        progress('Готовим предпросмотр');
-        const meta=await api('finish',{id:j.ticket.id});
+        const meta=await api('finish',{id:t.ticket.id});
         if(!current())return;
-        if(w.files.some(f=>f.id===meta.id))throw Error('Такой файл уже добавлен.');
-        w.files.push(meta);
-        if(!w.cover)w.cover=meta.id;
-        j.ticket=null;j.offset=0;j.index++;
-        grid();disable(true);
+        if(w.files.some(f=>f.id===meta.id))t.failed='Такой файл уже добавлен.';
+        else {t.meta=meta;refresh()}
+      }catch(e){
+        if(!provider.token)return endSession();
+        if(e.status===400||e.status===413)t.failed=e.status===413?'Файл превышает лимит сервера.':e.message;
+        else t.pending=true;
       }
-      if(current()){
+    }
+    try{
+      const queue=tasks.filter(t=>!t.meta&&!t.failed);
+      queue.forEach(t=>t.pending=false);
+      progress();
+      async function lane(){
+        while(current()&&queue.length&&!tasks.some(t=>t.pending))await send(queue.shift());
+      }
+      await Promise.all([lane(),lane()]);
+      if(!current())return;
+      const retry=tasks.some(t=>t.pending);
+      const errors=tasks.filter(t=>t.failed).map(t=>esc(t.file.name)+' — '+esc(t.failed));
+      if(retry)errors.push('Нет связи с сервером. Продолжите с последней загруженной части.');
+      if(errors.length){
+        $('upload').innerHTML='<p class="error" role="alert">'+errors.join('<br>')+'</p>'+
+          (retry?call('retry','Продолжить загрузку'):'')+call('cancel',w.files.length?'Оставить загруженные':'Понятно');
+      }else{
         job=null;disable(false);
         $('upload').innerHTML=hint('Файлы готовы. Сохраните работу, чтобы добавить их в библиотеку.');
       }
-    }catch(e){
-      if(!provider.token)return endSession();
-      if(!current())return;
-      const message=e.name==='AbortError'||e instanceof TypeError?'Нет связи. Продолжите с последней загруженной части.':e.message;
-      $('upload').innerHTML='<p class="error" role="alert">'+esc(message)+'</p>'+
-        (e.status===400?'':call('retry','Продолжить загрузку'))+call('cancel','Убрать незагруженные');
     }finally{j.busy=false}
   }
   function viewFile(file,origin,page=1){
@@ -157,15 +228,16 @@ export function portfolio(provider,show,back,endSession){
     show(file.mime==='application/pdf'?'Документ':'Изображение',view.viewer(file,page));
   }
   function choose(){
-    const position=sheet.scrollTop,search=$('find')?.value||'';
+    if($('find')){pickPos=sheet.scrollTop;pickSearch=$('find').value}
     show('Работы к отклику',view.choose(list,picks));
     if($('find')){
-      $('find').value=search;$('find').oninput();
+      $('find').value=pickSearch;$('find').oninput();
       sheet.querySelectorAll('[data-project]').forEach(el=>el.onchange=()=>{
         picks.find(p=>p.id===el.dataset.project).file=el.value;
+        el.nextElementSibling.textContent=el.value==='link'?'Ссылка':'Просмотр';
       });
     }
-    sheet.scrollTop=position;
+    sheet.scrollTop=pickPos;
   }
   function command(data){
     const body=JSON.stringify(data);
@@ -173,7 +245,14 @@ export function portfolio(provider,show,back,endSession){
     return provider.request('works',{...data,op:operation.op});
   }
   async function handle(act,id,items){
-    if(active||!provider.token)return;
+    if(!provider.token)return;
+    if(act==='cancel'&&$('upload')){
+      job=null;disable(false);$('upload').innerHTML='';return;
+    }
+    if(active)return;
+    if((act==='open'||act==='new')&&$('find')){
+      listSearch=$('find').value;listPos=sheet.scrollTop;
+    }
     const guard={};active=guard;
     const error=document.getElementById('sf-error');
     if(error)error.textContent='';
@@ -187,31 +266,39 @@ export function portfolio(provider,show,back,endSession){
       }else if(act==='open')details(id);
       else if(act==='edit')edit(true);
       else if(act==='browse'&&!job)$('input').click();
-      else if(act==='retry')await upload(job);
-      else if(act==='cancel'){job=null;disable(false);$('upload').innerHTML=''}
+      else if(act==='retry')upload(job);
+      else if(act==='stay')$('warning').hidden=true;
       else if(act==='remove'){
         w.files=w.files.filter(x=>x.id!==id);
         if(w.cover===id)w.cover=w.files[0]?.id||'';
         grid();
       }else if(act==='cover'){w.cover=id;grid()}
-      else if(act==='discard'){if(w.id)details(w.id);else paintList()}
+      else if(act==='discard'&&dirty())warn();
+      else if(act==='discard'||act==='leave'){
+        job=null;
+        if(w.id)details(w.id);else paintList();
+      }
       else if(act==='save'){
         if(job||!$('form').reportValidity())return;
         collect();
+        $('warning').hidden=true;
+        if(!w.files.length&&!w.link.trim())return fail(Error('Выберите файл или добавьте ссылку на кейс.'));
+        if(w.tags.length>20||w.tags.some(t=>t.length>36))return fail(Error('Укажите до 20 тегов по 36 символов.'));
         const b=sheet.querySelector('[data-act=sf-w-save]');
-        b.disabled=true;b.textContent='Сохраняем…';
+        const controls=[...$('form').elements].filter(el=>!el.disabled);
+        controls.forEach(el=>el.disabled=true);b.textContent='Сохраняем…';
         try{
           const {id,rev,title,description,category,tags,link,cover,enabled}=w;
           const reply=await command({action:'save',id,rev,title,description,category,tags,link,cover,enabled,
                                        files:w.files.map(f=>f.id)});
           if(active===guard&&await load())details(reply.id);
-        }finally{b.disabled=false;b.textContent='Сохранить работу'}
+        }finally{controls.forEach(el=>el.disabled=false);b.textContent='Сохранить работу'}
       }else if(act==='delete'){
         show('Удалить работу?',hint('«'+w.title+'» и её файлы будут удалены из библиотеки. В затронутых откликах придётся заново подтвердить отправку.')+
           call('destroy','Удалить',id,'wide pf-delete')+call('open','Оставить',id));
       }else if(act==='destroy'){
         await command({action:'delete',id:w.id,rev:w.rev});
-        if(active===guard&&await load())paintList();
+        thumbs.clear();if(active===guard&&await load())paintList();
       }else if(act==='view'||act==='editview'){
         if(editing)collect();
         viewFile(w.files.find(x=>x.id===id),act);
@@ -232,7 +319,7 @@ export function portfolio(provider,show,back,endSession){
           return {...item,files,link,cover};
         }).filter(item=>item.files.length||item.link)};
         picks=(lead.review.works||[]).map(ref).filter(x=>project(x.id)?.rev===x.rev);
-        sheet.scrollTop=0;choose();
+        sheet.scrollTop=pickPos=0;pickSearch='';choose();
       }else if(act==='toggle'){
         if(picks.some(x=>x.id===id))picks=picks.filter(x=>x.id!==id);
         else{

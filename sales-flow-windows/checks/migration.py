@@ -1,5 +1,7 @@
-"""Windows runner only. Check an actual 0.1.7 database before/after setup."""
+"""Windows runner only. Check an actual 0.1.8 database before/after setup."""
 import hashlib
+import io
+from PIL import Image
 import json
 import os
 import sqlite3
@@ -13,10 +15,20 @@ if os.environ.get('GITHUB_ACTIONS')!='true' or os.environ.get('RUNNER_ENVIRONMEN
 root=Path(os.environ['ProgramFiles'])/'SalesFlowPC'
 state=root/'State'
 case=sys.argv[1]
+def fixture(size):
+    buf=io.BytesIO()
+    Image.new('RGB',(size,size),'steelblue').save(buf,'JPEG')
+    return buf.getvalue()
+raw,safe,thumb=map(fixture,(180,120,60))
+work,file='c'*32,'a'*32
 if case=='seed':
     assert json.loads((state/'settings.json').read_text())['sources'][0]['id']=='fixture'
     with closing(sqlite3.connect(state/'server.db')) as db:
-        assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='sf_works'").fetchone()
+        db.execute("INSERT INTO sf_works VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                   (work,89,2,time.time(),'Landing','Mock','web','["tilda"]','',file,1))
+        db.execute("INSERT INTO sf_files VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                   (file,89,work,0,'image/jpeg',len(raw),1,hashlib.sha256(raw).hexdigest(),
+                    raw,safe,thumb,len(raw)+len(safe)+len(thumb),time.time()))
         db.execute("""INSERT INTO leads(dedupe_key,chat_id,msg_id,source_id,source_title,text,
             status,created_at,notified_at) VALUES('ci-history',-100001,365,'fixture','CI',
             'Sample order','notified',?,?)""",(time.time(),time.time()))
@@ -32,9 +44,9 @@ if case=='seed':
         db.execute('INSERT INTO ci_fixture VALUES(365)')
         db.commit()
     (state/'secrets.json').write_text('{"ci_fixture":"preserve"}',encoding='utf-8')
-    print('Seeded unmodified 0.1.7 schema with a synthetic order, bot cursor and disconnected session fixture.')
+    print('Seeded unmodified 0.1.8 schema with a synthetic order, bot cursor and disconnected session fixture.')
 elif case=='verify':
-    latest=max((root/'Backups').glob('pre-0.1.8-*'),key=lambda p:p.stat().st_mtime_ns)
+    latest=max((root/'Backups').glob('pre-0.1.9-*'),key=lambda p:p.stat().st_mtime_ns)
     manifest=json.loads((latest/'SHA256.json').read_text())
     for name,value in manifest.items():
         assert hashlib.sha256((latest/name).read_bytes()).hexdigest()==value
@@ -51,13 +63,11 @@ elif case=='verify':
             assert db.execute('SELECT state,reason FROM sf_reviews').fetchall()==[('search','fixture')]
             assert db.execute('SELECT reason FROM sf_actions').fetchall()==[('history',)]
             assert json.loads(db.execute("SELECT value FROM kv WHERE key='flow17'").fetchone()[0])['minimum']==5000
-            if folder==state:
-                assert db.execute('SELECT COUNT(*) FROM sf_works').fetchone()==(0,)
-                assert db.execute('SELECT count(*) FROM sf_journal').fetchone()==(1,)
-            else:
-                assert not db.execute("SELECT 1 FROM sqlite_master WHERE name='sf_works'").fetchone()
+            assert db.execute('SELECT owner,rev,title,cover FROM sf_works').fetchall()==[(89,2,'Landing',file)]
+            assert db.execute('SELECT project,original,safe,thumb FROM sf_files').fetchall()==[(work,raw,safe,thumb)]
+            assert db.execute('SELECT count(*) FROM sf_journal').fetchone()==(1,)
         with closing(sqlite3.connect((folder/'telegram.session').as_uri()+'?mode=ro',uri=True)) as db:
             assert db.execute('SELECT number FROM ci_fixture').fetchall()==[(365,)]
-    print('Integrity, pre-migration snapshot, owner, session fixture, settings, orders and cursors retained.')
+    print('Integrity, pre-migration snapshot, owner, session fixture, settings, orders, cursors, portfolio and all image bytes retained.')
 else:
     raise ValueError('unknown migration action')

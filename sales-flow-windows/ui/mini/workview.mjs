@@ -40,20 +40,22 @@ export function details(w){
 export function fields(w){
   const field=(id,label,v,max,ph,attrs='')=>'<label class="sf-field">'+label+
     '<input id="pf-'+id+'" value="'+esc(v)+'" maxlength="'+max+'" placeholder="'+esc(ph)+'" '+attrs+'></label>';
-  return '<form id="pf-form" autocomplete="off"><div class="pf-drop">'+
+  return '<form id="pf-form" autocomplete="off"><div id="pf-warning" role="alert" hidden><b>Выйти без сохранения?</b>'+
+    hint('Несохранённые изменения и незавершённые загрузки будут потеряны.')+
+    call('stay','Продолжить редактирование','','wide primary')+call('leave','Выйти без сохранения','','wide pf-danger')+'</div><div class="pf-drop">'+
     call('browse',ico('plus')+'Выбрать файлы','','pf-choose')+
-    '<small>JPG, PNG, WebP и PDF · до 12 МБ каждый<br>До 8 файлов и 16 страниц в PDF</small>'+
+    '<small>JPG, PNG, WebP и PDF · до 12 МБ каждый<br><span id="pf-count">До 8 файлов</span> · до 16 страниц в PDF</small>'+
     '<input hidden type="file" id="pf-input" multiple accept="image/jpeg,image/png,image/webp,application/pdf"></div>'+
     '<div id="pf-upload" aria-live="polite"></div><div id="pf-files"></div>'+
     field('title','Название',w.title,90,'Например, сайт студии','required')+
     '<label class="sf-field">Категория<select id="pf-category" required><option value="">Выберите направление</option>'+
     Object.entries(labels).map(([v,n])=>'<option value="'+v+'" '+(w.category===v?'selected':'')+'>'+esc(n)+'</option>').join('')+
-    '</select></label>'+field('tags','Теги через запятую',w.tags.join(', '),740,'Tilda, лендинг, бронирование')+
+    '</select></label>'+field('tags','Теги через запятую · до 20',w.tags.join(', '),740,'Tilda, лендинг, бронирование')+
     '<label class="sf-field">Описание<textarea id="pf-description" rows="3" maxlength="700" placeholder="Какая задача была у клиента и что вы сделали">'+esc(w.description)+'</textarea></label>'+
-    field('link','Ссылка на кейс',w.link,350,'https://…','type="url" inputmode="url"')+
+    field('link','Ссылка на кейс · HTTPS',w.link,350,'https://…','type="url" inputmode="url"')+
     '<label class="sf-tick"><input type="checkbox" id="pf-enabled" '+(w.enabled?'checked':'')+'>Предлагать в откликах</label>'+
     hint('По умолчанию в отклик попадает обложка или ссылка, если файлов нет. Перед отправкой можно выбрать другой материал.')+
-    call('save','Сохранить работу','','wide primary')+call('discard','Отмена')+'</form>';
+    '<div class="pf-actions pf-save">'+call('discard','Отмена','','pf-clear')+call('save','Сохранить работу','','wide primary')+'</div></form>';
 }
 export function files(w){
   return w.files.map(f=>'<div class="pf-row">'+call('editview',picture(f.id),f.id,'pf-icon','aria-label="Посмотреть файл"')+
