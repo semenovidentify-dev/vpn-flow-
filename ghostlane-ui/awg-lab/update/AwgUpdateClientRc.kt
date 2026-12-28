@@ -37,7 +37,7 @@ internal class AwgUpdateClientRc(context:Context){
  private val prefs=app.getSharedPreferences("awg-update-rc",Context.MODE_PRIVATE)
  private val dir=File(app.cacheDir,"updates")
  data class Release(val tag:String,val commit:String)
- data class VerifiedCatalog(val catalog:AwgCatalog,val uri:URI)
+ data class VerifiedCatalog(val catalog:AwgCatalog,val uri:URI,val proxy:SubscriptionFetchProxy?)
  data class VerifiedApk(val catalog:AwgCatalog,val file:File)
  private fun packageFlags()=if(Build.VERSION.SDK_INT>=28)PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
  @Suppress("DEPRECATION") private fun signer(info:PackageInfo):X509Certificate{
@@ -52,7 +52,7 @@ internal class AwgUpdateClientRc(context:Context){
   @Suppress("DEPRECATION") val info=pm.getPackageInfo(app.packageName,packageFlags())
   val certificate=signer(info)
   return AwgUpdateContract.Installed(app.packageName,code(info),AwgEnginePinRc.TAG,
-   AwgUpdateContract.sha256(certificate.encoded),certificate.publicKey)
+   AwgUpdateContract.sha256(certificate.encoded),certificate.publicKey,AwgEnginePinRc.ANDROID_COMMIT,AwgEnginePinRc.GO_TAG,AwgEnginePinRc.GO_COMMIT,AwgEnginePinRc.GO_SUM)
  }
  private fun verify(raw:ByteArray)=AwgUpdateContract.verify(raw,installed(),System.currentTimeMillis()/1000){
   android.util.Base64.decode(it,android.util.Base64.NO_WRAP)
@@ -110,7 +110,7 @@ internal class AwgUpdateClientRc(context:Context){
   try{
    require(conn.responseCode==200)
    val data=conn.inputStream.use{bounded(it,AwgUpdateContract.MAX_CATALOG)}
-   VerifiedCatalog(verify(data),uri)
+   VerifiedCatalog(verify(data),uri,proxy)
   }finally{conn.disconnect()}
   }
  }
@@ -149,7 +149,9 @@ internal class AwgUpdateClientRc(context:Context){
  suspend fun download(candidate:VerifiedCatalog,progress:(Float)->Unit={}):VerifiedApk=withContext(Dispatchers.IO){
   // The trusted signed catalog is already in memory; no browser link/redirect.
   require(candidate.catalog.expiresAt>=System.currentTimeMillis()/1000)
-  val proxy=OlcboxVpnState.channelProxy
+  val proxy=candidate.proxy
+  require(OlcboxVpnState.channelProxy==proxy){"Подключение изменилось"}
+  pruneStalePayloads()
   withProxyAuthentication(proxy){
   // When a verified transport is active, use its existing authenticated
   // loopback front. If it disappears this request fails; never retry direct.
@@ -165,6 +167,7 @@ internal class AwgUpdateClientRc(context:Context){
  }
  /** User-selected generated ZIP: catalog first, exact apk second, no extraction paths. */
  suspend fun importBundle(uri:Uri,progress:(Float)->Unit={}):VerifiedApk=withContext(Dispatchers.IO){
+  pruneStalePayloads()
   var staged:File?=null
   try{
    ZipInputStream(checkNotNull(app.contentResolver.openInputStream(uri))).use{z->
@@ -197,6 +200,10 @@ internal class AwgUpdateClientRc(context:Context){
   val uri=FileProvider.getUriForFile(app,"${app.packageName}.fileprovider",apk.file)
   return Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive")
     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+ }
+ private fun pruneStalePayloads(){
+  val cutoff=System.currentTimeMillis()-24L*60*60*1000
+  dir.listFiles()?.filter{it.isFile&&it.name.startsWith("obhodus-awg-verified-")&&it.lastModified()<cutoff}?.forEach{it.delete()}
  }
  fun discard(apk:VerifiedApk?){apk?.file?.takeIf{it.parentFile==dir&&it.name.startsWith("obhodus-awg-verified-")}?.delete()}
 }

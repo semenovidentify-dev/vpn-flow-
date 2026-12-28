@@ -7,7 +7,7 @@ fun main(){
  val good=KeyPairGenerator.getInstance("RSA").apply{initialize(2048)}.generateKeyPair()
  val wrong=KeyPairGenerator.getInstance("RSA").apply{initialize(2048)}.generateKeyPair()
  val now=1800000000L;val fp="1".repeat(64)
- val installed=AwgUpdateContract.Installed("org.proofkit.fixture",100601,"v3.1.20260814",fp,good.public)
+ val installed=AwgUpdateContract.Installed("org.proofkit.fixture",100601,"v3.1.20260814",fp,good.public,"1".repeat(40),"v3.1.20260814","2".repeat(40),"h1:"+"3".repeat(43)+"=")
  val payload=listOf(AwgUpdateContract.HEADER,"channel=awg-rc","package=org.proofkit.fixture","versionCode=100602","versionName=36.0.2",
   "awgTag=v3.1.20260815","androidCommit="+"a".repeat(40),"goTag=v3.1.20260815","goCommit="+"b".repeat(40),
   "goSum=h1:"+"c".repeat(43)+"=","apkName=Obhodus-36.0.2-AWG-RC-arm64.apk","apkSize=1024","apkSha256="+"d".repeat(64),
@@ -27,7 +27,13 @@ fun main(){
  check(runCatching{verify(sign(payload,true))}.isFailure)
  val tampered=sign(payload).toString(Charsets.US_ASCII).replace("100602","100603").toByteArray(Charsets.US_ASCII)
  check(runCatching{verify(tampered)}.isFailure)
- check(runCatching{verify(sign(payload.replace("100602","100601")))}.exceptionOrNull() is AwgUpdateContract.AlreadyCurrent)
+ rejects(payload.replace("100602","100601"))
+ val same=payload.replace("v3.1.20260815","v3.1.20260814").replace("a".repeat(40),"1".repeat(40)).replace("b".repeat(40),"2".repeat(40)).replace("c".repeat(43),"3".repeat(43))
+ check(verify(sign(same)).versionCode==100602L)
+ check(runCatching{verify(sign(same.replace("100602","100601")))}.exceptionOrNull() is AwgUpdateContract.AlreadyCurrent)
+ rejects(same.replace("androidCommit="+"1".repeat(40),"androidCommit="+"a".repeat(40)))
+ rejects(same.replace("goCommit="+"2".repeat(40),"goCommit="+"b".repeat(40)))
+ rejects(same.replace("goSum=h1:"+"3".repeat(43),"goSum=h1:"+"c".repeat(43)))
  rejects(payload.replace("100602","100600"))
  rejects(payload.replace("package=org.proofkit.fixture","package=org.other"))
  rejects(payload.replace("v3.1.20260815","v3.1.20250701"))

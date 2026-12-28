@@ -26,7 +26,8 @@ internal object AwgUpdateContract{
  private val appVersion=Regex("[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}")
  private val apkFile=Regex("Obhodus-[0-9.]{3,30}-AWG-RC-arm64\\.apk")
  private val sum=Regex("h1:[A-Za-z0-9+/]{43}=")
- data class Installed(val packageName:String,val versionCode:Long,val awgTag:String,val signerSha256:String,val signingKey:PublicKey)
+ data class Installed(val packageName:String,val versionCode:Long,val awgTag:String,val signerSha256:String,val signingKey:PublicKey,
+  val androidCommit:String,val goTag:String,val goCommit:String,val goSum:String)
  fun sha256(bytes:ByteArray):String=MessageDigest.getInstance("SHA-256").digest(bytes).joinToString(""){"%02x".format(it.toInt() and 255)}
  fun compareTag(a:String,b:String):Int{
   require(tag.matches(a)&&tag.matches(b))
@@ -65,11 +66,14 @@ internal object AwgUpdateContract{
   require(appVersion.matches(v("versionName"))&&tag.matches(v("awgTag"))&&tag.matches(v("goTag")))
   require(compareTag(v("awgTag"),installed.awgTag)>=0)
   require(git.matches(v("androidCommit"))&&git.matches(v("goCommit"))&&sum.matches(v("goSum")))
+  require(compareTag(v("goTag"),installed.goTag)>=0)
+  if(v("awgTag")==installed.awgTag) require(v("androidCommit")==installed.androidCommit&&v("goTag")==installed.goTag&&v("goCommit")==installed.goCommit&&v("goSum")==installed.goSum){"Изменились проверенные исходники текущего тега"}
+  if(v("goTag")==installed.goTag)require(v("goCommit")==installed.goCommit&&v("goSum")==installed.goSum){"Изменились исходники текущего Go-тега"}
   require(apkFile.matches(v("apkName"))&&v("apkName")=="Obhodus-${v("versionName")}-AWG-RC-arm64.apk")
   require(size in 1024..MAX_APK&&hex.matches(v("apkSha256"))&&hex.matches(v("signerSha256")))
   require(v("signerSha256")==installed.signerSha256)
   require(issued in 1..now+300L&&expires>=now&&expires>issued&&expires-issued<=30L*86400)
-  if(version==installed.versionCode)throw AlreadyCurrent()
+  if(version==installed.versionCode){require(v("awgTag")==installed.awgTag);throw AlreadyCurrent()}
   require(version>installed.versionCode){"Обновление старее установленной версии"}
   return AwgCatalog(v("package"),version,v("versionName"),v("awgTag"),v("androidCommit"),v("goTag"),v("goCommit"),v("goSum"),
    v("apkName"),size,v("apkSha256"),v("signerSha256"),issued,expires)

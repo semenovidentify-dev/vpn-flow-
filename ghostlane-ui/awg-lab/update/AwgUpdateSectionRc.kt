@@ -33,6 +33,9 @@ internal fun AwgUpdateSectionRc(){
  var status by remember{mutableStateOf("")}
  var progress by remember{mutableStateOf<Float?>(null)}
  var staged by remember{mutableStateOf<AwgUpdateClientRc.VerifiedApk?>(null)}
+ var installerOpened by remember{mutableStateOf(false)}
+ var advanced by remember{mutableStateOf(false)}
+ DisposableEffect(client){onDispose{if(!installerOpened)client.discard(staged)}}
  suspend fun openVerified(apk:AwgUpdateClientRc.VerifiedApk){
   client.verifyForInstall(apk)
   if(!client.canInstall()){
@@ -40,6 +43,7 @@ internal fun AwgUpdateSectionRc(){
    ctx.startActivity(client.permissionSettings());return
   }
   ctx.startActivity(client.installIntent(apk))
+  installerOpened=true
   status="Подтвердите установку в Android"
  }
  val importer=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
@@ -47,11 +51,11 @@ internal fun AwgUpdateSectionRc(){
    busy=true;status="Проверяем подписанный пакет…"
    scope.launch{
     try{
-     client.discard(staged);staged=null
+     if(!installerOpened)client.discard(staged);staged=null;installerOpened=false
      val apk=client.importBundle(uri){progress=it}
      staged=apk
      status="Подписанная версия ${apk.catalog.versionName} готова"
-    }catch(cancel:CancellationException){throw cancel}catch(_:Exception){status="Пакет отклонён: подпись, версия или контрольная сумма не совпадает"}
+    }catch(cancel:CancellationException){throw cancel}catch(_:AwgUpdateContract.AlreadyCurrent){status="Этот пакет уже установлен"}catch(_:Exception){status="Пакет не прошёл проверку"}
     finally{busy=false;progress=null}
    }
   }
@@ -61,14 +65,14 @@ internal fun AwgUpdateSectionRc(){
   title={Text("Каталог обновлений")},
   text={
    Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
-    Text("HTTPS-адрес вашего каталога подписанных APK. Токены GitHub не нужны.",style=MaterialTheme.typography.bodySmall)
+    Text("Адрес закрытого каталога проверенных обновлений Обходуса.",style=MaterialTheme.typography.bodySmall)
     OutlinedTextField(value=draft,onValueChange={draft=it},label={Text("https://…/catalog.awg")},singleLine=true)
     if(draftError.isNotEmpty())Text(draftError,color=scheme.error,style=MaterialTheme.typography.bodySmall)
    }
   },
   confirmButton={TextButton(onClick={
    if(runCatching{client.saveCatalog(draft)}.isSuccess){endpoint=client.configuredCatalog();editing=false;status=if(endpoint.isEmpty())"Каталог отключён"else"Каталог сохранён"}
-   else draftError="Нужен корректный HTTPS-адрес catalog.awg без токена"
+   else draftError="Введите HTTPS-адрес, заканчивающийся на catalog.awg"
   }){Text("Сохранить")}},
   dismissButton={TextButton(onClick={editing=false}){Text("Отмена")}}
  )
@@ -90,40 +94,46 @@ internal fun AwgUpdateSectionRc(){
      }else{
       status="Проверяем каталог…"
       val catalog=try{client.checkCatalog(endpoint)}catch(_:AwgUpdateContract.AlreadyCurrent){
-       status=if(official!=null&&AwgUpdateContract.compareTag(official.tag,AwgEnginePinRc.TAG)>0)
-        "Новая версия у разработчиков; проверенная сборка ещё не готова"else"Уже установлена актуальная проверенная версия"
+       status=when{
+        official==null->"В каталоге нет новой версии. Официальный релиз не проверен."
+        official.tag==AwgEnginePinRc.TAG&&official.commit!=AwgEnginePinRc.ANDROID_COMMIT->"Изменились исходники текущего релиза. Требуется проверка."
+        AwgUpdateContract.compareTag(official.tag,AwgEnginePinRc.TAG)>0->"Новая версия у разработчиков; сборка Обходуса ещё не готова"
+        else->"Новых проверенных обновлений нет"
+       }
        return@launch
       }
       // A moved official tag is a trust error, never a silent upgrade.
       if(official!=null&&official.tag==catalog.catalog.awgTag)require(official.commit==catalog.catalog.androidCommit)
       status="Загружаем Обходус ${catalog.catalog.versionName} · AWG ${catalog.catalog.awgTag}…"
-      client.discard(staged);staged=null
+      if(!installerOpened)client.discard(staged);staged=null;installerOpened=false
       val apk=client.download(catalog){progress=it}
       staged=apk
       // The tap authorizes preparation; Android's own prompt authorizes installation.
-      openVerified(apk)
+      status="Версия ${apk.catalog.versionName} готова к установке"
      }
-    }catch(_:Exception){status="Подписанный каталог или APK не принят. Проверьте адрес, подпись и версию."}
+    }catch(cancel:CancellationException){throw cancel}catch(_:Exception){status="Не удалось получить проверенное обновление. Повторите попытку."}
     finally{busy=false;progress=null}
    }
   }, enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),shape=RoundedCornerShape(16.dp),
   colors=ButtonDefaults.filledTonalButtonColors(containerColor=scheme.surfaceContainerHighest,contentColor=scheme.onSurface)){
-  Text(if(busy)"Проверяем…"else"Обновить Amnezia")
+  Text(if(busy)"Проверяем…"else"Проверить обновления")
  }
  progress?.let{LinearProgressIndicator(progress={it.coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth())}
  staged?.let{apk->
   FilledTonalButton(onClick={
    busy=true;scope.launch{
-    try{openVerified(apk)}catch(_:Exception){status="APK не принят"}
+    try{openVerified(apk)}catch(cancel:CancellationException){throw cancel}catch(_:Exception){status="Не удалось открыть установку"}
     finally{busy=false}
    }
   },enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),shape=RoundedCornerShape(16.dp)){
-   Text("Установить ${apk.catalog.versionName}")
+   Text("Установить Обходус ${apk.catalog.versionName}")
   }
  }
- Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-  TextButton(onClick={draft=endpoint;draftError="";editing=true},enabled=!busy){Text(if(endpoint.isEmpty())"Подключить каталог"else"Каталог")}
-  TextButton(onClick={importer.launch(arrayOf("application/zip","application/octet-stream","*/*"))},enabled=!busy){Text("Импорт ZIP")}
+ TextButton(onClick={advanced=!advanced},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(advanced)"Скрыть параметры обновлений"else"Параметры обновлений")}
+ if(advanced){
+  Text(if(endpoint.isEmpty())"Источник не подключён"else"Источник подключён",style=MaterialTheme.typography.bodySmall,color=scheme.onSurfaceVariant)
+  TextButton(onClick={draft=endpoint;draftError="";editing=true},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(endpoint.isEmpty())"Подключить каталог"else"Изменить источник")}
+  TextButton(onClick={importer.launch(arrayOf("application/zip","application/octet-stream","*/*"))},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("Установить из ZIP")}
  }
  if(status.isNotEmpty())Text(status,style=MaterialTheme.typography.bodySmall,color=scheme.onSurfaceVariant)
 }

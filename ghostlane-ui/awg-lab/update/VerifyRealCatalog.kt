@@ -8,8 +8,9 @@ fun main(args:Array<String>){
  val apk=File(args[2]);val version=args[3].toLong();val tag=args[4]
  // This is a deliberately synthetic prior installation of the SAME signer,
  // not evidence the previous disposable 36.0.0 LAB can update in-place.
+ val pins=catalogBytes.toString(Charsets.US_ASCII).lineSequence().filter{it.contains('=')}.associate{it.substringBefore('=') to it.substringAfter('=')}
  val installed=AwgUpdateContract.Installed("org.proofkit.app.vpnflowpixel36updateawg",version-1,tag,
-  AwgUpdateContract.sha256(cert.encoded),cert.publicKey)
+  AwgUpdateContract.sha256(cert.encoded),cert.publicKey,pins.getValue("androidCommit"),pins.getValue("goTag"),pins.getValue("goCommit"),pins.getValue("goSum"))
  val decode:(String)->ByteArray={Base64.getDecoder().decode(it)}
  val c=AwgUpdateContract.verify(catalogBytes,installed,System.currentTimeMillis()/1000,decode)
  check(c.versionCode==version&&c.apkName==apk.name)

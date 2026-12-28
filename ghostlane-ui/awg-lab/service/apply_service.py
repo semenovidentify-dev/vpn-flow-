@@ -164,6 +164,15 @@ edit("private fun isActiveTransportRunning(): Boolean = engine.isTransportRunnin
 edit('if (activeCorePort != null) "core transport" else "olcRTC"','if(awgOwnerLab)"AmneziaWG" else if (activeCorePort != null) "core transport" else "olcRTC"')
 edit("if (status is VpnStatus.Connected) engine.connected()",'''if (status is VpnStatus.Connected && !awgOwnerLab) engine.connected()
         val r=org.olcbox.app.vpn.service.engine.AwgControlLab
+        // Explicit startup publishes Active only after the remote proof.
+        // Invalidate that state immediately when the transport loses proof.
+        if(awgRequestedLab){
+            when(status){
+                is VpnStatus.Connecting -> r.publish(org.olcbox.app.vpn.service.engine.AwgControlLab.State.Starting)
+                is VpnStatus.Reconnecting, is VpnStatus.Error -> r.publish(org.olcbox.app.vpn.service.engine.AwgControlLab.State.Held)
+                else -> Unit
+            }
+        }
         val rtcActive=!awgRequestedLab&&currentNetworkTransport==UpstreamTransport.Cellular&&
             OlcboxVpnState.activeLocation?.kind==org.olcbox.app.net.LocationKind.Olcrtc
         r.publishRtc(when{

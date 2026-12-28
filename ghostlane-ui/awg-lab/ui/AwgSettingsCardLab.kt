@@ -15,6 +15,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import org.olcbox.app.ui.theme.ObhodusLime
+import org.olcbox.app.ui.theme.ObhodusInk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -72,7 +74,7 @@ internal fun AwgSettingsCardLab(){
       true
      }.getOrDefault(false)}
      profile=withContext(Dispatchers.IO){AwgLabBackendAccess.backend?.hasProfile(ctx)==true}
-     message=if(ok)"Профиль сохранён" else "Не удалось импортировать профиль"
+     message=if(ok)"Профиль сохранён" else "Профиль не подходит. Нужен файл .conf AmneziaWG с одним сервером."
      busy=false
     }
    }
@@ -84,7 +86,7 @@ internal fun AwgSettingsCardLab(){
  Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(scheme.surfaceContainerLow).padding(14.dp),
     verticalArrangement=Arrangement.spacedBy(8.dp)){
   Text("AmneziaWG", style=MaterialTheme.typography.titleMedium.copy(fontWeight=FontWeight.SemiBold),color=scheme.onSurface)
-  Text("Подключение по Wi-Fi · $AWG_PIN",style=MaterialTheme.typography.bodySmall,color=scheme.onSurfaceVariant)
+  Text("Wi-Fi · версия движка $AWG_PIN",style=MaterialTheme.typography.bodySmall,color=scheme.onSurfaceVariant)
   val status=when(state){
    AwgControlLab.State.Off->if(profile)"Профиль готов"else"Добавьте профиль .conf"
    AwgControlLab.State.Starting->"Подключаем…"
@@ -93,8 +95,9 @@ internal fun AwgSettingsCardLab(){
    AwgControlLab.State.Unavailable->"Недоступно"
   }
   Text(status,style=MaterialTheme.typography.bodySmall,color=scheme.onSurfaceVariant)
+  if(!profile&&!busy)Text("Файл .conf AmneziaWG с одним сервером. Другие протоколы Amnezia не поддерживаются.",style=MaterialTheme.typography.bodySmall,color=scheme.onSurfaceVariant)
   val active=state==AwgControlLab.State.Active||state==AwgControlLab.State.Starting||state==AwgControlLab.State.Held
-  FilledTonalButton(onClick={
+  if(active||profile) FilledTonalButton(onClick={
    if(active){
     val i=android.content.Intent().apply{setClassName(ctx.packageName,OlcboxVpnActions.SERVICE_CLASS_NAME);action=OlcboxVpnActions.ACTION_STOP_VPN}
     runCatching{ctx.startService(i)}.onFailure{message="Не удалось отключить"}
@@ -105,13 +108,13 @@ internal fun AwgSettingsCardLab(){
     if(ask!=null)consent.launch(ask)else requestStart()
    }
   }, enabled=!busy&&(active||profile),modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),shape=RoundedCornerShape(16.dp),
-   colors=ButtonDefaults.filledTonalButtonColors(containerColor=scheme.primaryContainer,contentColor=scheme.onPrimaryContainer)){
-   Text(if(active)"Отключить"else"Подключить AmneziaWG")
+   colors=ButtonDefaults.filledTonalButtonColors(containerColor=ObhodusLime,contentColor=ObhodusInk)){
+   Text(if(active)"Отключить Wi-Fi"else"Разблокировать Wi-Fi")
   }
   FilledTonalButton(onClick={import.launch(arrayOf("application/octet-stream","text/plain","application/x-wireguard-profile","*/*"))},
    enabled=canEdit&&!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),shape=RoundedCornerShape(16.dp),
-   colors=ButtonDefaults.filledTonalButtonColors(containerColor=scheme.surfaceContainerHighest,contentColor=scheme.onSurface)){
-   Text(if(profile)"Заменить профиль"else"Импортировать профиль")
+   colors=ButtonDefaults.filledTonalButtonColors(containerColor=if(profile)scheme.surfaceContainerHighest else ObhodusLime,contentColor=if(profile)scheme.onSurface else ObhodusInk)){
+   Text(if(profile)"Заменить профиль"else"Добавить профиль")
   }
   FilledTonalButton(onClick={
    busy=true;scope.launch{
