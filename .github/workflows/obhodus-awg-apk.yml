@@ -134,6 +134,10 @@ jobs:
           set -euo pipefail
           python3 ghostlane-ui/awg-lab/combined/apply_hev_awg.py upstream
           python3 ghostlane-ui/awg-lab/combined/apply_combined_android.py upstream
+          cp ghostlane-ui/awg-lab/combined/AwgSmartHandoffPolicyLab.kt upstream/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/
+          python3 ghostlane-ui/awg-lab/combined/apply_smart_handoff.py upstream
+          kotlinc ghostlane-ui/awg-lab/combined/AwgSmartHandoffPolicyLab.kt ghostlane-ui/awg-lab/combined/AwgSmartHandoffTest.kt -include-runtime -d "$RUNNER_TEMP/smart.jar"
+          java -jar "$RUNNER_TEMP/smart.jar" | grep -Fx AWG_EXPLICIT_LTE_HANDOFF_MATRIX_PASS
           h=upstream/androidApp/src/main/jni/hev-socks5-tunnel/src
           mkdir -p "$RUNNER_TEMP/awgstub/lwip"
           cp ghostlane-ui/awg-lab/combined/lwip_ip_stub.h "$RUNNER_TEMP/awgstub/lwip/ip_addr.h"

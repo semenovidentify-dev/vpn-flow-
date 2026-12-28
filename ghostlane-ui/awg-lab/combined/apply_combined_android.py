@@ -65,12 +65,16 @@ edit('if(youtubeRequested && ep?.generation==token)youtubeMediaSignal?.complete(
                     youtubeMediaSignal?.complete(bytes)
                     YoutubeExperimentControl353.confirmMediaLab()
                 }''')
-edit('''                    startTunnel(isMigration=true,forceFullRestart=true,isRestart=true)
+edit('''                            } else startTunnel(isMigration=true,forceFullRestart=true,isRestart=true)
+                        }
+                    }
                 }
-            },onMediaTransport''','''                    if(awgRequestedLab && awgOwnerLab){
-                        val ownerGeneration=generation
-                        scope.launch{restoreAwgForcedYoutubeLab(ownerGeneration,r)}
-                    }else startTunnel(isMigration=true,forceFullRestart=true,isRestart=true)
+            },onMediaTransport''','''                            } else if(awgRequestedLab && awgOwnerLab){
+                                val ownerGeneration=generation
+                                scope.launch{restoreAwgForcedYoutubeLab(ownerGeneration,r)}
+                            }else startTunnel(isMigration=true,forceFullRestart=true,isRestart=true)
+                        }
+                    }
                 }
             },onMediaTransport''')
 edit('''    private fun youtubeRtcReady(ready:Boolean,eligible:Boolean):Boolean {''','''    /** Local worker died; retain AWG and force the previously unclassified
