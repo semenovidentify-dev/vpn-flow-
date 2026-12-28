@@ -371,7 +371,8 @@ dialog[data-kind=flow] h2{padding-right:40px}
 .pf-zoom .pf-photo img{max-height:calc(100dvh - var(--st) - var(--sb) - 232px)}
 #pf-upload .error{margin:12px 0}
 #pf-upload .pf-clear{width:100%}
-.sf-flow .error:empty{margin:0}
+.sf-flow #sf-error:empty{margin:0;height:0}
+.sf-flow #sf-error:not(:empty){padding:8px 0 16px;scroll-margin-block:8px}
 @media (max-height:480px){
   .pf-actions{position:static}
   dialog{scroll-padding-bottom:10px}
@@ -391,3 +392,33 @@ dialog[data-kind=flow] h2{padding-right:40px}
 }
 .sf-tools small{overflow-wrap:normal}
 .pf-actions .wide{white-space:normal}
+
+/* Offer cards use the same material, type scale and controls as the library. */
+.biz-brief,.biz-banner,.biz-controls,.biz-chips{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.biz-banner{margin:4px 0 16px;flex-wrap:nowrap;gap:13px}
+.biz-banner>.icon{background:var(--control);width:46px;height:46px;border-radius:16px;padding:11px}
+.biz-banner small{margin:1px 0;line-height:1.28}
+.biz-brief{justify-content:space-between;margin:13px 0 7px;font-size:.95rem}
+.biz-brief span{font-variant-numeric:tabular-nums;font-weight:600}
+.biz-price{display:grid;grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);gap:10px}
+.biz-price label{margin:0;min-width:0}
+#biz-form textarea{resize:vertical;margin-top:6px;min-height:70px;line-height:1.38}
+#biz-form .sf-field{margin:12px 0}
+#biz-form summary{font-weight:550;min-height:44px;color:var(--ink)}
+.biz-guard,.biz-private,.biz-ok{border-radius:16px;padding:12px 14px;background:var(--control);margin:10px 0;font-size:.9rem;line-height:1.42}
+.biz-ok{border-left:4px solid var(--ok)}
+.biz-private{color:var(--text);font-size:.865rem}
+.biz-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:6px 0 9px}
+.biz-chip{padding:9px 13px;border-radius:22px;min-height:44px;background:var(--control);font-size:.875rem;gap:6px;line-height:1.22}
+.biz-controls .biz-chip{padding:8px 6px}
+.biz-chip .icon{width:17px;height:17px}
+.biz-chips{margin:9px 0 14px;gap:6px}
+.biz-count,[data-copied]{font-size:.83rem;color:var(--sub)}
+.biz-count{text-align:right;margin:-5px 0 8px}
+.biz-count.pf-danger{color:var(--danger)}
+#biz-form .sf-copy:empty:after{content:'Здесь появится текст отклика';color:var(--sub)}
+#biz-form .pf-actions{margin-top:16px}
+#biz-form .sf-tick{margin:7px 0;gap:9px}
+#biz-form .pf-tags span{font-size:.81rem}
+@media(max-width:355px){.biz-controls .biz-chip{font-size:.825rem}.biz-controls .icon{display:none}.biz-banner{gap:9px}.biz-price{grid-template-columns:minmax(0,1fr);gap:0}}
+

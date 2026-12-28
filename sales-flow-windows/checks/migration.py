@@ -1,4 +1,4 @@
-"""Windows runner only. Check an actual 0.1.8 database before/after setup."""
+"""Windows runner only. Check an actual 0.1.9 database before/after setup."""
 import hashlib
 import io
 from PIL import Image
@@ -38,15 +38,18 @@ if case=='seed':
         db.execute("INSERT INTO sf_reviews(lead,detail,state,reason,uid,fingerprint,revision,created,due,origin) SELECT id,'{}','search','fixture',0,'fake',4,0,0,'search' FROM leads")
         db.execute("INSERT INTO sf_actions(ts,lead,action,reason) SELECT 1,id,'search','history' FROM leads")
         db.execute("INSERT INTO kv VALUES('flow17',?)",(json.dumps(dict(mode='search',services=['web'],include=[],exclude=[],locations=[],remote=True,unknown=True,minimum=5000,hour=2,day=5,threshold=92,sources=[],rev=4)),))
+        db.execute("UPDATE sf_reviews SET detail=?,state='manual' WHERE fingerprint='fake'",
+                   (json.dumps(dict(draft='Legacy reviewed text',topic='web',pickRev=3,
+                     works=[dict(id=work,file=file,rev=2)])),))
         db.commit()
     with closing(sqlite3.connect(state/'telegram.session')) as db:
         db.execute('CREATE TABLE ci_fixture(number INTEGER)')
         db.execute('INSERT INTO ci_fixture VALUES(365)')
         db.commit()
     (state/'secrets.json').write_text('{"ci_fixture":"preserve"}',encoding='utf-8')
-    print('Seeded unmodified 0.1.8 schema with a synthetic order, bot cursor and disconnected session fixture.')
+    print('Seeded unmodified 0.1.9 schema with a synthetic order, bot cursor and disconnected session fixture.')
 elif case=='verify':
-    latest=max((root/'Backups').glob('pre-0.1.9-*'),key=lambda p:p.stat().st_mtime_ns)
+    latest=max((root/'Backups').glob('pre-0.1.10-*'),key=lambda p:p.stat().st_mtime_ns)
     manifest=json.loads((latest/'SHA256.json').read_text())
     for name,value in manifest.items():
         assert hashlib.sha256((latest/name).read_bytes()).hexdigest()==value
@@ -60,7 +63,10 @@ elif case=='verify':
             assert db.execute('SELECT last_msg_id FROM progress').fetchall()==[(365,)]
             assert db.execute("SELECT value FROM kv WHERE key='bot_offset'").fetchone()==('12345',)
             assert db.execute('SELECT star,rating,version FROM sf_marks').fetchone()==(1,'yes',2)
-            assert db.execute('SELECT state,reason FROM sf_reviews').fetchall()==[('search','fixture')]
+            assert db.execute('SELECT state,reason FROM sf_reviews').fetchall()==[('manual','fixture')]
+            legacy=json.loads(db.execute('SELECT detail FROM sf_reviews').fetchone()[0])
+            assert legacy['draft']=='Legacy reviewed text' and legacy['pickRev']==3
+            assert legacy['works']==[dict(id=work,file=file,rev=2)]
             assert db.execute('SELECT reason FROM sf_actions').fetchall()==[('history',)]
             assert json.loads(db.execute("SELECT value FROM kv WHERE key='flow17'").fetchone()[0])['minimum']==5000
             assert db.execute('SELECT owner,rev,title,cover FROM sf_works').fetchall()==[(89,2,'Landing',file)]

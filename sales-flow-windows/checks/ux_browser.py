@@ -142,6 +142,46 @@ async def run():
                     await close()
                     await nav('settings')
                     await check('settings','.prefs')
+                    await act('sf-business')
+                    await check('business','#biz-minimum')
+                    assert await loc('#biz-minimum').input_value()=='9000'
+                    await p.select_option('#biz-category','web')
+                    await p.fill('#biz-minimum','24000')
+                    await p.fill('#biz-days','Уточнить по объёму')
+                    await p.fill('#biz-offer','Предлагаю начать со структуры страницы.')
+                    await loc('#biz-about summary').click()
+                    await p.fill('#biz-contact','@profile_test')
+                    await check('about-owner','#biz-contact')
+                    await p.evaluate('window.testBack()')
+                    await loc('#biz-guard:not([hidden])').wait_for()
+                    await act('sf-keep')
+                    await act('sf-business-save')
+                    await loc('.biz-ok').wait_for()
+                    assert await loc('#biz-minimum').input_value()=='24000'
+                    await close()
+                    await act('sf-business')
+                    await p.select_option('#biz-category','web')
+                    assert await loc('#biz-contact').input_value()=='@profile_test'
+                    assert await loc('#biz-minimum').input_value()=='24000'
+                    await close()
+                    await act('sf-list','#view')
+                    await act('sf-write','dialog')
+                    await check('writer','#biz-body')
+                    assert not await loc('[data-act=sf-insert][data-id=terms]').count()
+                    await p.fill('#biz-body','Здравствуйте! Можно посмотреть страницу?')
+                    await loc('[data-act=sf-insert][data-id=offer]').click()
+                    await loc('#biz-final').scroll_into_view_if_needed()
+                    await check('client-preview','#biz-final')
+                    outgoing=await loc('#biz-final').inner_text()
+                    assert 'структуры страницы' in outgoing and '24' not in outgoing
+                    await act('sf-write-save')
+                    await loc('dialog [data-act=sf-clip]').first.wait_for()
+                    assert await loc('dialog .sf-copy').inner_text()==outgoing
+                    await act('sf-clip','dialog')
+                    await loc('dialog [data-copied]:not(:empty)').wait_for()
+                    await act('sf-ask')
+                    assert await loc('dialog .sf-copy').inner_text()==outgoing
+                    await close()
                     await act('info')
                     await check('about','dialog[data-kind=info][open]')
                     await close()
@@ -211,8 +251,32 @@ async def run():
                 await p.evaluate('window.testBack()')
                 await loc('#pf-title').wait_for()
                 assert await loc('#pf-files .pf-row').count()==3
+                # Lose the HTTP acknowledgement after a real commit. The whole
+                # alert has to be visible above the action bar, and retry is safe.
+                lost=[]
+                async def disconnect(route):
+                    if route.request.post_data_json['action']=='save' and not lost:
+                        reply=await route.fetch()
+                        assert reply.status==200
+                        lost.append(True)
+                        await route.abort()
+                    else:
+                        await route.continue_()
+                await p.route('**/api/works',disconnect)
+                await act('sf-w-save')
+                await loc('#sf-error:not(:empty)').wait_for()
+                assert lost and len(c.works.catalog())==1
+                await p.wait_for_timeout(200)
+                rects=await p.evaluate('''()=>{
+                    const r=document.querySelector('#sf-error').getBoundingClientRect();
+                    const bounds=document.querySelector('.pf-actions').getBoundingClientRect();
+                    return [r.top,r.bottom,bounds.top,bounds.bottom,document.querySelector('.modal-head').getBoundingClientRect().bottom,innerHeight];
+                }''')
+                a,b,c1,d1,head,h=rects
+                assert a>=head-1 and b<=c1+1 and d1<=h+1,rects
                 await act('sf-w-save')
                 await loc('[data-act=sf-w-edit]').wait_for()
+                assert len(c.works.catalog())==1
                 await act('sf-w-list','dialog')
                 await p.fill('#pf-find','подборка')
                 await act('sf-w-open')

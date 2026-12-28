@@ -1,9 +1,10 @@
+import {commercial,brief,controls} from './business.mjs';
 import {portfolio} from './works.mjs';
 import {caption,picked} from './workview.mjs';
 import {esc,btn,dt} from './ui.mjs';
 
 const modes={search:'Только поиск',draft:'Черновики с подтверждением',auto:'Автоотклики'};
-const states={...modes,approve:'Подтверждение',draft:'Черновик',queued:'В очереди',manual:'Вручную',sending:'Запрос отправлен',
+const states={...modes,rewrite:'Правка текста',business:'Профиль',portfolio:'Работы',approve:'Подтверждение',draft:'Черновик',queued:'В очереди',manual:'Вручную',sending:'Запрос отправлен',
   cancelled:'Отменено',uncertain:'Проверить диалог',sent:'Отправлено',blocked:'Ограничение',
   rejected:'Отсеяно',stale:'Старая заявка',source:'Источники',invite:'Приглашение'};
 const joins={pending:'Заявка на вступление отправлена. После одобрения проверьте ссылку повторно или выберите чат из списка.',
@@ -30,8 +31,13 @@ export function flow(provider,modal,layers,sync,endSession){
   const api=d=>request('outbox',d);
   const member=d=>request('membership',d);
   const show=(t,body)=>{modal('flow',t,'<div class="sf-flow">'+body+'<p class="error" role="alert" id="sf-error"></p></div>');
+    // Keep alerts above the sticky save controls, including when a network
+    // failure arrives after the request has already committed.
+    const actions=sheet.querySelector('.pf-actions');
+    if(actions&&$('error'))actions.before($('error'));
     works.hydrate()};
   const works=portfolio(provider,show,result=>queue(result,'all',true),endSession);
+  const business=commercial(show,api,queue,layers);
   const done=async()=>{layers.close();await sync()};
   function editor(result){
     current=result;
@@ -66,7 +72,7 @@ export function flow(provider,modal,layers,sync,endSession){
     const r=x.review;
     return '<div class="sf-review"><small>№'+x.id+' · '+esc(x.source)+'</small><h3>'+esc(states[x.state])+' · '+r.score+'/100</h3>'+
       '<small>'+esc([r.format,r.region,r.payment,r.quality,r.urgent?'срочно':''].filter(Boolean).join(' · '))+'</small>'+
-      '<p class="postbody">'+esc(x.text)+'</p>'+hint(x.why)+(r.draft?'<div class="sf-copy">'+esc(caption(r))+'</div>':'')+
+      brief(r,current.labels)+'<p class="postbody">'+esc(x.text)+'</p>'+hint(x.why)+(r.draft?'<div class="sf-copy">'+esc(caption(r))+'</div>'+controls(x.id,['draft','manual'].includes(x.state)):'')+
       (r.draft&&['draft','manual','queued'].includes(x.state)?picked(r,x.id,x.state!=='queued'):'')+
       (r.target?hint('Личные сообщения @'+r.target):'')+
       (x.state==='draft'?call('ask','Проверить перед отправкой',x.id,'primary'):'')+
@@ -102,9 +108,10 @@ export function flow(provider,modal,layers,sync,endSession){
     busy=true;
     const generation=epoch;
     try{
-      if(['filters','item','list','all','events','dialogs'].includes(act)&&!sheet.open){
+      if(['filters','item','list','all','events','dialogs','business'].includes(act)&&!sheet.open){
         show(act==='dialogs'?'Источники':act==='filters'?'Поиск и отклики':'Отклики','<p class="hint" role="status">Загружаем…</p>');
       }
+      if(['business','business-save','write','write-save','clip','keep','leave','exit'].includes(act))return await business(act,id,current);
       if(act==='dismiss')return layers.close();
       if(act==='filters')return editor(await api({action:'info'}));
       if(act==='save'){
@@ -132,7 +139,7 @@ export function flow(provider,modal,layers,sync,endSession){
       if(act==='ask'){
         const x=current.items.find(r=>r.id===Number(id));
         show('Подтвердить отправку',hint('От вашего аккаунта в личные сообщения @'+x.review.target)+
-          '<div class="sf-copy">'+esc(caption(x.review))+'</div>'+picked(x.review,id,false)+hint('Подтверждаю, что правила и автор разрешают такой ответ. После проверки адресата будет одна попытка.')+
+          '<div class="sf-copy">'+esc(caption(x.review))+'</div>'+controls(x.id,true)+picked(x.review,id,false)+hint('Подтверждаю, что правила и автор разрешают такой ответ. После проверки адресата будет одна попытка.')+
           call('approve','Подтверждаю отправку',id,'primary')+call('list','Назад'));return;
       }
       if(['approve','cancel','stop'].includes(act)){
@@ -162,7 +169,7 @@ export function flow(provider,modal,layers,sync,endSession){
       if(e===stale)return;
       if(!provider.token)return endSession();
       if(!$('error'))show('Sales Flow','');
-      if($('error')){$('error').textContent=e.name==='AbortError'||e instanceof TypeError?'Нет связи с сервером. Проверьте результат перед повтором.':e.message;$('error').scrollIntoView({block:'nearest'})}
+      if($('error')){$('error').textContent=e.status===409?'Данные изменились на другом устройстве. Скопируйте свои правки и откройте запись заново.':e.name==='AbortError'||e instanceof TypeError?'Нет связи с сервером. Проверьте результат перед повтором.':e.message;$('error').scrollIntoView({block:'center'})}
     }finally{if(generation===epoch)busy=false}
   }
   return handle;

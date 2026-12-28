@@ -3,7 +3,7 @@ Set-Location $PSScriptRoot
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable hosted Windows runner required.' }
 $root = "$env:ProgramFiles\SalesFlowPC"
 $exe = "$root\SalesFlow.exe"
-$installer = "$PSScriptRoot\output\SalesFlow-0.1.9-Setup-x64.exe"
+$installer = "$PSScriptRoot\output\SalesFlow-0.1.10-Setup-x64.exe"
 function Invoke-VerifiedProcess($file, $opts) {
   $p = Start-Process -FilePath $file -ArgumentList $opts -PassThru
   if (!$p.WaitForExit(90000)) { throw "Timeout $file" }
@@ -91,11 +91,11 @@ try {
   Write-Host 'Install, restart, upgrade and removal verified.'
   if (!(Test-Path "$root\State\settings.json")) {throw 'Uninstall lost user settings'}
   Rename-Item -LiteralPath "$root\State" -NewName 'State-CI-retained'
-  $previous = "$PSScriptRoot\previous\SalesFlow-0.1.8-Setup-x64.exe"
-  if (!(Test-Path $previous)) { throw 'Missing 0.1.8 installer' }
+  $previous = "$PSScriptRoot\previous\SalesFlow-0.1.9-Setup-x64.exe"
+  if (!(Test-Path $previous)) { throw 'Missing 0.1.9 installer' }
   if (Test-Path $previous) {
     $oldHash=(Get-FileHash -Algorithm SHA256 $previous).Hash.ToLowerInvariant()
-    if ($oldHash -ne 'c9ad02fd1ef0a09fb888d1cc109d37c3e7a3aa6826072bcafd3bf27a603cacf6') {
+    if ($oldHash -ne '5858ea756abfdfef8000ef76c4ed93f844273fa32fa28b0562c320b3f6f1ec36') {
       throw 'Unexpected previous installer hash'
     }
     Invoke-VerifiedProcess $previous '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=old.log'
@@ -123,7 +123,7 @@ try {
     python installed_check.py
     if ($LASTEXITCODE) {throw 'Upgrade failed browser test'}
     Uninstall-TestInstance
-    Write-Host 'Verified 0.1.8 -> 0.1.9 upgrade with source, history, cursor, backup and preserved settings.'
+    Write-Host 'Verified 0.1.9 -> 0.1.10 upgrade with source, history, cursor, backup and preserved settings.'
   }
 } catch {
   Get-Content "$root\setup-error.log",install.log,upgrade.log,old.log,fromold.log -ErrorAction SilentlyContinue -Tail 18

@@ -73,6 +73,8 @@ def restricted(m):
 class Outbox:
     def __init__(self,c):
         self.core=c
+        from commercial import Offers
+        self.offers=Offers(self)
         self.store=c.db
         self.db=c.db.db
         self.db.executescript(SCHEMA)
@@ -156,7 +158,7 @@ class Outbox:
                     catalog=self.core.works.catalog()
                 a['works']=self.core.works.present(a,catalog)
             return dict(id=row['lead'],state=row['state'],why=row['reason'],review=a,source=row['source_title'],
-                        text=row['text'][:320],due=int(row['due']*1000))
+                        text=row['text'][:4096] if lid else row['text'][:640],due=int(row['due']*1000))
         audit=self.db.execute("""SELECT seq,ts,lead,action,reason FROM sf_actions WHERE seq<?
             ORDER BY seq DESC LIMIT 41""",(before or 2**53,)).fetchall() if view=='events' else []
         return dict(profile=self.profile(),labels={**SERVICE_LABELS,'integration':'Интеграции'},
@@ -167,6 +169,8 @@ class Outbox:
 
     def api(self,d):
         op=d.get('action')
+        if op in ('business','business-save','rewrite'):
+            return self.offers.api(d)
         if op=='info':
             return self.info(d)
         if op=='select':
@@ -191,7 +195,11 @@ class Outbox:
                 if type(d.get('pickRev',0)) is not int or d.get('pickRev',0)!=review.get('pickRev',0):
                     from aiohttp import web
                     raise web.HTTPConflict()
-                self.core.works.payload(review,False)
+                ensure(review.get('owner',self.core.works.uid)==self.core.works.uid)
+                caption,_=self.core.works.payload(review,False)
+                # Bind the exact caption, attachments and version to owner approval.
+                review['approvedCopy']=[caption,review.get('works',[]),review.get('pickRev',0)]
+                self.db.execute('UPDATE sf_reviews SET detail=? WHERE lead=?',(json.dumps(review),lid))
                 self.event('approve','Подтверждение владельца',lid)
                 self.db.execute("""UPDATE sf_reviews SET state='queued',origin='approved',due=?,
                     reason='Подтверждено владельцем' WHERE lead=? AND state='draft'""",(self.clock()+10,lid))
@@ -243,6 +251,16 @@ class Outbox:
             else:
                 e['draft']=''
             if state in ('draft','manual'):
+                if c.s.owner_user_id:
+                    business=self.offers.get()
+                    terms=business['services'][e['topic']]
+                    e.update(owner=c.s.owner_user_id,businessRev=business['rev'],caseLinks=True)
+                    if not terms['active']:
+                        state,reason='manual','Услуга отключена в коммерческом профиле'
+                        e.update(draft='',sendable=False)
+                    elif terms['confirmed'] and e.get('budget') and e['budget']<terms['minimum']:
+                        state,reason='manual','Бюджет ниже вашего минимума. Сверьте объём.'
+                        e['sendable']=False
                 c.works.suggest(e,v.services,inc.text)
             if status=='stale':
                 reason='Истёк срок хранения в ленте'
@@ -296,8 +314,15 @@ class Outbox:
         if not inc or inc.author_user_id!=user.id:
             return None
         v,e=assess(inc,self.profile(),self.clock(),c.s.filters.max_age_minutes)
+        saved=json.loads(r['detail'])
         if not (v.relevant and e['sendable'] and e['target']==(user.username or '').lower()
-                and (r['origin']=='approved' or e['auto']) and e['draft']==json.loads(r['detail'])['draft']):
+                and saved.get('owner',c.works.uid)==c.works.uid):
+            return None
+        if r['origin']=='approved':
+            caption,_=c.works.payload(saved,False)
+            if saved.get('approvedCopy')!=[caption,saved.get('works',[]),saved.get('pickRev',0)]:
+                return None
+        elif not (AUTO_ENABLED and e['auto'] and e['draft']==saved.get('draft') and not saved.get('edited')):
             return None
         # Even a manually answered conversation outside the app suppresses dispatch.
         peer=types.InputPeerUser(user.id,user.access_hash)

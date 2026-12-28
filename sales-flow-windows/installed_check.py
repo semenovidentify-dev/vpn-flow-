@@ -19,7 +19,7 @@ def packaged_mini():
             con.close()
     code,html=request('GET','/')
     assert code==200 and b'data-mode="mini"' in html and b'telegram-web-app.js' in html
-    for name in ['app.mjs','flow.mjs','works.mjs','workview.mjs','contacts.mjs','data.mjs','motion.mjs','rules.mjs','style.css',
+    for name in ['app.mjs','business.mjs','flow.mjs','works.mjs','workview.mjs','contacts.mjs','data.mjs','motion.mjs','rules.mjs','style.css',
                  'ui.mjs','icon.svg']:
         code,blob=request('GET','/'+name)
         assert code==200 and blob and b'anna_demo' not in blob
@@ -50,7 +50,7 @@ async def main():
             assert '#' not in page.url
             await page.reload()
             await page.wait_for_selector('input[name=hash]',timeout=8000)
-            assert '0.1.9' in await page.locator('#place').inner_text()
+            assert '0.1.10' in await page.locator('#place').inner_text()
             Path('previews-installed').mkdir(exist_ok=True)
             await page.screenshot(path='previews-installed/installed-setup.png',full_page=True)
             assert not errors, errors

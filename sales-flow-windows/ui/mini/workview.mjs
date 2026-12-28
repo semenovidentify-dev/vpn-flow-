@@ -68,7 +68,14 @@ export function viewer(file,page){
       '<span>Страница '+page+' из '+file.pages+'</span>'+call('next',ico('right'),'','pf-x','aria-label="Далее" '+(page===file.pages?'disabled':''))+'</div>':'';
   return '<div class="pf-zoom">'+picture(file.id,page,'Предпросмотр')+'</div>'+control+call('return','Готово','','wide primary');
 }
-export const caption=r=>r.draft+(r.works||[]).filter(v=>v.link).map(v=>'\n'+v.link).join('');
+export function caption(r){
+  let message=r.draft;
+  for(const w of r.works||[]){
+    const link=w.link||(r.caseLinks!==false&&w.caseLink);
+    if(link&&!message.split(/\s+/).includes(link))message+='\n'+link;
+  }
+  return message;
+}
 export function picked(r,id,editable){
   const works=r.works||[];
   const docs=works.some(p=>p.pdf);
@@ -77,7 +84,7 @@ export function picked(r,id,editable){
   return '<div class="pf-picks"><b>Работы'+(works.length?' · '+works.length:'')+'</b>'+
     works.map(p=>'<div class="pf-row">'+picture(p.file==='link'?p.cover:p.file)+
       '<span class="pf-text"><b>'+esc(p.title)+'</b><small>'+(p.link?'Ссылка':p.pdf?'PDF':docs?'JPG как файл':'Фото')+
-      (p.why?' · '+esc(p.why):'')+'</small></span></div>').join('')+
+      (p.caseLink&&r.caseLinks!==false?' + ссылка':'')+(p.why?' · '+esc(p.why):'')+'</small></span></div>').join('')+
     (media.length<3?hint(media.length?'Подходят только '+formats+'.':'По условиям заказа оставьте отклик без портфолио.'):'')+
     (!works.length&&media.length?hint(r.pickRev?'Отклик без вложений.':'Подходящих работ пока нет.'):'')+
     (editable&&media.length?call('pick',works.length?'Изменить подборку':'Добавить из работ',id):'')+'</div>';

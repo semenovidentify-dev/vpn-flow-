@@ -75,7 +75,7 @@ def link(s):
 ALIASES={'тильда':'tilda','тильде':'tilda','тильды':'tilda','лендингов':'лендинг',
          'landing':'лендинг','фигма':'figma','фигме':'figma','телеграм':'telegram',
          'битрикс24':'bitrix24','битрикс':'bitrix24','crm':'срм','ии':'ai','1с':'1c',
-         'сайтов':'сайт','сайта':'сайт','сайте':'сайт','логотипа':'логотип','лендинга':'лендинг'}
+         'сайтов':'сайт','сайта':'сайт','сайте':'сайт','логотипа':'логотип','лендинга':'лендинг','отеля':'отель','отелю':'отель','отелей':'отель'}
 STOP=set('нужно нужны нужен ищем ищу надо проект для про под это как или чтобы есть работа более наш без проекту'.split())
 
 
@@ -85,6 +85,12 @@ def terms(value):
         if len(word)<2 or word in STOP:
             continue
         w=ALIASES.get(word,word)
+        for rx,key in ((r'презентаци|слайд','слайды'),(r'инвестор|инвестици|питч','питч'),
+                       (r'калькулятор|конфигуратор','расчет'),(r'сверк|сверить','сверка'),
+                       (r'прайс','прайс'),(r'коммерческ','кп'),(r'бронир','бронь'),
+                       (r'вебхук|webhook','webhook'),(r'заявк','заявка')):
+            if re.match(rx,w):
+                w=key;break
         if len(w)>=6 and re.fullmatch('[а-я]+',w):
             w=re.sub('(иями|ами|ого|ому|ией|ия|ий|ие|ов|ой|ах|ая|ые|ых|ом|а|у|е|ы|и|я)$','',w)
         out.add(w)
@@ -120,6 +126,13 @@ def choices(work,allowed):
 def match_works(items, services, body):
     allowed=formats(body)
     words=terms(body)
+    if not services:return []
+    if 'расчет' in words and services[0] in ('web','tools'):
+        services=[services[0],*([k for k in ('web','tools') if k!=services[0]])]
+    elif services[0]=='integration' and ('tilda' in words or 'срм' in words):
+        services=['integration','web','automation']
+    elif services[0]=='presentation':
+        services=['presentation']
     rank=[]
     for w in items:
         if not w['enabled'] or w['category'] not in services:
@@ -131,9 +144,13 @@ def match_works(items, services, body):
         tags=[v for v in w['tags'] if terms(v) and terms(v)<=words]
         hits=terms(w['title']) & words
         detail=terms(w['description']) & words
+        if w['category']!=services[0] and not ((terms(w['title']+' '+' '.join(w['tags'])) & words)-{'сайт','tilda','дизайн','проекта','слайды','компани'}):
+            continue
         if not tags and not hits and not detail:
             continue
         score=8*len(tags)+4*min(3,len(hits))+min(3,len(detail))+int(services[0]==w['category'])
+        specific=words & (terms(w['title'])|terms(' '.join(w['tags']))) & {'расчет','питч','сверка','прайс','бронь','utm','срм','кп','figma','excel','заявка'}
+        score+=10*len(specific)
         clue=tags[:2] or sorted(hits or detail)[:2]
         rank.append((score,w['updated'],dict(id=w['id'],rev=w['rev'],file=selected,
                                             why=', '.join(clue))))
@@ -408,15 +425,21 @@ class Library:
 
     def present(self,e,catalog=None):
         result=[]
+        added=False
         if e.get('works'):
             if catalog is None:
                 catalog=self.catalog()
             for pick in e['works']:
                 w=catalog.get(pick['id'])
                 if w and w['enabled'] and w['rev']==pick['rev']:
+                    is_pdf=any(f['mime']=='application/pdf' and f['id']==pick['file'] for f in w['files'])
+                    side=bool(pick['file']!='link' and w['link'] and 'caseLinks' in e and
+                              'link' in e.get('allowedMedia',[]) and (is_pdf or not added))
+                    if side:added=True
                     result.append({**pick,'title':w['title'],'link':w['link'] if pick['file']=='link' else '',
+                                   'caseLink':w['link'] if side else '',
                                    'category':w['category'],'cover':w['cover'],
-                                   'pdf':any(f['mime']=='application/pdf' and f['id']==pick['file'] for f in w['files'])})
+                                   'pdf':is_pdf})
         return result
 
     def change(self,d,profile):
@@ -451,9 +474,10 @@ class Library:
         caption=e['draft']
         files=[]
         for i,p in enumerate(picks,1):
-            if p['link']:
-                caption+='\n'+p['link']
-            elif load:
+            url=p['link'] or (e.get('caseLinks') and p.get('caseLink',''))
+            if url and url not in caption.split():
+                caption+='\n'+url
+            if p['file']!='link' and load:
                 r=self.db.execute('SELECT safe,mime FROM sf_files WHERE id=? AND owner=? AND project=?',
                                   (p['file'],self.uid,p['id'])).fetchone()
                 ensure(r,'Проверьте вложения.')

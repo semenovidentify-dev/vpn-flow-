@@ -787,7 +787,7 @@ def panel(core, mini=False, port=LOCAL):
                   "; style-src 'self'; connect-src 'self'; img-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors "+frames})
         return resp
 
-    extra_files = {'works.mjs':'application/javascript','workview.mjs':'application/javascript','flow.mjs':'application/javascript','app.mjs': 'application/javascript', 'ui.mjs': 'application/javascript', 'data.mjs': 'application/javascript', 'rules.mjs': 'application/javascript', 'motion.mjs': 'application/javascript', 'contacts.mjs': 'application/javascript'} if mini else {}
+    extra_files = {'business.mjs':'application/javascript','works.mjs':'application/javascript','workview.mjs':'application/javascript','flow.mjs':'application/javascript','app.mjs': 'application/javascript', 'ui.mjs': 'application/javascript', 'data.mjs': 'application/javascript', 'rules.mjs': 'application/javascript', 'motion.mjs': 'application/javascript', 'contacts.mjs': 'application/javascript'} if mini else {}
     assets = UI / "mini" if mini else UI
 
     async def static(req):

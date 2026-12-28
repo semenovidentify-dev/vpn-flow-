@@ -33,9 +33,14 @@ export function portfolio(provider,show,back,endSession){
   const fail=e=>{
     if(!provider.token)return endSession();
     const message=e.status===409?'Запись изменилась на другом устройстве. Вернитесь и обновите список.':
-      e.name==='AbortError'||e instanceof TypeError?'Связь прервалась. Проверьте сеть и повторите.':e.message;
+      e.name==='AbortError'||e instanceof TypeError?
+        (operation?'Сервер не подтвердил действие. Проверьте сеть и повторите без изменений.':'Связь прервалась. Проверьте сеть и повторите.'):e.message;
     const target=document.getElementById('sf-error');
-    if(target){target.textContent=message;target.scrollIntoView({block:'nearest'})}
+    if(target){
+      target.textContent=message;
+      if(target.nextElementSibling?.classList.contains('pf-actions'))sheet.scrollTop=sheet.scrollHeight;
+      else target.scrollIntoView({block:'center'});
+    }
   };
   function clearImages(){
     for(const src of urls.values())URL.revokeObjectURL(src);
