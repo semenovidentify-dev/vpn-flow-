@@ -170,6 +170,7 @@ jobs:
           cp ghostlane-ui/awg-lab/update/{AwgUpdateContract,AwgUpdateClientRc}.kt "$a/awgupdate/"
           cp ghostlane-ui/awg-lab/update/AwgUpdateSectionRc.kt "$a/ui/activities/"
           python3 ghostlane-ui/awg-lab/update/apply_update_ui.py upstream
+          python3 ghostlane-ui/awg-lab/update/apply_install_permission.py upstream
           python3 - "$RUNNER_TEMP/verified-pins.json" "$a/awgupdate/AwgEnginePinRc.kt" <<'PY'
           import json,sys,pathlib
           p=json.load(open(sys.argv[1]));a=p["android"];g=p["go"]
@@ -202,6 +203,18 @@ jobs:
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
           chmod +x gradlew
           ./gradlew --no-daemon -Polcbox.version="$RC_VERSION_NAME" -Polcbox.versionCode="$RC_VERSION_CODE" -Polcbox.labSuffix=.vpnflowtheme -Polcbox.android.abiFilters=x86_64 -PghostlaneCoreDir="$PWD/out/core" -Pvpnflow.personalRelease=true :androidApp:assemblePlayDebug --stacktrace
+      - name: Save reusable UI-only x86 APK for capture retries (not user deliverable)
+        run: |
+          set -euo pipefail
+          mkdir -p ui-build
+          apk="$(find upstream/androidApp/build/outputs/apk/play/debug -maxdepth 1 -name '*.apk' -print -quit)"
+          test -s "$apk"
+          cp "$apk" ui-build/Obhodus-RC-x86_64-UI-only-debug.apk
+          (cd ui-build && sha256sum Obhodus-RC-x86_64-UI-only-debug.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AWG-RC-x86_64-UI-only-debug-not-release
+          path: ui-build/
       - name: Boot real x86_64 Android emulator and capture actual UI
         run: |
           set -euo pipefail
@@ -223,7 +236,8 @@ jobs:
           test -s "$apk"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > ui-evidence/badging.txt
           pkg=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" ui-evidence/badging.txt | head -1)
-          launch=$(sed -n "s/^launchable-activity: name='\([^']*\)'.*/\1/p" ui-evidence/badging.txt | head -1)
+          launch=$(awk -F"'" '/launchable-activity: name=/{print $2;exit}' ui-evidence/badging.txt)
+          if [ -z "$launch" ]; then launch=org.olcbox.app.AppActivity; fi
           test -n "$pkg" && test -n "$launch"
           adb install -g "$apk" | tee ui-evidence/install.txt
           python3 ghostlane-ui/awg-lab/screenshots/capture_ui.py ui-evidence "$pkg" "$launch" | tee ui-evidence/capture.txt

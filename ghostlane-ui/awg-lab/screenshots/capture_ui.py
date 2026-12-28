@@ -36,7 +36,7 @@ def has(*labels):
 def swipe(up=True):
  shell("input","swipe","540",str(1900 if up else 600),"540",str(650 if up else 1850),"480");time.sleep(1.0)
 shell("wm","size","1080x2340");shell("wm","density","420")
-shell("cmd","locale","set-app-locales",pkg,"--user","0","ru-RU",check=False)
+shell("cmd","locale","set-app-locales",pkg,"--user","0","--locales","ru-RU",check=False)
 shell("am","start","-n",pkg+"/"+activity);time.sleep(7)
 # If Android notification dialog visible, grant on this disposable emulator.
 tap_text("Разрешить","Allow")
