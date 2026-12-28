@@ -1,0 +1,47 @@
+{
+  "apk_sha256": "45d683b02a6ed42293be3626621386a2ffc475e3e5e2da10ed41fa36342eb1a9",
+  "artifact_id": 18080228403,
+  "libraries": {
+    "lib/arm64-v8a/libandroidx.graphics.path.so": {
+      "sha256": "41e9a793c43a0f4fddb19e33f346bace464f30f888ba7b9eaf96294ea115bfb6",
+      "size": 10096
+    },
+    "lib/arm64-v8a/libdatastore_shared_counter.so": {
+      "sha256": "178f89a2c6c9234ddf980dd4cd1f3616186a46b2b932aafa6707abd04c5fd76a",
+      "size": 7784
+    },
+    "lib/arm64-v8a/libghostlane_core.so": {
+      "sha256": "ee1b0f6fb0a6f0b08439f9cd70f5d4fb55f615a315ec364b6723909a3888df55",
+      "size": 32231360
+    },
+    "lib/arm64-v8a/libhev-socks5-tunnel.so": {
+      "sha256": "052c7c70a4414f363199b19b2b3a56447b2846d3e4fe978c2d3ca190f91a851f",
+      "size": 344568
+    },
+    "lib/arm64-v8a/libimage_processing_util_jni.so": {
+      "sha256": "0292b063fafccf734472cbb59588e756c2dbca907c72021ba6fbf126385508a2",
+      "size": 32528
+    },
+    "lib/arm64-v8a/libjnidispatch.so": {
+      "sha256": "ddfc6c965bbe366615c000ec1f06552ddf0bb2b4f9d921d0bff8c75b3cb2ca4c",
+      "size": 165992
+    },
+    "lib/arm64-v8a/libobhodus_awg_lab.so": {
+      "sha256": "5faab8dd1fb6c079c0a54a7165761acf8d6fd44671833ae900d02dd177366fc7",
+      "size": 6562992
+    },
+    "lib/arm64-v8a/libobhodus_youtube_dpi.so": {
+      "sha256": "43cc0bd06d47a694b55a1b032f4e81e55ae8bb0c751e9fc070f1721deb2502c1",
+      "size": 84776
+    },
+    "lib/arm64-v8a/libolcbox_tun2socks.so": {
+      "sha256": "e760454d2e18feab12e9135fdaddb836a7ae0005f6ec3e70424cf8c150edf7bd",
+      "size": 10488
+    },
+    "lib/arm64-v8a/libsurface_util_jni.so": {
+      "sha256": "a5c9d1928ea92ec7a94dff8cf666e7739cd734198b9f0ae1d4e28ea3c86516ba",
+      "size": 4896
+    }
+  },
+  "source_commit": "97b54bec8fa3838f41c7dd400dc3f64699e9fad0"
+}

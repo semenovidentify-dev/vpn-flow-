@@ -1,0 +1,2322 @@
+{
+  "androidApp/proguard-rules.pro": {
+    "sha256": "b26dd679be88acda07b57b219956972b398349358cb6c21b54014c00489fa7bf",
+    "size": 1094
+  },
+  "androidApp/src/main/AndroidManifest.xml": {
+    "sha256": "2e4861f9d417fd47985b06585e91b2a898089316b4c93b90c4207d427762972f",
+    "size": 9981
+  },
+  "androidApp/src/main/res/xml/file_paths.xml": {
+    "sha256": "ac2f3b23df7b83cb6839b254395183385b9e3f1d739b80abfc5eb0acaa78d117",
+    "size": 122
+  },
+  "androidApp/src/main/res/xml/network_security_config.xml": {
+    "sha256": "83516f703eac4ca4ad63bb9cf5013eb8820b2ccfe727d09907c6188c25790350",
+    "size": 145
+  },
+  "androidApp/src/main/res/xml/obhodus_no_backup.xml": {
+    "sha256": "865cae97840e81b9950d70457a05c5c1125a68364b0a83f44cd3daa030bc7e96",
+    "size": 487
+  },
+  "androidApp/src/main/res/xml/obhodus_no_transfer.xml": {
+    "sha256": "cb029b35db0e976c087100424e16e14a6256b46962398887520e51508c3b5842",
+    "size": 1050
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/crypt/PlatformCrypto.android.kt": {
+    "sha256": "e6aa4d088a8627a7721c7711757599e40a1166729d7789625ac2d3baae17f723",
+    "size": 1027
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/data/datasource/AndroidLocations.kt": {
+    "sha256": "34d272aeb7a28d585f5a8c33e063ebc7baa6b09caa9a773dbe8288736bb55ee8",
+    "size": 862
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/data/datasource/LocationsDataSourceImpl.kt": {
+    "sha256": "571ae6ad0bf2b573af0d632d90c4fae7684d24b82c442c2cfa0dd68bb2a8537a",
+    "size": 5204
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/data/datasource/LocationsHttpClient.android.kt": {
+    "sha256": "ccdc8893a23c4021c7f157ff3381bff66a5fe11b84dd531f2d06f40cfc8c6fab",
+    "size": 8259
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/data/device/DeviceDescription.android.kt": {
+    "sha256": "3d4a8327fc3031a3c521b573b789e3854d78d785f480816f97e46d0d44507e3c",
+    "size": 351
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/data/exporter/AndroidLogExporter.kt": {
+    "sha256": "7281f0a8169cad6e28df2b163240a502b37597d91e0a2ce1fafaed3184dc505d",
+    "size": 1686
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/data/importer/AndroidConfigImporter.kt": {
+    "sha256": "30309e7c750abf9db21e8d884b9b280060c4ed81fe4b71b4c8eb2ebb5284fd95",
+    "size": 1581
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt": {
+    "sha256": "72f95d8ccb72f66cf35aaa3067afd893702eb1a0dc4575852364e920e754c677",
+    "size": 98886
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidConfigShareSheet.kt": {
+    "sha256": "aae5a6984f13bc9dd65d236eeb01faa05561bd99631140364e2a484c007fd817",
+    "size": 6370
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidMainScreen.kt": {
+    "sha256": "fdc502257e78fe70121598209af5a0baeb0d207803c905d7c16396961f5e535d",
+    "size": 65863
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/QrScannerActivity.kt": {
+    "sha256": "7559af2bf6d9d6a987a515de699fa339d87161f595f98e4c5553a513ba1c0973",
+    "size": 15832
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/YoutubeExperimentSettingsCard353.kt": {
+    "sha256": "b19c08c3c09b4daa026a7603bf40a9d3d50930bf5bdd729ee13de8196f806db6",
+    "size": 6989
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/YoutubeExperimentUiState353.kt": {
+    "sha256": "61d0486c803bbd45a5ba480bbe36351da0167d441ce6d80a1d439bfb83f6e010",
+    "size": 5765
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/theme/Theme.android.kt": {
+    "sha256": "24e1a028f4ccda4e4875459d89cc65bdc68b970cd706a30571e8b85fb100c555",
+    "size": 1269
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/tv/PhoneImportSheet.kt": {
+    "sha256": "6c0b46fb21267f549df32b2d0c9c3fe667577d10417ff3db264fdfc04939fb3c",
+    "size": 6271
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/tv/Television.kt": {
+    "sha256": "28c83fd7add15c1d6d36a26100ab6b3abc4dfd5e6930f476ecbc795ebefb727f",
+    "size": 4349
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/update/AndroidUpdateInstaller.kt": {
+    "sha256": "9de5766c5889d8e92c99cf8180c2bf3ed18b4ed1e5e6dea50d02259dccdfb82b",
+    "size": 6004
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/update/AndroidUpdateSettingsStore.kt": {
+    "sha256": "0d9c79bd2409ce63f907af6473127e1ac22b10b03ad1e30a382cfc185e1fcf3c",
+    "size": 1969
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/update/UpdatePlatform.android.kt": {
+    "sha256": "e4eae04d970dcd717fcaa5ee20da3fe65209b46d0f71de6dc1148b92c6ecf1be",
+    "size": 421
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/util/Time.android.kt": {
+    "sha256": "82a6cc66278c990cc77842cc79cbee5ae3e7e2f1dcd04758c5efce34c728c8bc",
+    "size": 430
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/AndroidConnectionMode.kt": {
+    "sha256": "42f32ae2fd067b75f805d6f4a832633b9538c9598a26b6ca7f292cf365ae295a",
+    "size": 291
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/AndroidExternalGitHubReader.kt": {
+    "sha256": "ab8fc6bbfa03c27b592fe043593b74ea562e3ef92fea8535d56d2cbb35f031c8",
+    "size": 4862
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/AndroidSocksProxySettings.kt": {
+    "sha256": "f202975cb36c453c24e9c551884d8a08ba5426a11a09eea590cfebd1bd47967d",
+    "size": 1254
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/AndroidSplitTunnelSettings.kt": {
+    "sha256": "434604d4fce42699f9819babab77afd2935b87e9025b47a3a11bcb71ea11c389",
+    "size": 755
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/AndroidVpnManager.kt": {
+    "sha256": "574e226f4a6c474b3ff658610cc062fb8dcac7570de5b4de5aa8c62040d423ce",
+    "size": 26836
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/AndroidWifi368.kt": {
+    "sha256": "84b3918e3e423229913547a8b4e5133a266a87b660e9fb7e7dd86202380e2688",
+    "size": 645
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/AutomationControl.kt": {
+    "sha256": "a510cc8a8ee7fc237b3fc767290078b0b9b417590668eb56b4ac948a6d431009",
+    "size": 2887
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/AutomationSettings.kt": {
+    "sha256": "b25bc0b0d3bbe77f26a70ec9a35e00422ed0bf95740bde491709482c89e50605",
+    "size": 956
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/ExpiryNotifier.kt": {
+    "sha256": "3f1a152fd952c46c69325b642a664b81ba84edeec1b08cc60c5b5aa0d0d6623a",
+    "size": 6797
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/OlcRtcConnectionChecker.kt": {
+    "sha256": "b04139cdc3dd20478dc70f6994fe9e0041281d0d4ef6791b71894aebe01410cc",
+    "size": 6166
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/ReserveSettings338.kt": {
+    "sha256": "8a5be1e306fe08f6ef48ac31af24af918ce193b60cb74a8ed58974c8060a850c",
+    "size": 17021
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/SmartConnectionService334.kt": {
+    "sha256": "8b72e48fdb13b31c9194fc933cd22cfc7f1c51dde6ac24e3714c34cb41052af9",
+    "size": 14988
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/SmartNetworkObserver334.kt": {
+    "sha256": "208e2726a4c6fd6df3957f04e45d67946be4025528fab6be7fd61f7b5f4a8569",
+    "size": 6622
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeDpiSession353.kt": {
+    "sha256": "c7b33ac98fcb9b16bb91ee076339e9bdd975a4cb31abfd5327ba9621ae1c4e52",
+    "size": 5348
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeExperimentControl353.kt": {
+    "sha256": "d6527d29fea4ae3aa4a92e7f2451cbbb7e13a7a8b33929f9b1c9df30600ae9d4",
+    "size": 3573
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeExperimentPrefs353.kt": {
+    "sha256": "eb9838f6a86a02b9a0ca180f620a88b615de1b0aefa1eb6c477bd606cf1aee93",
+    "size": 795
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeExternalAtomicFile.kt": {
+    "sha256": "6d0bb7da471363ad1440aa75b5e972e93fa3e9377159557222adeb98fd7bfe32",
+    "size": 3999
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeExternalGitHubRest.kt": {
+    "sha256": "3ddfc4991f3bcded45b52d5cdcf3131fddb9b0aa41c3b315469accc96d660aa0",
+    "size": 2408
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeExternalProbePlan.kt": {
+    "sha256": "6c0d4e1c3ec83bd2f831b71aba8ba84b55d6192bc19fefbbc883d8c63c562b8e",
+    "size": 3786
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeExternalStore.kt": {
+    "sha256": "f9760b2eff81e93669bcc3e6cb0cd28633fc5a448d60301f0465fdfb96178a7c",
+    "size": 10406
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeExternalStoreCodec.kt": {
+    "sha256": "76c3772c4fe95bdc4a02ee2b25ec1deb8b4dc290918d6c2dbf00ec5408e70043",
+    "size": 5171
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeExternalStrategySource.kt": {
+    "sha256": "5243ee2c8dcf024b0180cb967985fe8c80a95d96fb1803ce9407dd333ceee4b7",
+    "size": 9082
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeHevRoute353.kt": {
+    "sha256": "23210cb9e59e54a991f12d2ecae04b9ce2589613fb652e3cb3361c9ec9dd1eeb",
+    "size": 1333
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeLocalPolicy.kt": {
+    "sha256": "cf3f0ef80d6797e68a6afe6307549818a7ed10adaff8bf376dc1bdda9cdadc68",
+    "size": 3717
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeManualUpdate353.kt": {
+    "sha256": "d851fabd9e48542a2a0c316b68df74b5ebefb47dd14ba4869d2de2007c78dca0",
+    "size": 8085
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeRuntime353.kt": {
+    "sha256": "3d4b396f0df2839a31d3c2a83f671c223d06cda08853125db7506d3bf3cf3d3d",
+    "size": 3424
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeTransition353.kt": {
+    "sha256": "e55e2b7a7632e2f42d8b12236614e5e4eb4f22f4bf05b528877715b85a48ed54",
+    "size": 5494
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeTypedProbePlan.kt": {
+    "sha256": "8feb337f2e9506fadba26df39cf8443c946491d6ca5c4066fa277c926ad9bbc0",
+    "size": 3948
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeTypedProgram.kt": {
+    "sha256": "f27e1dc0347d304fea0e1858e333585cc403e88f071508f00d96d335d23832ff",
+    "size": 2409
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeTypedStore.kt": {
+    "sha256": "9bb949f77ce9e0cfb7c53a890e1659def75062a5935a0bfecbe785daa10895d9",
+    "size": 10464
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeTypedStoreCodec.kt": {
+    "sha256": "abf8ecb9b4d85cc07c09f7c478a84b21e10143b17e3a0e2cd706879681c3047f",
+    "size": 5745
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeTypedStrategySource.kt": {
+    "sha256": "328f82a6fad28b72e905c131fb793aaacd5b0b14930a9a38808231bbd8c3e926",
+    "size": 4688
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeUidClassifier353.kt": {
+    "sha256": "08a366cc78fe643009f13809e307cac2cf1d951d076b44b5fe3fee7db30b159b",
+    "size": 1932
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeWifiProfileKey353.kt": {
+    "sha256": "83e7ae73297a39bd5006a26dfc6194041d23b2b3225a49abc529478ea082bd74",
+    "size": 2646
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/data/VpnPrefDataStore.kt": {
+    "sha256": "7f5d9d4a92ee2eb929373fe9fd13b284ba3f5071984099a8e2d61aa66bf55b7c",
+    "size": 3802
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnActions.kt": {
+    "sha256": "8ae65e735c32cfaf4802ecc0a1fc4a68c5b80c6fb8faaebf4a19fbad536ac67f",
+    "size": 1127
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt": {
+    "sha256": "4de64e79a02733550b22e42fccf3a1e9b7ce66527591644db479cadb208e00ff",
+    "size": 182428
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnState.kt": {
+    "sha256": "138c069e4c140d1474e545da41632a201085e98dc418721d434b66b7a900cea1",
+    "size": 6671
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/PowerCpuSnapshot363.kt": {
+    "sha256": "1826647f9d4c7e65896e9b63a25660a2330f546fa28571e2fa9aee3b2a10c0ed",
+    "size": 2185
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/RustCore.kt": {
+    "sha256": "ef0987ad1ab87f4a31ce742a40dd5bf8a38fac8aab869942f1d8036ad8e8b362",
+    "size": 4480
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/EngineSession.kt": {
+    "sha256": "14971e39bea8f8c02e0c684a4865f61876fad56c1232192be504bb646fadd4e5",
+    "size": 4987
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/RustEngineSession.kt": {
+    "sha256": "723ae15ca2ab61b819349cbacd0f3666490cf3eaf2623d0d4af209b28bb4c9cb",
+    "size": 27875
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/RustLiveness.kt": {
+    "sha256": "48b0a0078e072cce4704dae0f740865b5d5aa25225edff0d5eb51d0c6cae01fb",
+    "size": 8093
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/RustProbe.kt": {
+    "sha256": "8119cb68b5f6cc56f6bfa2d9e1c7dd5424a3484b32e389462610786e367f45cc",
+    "size": 7605
+  },
+  "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/RustProxyMode.kt": {
+    "sha256": "83b1e5f2c16ba221d7c01efd942df169153a154f5976956fcfbd65011c7e192a",
+    "size": 3042
+  },
+  "sharedUI/src/commonMain/composeResources/drawable/ic_cyclone.xml": {
+    "sha256": "7f53513fe352f0fe5bd4fbd161326a3d2d702524c53c2a9df9c340ec7688867d",
+    "size": 943
+  },
+  "sharedUI/src/commonMain/composeResources/drawable/ic_dark_mode.xml": {
+    "sha256": "cdc9a08b6654ceb82e6cc4088301df78ff9ea19994496b96e60c810c797dcd88",
+    "size": 469
+  },
+  "sharedUI/src/commonMain/composeResources/drawable/ic_light_mode.xml": {
+    "sha256": "6de9720e76a88f26d6f479e3213c427c4e82679142e5582cd72025f3a44f7405",
+    "size": 1250
+  },
+  "sharedUI/src/commonMain/composeResources/drawable/ic_rotate_right.xml": {
+    "sha256": "a9456e3f9f4d3bc9fb6adcb9c642eecac0867447c9dfc486ddd1a9a1e10209da",
+    "size": 708
+  },
+  "sharedUI/src/commonMain/composeResources/drawable/obhodus_connected.xml": {
+    "sha256": "f0c40451e0564889359f0b88f38afaa751525bd6e138465ea0be533f15c0ba56",
+    "size": 2413
+  },
+  "sharedUI/src/commonMain/composeResources/drawable/obhodus_disconnected.xml": {
+    "sha256": "140586c61e48fc1900cf7bc7e00d3d32b88d137df690114c253c9d6a86da1124",
+    "size": 4422
+  },
+  "sharedUI/src/commonMain/composeResources/drawable/obhodus_menu_apps.xml": {
+    "sha256": "8cc6f7d5d703a88da59cf3e2ed316df200cb2968e2820c7041457e411f5e1e31",
+    "size": 1350
+  },
+  "sharedUI/src/commonMain/composeResources/drawable/obhodus_menu_apps_dark.xml": {
+    "sha256": "c6def8a31affc11a74681bb2e2712d68d170cd91383a3f468232a6a2263782d0",
+    "size": 1350
+  },
+  "sharedUI/src/commonMain/composeResources/drawable/obhodus_menu_journal.xml": {
+    "sha256": "cf3487969b97df80ab35ab7c9614b095f19b294a30b57cf32c94df7dbcea6e97",
+    "size": 637
+  },
+  "sharedUI/src/commonMain/composeResources/drawable/obhodus_menu_journal_dark.xml": {
+    "sha256": "8dc600860e9bd0930eeda0ce6a58de667dca343dec9892b7de27e8066c307288",
+    "size": 637
+  },
+  "sharedUI/src/commonMain/composeResources/drawable/obhodus_menu_notifications.xml": {
+    "sha256": "186fb1a6b25a4cffcb827980f831ac3de141d052345a2cf5b1469730983973c2",
+    "size": 815
+  },
+  "sharedUI/src/commonMain/composeResources/drawable/obhodus_menu_notifications_dark.xml": {
+    "sha256": "e5c98a1c010ae84684711909bd2b64305ef38c68b7ca695f01f22bbb7d033e6f",
+    "size": 815
+  },
+  "sharedUI/src/commonMain/composeResources/drawable/obhodus_menu_routes.xml": {
+    "sha256": "31ea72ff6b3ae9eea1132cb7e83d8a1f95dfd336c499687b4c274a086f14698f",
+    "size": 1065
+  },
+  "sharedUI/src/commonMain/composeResources/drawable/obhodus_menu_routes_dark.xml": {
+    "sha256": "3b3e06a6066510cae923c31995f5dbd999311cd286dffede18d89760e66f1fc9",
+    "size": 1065
+  },
+  "sharedUI/src/commonMain/composeResources/drawable/obhodus_menu_smart.xml": {
+    "sha256": "c0c68f0847faf48565835fbb7c1fad8c1e5bf504a66136a8bb57566bfe30f485",
+    "size": 641
+  },
+  "sharedUI/src/commonMain/composeResources/drawable/obhodus_menu_smart_dark.xml": {
+    "sha256": "d4a38063815e91aaa3968b35e47257e0c9e676063ccc02be5a15565acafe3163",
+    "size": 641
+  },
+  "sharedUI/src/commonMain/composeResources/drawable/obhodus_menu_updates.xml": {
+    "sha256": "3eabcc817b262d2d97bfb2b0e3c0b9effc633d4633c3fc99519e310e44b00389",
+    "size": 536
+  },
+  "sharedUI/src/commonMain/composeResources/drawable/obhodus_menu_updates_dark.xml": {
+    "sha256": "64c1bcfc6c5d79417a6d71573f9abc9ac69e0c18a8ee7379f03e4a80734a46d4",
+    "size": 536
+  },
+  "sharedUI/src/commonMain/composeResources/drawable/obhodus_menu_youtube.xml": {
+    "sha256": "48c13a0b46336de975f8a496c4b1a24aa90de5b836163a812427e5320514c564",
+    "size": 3257
+  },
+  "sharedUI/src/commonMain/composeResources/drawable/obhodus_menu_youtube_dark.xml": {
+    "sha256": "704fee169d53201d399a57fff4ae92d9c8006810eb884fbb7a6b18ce72c4f7cd",
+    "size": 3257
+  },
+  "sharedUI/src/commonMain/composeResources/drawable/obhodus_pdf_cat_avatar.xml": {
+    "sha256": "d4e0128833a2e8cde4fbc88451239872a79fb80eb8b098ecfcb83cd5dd26a33e",
+    "size": 1498
+  },
+  "sharedUI/src/commonMain/composeResources/drawable/obhodus_setup_art.xml": {
+    "sha256": "388b93e87f2815acf6dfcae455aa43377acaefe06d901ca206a2b48958705eae",
+    "size": 1500
+  },
+  "sharedUI/src/commonMain/composeResources/drawable/progress_activity_24px.xml": {
+    "sha256": "5e45a2d39eee0e91969fe85100c5423f1460526e98f9a2013272c044f7e752cf",
+    "size": 801
+  },
+  "sharedUI/src/commonMain/composeResources/files/rules/geoip-cn.srs": {
+    "sha256": "ebee603fdf402314b44b9f653cdcf6d9cc9c41e84e2b3515e3123c5c920a93bc",
+    "size": 34185
+  },
+  "sharedUI/src/commonMain/composeResources/files/rules/geoip-ir.srs": {
+    "sha256": "c88af3372f71234f6d015d0452ba472f26b0d9d62e82ae5167d066c1df24b8f5",
+    "size": 12863
+  },
+  "sharedUI/src/commonMain/composeResources/files/rules/geoip-ru.srs": {
+    "sha256": "1a8115af741918ff24b37b87d3c6da21eccabc58f1eec059e461dca8bac16ff7",
+    "size": 50089
+  },
+  "sharedUI/src/commonMain/composeResources/files/rules/geosite-category-ir.srs": {
+    "sha256": "5e4ef5289e0b4f73018854730b2ab049860ec1e87e1a601fdbe976bcb6c669b6",
+    "size": 1652
+  },
+  "sharedUI/src/commonMain/composeResources/files/rules/geosite-category-ru.srs": {
+    "sha256": "c36e157adf86edf7b722b51f3acb93bbb2a7f8083932dae29b4b5ef2c1ced870",
+    "size": 8584
+  },
+  "sharedUI/src/commonMain/composeResources/files/rules/geosite-cn.srs": {
+    "sha256": "a32d727f1a71b2f9c67627ea4ae489d8d6cfb010f8ec2d6800538493fe5a77ae",
+    "size": 55615
+  },
+  "sharedUI/src/commonMain/composeResources/files/rules/geosite-tld-cn.srs": {
+    "sha256": "246d4792b8d1959854d485420e4f85ea906f85562860c08a34bfd20b1a33c630",
+    "size": 470
+  },
+  "sharedUI/src/commonMain/composeResources/files/rules/geosite-tld-ru.srs": {
+    "sha256": "ba979268102429754bdbbf306890f91ac4ee0cf1d2f30eb1fff5eba65e0f9e66",
+    "size": 155
+  },
+  "sharedUI/src/commonMain/composeResources/files/rules/refilter-domains.srs": {
+    "sha256": "2756235a05407dced55bd362f80daeafd19a87ed9720f98cbf69343023a5b534",
+    "size": 578626
+  },
+  "sharedUI/src/commonMain/composeResources/files/rules/refilter-ips.srs": {
+    "sha256": "381fcfaaf4d2b95b0b3c5ece1cb3525eb2f34f41013930ad25409a29deca3daa",
+    "size": 65753
+  },
+  "sharedUI/src/commonMain/composeResources/files/xray/geoip-cn.txt": {
+    "sha256": "419111c68a2cbbf94236126bc4cd2fd30ac43274b6b65a640e0d2a6f0e05f014",
+    "size": 130711
+  },
+  "sharedUI/src/commonMain/composeResources/files/xray/geoip-ir.txt": {
+    "sha256": "dff619714e5970d8b175cd10365d5cb93180bb12fd13453c9e367001840e0afe",
+    "size": 31829
+  },
+  "sharedUI/src/commonMain/composeResources/files/xray/geoip-ru.txt": {
+    "sha256": "124350e02f701693ca81709e2e9fccac1bf7681122b2a0ac373517f40ffe55ea",
+    "size": 200792
+  },
+  "sharedUI/src/commonMain/composeResources/files/xray/geosite-category-ir.txt": {
+    "sha256": "93abdb349b529b51d672134fafa5b44bbd646803d1dd49c518cf6b562934d897",
+    "size": 3941
+  },
+  "sharedUI/src/commonMain/composeResources/files/xray/geosite-category-ru.txt": {
+    "sha256": "44bef1835244a7862c932d5b8eb6b1a0ed3a155d9b3e4a8bc3cd0e6a385319f9",
+    "size": 23162
+  },
+  "sharedUI/src/commonMain/composeResources/files/xray/geosite-cn.txt": {
+    "sha256": "71ee69310fb5939b1bf2a37cd6f4b42b63cdfa919ecbcc761108b1b161fa0ba3",
+    "size": 132798
+  },
+  "sharedUI/src/commonMain/composeResources/files/xray/geosite-tld-cn.txt": {
+    "sha256": "eacf4787727233e709ca4858f3640575adb0a21171a75d773c19b56534455097",
+    "size": 829
+  },
+  "sharedUI/src/commonMain/composeResources/files/xray/geosite-tld-ru.txt": {
+    "sha256": "725c5c554ef946f8e050751231af9486f22d15b839bf4cd90048bfef5a5a3f79",
+    "size": 174
+  },
+  "sharedUI/src/commonMain/composeResources/files/xray/refilter.dat": {
+    "sha256": "a59aa735553b77dca28f12397343e004aceef11cc5e2579064e321b9101bb138",
+    "size": 1982378
+  },
+  "sharedUI/src/commonMain/composeResources/font/ibm_plex_mono_medium.ttf": {
+    "sha256": "a9b4c49bb299e05b5f6c481e7fb5e78943d2793249a0c8874ab574a2d1ea6755",
+    "size": 136704
+  },
+  "sharedUI/src/commonMain/composeResources/font/ibm_plex_mono_regular.ttf": {
+    "sha256": "6a3412f058c7d8dfd9170c41e85ade48e5156ecb89356110ca57a0a27734af46",
+    "size": 135580
+  },
+  "sharedUI/src/commonMain/composeResources/font/ibm_plex_mono_semi_bold.ttf": {
+    "sha256": "d3c38e55c78f5b0f28009fddba4834ec503278936a5986032424c9bd2d23aa46",
+    "size": 140216
+  },
+  "sharedUI/src/commonMain/composeResources/font/ibm_plex_sans_medium.ttf": {
+    "sha256": "4c5c3c2d172a884704998d9167365aaf2188c9cf63ed5b75b1ebb86c94f5404d",
+    "size": 218192
+  },
+  "sharedUI/src/commonMain/composeResources/font/ibm_plex_sans_regular.ttf": {
+    "sha256": "2e58e578e7f3ac40fb9f8f9e36f3954a12ebcc34e2356ad1fa2dea00005550da",
+    "size": 218036
+  },
+  "sharedUI/src/commonMain/composeResources/font/ibm_plex_sans_semi_bold.ttf": {
+    "sha256": "297ade9cd7f13c934f360f9d40b57608c0f8d00797d4251c0062ed846c9021a8",
+    "size": 218176
+  },
+  "sharedUI/src/commonMain/composeResources/font/space_grotesk_bold.ttf": {
+    "sha256": "638f340feb39a9ede4d7ce8fadad9c882d11dadabd016e11d80ea5174fb2043b",
+    "size": 88216
+  },
+  "sharedUI/src/commonMain/composeResources/font/space_grotesk_medium.ttf": {
+    "sha256": "e4ac5e43e1c373017d0dcdd4ff00741e604f353b25c6bc7e413f66ea9736a290",
+    "size": 88320
+  },
+  "sharedUI/src/commonMain/composeResources/font/space_grotesk_semi_bold.ttf": {
+    "sha256": "be63f8adabc0683858700a6687741c42777a93c9761c024108c3a47107ff672c",
+    "size": 88232
+  },
+  "sharedUI/src/commonMain/composeResources/values-fa/strings.xml": {
+    "sha256": "f9193bf6df27bfc7c3242baf313a1986056880ec07ac53aa4a1477d9c3f46ef8",
+    "size": 65029
+  },
+  "sharedUI/src/commonMain/composeResources/values-ru/strings.xml": {
+    "sha256": "d2405b5a556780587c33e51dc7370aca971ed8bc985692eccda11d67c4c4119b",
+    "size": 67665
+  },
+  "sharedUI/src/commonMain/composeResources/values-zh/strings.xml": {
+    "sha256": "7549745e94ab516c24ce87bcbf17de931ca22c9f9e876949a503d14a639fab04",
+    "size": 47956
+  },
+  "sharedUI/src/commonMain/composeResources/values/strings.xml": {
+    "sha256": "4261dc6adc2b7eef3967b4fcadd61c2a69926e61616cb2a4c92fd3b57dd605f9",
+    "size": 47765
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/AppInfo.kt": {
+    "sha256": "7eada92935384d0f6e96bf52f6a38ca692be527efc8ae121ae2994aa08da5cd0",
+    "size": 1601
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/admin/AdminGate.kt": {
+    "sha256": "5fddbd962ea02f388a122d0522b50fa758ef16b1dfbe3621f0baacf94240f69f",
+    "size": 594
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/admin/AdminState.kt": {
+    "sha256": "e5b7eecd7d69494d44833d5d619184dff5027321f55b505fd50c6eea8875037e",
+    "size": 3231
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/crypt/Base64Url.kt": {
+    "sha256": "5783b3a0a7d09a7013bec0e41d5c962245ac2d1890c18296ba5d1a871e8f8133",
+    "size": 1074
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/crypt/CryptCodec.kt": {
+    "sha256": "abe6c684000a4ca5c6f971cc2dd39fb2c78518c3f966fd735b0f63c60426be96",
+    "size": 2823
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/crypt/PlatformCrypto.kt": {
+    "sha256": "a596c8aa104b40fa08107a611b5b898a6c48fc5a908df22202f8d29038aa7f9c",
+    "size": 451
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/data/Constants.kt": {
+    "sha256": "a2d0eb33629f16978e94dfaf871c6f3d34ef1b526422acd5303ac82856f4bd36",
+    "size": 278
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/data/datasource/LocationsDatasource.kt": {
+    "sha256": "dc00f5761c371c612fb02319c828c435f6e4a3b90e3d5c6e57c133d8f5bf538d",
+    "size": 99754
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/data/datasource/PlaceholderRefusal.kt": {
+    "sha256": "ccc3f121044321b71b5516c574689650b690ce7a8073389f3ab1b9a161800138",
+    "size": 2976
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/data/datasource/ReadWhenReadable.kt": {
+    "sha256": "304cff357ff67df8af09541a0edd230c289e9b6ce4346ec4380d285f2cbed252",
+    "size": 2622
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/data/datasource/SellerControls.kt": {
+    "sha256": "ae144961f0a693ab2ba9e5906052fdc2f155c3d66a0430404028c814230238bc",
+    "size": 7118
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/data/datasource/SellerRouting.kt": {
+    "sha256": "49af215ecb2ef4a80f5ae3b7ffc94cedaad0058e4e2ea45ca34cd49ea1d4dcdd",
+    "size": 10015
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/data/datasource/SubscriptionBodyCodec.kt": {
+    "sha256": "08fb763b6dfa0fd76f2b5a4ca1180941aeb0915d84fc9cb5da6a24b2bc86c51e",
+    "size": 1350
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/data/device/DeviceDescription.kt": {
+    "sha256": "782146fd765f6cfdb8309591c3bf455a8f40cea3ea7a6ed90d7d382f62bde09d",
+    "size": 1376
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/data/exporter/LogExporter.kt": {
+    "sha256": "449594352172ef5f46fe6d1bb9597be12dcb2c3ba68d7c678744de33d32d7638",
+    "size": 313
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/data/identity/DeviceIdentityProvider.kt": {
+    "sha256": "fd510c0ec65b77293059eab4f40f23c12ccc65e8fae77a4cd8f05c87fa22c8cb",
+    "size": 2010
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/data/importer/ConfigImporter.kt": {
+    "sha256": "e86f7378c4942de586f3db2f37b3d3462116c552838db8f83c3db101dc391747",
+    "size": 308
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/data/model/ExpiryNotice.kt": {
+    "sha256": "872621535e6f933f6c982dd7108f44900c8799acb4ab27f3ca8c2d6cac54a72e",
+    "size": 3332
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/data/model/HiddenList.kt": {
+    "sha256": "be6e9d2fd898455f247cbe78cc42f30abed588ead21c012b98a84496e4ca0002",
+    "size": 1246
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/data/model/LocationConfig.kt": {
+    "sha256": "35a1a058e827c12f46c12b30c072faff01dcdf9473c61ad41eeb07dac4f7878c",
+    "size": 36518
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/data/model/ProviderRoutingPlan.kt": {
+    "sha256": "beb6f0c8b866d4e1386f13fade8bc555d19558c1adaffc1e8102cfde9c92f97b",
+    "size": 1769
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/data/model/RefusedList.kt": {
+    "sha256": "33e3962d95ad835e6d1215a29eb7d7da397794488d92a86cf4cddddb5527a5d6",
+    "size": 4334
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/data/model/RoutingSettings.kt": {
+    "sha256": "5706d88ab20a413d06258e2f656e91f0a19f29a7a3bc49bae4e86ce4bd941e6b",
+    "size": 8672
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/data/model/SubscriptionSettings.kt": {
+    "sha256": "f41916c12e73be481d04e38ac70d9687709feef60f4e97002ee3fdb70e6b7692",
+    "size": 11685
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/data/repository/LocationsRepository.kt": {
+    "sha256": "e2de116572e504d0965aeab4bb7e4591642ccb9821f4fbf950c279dcc7ec926b",
+    "size": 8509
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/data/repository/SubscriptionRefreshReport.kt": {
+    "sha256": "b122e1e25aa8a080916bc0edf1540363302039dd2160cb372932bd3018d0073a",
+    "size": 8136
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/data/share/ConfigShareService.kt": {
+    "sha256": "e18e5b2adb62784d791e37a7afacabf38a7e1dd0459076658ace2333a906ddbe",
+    "size": 3875
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/log/BetaDiagnosticSnapshot.kt": {
+    "sha256": "c4c2859b30f9bfd24142aae93939102d6ea7b45648e70f848d961b2f9e073158",
+    "size": 1556
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/log/LogScrubber.kt": {
+    "sha256": "2020e0335ff2d2df294eef06c2b7b8588109976ecc329802ba1030caa414bca3",
+    "size": 13762
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/log/LogsExport.kt": {
+    "sha256": "f75cecfce2b2edea84194bab075a4e472fe1d09bc2c88a671c4205179f687f22",
+    "size": 4230
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/log/RoutineRtcJournal.kt": {
+    "sha256": "ccdcf4b768f38b26983fdb3da7bf63b5aca62f684d48b46ef88760daf04ace83",
+    "size": 1829
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/BundleUri343.kt": {
+    "sha256": "759c69d307a14c50139fbc9f7ef01259acc9f2996436957e4a5548f0e3e62636",
+    "size": 4037
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/ChannelLatency.kt": {
+    "sha256": "46979d13ed24469a2985ad483216122c1da941124f302eddd276a5c11df2669c",
+    "size": 3859
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/ExternalImportConsent365.kt": {
+    "sha256": "5f099509d7a6875e90d76e2b3cdf6c0ef683a70ef1375500661fdb0ccfeffdc8",
+    "size": 554
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/ImportLink.kt": {
+    "sha256": "b1ca17a050ca772690a7b5814982b1f5527c6532d20983c67ef85edd7552c82f",
+    "size": 4737
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/IosCore.kt": {
+    "sha256": "5586e3d638cc0e51c50f77d8ba9bab5ad8de0fb69d7506d3f4d954a863c3b150",
+    "size": 13492
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/IosHostPin.kt": {
+    "sha256": "915dd76a6b5a27aa216d5b88c166dda14e7590a3abbba6a6addf75b3eba833bf",
+    "size": 1776
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/LinkParser.kt": {
+    "sha256": "aa35d8e7b986a8844f421e6c9ec3c05db2a2d4cd95f8fca2391e3df6a5818ad3",
+    "size": 14729
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/OlcrtcDirectRules.kt": {
+    "sha256": "479ae21da9ac711c459238a79f5a1cd23b765e918ded995eafee849a97838c3c",
+    "size": 4073
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/OlcrtcDtls.kt": {
+    "sha256": "a3084359cac0f19469861cbec5c282576915e2db8625d6b39bee8f6f99b40cb5",
+    "size": 660
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/OlcrtcStatus.kt": {
+    "sha256": "9035d3b63f077b8c4f9afc3f2cb5270e2ae19e1b3d767d72a41282bc1168519c",
+    "size": 7581
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/OutboundSpec.kt": {
+    "sha256": "ec0770d25985b6c76247f7e35733bb90368e3d92d16be0c46b8868279a3cc6ef",
+    "size": 4628
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/PartnerLinkResolver.kt": {
+    "sha256": "21a0068560c421d8d5db33efdd5b01961b2abb7833ef7246887a652615c549fe",
+    "size": 3066
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/RouterExport.kt": {
+    "sha256": "a2fbb9fad733100b9407d3bf59f771fe45212617f455626105dbe3b54fb1243d",
+    "size": 18468
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/Routing.kt": {
+    "sha256": "32e1c79f2c7de8b97efc1cd38026e3b4c48b70baaf62a2d264d5def8bc8eac1b",
+    "size": 7316
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/RoutingRule.kt": {
+    "sha256": "ff43cd57ce9386471cde84c9862a144b191ac79faa5f2a74cac994b09e5435c2",
+    "size": 10742
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/RuleSets.kt": {
+    "sha256": "6d0b82272ef63682023771e221cdd36b734e147a385b555696268ba99ff34c7b",
+    "size": 4919
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/SessionFailover.kt": {
+    "sha256": "7501a4533728fe24c5f7ca90742b471a5528a1e6650a7dc5de5181f8aa3630d2",
+    "size": 3446
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/SingBoxController.kt": {
+    "sha256": "d0afefdc5b8ea3768be696092be40ec38b501b5ac488f877d45a1f315662348c",
+    "size": 360
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/SmartConnect.kt": {
+    "sha256": "36541a624efec24c1d4baf6166cfe96f2199a501bce000551fff050d2ab1b2dc",
+    "size": 2713
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/SocksLogin.kt": {
+    "sha256": "871e2594a36bb65a22ab4de41a2738ae3ec208fcac4c095aec813142ca13c218",
+    "size": 975
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/TransportCheck.kt": {
+    "sha256": "3950c0d4e7a39a785a9654ac280c07a1ca8cca64ae949ada39282dbf24e3368f",
+    "size": 2864
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/TransportGroup.kt": {
+    "sha256": "89ad2131fc008dac46d79c82c446e9ee9f7a0e6e1f9a13e38ef182c5b0cea432",
+    "size": 5578
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/TransportSelector.kt": {
+    "sha256": "22d1174855e1f862aa709a90351bc172cd11477ff05f9f16ece1b086db5afe98",
+    "size": 3084
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/TunnelVerifier.kt": {
+    "sha256": "649b23edc6939e1656079dbfdb1ad1dfb418768c94d12f636d0057dcf1861af0",
+    "size": 13425
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/UdpBlockedFailover.kt": {
+    "sha256": "668de3502851b1df1bfecf95522cfbd6f62191975ce8b431f541048e541677bc",
+    "size": 1573
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/XrayConfig.kt": {
+    "sha256": "42dd0f3c752340e0abf2d1d90d7974b652d3b4f5d5b13179842c32ea1710dd98",
+    "size": 20921
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/XrayGeodata.kt": {
+    "sha256": "f155286a5f89d7747b56a5a50ab3acc55e916e7a2ce083054594b3e9346ea38c",
+    "size": 6380
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/core/CoreBlockedOnly.kt": {
+    "sha256": "9a5e1aa47a444ff0aee816822deb94eac84189ee50105b958b45da854a691e05",
+    "size": 6458
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/core/CoreConfig.kt": {
+    "sha256": "6971c20b7150c8b63a74b0321c101f0531671cc4a431950a6de069ea246fd501",
+    "size": 5440
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/core/CoreDns.kt": {
+    "sha256": "dc245da7f5bf13c81ab3ebe2d82cfe42eb1b90732064751c13a917401a90f938",
+    "size": 7597
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/core/CoreInbound.kt": {
+    "sha256": "b83d711a17eeda121767d98ab0c72ec40ab1f28c85bf56addebdfbade96696ff",
+    "size": 12211
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/core/CoreLanChain.kt": {
+    "sha256": "52197abcd7294f0e477c3bfa865fcb264e9586e32977d3022554395cc8474e88",
+    "size": 4422
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/core/CoreLine.kt": {
+    "sha256": "49c2a4f9d4e0a7b1041d03235a53e02ecbfd0edfcce8d268529bb054f1200729",
+    "size": 3327
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/core/CoreRefusal.kt": {
+    "sha256": "dc743571dc2ee0cf9da8991fe05fc243e44a8834498421d0fa1d5da79255664c",
+    "size": 1980
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/core/CoreRoomFront.kt": {
+    "sha256": "bafc765712c6765a49d7ceaf3fab404b22d460f846e7ba6a2248fa5a574ffee0",
+    "size": 7769
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/core/CoreRouting.kt": {
+    "sha256": "588ae1bad67e976c316fd0d11178810c4c56d15cb3e186eee127f85ac828f9fe",
+    "size": 4053
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/core/CoreStream.kt": {
+    "sha256": "b83b0d2351f0bfa225822994186c84f7b4c733c860e1832bb0cf1892ba595a2b",
+    "size": 4523
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/core/CoreSupport.kt": {
+    "sha256": "20e9a47eec2d1e2aaaff0d83147c293b3657255e24b23dc1662b8600c195f0c0",
+    "size": 5576
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/core/lines/Hysteria2.kt": {
+    "sha256": "b703f81fb436dd6feb84e13caa3808bd3f5cc51b104c25eba052e42fd2bee25d",
+    "size": 4176
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/core/lines/Reality.kt": {
+    "sha256": "94b0db70a569e0665c83b0c7f4308f25868295b9094223c8fe0e34c87e4cd458",
+    "size": 3814
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/core/lines/Shadowsocks.kt": {
+    "sha256": "9a599c0f4081b52c14b2f5b58b530944c4ea8872e519d38b97686bcfb2b97098",
+    "size": 4956
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/core/lines/Trojan.kt": {
+    "sha256": "693b82f4617700708617e819f8adf6f6aeaefcc342c709cec30fd228c1d730d9",
+    "size": 5143
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/core/lines/VlessHttp2.kt": {
+    "sha256": "685a7ecc3e5ef9f26c41e462968112578a81fe3174173f6a2ca8fc33df52fef5",
+    "size": 4382
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/core/lines/VlessShapes.kt": {
+    "sha256": "4685e71ecfa8f14e2d3c64f058491a18b4beee04ac259021c74e751968edb385",
+    "size": 8565
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/core/lines/Vmess.kt": {
+    "sha256": "8458d3c9011f44b1b46fb551c02c3e2db0cd430e369c76614fe24cca27a49b5d",
+    "size": 6490
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/net/core/lines/WebTunnel.kt": {
+    "sha256": "0fadebcd6ca4371354c016d5ad1a97a6831aa9307b57d0a9486c13161665aa64",
+    "size": 1999
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/OlcboxAppContent.kt": {
+    "sha256": "d4f908d8d7b209ffb0b7fe1ecab43e42d207306fbc8c008616117fc7c3615297",
+    "size": 6987
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/activities/SettingsBackdropBlur359.kt": {
+    "sha256": "c5d37a072026228e3a9dd0e428daf91085c4ef8ccd91f02e33db9619bafb733f",
+    "size": 217
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/activities/SettingsBackdropFade358.kt": {
+    "sha256": "460e5cf21b6b46f472a439ebf4ae2b10d03a1353645d9df96c89fe7d22b3ead9",
+    "size": 331
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/activities/SettingsBackdropMotion348.kt": {
+    "sha256": "0d23caa3ef189536a0415e565dcca872120419e0793bf393d66d32a27b8c0299",
+    "size": 541
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/activities/SettingsMotionPolicy.kt": {
+    "sha256": "e953ebfa7283e29056a8036f84def493a9650963a2a40ba04ebcc5603fd4b941",
+    "size": 417
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/AdminPasswordDialog.kt": {
+    "sha256": "0b6d06ffbbbb6833996b1b75c340afa7cc2f9db2bd86da4d233a80dff58f4ef9",
+    "size": 2100
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/ApplicationSettingsSheet.kt": {
+    "sha256": "1425d4f33029921505cbb9117e2e91f689da100635cd17b446cd526e3bbc5039",
+    "size": 74649
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/ApplicationUpdateOfferSheet.kt": {
+    "sha256": "a2f1cc7cc32ffdba7212ed7137f7866bcb04bbd0ec35bfb70cc15b1fe5977545",
+    "size": 5670
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/CameraRationaleSheet.kt": {
+    "sha256": "7d9a109bc5aeac174f06aeb8013323ff6d8ca25fdade910d535baf7d50eeb8dd",
+    "size": 5174
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/OlcrtcHandshakeRow.kt": {
+    "sha256": "2925f122ec926785059dc311764939bde94127f08aa029cdf8d81ec99ed8d7e5",
+    "size": 3662
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/PingButton.kt": {
+    "sha256": "31e6570b9d3f1d2b0da73d536fe058bad5fb1f491f4a120e149483b038f2840d",
+    "size": 6474
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/ProviderRoutingCard.kt": {
+    "sha256": "cba3e053799e92d26c79b74b6717860404d74d137ad5dde38ef4aef3e5b0b4aa",
+    "size": 5409
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/RouterExportSheet.kt": {
+    "sha256": "1a5d41ae26f314eb69d5cd5f63a70d6cacc8b362fa8dd8f3e4b9f1ce6ecd2135",
+    "size": 8030
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/RoutingSettingsScreen.kt": {
+    "sha256": "b5a5032911333714ebd15fd0abb772699435cdb9a0225729ca603a66a4614c62",
+    "size": 24539
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/SubscriptionSettingsScreen.kt": {
+    "sha256": "007a3bab702e1ca37d76e8246088cf51de196db2663ccd4e5979051b7e336c2b",
+    "size": 16235
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/VpnDisclosureScreen.kt": {
+    "sha256": "69275259f03f747d3ef9e1ab4e0dfecd249a31d4750a858c71e871bf59ffd0bf",
+    "size": 10812
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/kit/Pk.kt": {
+    "sha256": "052b81e392c020afffb4454df920872207251034e8103308d9ed16805ffc0f25",
+    "size": 11366
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/kit/PkBoard.kt": {
+    "sha256": "592e66162a72791aa3bee809415a533ac16bcf4cf4f50d0e869c918c9c79a634",
+    "size": 42576
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/kit/PkBoardModel.kt": {
+    "sha256": "27a83f9543b5e622ce415064555ab5cb3ca7a8797c7be496bda91fb9d71f2d96",
+    "size": 20243
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/kit/PkChrome.kt": {
+    "sha256": "8cba79f38a45cd0f8a5ec3b483d10312f46987a2eccaf0c9be4386d650b03e40",
+    "size": 38315
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/kit/PkLines.kt": {
+    "sha256": "0b46531cbf6581dbd6aa2571a12a1db8d50b8e7546c97a99bb604b4a6fa38a5a",
+    "size": 16570
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/kit/PkSheet.kt": {
+    "sha256": "d8d5765bd9dc5639c213b9406b84505ccc9b84b75039b283049f1317102289fe",
+    "size": 14357
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/kit/PkTraffic.kt": {
+    "sha256": "c76900b2f36c181caafe5c9356b4439426171bb9206987cb8b80c0aad93d4a60",
+    "size": 18983
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/kit/PkWindowInsets.kt": {
+    "sha256": "3426bb11e4b7ee72ad829498fd36815f003224811dd0dde347ed618ae6f4c323",
+    "size": 1517
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/ExternalLink.kt": {
+    "sha256": "b9d39f781716932118a194df738717191880c7583f727246e879a5a87de0fcf5",
+    "size": 870
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreen.kt": {
+    "sha256": "9e7a5ad3180283249f9fd4e116cc6e617a796de31f66aea706f58e2f4c7e9e77",
+    "size": 49136
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenContent.kt": {
+    "sha256": "d951260aff31c4987d35ebb051044319f94e3af4291667dcc3a4fb02894ef7a6",
+    "size": 55368
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenModel.kt": {
+    "sha256": "aecf6a566ffd3df7c64286685bb83a64ac4926b544aa79b4233b383b0b09e88b",
+    "size": 52417
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/LowestConnection.kt": {
+    "sha256": "30fa7baeabc6ad0f000a5b3114dfedfc310c2a26ee04f7330383c5913ffcceb9",
+    "size": 9371
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/Notices.kt": {
+    "sha256": "516c4e60291cf6bb93b27b92577aab170ca94e978eafd11da6e56168d1488d2e",
+    "size": 1992
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/ObhodusArtwork.kt": {
+    "sha256": "1020fbd9fe5f6b04bc573ad01bf5f5de23fb2aa8b1bf3ce01ea3e707481c889e",
+    "size": 30801
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/ObhodusMotion.kt": {
+    "sha256": "6e94e1f33d14f14e87beab7c89b2438e2d7ee95d30556530f6b2c0a6d06cd466",
+    "size": 3356
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/ObhodusPhase.kt": {
+    "sha256": "4c172e003e8d91f2d8a019062a96f637a578d4f93518d58eba84ef9eb69972c8",
+    "size": 531
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/PendingRemoval.kt": {
+    "sha256": "047d0487509e34baa433478c28c5a5549eb0d36336d3b6b47209a6e7a9846b58",
+    "size": 431
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/RefreshMessages.kt": {
+    "sha256": "1f487bf13114d1e6786d40570af677b4f676195bfb1d34ec7a09be7428cb9fa9",
+    "size": 4942
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/RenewalBlock.kt": {
+    "sha256": "7622fbe8485c0fd44c830a48128bc18515a7118503c10246d2875251d264e83f",
+    "size": 3477
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/RoomDetailPane.kt": {
+    "sha256": "1511efbc794f2ee7b49e07269ab398fa7452dc88cfefd0d3501921d44653836f",
+    "size": 10391
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/SellerButtons.kt": {
+    "sha256": "1f56558ea24460e18c59e5125e4a5079814f927e70bf3e3294edf2924be9d737",
+    "size": 786
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/SessionTraffic.kt": {
+    "sha256": "ff1c991bed7d252fb1ee5e7c08985d4fd26e025b3ec2836802480bdf19745a2d",
+    "size": 3163
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/TransportMismatch.kt": {
+    "sha256": "9d06fd8301c04ee85655c5bcac958a3757a9ee8601add9246e6cf2d812ec7753",
+    "size": 2668
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/components/AddConfigurationSheet.kt": {
+    "sha256": "c998315698cffe68c03d3a45d724728d56676b780d35a6cc71a8b045fb100043",
+    "size": 13559
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/components/LocationSelection.kt": {
+    "sha256": "3fbe32f29d33f8e0ce6dec52ee946338b60f82b3fe3ee1105c12db049c71ab6a",
+    "size": 54074
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/components/LogsSheet.kt": {
+    "sha256": "ac4c4f59470bb7fb23765679f142635b992d5f4209d443db8afe89a5a60f88dc",
+    "size": 7881
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/components/RelayStatus.kt": {
+    "sha256": "7ff2cd6f38db350100083c22a4fd64fc50fa7d2b5b4ad23b1c02b32f8b76de5f",
+    "size": 4690
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/locations/LocationSettingsScreen.kt": {
+    "sha256": "4c07a4ac25590667aa449099ff47fbd93b0fc7a3b47b72848e235eddfba58698",
+    "size": 26453
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/locations/LocationViewModel.kt": {
+    "sha256": "aa270a6c1b15a16a9a4207c5904d0a1b95dbe42adfb8d8044449dc6e1643afff",
+    "size": 25447
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/locations/OlcrtcProbePlan.kt": {
+    "sha256": "06aa0702f716733a6a73718e555b6d3c8f7dd1a903b911f63e26095567cb140e",
+    "size": 4268
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/locations/SubscriptionShareItems.kt": {
+    "sha256": "f46156e2e1e5efc8bd4b7f32dbcf0bb77beebecb166909cca93dc71ab4dc089a",
+    "size": 2770
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/locations/components/RefreshButton.kt": {
+    "sha256": "90a07cfd89ed37bf575a25ed62a51aadf4a2ee974d02ece03a2b1442265c43be",
+    "size": 4202
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/onboarding/OnboardingScreen.kt": {
+    "sha256": "64161f19223a91160409bcd4418c8b32502fa7f00f36e63850a65a238b43c33c",
+    "size": 13521
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/icons/FlowSymbols.kt": {
+    "sha256": "739fe10188e92a337bc44f064a9ae5f86ddb14c5477e5196de1f73f1a6285b2b",
+    "size": 10191
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/icons/ObhodusPdfIcons.kt": {
+    "sha256": "2ea3b196969809923720e4e46239b50e42d06c060bdc881b21f649e760680647",
+    "size": 5041
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/icons/PkIcons.kt": {
+    "sha256": "2f5cd4be0fcf66d1ffc9ccd842eb4b29954c850aa9be348b6919fc23ec9bcdcd",
+    "size": 10849
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/navigation/AppInterface.kt": {
+    "sha256": "b101c52ee5704d1e1f3cb8d078655e0960ff73b4f736d4e6b3945ff351d637e6",
+    "size": 170
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/Color.kt": {
+    "sha256": "2c86f4b55542d14ac0092be9552686b0098ceef72bdeacec8cf8a950d526f128",
+    "size": 3109
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/FlowSystemPalette.kt": {
+    "sha256": "2d682c525a54bf659f234542ec33e29d9956b0456322a9dba2dcd8c87d03efff",
+    "size": 754
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/ObhodusColors.kt": {
+    "sha256": "4392da58077764f05114f465f8e5459e01b22da63d13c79f85274aec7bc4cbf0",
+    "size": 4675
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/PkPalette.kt": {
+    "sha256": "0e4ee57778fb9e5408e5f190924fb3b838ddfe2a9bc9d1fe0ae113115d5517ac",
+    "size": 2265
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/Theme.kt": {
+    "sha256": "1b8e8a9b688e6de888bb54e2adf03a9a513ad633ffdb8eaba24fdf73ef9783f3",
+    "size": 1458
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/theme/Type.kt": {
+    "sha256": "9e9da4c20e955b1722de32acd6602750b3e0b321eb0666a5b928a6003b5332c2",
+    "size": 3525
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/update/AppUpdateService.kt": {
+    "sha256": "96875337bbc444ecc266f5ff9f1436e1ada7beaa335c779501d1b563b33d4f7c",
+    "size": 10836
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/update/AppUpdateSettings.kt": {
+    "sha256": "e1b2351627bfe2001d8b88e51bd6d2a216310d80060989a83170021e8a56ec33",
+    "size": 2780
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/util/Bytes.kt": {
+    "sha256": "bcfc3207e1726161c372c2e7959595005d030aeba3e3b4ebb9fd8aa89b9128e8",
+    "size": 799
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/util/CountryFlag.kt": {
+    "sha256": "fcf5691123af5190aa5e99b8b02ce9a78c9b62d0c9902825df1998f4e72bbc42",
+    "size": 1212
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/util/EmojiUtils.kt": {
+    "sha256": "da53f7e260d69e98a84d1e2370964b558870af3e4999d7f115ee4eb3143cf44b",
+    "size": 3757
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/util/Time.kt": {
+    "sha256": "8cf486a9aec1d04461e81c93316aa20f7ef8da72828f11dc3b0e8ca8d9d1261a",
+    "size": 980
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/AdmissionIdentity359.kt": {
+    "sha256": "ef16fdb7445af87b930202f6cfefb685863917782176f111e8922d29039ff923",
+    "size": 573
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/AdmissionPath357.kt": {
+    "sha256": "1e5618bcd08b6535a152625c302e92703d78cc0fecaf539f5b3e75719858d816",
+    "size": 353
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/AutomationRule.kt": {
+    "sha256": "95bc21766735865fd6b6f38013b4c2ef16eb686cd341fb76e5506c4ba95ba849",
+    "size": 2273
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/KillSwitchNotice.kt": {
+    "sha256": "dedcfce1647e90d14278c75786e60b62512ec953abbd5a8c24c32ee20d0c63e3",
+    "size": 4327
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/ObhodusInitialBypass.kt": {
+    "sha256": "03c4b9515dcbed215254a3563a2d33143dfb83638ee7e6a04b2ee2720d663564",
+    "size": 844
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/OlcrtcFailure.kt": {
+    "sha256": "c5ca1f5df7fbad820da58771f93b75e44fc0080af9539af415a6431161df1372",
+    "size": 2694
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/ReservePlan338.kt": {
+    "sha256": "5964ab0bee4e5030b1f4336a0dd5cb1c7dc11ec15e0fe3a789fba278bcb6cf67",
+    "size": 3521
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/SmartConnection334.kt": {
+    "sha256": "c1caef83782f7c8aaa9d115168e0a53cd56e0a6eec0bfdda3b2e41172226126c",
+    "size": 3225
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/TunnelHold.kt": {
+    "sha256": "e2305d7d8e9332173d261642c4b506ff633e84d2abe85508fcb64245a8de7763",
+    "size": 1251
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/UpstreamNetworkSelector.kt": {
+    "sha256": "aa5ef26a29958d6f2ba93765263207952009fe4404304ac6e8d461ade44e8c8a",
+    "size": 2376
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/VpnManager.kt": {
+    "sha256": "32fbdf0fcfc866f8ca5b82f36b0aae7605cda0e84037bff9da50602be0c4dbc3",
+    "size": 5750
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/YoutubePlatformSupport364.kt": {
+    "sha256": "16f8abdf111baed2e322c2c655a46176075e5770196b8c8a020548bdc5a73581",
+    "size": 335
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/YoutubeSafety368.kt": {
+    "sha256": "5b9a7cabffbc85c2f34ebbe848e0bfaafa8475f3294a97853e90b448df8d5019",
+    "size": 1257
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/olc/OlcSession.kt": {
+    "sha256": "7641ddb33dfe3bb911b21ccf06793cbe5c05d9941bb23f4de73bb52d1b1f0f3d",
+    "size": 643
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/olc/RustCarriers.kt": {
+    "sha256": "bdee8226c1f96b0110109a8d555951b9620706fb99a2173b5ddf62e97fe1fc14",
+    "size": 4136
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/rooms/OlcrtcRoomKeeper.kt": {
+    "sha256": "17931081c227a44aeffbf50cc43c9e14aed35ab6401f5a91eb19becc16e7f80f",
+    "size": 10224
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/rooms/OlcrtcRoomList.kt": {
+    "sha256": "9b87a8f424af59c0e7dc2c893b9eb7edc026da053436585a574ae40824c398cc",
+    "size": 6273
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/rooms/RoomListFetch.kt": {
+    "sha256": "eeb49d32684d01b84e0cbfd1c479253e1e8a3eafbc8b61d5998541b7b5caebc6",
+    "size": 3286
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/rooms/RoomListRefusal.kt": {
+    "sha256": "fea3a5051b690372fc8012b39d3b1be92db5d1d6b5aa5f2de3b4c5423f377c17",
+    "size": 3106
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/rooms/RoomMemoryRecord.kt": {
+    "sha256": "3f5259ba6b08aba79781a6dc214bb3b355e337d4434c9d06176d5e1c8dd60a41",
+    "size": 2352
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/service/BoundedLogSnapshot.kt": {
+    "sha256": "5f098fe3a7421b4c78261c4c2f6b197cf26449e085b329b0a2348a737d1eadb2",
+    "size": 465
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/service/ConnectionReadiness.kt": {
+    "sha256": "48b63278bf81c18da03474de89c1605b0c6d7efdf9db4a445c416e37489696a0",
+    "size": 487
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/service/LocalYoutubeBridgeRecovery363.kt": {
+    "sha256": "036830aba33fcfa430d3d675c65042db48276780910955ca438e1fa74d95dba5",
+    "size": 1165
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/service/NativeMemoryTrimPolicy.kt": {
+    "sha256": "3167892c9692901a1a0d699d8e4dfc64628242358b5adc3b10a5c5ef556d220d",
+    "size": 848
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/service/RtcRecoverySignal.kt": {
+    "sha256": "ae01bec999ba4e3a64d70c0916f9f13a1c52454560960053e1ed03a68ddf0dd3",
+    "size": 3299
+  },
+  "sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/service/TunStallTracker.kt": {
+    "sha256": "c9758e61d8b76decfe38657e10b0bfc1ef456e82a2547cdd6d9488d5e23d00ad",
+    "size": 1380
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/AppInfoTest.kt": {
+    "sha256": "e5102f2a8754c34a22ab7f1c5aa225326170f99d52e75479a7b24c79031ba05c",
+    "size": 838
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/admin/AdminGateTest.kt": {
+    "sha256": "5f383a2f2f75a58ad6858ce3435acafe285f94218cbc4fb37fa95b66765bfa0a",
+    "size": 2268
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/crypt/CryptCodecTest.kt": {
+    "sha256": "fd2843ff2b3f17319f5363f590e04d0762a47faf57da2f8757746865252d5c85",
+    "size": 2292
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/data/ExpiryNoticeTest.kt": {
+    "sha256": "37c5d2c5d744d9766d872d17d20a33c5ceac29b8474fc516c33b3c7568293cee",
+    "size": 6658
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/data/HiddenListTest.kt": {
+    "sha256": "96e8c065eded183d0e380d9a99916b65e16b2da5102fe36987800581a3dd0275",
+    "size": 8684
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/data/SubscriptionProfileTest.kt": {
+    "sha256": "410433193f1167c76e56e4a02c9694cd2672d12a2f706a64b808aab7420059a1",
+    "size": 10021
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/data/datasource/LocationsRepositoryImplTest.kt": {
+    "sha256": "d01bb283d2c93aaadd791c3200c4c7acc3ea46fc0db644d7efd8ff6669a5698b",
+    "size": 140299
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/data/datasource/PlaceholderRefusalTest.kt": {
+    "sha256": "97873d67a6ae85a223f56e097cfba8e1b69b92af5e17cfc030a7b8de6db5b027",
+    "size": 4020
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/data/datasource/ReadWhenReadableTest.kt": {
+    "sha256": "ad36da8e317c47783c859c4f84ef48aec4442028b7832c9d688eb3db70632c9f",
+    "size": 6172
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/data/datasource/RoutingSettingsTest.kt": {
+    "sha256": "5444cb6b61c6b871b42b4d43d77ac5986c453b723bde75a7e6c0f43f7a119840",
+    "size": 8760
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/data/datasource/SubscriptionBodyCodecTest.kt": {
+    "sha256": "3b052fe67ec23892b4d65e8c3ad1dbfc3d30eb792623cd4c3310df6214622dac",
+    "size": 2486
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/data/device/DeviceDescriptionTest.kt": {
+    "sha256": "23f83dc06bfcf8a0bed5167c6f6b794adeb341708ccd27660a2df5fdc2e78d29",
+    "size": 1197
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/data/identity/PersistentDeviceIdentityProviderTest.kt": {
+    "sha256": "36b6ec4c3db2d6bbd837403cdc3c0709dfa1ee75e76bb7345866d5413f04743b",
+    "size": 3503
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/data/model/LocationConfigProtocolLabelsTest.kt": {
+    "sha256": "284f99cd65833e874ad3c75d1e813a8c04e8fbee2c55069d593cf6e58bc7eb3e",
+    "size": 2730
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/data/model/LocationConfigProviderTest.kt": {
+    "sha256": "e699d2c432370d63a431745b643fad610b1f72de886ded9778bc789a9d5b2e4f",
+    "size": 3618
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/data/model/ProviderRoutingPlanTest.kt": {
+    "sha256": "4b59f8226cec3fb0d9cf3b9c8c0e372fa15fff1fce43ff1ebe4c5296b8d4b776",
+    "size": 8112
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/data/model/ProviderRoutingSwitchTest.kt": {
+    "sha256": "8446515ef08d94f1eb3cf4fb0e32b67d177f89a2c9f710103f17c1f286e591aa",
+    "size": 1949
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/data/model/SubscriptionSettingsTest.kt": {
+    "sha256": "682a670db08cbee30dea319d1f9b98f1a087e4886f33e8f9f9114b000846ebec",
+    "size": 11092
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/data/repository/SubscriptionRefreshReportTest.kt": {
+    "sha256": "c8cb3d6da496af3285d398247fc22ecfeaf4ca9b997a58be254de3419d3ada75",
+    "size": 3935
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/log/BetaDiagnosticSnapshotTest.kt": {
+    "sha256": "8ac3a56ea8cfb5280acee1b71654c3db7cf07dab64bd348474b3a05598700901",
+    "size": 3529
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/log/CompactJournalTest.kt": {
+    "sha256": "1f7859a7e98769678dba9eb0684cc53da6b8a934b377e02287eaa774dce08f3d",
+    "size": 6968
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/log/JournalExportPrivacyTest.kt": {
+    "sha256": "3ecfee0d489244ac7913a065a668913754ac828745d18de80d9033c35c29216b",
+    "size": 1802
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/log/LogScrubberRustLinesTest.kt": {
+    "sha256": "377df2255b6ca377918cf536e45664f25514f6c73973b27beb44f717bda9b84a",
+    "size": 4331
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/log/LogScrubberTest.kt": {
+    "sha256": "fb4ebbe0683069938a2285b99fb0260037b1b7b7c34ff7f98bc67d21b165ff1b",
+    "size": 9977
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/log/RustCoreLines.kt": {
+    "sha256": "088eeb94fd14c42ac9c12f7d5fa6fb062df6cc9156f4e4636b39d42aa6cbc0c0",
+    "size": 2999
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/ChannelLatencyTest.kt": {
+    "sha256": "1f3b8045d95a142be4dc54eb7e0abff49d2a442cb1acf2d836f52609cd0c2ef6",
+    "size": 3399
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/CoreCustomRoutingTest.kt": {
+    "sha256": "f07b62043aa9c6aa7b15ed4da5c5bfbbfc6edac6725db85810e503d1c49adbca",
+    "size": 8254
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/CustomRoutingConfigTest.kt": {
+    "sha256": "b93dd2db5a4681ec2c104b3368bbe247c3fe8bd0b7eef2e1b1080ea010838ba9",
+    "size": 893
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/ExternalImportConsent365Test.kt": {
+    "sha256": "9b340a63ea9585558835cb97b4b25ce45d9ee41a7ba5cc31d6cc9d74fdc9393c",
+    "size": 1037
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/ImportLinkTest.kt": {
+    "sha256": "cf1b9ed4a1ef04cefb6ae3cc4b7cf20cff3d68c6a15b2592d540fd851ba6d4aa",
+    "size": 3788
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/IosCoreFixtures.kt": {
+    "sha256": "213d454fab20910e5c0e3d83e870a5791dddd3f7070a89d548e4dfd3ddfe4af1",
+    "size": 3533
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/IosCorePinHostTest.kt": {
+    "sha256": "3faeb541f21ccf31e85579c4b127765ad751a79f6939e8cae96599dc3a640e50",
+    "size": 2135
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/IosStartHostPinTest.kt": {
+    "sha256": "e955df5a53a12cbfe26a6bfebf8e5729d8241cd6aa3742359672ce3539e3ccc5",
+    "size": 11731
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/LinkParserProtocolsTest.kt": {
+    "sha256": "f4723e15e56d8e3f64c8d6e669211dac2bc790759861f874c9b85c686de08192",
+    "size": 6161
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/LinkParserTest.kt": {
+    "sha256": "a035c79b43be44851e2e394aa9b0612807daaf2845700741f87f4b413baf570a",
+    "size": 6554
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/OlcrtcCustomRulesTest.kt": {
+    "sha256": "c7b09a2f95ac8645868adb28bd93461ee1e67702f6dcfe802e5a8211f555d5db",
+    "size": 2356
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/OlcrtcDirectRulesTest.kt": {
+    "sha256": "0b11f66c9a96f3ddd51b9121566a5dbed1530bd9257fd7416265a2c0aff0aa72",
+    "size": 9090
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/OlcrtcStatusTest.kt": {
+    "sha256": "9a895a8342dd12a58d3706b3bda101876b7de24195385ba688563d612219f829",
+    "size": 6712
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/PartnerLinkResolverTest.kt": {
+    "sha256": "a4563dfb72537a1be4fed517c2f1deb00442b9831dcfefa659e0b8b45a7ed16b",
+    "size": 2588
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/RefilterDatTest.kt": {
+    "sha256": "a289de5ecfb1823611eccf116b208141b53285e3507edfa8b4ef049e81dfcedf",
+    "size": 5411
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/RoutingRuleTest.kt": {
+    "sha256": "e9158e0991158214a7ac7213a2d3eaa801fb99079aaf4f70fc1fb84b0a20e351",
+    "size": 3789
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/RoutingRuleWithinTest.kt": {
+    "sha256": "06bf3cb947fc8167e7a466b840e2469b59ca4e22e6a8a147ca10ac84aa1b16a6",
+    "size": 2410
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/RoutingTest.kt": {
+    "sha256": "c97089d0f5ee24eba63b755a119e16bce92c89325afd0f8f3bd8e86efe6b243c",
+    "size": 1581
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/RuleSetsTest.kt": {
+    "sha256": "c44a353e59359b500bdc6fe1e0a21d55b54e0540c1eb5fdccdc3d718dc714ffa",
+    "size": 1878
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/SessionFailoverTest.kt": {
+    "sha256": "c287a50b7d2cceb34847b7ac6c8e83a720ad2dfb4ad7d63de8c1cce9caa7a1d0",
+    "size": 6637
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/SmartConnectTest.kt": {
+    "sha256": "9decdab4bc29484a5d485dccd8467088de3f922e061829c7980d5d58f7615995",
+    "size": 8965
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/SocksLoginTest.kt": {
+    "sha256": "d8ae59bdd81463e0104944c33f01a23e50e64c032bf117552c159465aa577c76",
+    "size": 2544
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/TransportFallbackTest.kt": {
+    "sha256": "7d5f2fa9732eb8ca6cad485bc3aa2cab209badef97844767378ecdabbe43f6c6",
+    "size": 6361
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/TransportParsingRegressionTest.kt": {
+    "sha256": "f9f9fcc49c7317869ab531851df0fb8438d5513e6897b775fe88e7eb9a8ee560",
+    "size": 1196
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/TunnelVerifierTest.kt": {
+    "sha256": "c7b69c54ef432742abb381408ce9339fe33136ad638578554bcfc5c6b9de42ec",
+    "size": 2896
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/UdpBlockedFailoverTest.kt": {
+    "sha256": "4ffb1091a2f5c8b4be08b688f4c06cae42dc689ce17cb81232052e2890004267",
+    "size": 2704
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/XrayConfigIosCoreTest.kt": {
+    "sha256": "f87d7289ac33ee8f605a4f4751d539b5f720bb0e8fba649e37a03aaf0420be59",
+    "size": 40469
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/XrayConfigRoutingTest.kt": {
+    "sha256": "bf21aa9a4a9763d86a9e2cc3f59e88fa5785c317471e38e67b737b96847c9a07",
+    "size": 9727
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/XrayGeodataTest.kt": {
+    "sha256": "f9a6fc58d821f3040a21c03b519f64ed4fe99153b08bc39e9cac7c0e51b9b132",
+    "size": 4638
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/XrayRustSurface.kt": {
+    "sha256": "8b3511dce9c1bb7a1aed671ccc596b8486f65e97841724d6014a5d4fdd15c338",
+    "size": 14610
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/CoreBlockedOnlyTest.kt": {
+    "sha256": "77990f579717e2a4715df3a317a89fe7139cee22f0e2cd29dd680f833ce42e0a",
+    "size": 9202
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/CoreLineFixture.kt": {
+    "sha256": "13dcec02fb8b0c469f82b9efbc0bd8b1b3bf4cd9d6ce172acff3f0ed4ee062d9",
+    "size": 3259
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/CoreRefusalTest.kt": {
+    "sha256": "1528d3ea622422e5e3db4d98fad78764899f2ec139bac152f4a9eebdf9c69668",
+    "size": 3133
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/CoreRegistry.kt": {
+    "sha256": "26f5bbdfad79e1f77845eeefa26e0f8db846d4aefcd212957834f062e72e66b2",
+    "size": 9013
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/CoreRegistryTest.kt": {
+    "sha256": "539949eae20a1847a5f1f7e6bce9c4bb5caab905a2ef65d3335d776867c4164e",
+    "size": 9753
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/CoreStreamTest.kt": {
+    "sha256": "4fc5c3ba4fb9bbb7ad61300892d8b6d6a028e3518df998dd47e0173cf6898062",
+    "size": 2399
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/CoreSupportNamesTest.kt": {
+    "sha256": "5af1233c48d6d0510c41525526a30146c19fc7a9fcc1f34e8279efed3064366b",
+    "size": 2080
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/lines/Hysteria2Fixture.kt": {
+    "sha256": "b1007720cc9e3ea17ab7cb0b06d4dd50462b89d12dcac8229b5db11dfb4ed2d7",
+    "size": 751
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/lines/Hysteria2Surface.kt": {
+    "sha256": "ab94770482009fedf6e416840bc4fc1c7e681e8acd2c5d2b4e0e906c10b5bb96",
+    "size": 2497
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/lines/Hysteria2WaivedTest.kt": {
+    "sha256": "aa01d2ade590a3951b895472bd860e304301bf339ee89b27f385ea823eee8ab7",
+    "size": 2419
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/lines/RealityFixture.kt": {
+    "sha256": "0912fa8d4117fc213858658d7d3acbd00e7efed3f7459ee2570c6dd7615adffc",
+    "size": 1148
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/lines/RealityHelloTest.kt": {
+    "sha256": "6a086cd18449eaf99f025767eac7bb2e83d4fa75a36b3ae6e453dd9b1c589949",
+    "size": 3267
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/lines/RealitySurface.kt": {
+    "sha256": "ee58184230df8777367257409ac4098854750fc369c118aed5aef88940db3211",
+    "size": 752
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/lines/ShadowsocksFixture.kt": {
+    "sha256": "ea26958a38355209d2a591dc3bbc82e61fa443fab860a97b613bd3a98f617c63",
+    "size": 1725
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/lines/ShadowsocksSurface.kt": {
+    "sha256": "b54d839078c28f15d40cd8e0c850f7d7c591f4e8415c92321055dc6a47034ea0",
+    "size": 885
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/lines/ShadowsocksTest.kt": {
+    "sha256": "b2d5f867df952f54aae6025b239ec44cd3512f6a9296b5e1fa4fa66ed1c548e7",
+    "size": 4549
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/lines/TrojanFixture.kt": {
+    "sha256": "f8add0bbfdf8529a2791cf3c947127a6ff5c7ab47193c16b5d671425359e7084",
+    "size": 1171
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/lines/TrojanSurface.kt": {
+    "sha256": "db5646192b19db51987abbe68ae5e813158079158f0a1cf4d8e2afb69314c80a",
+    "size": 1591
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/lines/TrojanTest.kt": {
+    "sha256": "13e782bc133f259b9bab48577f7a4bdd3dd0ef980d6e31df6075cfdd63a6cac8",
+    "size": 10942
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/lines/VlessHttp2Fixture.kt": {
+    "sha256": "41eeb08f5a160a87b20ede3ac6c72a574d42cc951c3c9a7d693aade273384238",
+    "size": 1069
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/lines/VlessHttp2Surface.kt": {
+    "sha256": "871474f1faf795008acacf662089786fff0e2ec3e3afae35e07b100a6b2dbefb",
+    "size": 774
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/lines/VlessHttp2Test.kt": {
+    "sha256": "440430240b4cf8e3aaa88aa60fc41ae37e304a34c5cee497d86d58e77140cee8",
+    "size": 6345
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/lines/VlessShapesFixture.kt": {
+    "sha256": "50cbaf1be1ccb039b3256d4ea70eebdf5aad2af112459bef44d81fadcf10d82e",
+    "size": 2204
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/lines/VlessShapesSurface.kt": {
+    "sha256": "485f9a14fc34ffc438620c4d37e18e7bf6a84f0ef49bcd2ddc960da1116df851",
+    "size": 930
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/lines/VlessShapesTest.kt": {
+    "sha256": "ac59f21d690ab411d5cc774792d35b6b782ddf8994f9c866fb11b5d9673e9d15",
+    "size": 15161
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/lines/VmessFixture.kt": {
+    "sha256": "5609c9fa072b8468ae3d179c1aa2cce8256095518fb3a0b576247521938eca4b",
+    "size": 2704
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/lines/VmessSurface.kt": {
+    "sha256": "2c464a9e20bcaca53bbf0ebb4599001f1b1a7b821269c2fbdd52e23c3af0b8e4",
+    "size": 1812
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/lines/VmessTest.kt": {
+    "sha256": "fd4c88d677ae21aabe317378726b4952d3c1da06879fce7aa760c163b6fc1ebf",
+    "size": 10120
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/lines/WaivedChecksTest.kt": {
+    "sha256": "db058da8d12edc49579fa8337f7af2dffb02db5715e312d83c322c45a06bc19b",
+    "size": 6430
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/lines/WebTunnelFixture.kt": {
+    "sha256": "67fcc4a878bb97cb935666b3a303ec91730199470a69efc30baf79d1af7b83e7",
+    "size": 1184
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/lines/WebTunnelSurface.kt": {
+    "sha256": "502d5115b9c58b5a50aa80dd21b84bb5c2379d5e6bb0447977b063d2586b7d01",
+    "size": 766
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/ExternalLinkTest.kt": {
+    "sha256": "d15988f0e58f01649ec5c05c564f74f85776dfa2610663a9e181ca0b0ec1d67d",
+    "size": 1470
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/RenewalBlockTest.kt": {
+    "sha256": "807c423eeaf00e211ce3a4a069dd91c06970d0c404b682da6d0acdc269ce2c09",
+    "size": 6526
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/activities/SettingsBackdropBlur359Test.kt": {
+    "sha256": "b476d358c3c2c811b8e129e1389166e83dbbc53ab2c2fbef2a47f532a29a36b0",
+    "size": 731
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/activities/SettingsBackdropFade358Test.kt": {
+    "sha256": "4adb8f4ba0ebe2b2854080c9d918ae87d2a9d9b6a9bf9b172d91e8a053b3057c",
+    "size": 883
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/activities/SettingsBackdropMotion348Test.kt": {
+    "sha256": "fe25a30bf6f4a1304048f80d036ec3aa4ffcc396566795c75431f145e38b65ca",
+    "size": 1153
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/activities/SettingsMotionPolicyTest.kt": {
+    "sha256": "7b645b35b0da3347789b3b1978975984e574532085813ca39206398e201b71bb",
+    "size": 918
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/components/DisclosureBlocksTest.kt": {
+    "sha256": "283e10238692284f011e0d911854c27bdf5156c7e86e8c516dfda91090b611a2",
+    "size": 4242
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/components/ProviderRoutingCardTest.kt": {
+    "sha256": "51cd801eda720438f55832e687aac9fa83fd8778872dbb727e002c9ec39ac8a6",
+    "size": 7538
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/components/kit/PkBoardModelTest.kt": {
+    "sha256": "3345eba6690a491bc5b3a9dd0376f15859c20a577df28e024f95d1d2f6ba93f7",
+    "size": 18358
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/components/kit/PkLinesTest.kt": {
+    "sha256": "436db953ca08cf4d066af7507114ee073bf23f86cef0fcf7e3721b1b2fe5eff4",
+    "size": 4920
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/components/kit/PkSubscriptionSourceTest.kt": {
+    "sha256": "a67e26ad8ff4d786a39e31d2fb44fdc70963b248b40ed1ea814d3e7cd434fa0d",
+    "size": 2120
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/components/kit/PkTrafficTest.kt": {
+    "sha256": "cc5f5a83f32fdb9e843eeb13139dfb6e8c5118e59c028c212bc8cae4be132cfd",
+    "size": 11877
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/components/kit/PkVersionLineTest.kt": {
+    "sha256": "ce75f102057285f6831a5d720bc1f46fdbbf444f958113e8bc28bc37d1851e76",
+    "size": 2910
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/HomeScreenModelImportLinkTest.kt": {
+    "sha256": "a6d265af31abb7641a80c98b383f5d5579b38f731679b532f8cd1d47e320e45b",
+    "size": 34387
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/HomeScreenModelSettingsTest.kt": {
+    "sha256": "3f21f63feda2c22ccde78802c31235a55e80e88169fef9f2bf1cf348b05a0c09",
+    "size": 8699
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/HomeScreenModelTrafficTest.kt": {
+    "sha256": "d1b2a7b963ed8466857f45cf8f3b7bbbb80dc57edc1500c064e2a7edc55d02cd",
+    "size": 8017
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/HomeScreenStateTest.kt": {
+    "sha256": "1fde9f4f230513022992b5ce40354cbabdfe255efdce2f96c0f7f66a65b078e4",
+    "size": 5620
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/HomeStatusTest.kt": {
+    "sha256": "9c36b42d6170d880279a4545372774978c1a520ad41565efccdf26d7761e49f6",
+    "size": 5842
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/LocationSelectionModelTest.kt": {
+    "sha256": "fa960a40795e5a889fe013c8cb3a4e3a35ebebd9b64b201597ec696805d0115a",
+    "size": 14787
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/LogIdentityTest.kt": {
+    "sha256": "0fb57f98ae0b893613ec9ec039c0fd6d60dcd348f598e6a0aa02767c82d56aac",
+    "size": 2414
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/LowestConnectionTest.kt": {
+    "sha256": "179bdfb654aee84f52b475cc9910e778198a9c6e976b4c565747cecfa5396dae",
+    "size": 10526
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/ObhodusMotionTest.kt": {
+    "sha256": "ba7209a5a2b85ed8044501e78e31af32abe6df277a817ec70b9c663a66cfcb36",
+    "size": 5702
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/ObhodusPhaseTest.kt": {
+    "sha256": "7fa87d6dfd4be2f0c1fca374510e99c38c13ef6bec21eb042c62a4e7b25eb307",
+    "size": 955
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/SessionTrafficTest.kt": {
+    "sha256": "c93621b113dcf45a4c06f583bb14c47b6b734bb268e66334f5a63858be38da30",
+    "size": 3914
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/SmartConnectFlowTest.kt": {
+    "sha256": "f4b55eb53a80c53c68b4c2fbc1924c9c7b9f3c7b21f2ac4810f8fbd199d40221",
+    "size": 8485
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/SubscriptionMetaLineTest.kt": {
+    "sha256": "adc86306340d5a4c1ddd70f74e77b552bdd7d7a40e4822e0559915359248f3b8",
+    "size": 2911
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/TransportMismatchTest.kt": {
+    "sha256": "f59cbaf7269a6f9c53bc60e75ab4f68895a200c635eccd670a8a27730a52f39f",
+    "size": 1761
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/locations/OlcrtcProbePlanTest.kt": {
+    "sha256": "00cb6ef2f2f6c24d5305f701f026f0c5b0b9fdcbbbcdd7fb6e4f198132d162b5",
+    "size": 5078
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/theme/FlowSystemPaletteTest.kt": {
+    "sha256": "148cad1a719ab21ac9f25eb4ae152d593e73d8a6274efd01a878eb62c5391eb6",
+    "size": 1014
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/update/AppUpdateServiceTest.kt": {
+    "sha256": "d60ef8e620b6781ad296d0c2dafa117cf7329ba2117b0304ebdf61367c8c8889",
+    "size": 10813
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/util/CountryFlagTest.kt": {
+    "sha256": "c889aa9b68dbc3cc9266b47ac37f40d0d5277156e2070571591a6adea43e4cfb",
+    "size": 783
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/util/EmojiUtilsTest.kt": {
+    "sha256": "7acfef01c535be485544f83e18b617c0c3bc5f88fa319bfd7cf46a04087b7d17",
+    "size": 2962
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/AdmissionIdentity359Test.kt": {
+    "sha256": "8812739ca856eb45dfb780d0ff378465dc3cfee18a044558adf0bbb2380831e3",
+    "size": 1073
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/AdmissionPath357Test.kt": {
+    "sha256": "18b16ded6108b2553216d4dfeddfba7507ea68bb1372324fe0da7cc48f006328",
+    "size": 763
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/AutomationRuleTest.kt": {
+    "sha256": "8aad32e2d2c3d3e09f5618a4c491100b76aac64aa5db45468725fd021e16e920",
+    "size": 4647
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/ObhodusInitialBypassTest.kt": {
+    "sha256": "3ed9678e461c5be336848d7dec0b9010abd6038c527c1659e32eb481d015aa59",
+    "size": 1773
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/OlcrtcFailureTest.kt": {
+    "sha256": "d73696913d6540082d7b6b786d57f6dcaa05544e14116e2ec57a549b78ef66e2",
+    "size": 1859
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/Provider370Test.kt": {
+    "sha256": "46ac551d3109b20dc8322e04f4aa8d6840b64b2274775455f4f9566e0c27dd80",
+    "size": 1521
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/ReservePlan338Test.kt": {
+    "sha256": "ae95406c838e3c5c950ca362752360f4c6ec931e101b6db0a1bdf12515c4934f",
+    "size": 3950
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/SmartConnection334Test.kt": {
+    "sha256": "4c35ef38c9398677603add9b495b7192f619aabfb047cdcf08b4e678ba52e36e",
+    "size": 6349
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/TunnelHoldTest.kt": {
+    "sha256": "8339e4285d518d08010ac20bace248363de20bd44d9aa3bb76c610d7c14a4968",
+    "size": 1757
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/UpstreamNetworkSelectorTest.kt": {
+    "sha256": "3c09350da8b526274277d21b7ce6d2e259e6d082d944748d3f0b8a1ab50f7a51",
+    "size": 5911
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/YoutubePlatformSupport364Test.kt": {
+    "sha256": "3549362d9105aef9ee5bf8cc4ead5dacff78a789760f2b65cb4846ed53224b16",
+    "size": 439
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/YoutubeSafety368Test.kt": {
+    "sha256": "0464e4d6bf5981b4abda3217b8e878de1bcdfa50b27139d66f1ff0bfb0f9f1f8",
+    "size": 977
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/rooms/OlcrtcRoomKeeperTest.kt": {
+    "sha256": "4d907926e770aa7c7fb8287c5e2b4e30a4a48607126b624f84c4f731f17bd1d6",
+    "size": 14017
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/rooms/OlcrtcRoomListTest.kt": {
+    "sha256": "5cd397a7d867c6a1500f718a49d11cf89c9e5eb12ee9393443c3c7311c75838e",
+    "size": 6871
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/rooms/RoomListFetchTest.kt": {
+    "sha256": "9eb66c8b5c7c8046ee1a1bbb14a1fb62ed658203ad92e0735ce2e83bb68486be",
+    "size": 3537
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/rooms/RoomListRefusalTest.kt": {
+    "sha256": "60d15cf53753ec83665434c83423463ae5122cf0a7ec4ab90af95008233133df",
+    "size": 3171
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/rooms/RoomMemoryRecordTest.kt": {
+    "sha256": "017d0fadbd1e30f4ebd4409c5f90af05f7b2cd8cf88067e3d52985d6887d6854",
+    "size": 2035
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/service/BoundedLogSnapshotTest.kt": {
+    "sha256": "24bd39418d9a2ada4336db7e0d37fe1127fb7fe2de613a0d74bec7620532a209",
+    "size": 940
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/service/ConnectionReadinessTest.kt": {
+    "sha256": "7cfd19043f2c637df5baeb2c29ac4cf144303f4ef7b467c2902190b15a4dbc4a",
+    "size": 819
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/service/LocalYoutubeBridgeRecovery363Test.kt": {
+    "sha256": "d5ccbc38a58130192843542ac04094d898c92ae834c67011849d7eeb210327a5",
+    "size": 442
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/service/NativeMemoryTrimPolicyTest.kt": {
+    "sha256": "6ff6fba3b43832e0311a2d83ec1829b95e55616256325514a9898c9f8844d4aa",
+    "size": 874
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/service/RtcRecoverySignalTest.kt": {
+    "sha256": "17b5a1af553863941c98e16d0368fd84829ca68f16091d9dcb04029b94e19483",
+    "size": 4517
+  },
+  "sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/service/TunStallTrackerTest.kt": {
+    "sha256": "08076b00330ce73f8b4e9c06269e08532928790bf94e64fd8e8ff68054852ec6",
+    "size": 3771
+  },
+  "sharedUI/src/jvmAndroidMain/kotlin/org/olcbox/app/data/datasource/AtomicText.kt": {
+    "sha256": "45c3433c23413132c2f2182538c8be07ab432970cdcc092e331b316bd8ce2827",
+    "size": 2113
+  },
+  "sharedUI/src/jvmAndroidMain/kotlin/org/olcbox/app/data/importer/PhoneImportServer.kt": {
+    "sha256": "97b1d30ba7a5a229cf6cf23938ae5bb0d33696a63d4f7a45b38ebc94373ab601",
+    "size": 10900
+  },
+  "sharedUI/src/jvmAndroidMain/kotlin/org/olcbox/app/net/PathLatency.kt": {
+    "sha256": "cee4cd07c08df60d3f9372b308c8000bbd75becba67973f80135e0848ef5f283",
+    "size": 2293
+  },
+  "sharedUI/src/jvmAndroidMain/kotlin/org/olcbox/app/net/TransportProbe.kt": {
+    "sha256": "a60a2e93ba03358136efdb49be6f48ee51f187cb3bf06afc70321b5bcb6b1eda",
+    "size": 8853
+  },
+  "sharedUI/src/jvmAndroidMain/kotlin/org/olcbox/app/net/UpstreamDns.kt": {
+    "sha256": "8f938f2458be6257a1cd9458929bf8996f26545ac335fa6bb3194f844265978d",
+    "size": 1297
+  },
+  "sharedUI/src/jvmAndroidMain/kotlin/org/olcbox/app/vpn/HevTunnelConfig.kt": {
+    "sha256": "1b4ecb6493f24ec2b03fbf263469a353a39b3dc283217adf5e2b52c37c9208b5",
+    "size": 4440
+  },
+  "sharedUI/src/jvmAndroidMain/kotlin/org/olcbox/app/vpn/NativeTunnelRun.kt": {
+    "sha256": "b14e46bd81e0b4c2f2be3432e93a12165605b8b4f0823315d3bb0d671436709b",
+    "size": 2134
+  },
+  "sharedUI/src/jvmAndroidMain/kotlin/org/olcbox/app/vpn/OlcRtcUdpRelay.kt": {
+    "sha256": "0b9de1f74bbc3a10452e2023dce35e273339055cad163f2f144620a6e914ebc9",
+    "size": 2027
+  },
+  "sharedUI/src/jvmAndroidMain/kotlin/org/olcbox/app/vpn/SystemVpnMode.kt": {
+    "sha256": "177dc10e5dbba3ed12095b3424c89f2e5d2deba6b9f973aa1e4571615085b01d",
+    "size": 1849
+  },
+  "sharedUI/src/jvmAndroidMain/kotlin/org/olcbox/app/vpn/TunnelBridge.kt": {
+    "sha256": "ab2ae4674f9b5c5d7a50192f498086c7f1fd86e8e7d822698f13a83deb11b743",
+    "size": 1840
+  },
+  "sharedUI/src/jvmAndroidMain/kotlin/org/olcbox/app/vpn/TunnelSession.kt": {
+    "sha256": "2922c0443ab2c4adcf4a982f882fa4583442bf2408693e9b39b388edec2ba9c7",
+    "size": 3785
+  },
+  "sharedUI/src/jvmAndroidMain/kotlin/org/olcbox/app/vpn/UpdateSlot368.kt": {
+    "sha256": "5140d9b766dbfbc6b4a5bc3e7fd08bf6d3907b7ba70bb4e10a188bc6703500e3",
+    "size": 687
+  },
+  "sharedUI/src/jvmAndroidMain/kotlin/org/olcbox/app/vpn/YoutubeActivationBudget369.kt": {
+    "sha256": "d697078ec3c58d762f5ea49db7633b49bc4e962d2f6fda052f301b5504bffc3d",
+    "size": 699
+  },
+  "sharedUI/src/jvmAndroidMain/kotlin/org/olcbox/app/vpn/YoutubeDisableSignal366.kt": {
+    "sha256": "f4c629afc8b2a4482b8c611d251567d0b14620b319b5c66a218906df17523630",
+    "size": 1453
+  },
+  "sharedUI/src/jvmAndroidMain/kotlin/org/olcbox/app/vpn/rooms/RoomMemoryFile.kt": {
+    "sha256": "4900034b3772768ea6ef2123d81441dc8f4e2446d4455faabd709025cb0c75f4",
+    "size": 923
+  },
+  "sharedUI/src/jvmAndroidMain/kotlin/org/olcbox/app/vpn/service/LifecycleRetry361.kt": {
+    "sha256": "2a8797b4c5080d26b31e3ba27e59c4a8ec9d5ed1352468eedfc3282de59a1324",
+    "size": 970
+  },
+  "sharedUI/src/jvmAndroidMain/kotlin/org/olcbox/app/vpn/service/NetworkLossFence359.kt": {
+    "sha256": "115bbc91a1cd69ff45a03b369dbdf8ded1e688b05b8f7a5b363524ae5aa45201",
+    "size": 2058
+  },
+  "sharedUI/src/jvmAndroidMain/kotlin/org/olcbox/app/vpn/service/StartupAbortGate358.kt": {
+    "sha256": "d0fd4c4b3cb67d995ce60726332da29d1e66265c62c3bb12330e38cbc362405f",
+    "size": 1010
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/data/datasource/AtomicTextTest.kt": {
+    "sha256": "0f0c064b66b92554254cd7ae3901950dc31848e7de9689bfdb0a54c6e88e9d61",
+    "size": 3372
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/data/datasource/JvmLocationsDataSourceImplTest.kt": {
+    "sha256": "7889e4ca0c245b85f572cf8ca890ba9b9341393392a30c05dc081d90286991af",
+    "size": 3771
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/data/datasource/PanelAnswersTest.kt": {
+    "sha256": "d56298bd19338ab5b671d01610f049e3d93e8850a5ef01e032396b426df3520d",
+    "size": 6436
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/data/datasource/SellerControlsAnswersTest.kt": {
+    "sha256": "b283ce90917d02a05b9cc46ac2a5fcca47ba365dd4d17ba7afab9e1bae159037",
+    "size": 5742
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/data/datasource/SellerRoutingAnswersTest.kt": {
+    "sha256": "0c60e454ec9136f26c8259632b817d96f53170b2fa091d346a0a8c8d1f1b82ae",
+    "size": 5374
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/data/datasource/SellerRoutingRefreshTest.kt": {
+    "sha256": "fc1c3be6ef2d9e978a9679219cdf9ca95269eb278b9b9c3f400542c860719e44",
+    "size": 5544
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/data/device/DesktopDeviceTest.kt": {
+    "sha256": "61d8641b89c65df78eb7f1a16aed0c97e319bdce9bf9ae7b0ab854db9c1e2d33",
+    "size": 652
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/data/importer/PhoneImportServerTest.kt": {
+    "sha256": "d30fea59de98453203af61faf5ea290530bf2ebfcd3ec4521dcf76fbbf394a48",
+    "size": 4564
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/desktop/DesktopLinkRegistrationTest.kt": {
+    "sha256": "944ab563aee92365d0d4f0efdf13e423687583fd60345194af93d52f44baf55b",
+    "size": 9347
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/desktop/DesktopStartArgumentsTest.kt": {
+    "sha256": "43157729626f21237caa2a1cffcab6068ac609b26673ef2c5abc7c731ea894d9",
+    "size": 2812
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/desktop/DesktopTrayIconTest.kt": {
+    "sha256": "e1780e8326784a22d43c6ab0783356f295c0f180b8c26f12a814bedd91ca5daf",
+    "size": 9707
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/desktop/DesktopWindowChromeTest.kt": {
+    "sha256": "80bedad59d6457987ce80674e0b8a6dad30b48e6a171ff86451296cb04b62a04",
+    "size": 1883
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/desktop/DockPresenceTest.kt": {
+    "sha256": "71ec1a3a3ee8341408dc4cb36d52be2b4797d352394fc1cc23fe96210f3b0ad3",
+    "size": 6175
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/desktop/LinkHandoffTest.kt": {
+    "sha256": "40ecd5eb20468c626be03ba139205dabb3b626f8053e7b027620134f20105de2",
+    "size": 8852
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/desktop/MacAppKitRealTest.kt": {
+    "sha256": "d90585a31f903d7384e028a11b89c5fca57147b16328cde0eccefec6bf5b5ebe",
+    "size": 3001
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/log/LogsExportTest.kt": {
+    "sha256": "3c419479e3d425637f6c2c61475e80631d93961cac22aa7952e756e6523f7477",
+    "size": 3034
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/log/LogsExportWiringTest.kt": {
+    "sha256": "f9453124ee303a5d24b906ec0c8bb9f28773e5e9a076c7d28f238d114b9097ae",
+    "size": 5739
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/net/InteropDumpTest.kt": {
+    "sha256": "030c6dd1d0e4a5ff37ac5f7b8c8f60ac6bce1df7e236dcc45ed229504ac085cb",
+    "size": 23250
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/net/LinkVectorsTest.kt": {
+    "sha256": "f2c1d1a326288ab61761b5a534e3c51a457e6f8120da6e8fdd17cb1f28b464b5",
+    "size": 9766
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/net/RouterExportDumpTest.kt": {
+    "sha256": "5a34ec3a4bf90c4a678646b4bbdbbcbbaf053de5c79250b56009daa54003e910",
+    "size": 7586
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/net/RustCoreConfigDumpTest.kt": {
+    "sha256": "916efe7381cbeafb1906ab593f194ce66cb61e793cb8b43afd17e706278bee5d",
+    "size": 8109
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/net/TransportProbeCoreTest.kt": {
+    "sha256": "7722df8a9ef21d9e9696839d016dfebb89f93a5f8b9e26afa13f4671b4b1cc72",
+    "size": 15944
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/net/TunnelVerifierProxyTest.kt": {
+    "sha256": "ca186b5148b230aa2e65b3cf0f16ad79732a67b3ac2f783964400f6357e6229a",
+    "size": 18653
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/net/UpstreamDnsTest.kt": {
+    "sha256": "06ff91d030c49cbf3a8136aa76fe133dfe50beff0f7eb216ddf610e9cb36606b",
+    "size": 1263
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/net/XrayConfigDumpTest.kt": {
+    "sha256": "f9ef6a79196eb437e0926fbc085dd9159fa07cd972e9b04cc01d3c3c579272a8",
+    "size": 2343
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/net/core/CoreInboundTest.kt": {
+    "sha256": "d692a3e76734195a8b667578b40af0ba5173ad0ef6498847554d310b3a7464e2",
+    "size": 18933
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/net/core/CoreInputVectorsTest.kt": {
+    "sha256": "e602c3ac6be9df832181af68f2fd2e3b999720268500f0cb964a174852c48345",
+    "size": 21032
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/net/core/CoreLanChainTest.kt": {
+    "sha256": "47f083e1fc14d07c69367494d3baf598de9aeb04279729751dcee6ed8e9f06fd",
+    "size": 4171
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/net/core/CoreRegistryFilesTest.kt": {
+    "sha256": "d91cb59b85024b41e5bc76ec88957975ac18d9657ea5aa9281642ed95f29e4ca",
+    "size": 3710
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/net/core/RoomFrontDumpTest.kt": {
+    "sha256": "7cdc689d949a90b116a5aee6842161e51e8241cd345c436693f49d33d90601c6",
+    "size": 21916
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/ui/LocalizationTest.kt": {
+    "sha256": "11e42ae48f8fbd2d6bc9ad4ac1bfdbcdd41d4220b7bf369d5c96ee7213f91dfa",
+    "size": 17098
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/ui/ShownLifecycleTest.kt": {
+    "sha256": "d2c9ed27d42c607392a40233c58eb884e1f942828f78113dac93eed17b7c1e15",
+    "size": 3892
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/ui/render/AppFixture.kt": {
+    "sha256": "f9c5e4ea1de37fcec3cabb43b9ae81afc68bed8b275660189bfd67996c3c22e8",
+    "size": 9377
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/ui/render/BoardFitsTest.kt": {
+    "sha256": "bc0bfabd599c505d59ab58fea9c5ec865296ccfdeb5d4f07b203bb309374ccda",
+    "size": 7800
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/ui/render/BoardFixture.kt": {
+    "sha256": "b49b4ee605bb945bf707f6e416436de4ab44ce70d28a6d2b995e4187e5dd832d",
+    "size": 18874
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/ui/render/BoardKeptTest.kt": {
+    "sha256": "ca1f1afbaf4daec47f61a0143e0afed29c6e4b11d40ec6ac8f5d1df4fd5defe9",
+    "size": 6181
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/ui/render/BoardRenderTest.kt": {
+    "sha256": "4fbafc3bb0e6592f40c9bd4f49c4ea1d226f9b1fbc652548c00736dd018caa3b",
+    "size": 3257
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/ui/render/BoardTrafficTest.kt": {
+    "sha256": "afee71515ab2889cfe59bc384b24b97414751df59438fd3040151102290b8d63",
+    "size": 5239
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/ui/render/FoldedListTest.kt": {
+    "sha256": "ecd07833a01a47abda3a9b09bd195a194d0dc4811dc3426ed7b4a5df7d5fba69",
+    "size": 2702
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/ui/render/KitIntrinsicsTest.kt": {
+    "sha256": "95991ced270f6ded9b11737c34cc5428681159ca225ad6aa28e0a86d58e68343",
+    "size": 4596
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/ui/render/LaunchActionsTest.kt": {
+    "sha256": "99780fd6f9875e177818ca4e8b448c5f15b7846e7048bf51f1cc74bc1512842c",
+    "size": 2145
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/ui/render/LegibleTest.kt": {
+    "sha256": "c2eb64c2a3f33cbd40d7865f5445c88008c1e79a1a8e245ab255731c39aae67d",
+    "size": 2686
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/ui/render/Measured.kt": {
+    "sha256": "581b5505b8c7c2e40cd7f5bffd8f08b5c4733f660d6fc1c0974ba7ec98a1b6b5",
+    "size": 8917
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/ui/render/NameLineTest.kt": {
+    "sha256": "822a8ce09b746e07d851ce35c244d464e5ad223343d8ef06eed27278164dfafe",
+    "size": 8862
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/ui/render/PickAServerTest.kt": {
+    "sha256": "7439147d5086135f5107e551d53716f905429503c7e815d9d694f2641d5e13c8",
+    "size": 5656
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/ui/render/PinnedRoomsTest.kt": {
+    "sha256": "d6cff992aa9d8f82503324a3cd3221c1e5d41ee654477bfe3f1ec20c67485fce",
+    "size": 7381
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/ui/render/RefusedListTest.kt": {
+    "sha256": "e7b82efe0ccff80d4ef983d7aad98dc3d6b138f4c8c0418d1db0ba7a5789c3d5",
+    "size": 3794
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/ui/render/Render.kt": {
+    "sha256": "925c4c3a7d3f17ae8bd35d000ea8dd55b7bb203497d4f632350312ea65dfa641",
+    "size": 3865
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/ui/render/Screens.kt": {
+    "sha256": "ad64113b0ad06069a3b0be1a176ebb913fabdcdcebc45c252d3091cb41ca4b72",
+    "size": 7408
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/ui/render/ScreensFitTest.kt": {
+    "sha256": "df7aba46021fab47da8ab20e596ffda76e469a75028a322e325db3f43584da16",
+    "size": 4044
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/ui/render/ScreensRenderTest.kt": {
+    "sha256": "b0c41df5024ede919eb8c0207802b4dcebed48ac95a5dd0448ef572507e620e4",
+    "size": 787
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/ui/render/StatusStripSteadyTest.kt": {
+    "sha256": "b6d6cf38c486f8f1412932b15314fa6a8ad44e58d4cf6fc6a6ed3ca5b2e62e88",
+    "size": 9015
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/ui/render/StoreArtRenderTest.kt": {
+    "sha256": "147ae65531cf86437723b8b6daf181d432f85e66a0f541f02ac1b795dc51337f",
+    "size": 12376
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/ui/render/StoreScreenshotsRenderTest.kt": {
+    "sha256": "8d811de8cd7fb6fbe00d7807aa6763e1da58af458f45918166f331f4ef9032f7",
+    "size": 17974
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/AutomationReceiverSourceTest.kt": {
+    "sha256": "65f9c10caa76bd871a7377b1dba95cb693a6eb94254d695d278be631cc7ad678",
+    "size": 6882
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/DesktopConnectionModePreferenceTest.kt": {
+    "sha256": "e798227748b79a4132f1ed8b49871dc8a22870091871a1f7090ec890ee2c35a9",
+    "size": 3361
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/DesktopLanProxyChoiceTest.kt": {
+    "sha256": "7387f5b913164e03c031962c892c30ef8e7d25af417ffb32b56615b56e023146",
+    "size": 10891
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/DesktopLanProxyRealTest.kt": {
+    "sha256": "04b93f1d5db2871ead872d3708b49130157b9416c2e165f43463556728999016",
+    "size": 17740
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/DesktopLanProxyRustTest.kt": {
+    "sha256": "5ef606da10fa759b39b4eee093d71e3167558af84911d31ca576b4811bd5f7bb",
+    "size": 11362
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/DesktopLanProxyTest.kt": {
+    "sha256": "c89779e9034cf9d587cb442b2769810b898fa4358dfdbdaf25adee5381b74275",
+    "size": 5208
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/DesktopModeTrafficTest.kt": {
+    "sha256": "d71dc5e6a4deddd338745cccf338771915af7e96807ae62ae8228d17d3d08c18",
+    "size": 742
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/DesktopSocksProxySettingsStoreTest.kt": {
+    "sha256": "2c5e7c2761a53ca4fa436b8ce5e75ea4ad096de3dc3d27b9687e0286e55d7faa",
+    "size": 2769
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/DesktopVpnManagerWindowsTest.kt": {
+    "sha256": "9ee4dac28618b7b94e0d73e13a9b8f25476e16804ec09d744248324d1608b13d",
+    "size": 559
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/HevTunnelConfigTest.kt": {
+    "sha256": "fde274b6f18c81d238671b9f9d90323f5b0737312c974d277b869f837b1e799d",
+    "size": 6259
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/NativeTunnelRunTest.kt": {
+    "sha256": "68a319fea31c08e392648a9f475018767dbefbb808ebfea49b3aae7cd60a249c",
+    "size": 3223
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/OlcRtcUdpRelayTest.kt": {
+    "sha256": "6490db08aca94dccac581fe70983f9c79b48f70d9ddfdcf28f82a29b45efb9a6",
+    "size": 3662
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/OlcboxVpnServiceNativeRunTest.kt": {
+    "sha256": "47cb8a8df5d450c39edff4d84a2089b7d045c65bc8d47054065e987a572b2bf6",
+    "size": 7562
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/ProviderRoutingAtStartTest.kt": {
+    "sha256": "97d70cecf458fbf91732c2c3e14c2edb6602bf1fb756da8426c1b416907b36f3",
+    "size": 3252
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/SystemVpnModeTest.kt": {
+    "sha256": "493a7aa62143e56260e6bc160ec4780208c471bd0cdb842a19ab20856b51dbee",
+    "size": 1302
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/TunnelBridgeTest.kt": {
+    "sha256": "28567a9098f4e2721d386888f6284ec66efc60c1fcfb78c329867f460fab5a67",
+    "size": 1911
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/TunnelSessionTest.kt": {
+    "sha256": "33514782171681c51b8d2593be4e7fbdfc7b6362427faaeb70335ae5b0adfd34",
+    "size": 3778
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/UpdateSlot368Test.kt": {
+    "sha256": "bf53f315eabba4515de1d53d4ffc1fee90010205d8373b020e43fefbe1cf978d",
+    "size": 542
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/YoutubeActivationBudget369Test.kt": {
+    "sha256": "d620b2248926b01d23a8360f5571f5420c2345615ea1d4f01375807114ec9ab3",
+    "size": 1368
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/YoutubeDisableSignal366Test.kt": {
+    "sha256": "6520a1e79836f52718ac781b22c73a939d03db3c9ca610d64a442487db07bf77",
+    "size": 2394
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/CorePortCollisionTest.kt": {
+    "sha256": "821c86962eeb9b75c3793e3d192b4de702d070afa84f6987259c65040d3e4574",
+    "size": 1566
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/DesktopDnsResolverTest.kt": {
+    "sha256": "04c90fba17b41a3595aabeb2543c75b7c3a2b4ccd39628ec77d6bbdacc691e0c",
+    "size": 5408
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/DesktopModeSelectionTest.kt": {
+    "sha256": "303e493ceb9030c5091be6c6c8a565764a96c35b4940a27dc5da54d315e850d7",
+    "size": 1363
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/DesktopProxyModeTest.kt": {
+    "sha256": "be2f08a8e8f79567cc1d751e405f91578d5076e97a67f04562116cda2ff61e05",
+    "size": 35097
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/HelperLineTest.kt": {
+    "sha256": "db31b542b6c5db3176ec14c54ff0e6922cde3d7d6b2570fe1ce6b45462ea38d3",
+    "size": 3310
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/LineConfigsTest.kt": {
+    "sha256": "8ed53fc1cd8679f8ea9ede5804afc1b2ffd4584df451740522264de915e8340b",
+    "size": 4461
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/LineSupervisionTest.kt": {
+    "sha256": "8351847ba7888b184e8908564071a398ba5a7aecb2a233569944090b835a2ccd",
+    "size": 22150
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/LinuxFlipTest.kt": {
+    "sha256": "63d81aa1821306fef17fd0242f58a05dd8826a9599661f102e0b93289b94b2d2",
+    "size": 4819
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/LinuxKillSwitchTest.kt": {
+    "sha256": "4d3b44e83d96ac43e3f2dbd14522de0387966c0d759a0fbcd160014f54b492eb",
+    "size": 4034
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/LinuxTunControllerTest.kt": {
+    "sha256": "5578a55f7fc6b38259eb275c06e0e7dc2bbcb941e62216ae8e015fac26455119",
+    "size": 3435
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/LinuxTunRealTest.kt": {
+    "sha256": "281efcad4610308e1d2e57a7a53893615dc5d511eb04046c5037375c26d65887",
+    "size": 38752
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/MacKillSwitchTest.kt": {
+    "sha256": "604105599ef9c73b11c53ea6830cc98efa1021e1a0cbd233a9ffaca23344589c",
+    "size": 8150
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/MacOsTunControllerEngineTest.kt": {
+    "sha256": "e7ababf81550d8af055390037dfb4c03d87320b8e2d764b866d90952cfb399af",
+    "size": 19512
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/MacOsTunControllerTest.kt": {
+    "sha256": "46928598619f3e2f14b4059adddd7bdb13131383548da00896e8257aa1da617c",
+    "size": 20807
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/MacOsTunnelDaemonTest.kt": {
+    "sha256": "21f2d28099b151d02c2882be96a4fcd7bde68673d5257128342f73c5a103e36e",
+    "size": 1057
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/PhysicalInterfaceWatchRealTest.kt": {
+    "sha256": "6d739e92aac07b9b3e3094b020b4c520b8cfead33ef14c7ec3b52c7939ddd007",
+    "size": 15591
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/PhysicalInterfaceWatchTest.kt": {
+    "sha256": "16cdb7788e11a7a33724b785bc054c5020c6e225e1d9e5b92a3e2f3b7c3fa9f4",
+    "size": 27398
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/TunnelDaemonClientTest.kt": {
+    "sha256": "3e42f8fe54dfb42b801de0ade884696f3f795bfa01d2ee2d94e44e0ed1b8efe1",
+    "size": 2438
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/TunnelDaemonProtocolTest.kt": {
+    "sha256": "c83c48ffec56aa63638f05e59b5d2d3f3aea8d005dfa36b0ff12b0de549dc322",
+    "size": 5812
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/TunnelDaemonTunRequestTest.kt": {
+    "sha256": "45212cb271608941a6093b5b3efc7e5febb1e1d6e75c19f86872df9899a0237a",
+    "size": 3601
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/TunnelSettleTest.kt": {
+    "sha256": "2148b7347cd46ba0b4c51bbc0a5e40d05133ac1ba10b9d2ba5175db507761642",
+    "size": 6520
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/TunnelTrafficTest.kt": {
+    "sha256": "ce74d8a1b20e800b46100869701b02db493f5d00ac3797ad30f5ac692509ff84",
+    "size": 4333
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/WindowsFlipTest.kt": {
+    "sha256": "65c2363430395ed96d5f3055ed0bc42ea5bd846df62b8c7419ee3752e9b3bb76",
+    "size": 5634
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/WindowsLanFirewallTest.kt": {
+    "sha256": "2ef84c09c135bb123e3301272e272a58fb360d5b82bf326f993eb5e3e679fb66",
+    "size": 2768
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/WindowsSystemProxyTest.kt": {
+    "sha256": "10ccc7c0ee1c475afbcb3a1fd3d48b75fcb534885fe7bed0ae627a133017e631",
+    "size": 4482
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/WindowsSystemRealTest.kt": {
+    "sha256": "e43d1ee84310d7a4033966d09a9ff3f5a9ffcfceb91fb72c3e177df5646a9f1a",
+    "size": 7466
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/WindowsTrafficTest.kt": {
+    "sha256": "59ac1c93c64c8f1e889b3eb382585e3e3b5787e51168bd204f74fd9d0a4027e3",
+    "size": 1974
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/WindowsTunPlanTest.kt": {
+    "sha256": "ca0f1ee41ac83ee9783646766d1f7e7b4efc855aeaf21503b86d921c78011f1b",
+    "size": 6749
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/WindowsTunRealTest.kt": {
+    "sha256": "0c322dc1bc079757c0bcf7c12307c61c89839aa7be9e269af70211589bf30f1d",
+    "size": 12394
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/WindowsTunRoutesTest.kt": {
+    "sha256": "f8112801c1772578fb66f5c551ee6aee9d09a76517d1d9a61ee6fcd8b7245b45",
+    "size": 3835
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/WindowsWatchRealTest.kt": {
+    "sha256": "bad520b256223db5e68f9ea7fce53746e4b89ce17d41d2011218dd98916d4059",
+    "size": 8997
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/engine/DesktopEngineSeamTest.kt": {
+    "sha256": "5af92cddffab2d98fde6bbc39bb482f5339157e08cc6e7993a22fb9d8419bf6a",
+    "size": 3783
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/engine/DesktopRustDefaultTest.kt": {
+    "sha256": "418910db271d635b830fa4ee75dbe82f6e6bb7089ca1ea99f1ffed989d5a9adb",
+    "size": 3936
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/engine/host/DesktopManagerRealTest.kt": {
+    "sha256": "211e1998b9a4c171dd2f63796e519ffee985b6ec94175faeb21133bc3cd15864",
+    "size": 14916
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/engine/host/HostEngineBlockedOnlyRealTest.kt": {
+    "sha256": "69b7106b726943875d47f7a788ce0782ca8d4e3ca0a0ba07697b9d2bbe99396c",
+    "size": 9806
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/engine/host/HostEngineNoGoTest.kt": {
+    "sha256": "8a6f345ebaca14e6a771db28f29b08d144c5c919089cb1cae5b2f05490371c5e",
+    "size": 1820
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/engine/host/HostEngineRealTest.kt": {
+    "sha256": "d5280e189ff236deb61dbcbbe0aa1d9d797fb8d468db28cef78874511d98e9c5",
+    "size": 20323
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/engine/host/HostEngineTest.kt": {
+    "sha256": "74eb30a48c0950a06c1d3e44770e66aea2aabe8f55ea9e5857c87592ff2f5a0b",
+    "size": 26378
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/engine/host/HostEventsTest.kt": {
+    "sha256": "267ae8cde44682db1cde762214ac78487390f858429c132583f998f6e4645109",
+    "size": 9109
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/engine/host/HostProbeRealTest.kt": {
+    "sha256": "f816b614f27b7f62c9de2ff5a9b162e82247720431315663d8622cb2c7016487",
+    "size": 18946
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/engine/host/HostProbeTest.kt": {
+    "sha256": "787b721af6250372c6c0fe0d33377d7773328ac7150180278d34d7bb757cd4ab",
+    "size": 19613
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/engine/host/HostRoomRealTest.kt": {
+    "sha256": "d8d3f32162f8cfbb0b0033695bad69aebf8df3a6c654b42104e5968d54a3e31d",
+    "size": 11551
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/engine/host/HostRoomTest.kt": {
+    "sha256": "c0b89f01a7657e0089bfce1287d74a20a3a7303998e58ed8e9cbeef2430d93cd",
+    "size": 12722
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/engine/host/MacRoutingTest.kt": {
+    "sha256": "1cd6b7eafcb22b46af9b4d6998761564f6c44b05b8a9a9a0a0131420538718e0",
+    "size": 6140
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/engine/host/WindowsDefaultTest.kt": {
+    "sha256": "7f2933da4b4e9b3306526f8632b638e4f84ead5b781ccef7bb9b1098b60f1e6b",
+    "size": 5828
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/desktop/engine/host/WindowsHostEngineRealTest.kt": {
+    "sha256": "4fba0fc0f11c7d6ab17ffbe70da6d7ec99647a3d4d107ccbe0868ca8aed00041",
+    "size": 12560
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/olc/RustCarriersTest.kt": {
+    "sha256": "bb2e1f44e5eabc8111c6b92a869931742050734472eca0269784d128748d2149",
+    "size": 12035
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/rooms/RoomMemoryFileTest.kt": {
+    "sha256": "cc29dc7c734fa1836714ce1cba95fb02fdc3e49c0ebe298e051ff5d8aace2cb5",
+    "size": 850
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/service/LifecycleRetry361Test.kt": {
+    "sha256": "57a3805116c12dc9ea1275d9b20db911ed8274fb3590036d70e76b29288bf322",
+    "size": 4962
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/service/NetworkLossFence359Test.kt": {
+    "sha256": "4ad2b061211c2ab600afcd820791860c26c1cf68cb7e96814ea8009248837b0b",
+    "size": 1857
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/service/StartupAbortGate358Test.kt": {
+    "sha256": "9c03eb37062bab224111eaf53ec685d39116f2001f02ef930c5015b9d7485ec8",
+    "size": 1935
+  },
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/service/YoutubeUpdateOwnership364Test.kt": {
+    "sha256": "f46baa6f2bcc4cf9c35a6d0cb1df30f745e7e10dfb56703ff285226e628c1caf",
+    "size": 2457
+  }
+}
