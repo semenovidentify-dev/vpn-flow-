@@ -8,25 +8,34 @@ def replace(old,new):
  global s
  assert s.count(old)==1,(old[:90],s.count(old))
  s=s.replace(old,new,1)
-replace("import androidx.compose.ui.graphics.Color\n","import androidx.compose.ui.graphics.Color\nimport androidx.compose.ui.graphics.ColorFilter\nimport androidx.compose.ui.graphics.ColorMatrix\nimport multiplatform_app.sharedui.generated.resources.obhodus_photo_home_368\n")
+replace("import androidx.compose.ui.graphics.Color\n","import androidx.compose.ui.graphics.Color\nimport androidx.compose.ui.graphics.ColorFilter\nimport androidx.compose.ui.graphics.ColorMatrix\nimport androidx.compose.ui.graphics.luminance\nimport multiplatform_app.sharedui.generated.resources.obhodus_photo_home_368\n")
 start=s.index("private fun FlowHome(")
+# Native top bar remains intact; theme-aware sky behind system insets and gear.
+anchor="    Scaffold(\n        modifier = modifier.fillMaxSize(),\n        containerColor = MaterialTheme.colorScheme.background,"
+pos=s.index(anchor,start)
+s=s[:pos]+s[pos:].replace(anchor,'''    val photoSky368=if(routes==null)scheme.background else if(connected){
+        if(scheme.background.luminance()<.5f)Color(0xFF526D89) else Color(0xFF90A8BF)
+    }else{
+        if(scheme.background.luminance()<.5f)Color(0xFF52606D) else Color(0xFFA8B0B7)
+    }
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = photoSky368,''',1)
 at=s.index("        BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {",start)
 end=s.index("\n    }\n}\n\n@Composable\nprivate fun LegacyFlowHome(",at)
 original=s[at:end]
 new='''        if(routes!=null) {
             BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {
-                val tall=maxHeight>=560.dp && maxHeight>maxWidth
                 val artWidth=maxWidth.coerceAtMost(500.dp)
-                val reserve=if(LocalDensity.current.fontScale>1.3f)220.dp else 164.dp
-                val artHeight=(if(tall)maxHeight-reserve else maxHeight*.48f)
-                    .coerceIn(146.dp, artWidth*1.318f)
+                // Match the exact crop aspect ratio; no clipped sign, face or paws.
+                // Narrow/short screens retain scroll rather than cropping artwork.
+                val artHeight=artWidth*(643f/488f)
                 Column(Modifier.fillMaxWidth().verticalScroll(scrollState)
                     .padding(bottom=8.dp),
                     horizontalAlignment=Alignment.CenterHorizontally) {
                     // The resource is only the selected photograph: no system bars,
                     // controls, gear or timer are printed into the artwork.
-                    Box(Modifier.widthIn(max=500.dp).fillMaxWidth().height(artHeight)
-                        .clip(RoundedCornerShape(24.dp)),
+                    Box(Modifier.widthIn(max=500.dp).fillMaxWidth().height(artHeight),
                         contentAlignment=Alignment.Center) {
                         val neutral=remember{ColorFilter.colorMatrix(ColorMatrix().apply{setToSaturation(0.13f)})}
                         ObhodusArtwork(phase=phase,session=motionSession,revision=motionRevision,
@@ -34,15 +43,15 @@ new='''        if(routes!=null) {
                             autoMotion=true, staticContent={
                                 Image(painterResource(Res.drawable.obhodus_photo_home_368),
                                     contentDescription=null,modifier=Modifier.fillMaxSize(),
-                                    contentScale=ContentScale.Fit,
+                                    contentScale=ContentScale.FillWidth,
                                     colorFilter=if(connected)null else neutral)
                             })
                     }
                     val panelShape=RoundedCornerShape(28.dp)
                     val panelInk=scheme.onSurface
-                    Column(Modifier.widthIn(max=500.dp).fillMaxWidth().padding(horizontal=14.dp)
+                    Column(Modifier.widthIn(max=500.dp).fillMaxWidth().offset(y=(-15).dp).padding(horizontal=14.dp)
                         .clip(panelShape)
-                        .background(scheme.surface.copy(alpha=.92f))
+                        .background(Brush.verticalGradient(listOf(scheme.surface.copy(alpha=.82f),scheme.surface.copy(alpha=.94f))))
                         .border(1.dp,scheme.outlineVariant.copy(alpha=.68f),panelShape)
                         .padding(12.dp),
                         verticalArrangement=Arrangement.spacedBy(12.dp)) {
