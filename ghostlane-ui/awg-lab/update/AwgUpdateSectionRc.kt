@@ -26,6 +26,11 @@ internal fun AwgUpdateSectionRc(){
  val scope=rememberCoroutineScope()
  val scheme=MaterialTheme.colorScheme
  var endpoint by remember{mutableStateOf(client.configuredCatalog())}
+ var privateReady by remember{mutableStateOf(false)}
+ var privateEditing by remember{mutableStateOf(false)}
+ var tokenDraft by remember{mutableStateOf("")}
+ var tokenError by remember{mutableStateOf("")}
+ LaunchedEffect(client){privateReady=client.privateSourceConfigured()}
  var editing by remember{mutableStateOf(false)}
  var draft by remember{mutableStateOf("")}
  var draftError by remember{mutableStateOf("")}
@@ -60,6 +65,26 @@ internal fun AwgUpdateSectionRc(){
    }
   }
  }
+ if(privateEditing)AlertDialog(
+  onDismissRequest={tokenDraft="";privateEditing=false},
+  title={Text("Закрытые обновления")},
+  text={
+   Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+    Text("Один раз добавьте отдельный GitHub fine-grained token: только репозиторий obhodus-updates, Contents: Read-only. Не используйте основной токен.",style=MaterialTheme.typography.bodySmall)
+    OutlinedTextField(value=tokenDraft,onValueChange={tokenDraft=it},label={Text("Токен только для чтения")},singleLine=true,
+     visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation())
+    if(tokenError.isNotEmpty())Text(tokenError,color=scheme.error,style=MaterialTheme.typography.bodySmall)
+   }
+  },
+  confirmButton={TextButton(onClick={
+   val value=tokenDraft
+   scope.launch{
+    try{client.savePrivateReadToken(value);privateReady=client.privateSourceConfigured();tokenDraft="";privateEditing=false;status=if(privateReady)"Закрытый источник подключён"else"Закрытый источник отключён"}
+    catch(cancel:CancellationException){throw cancel}catch(_:Exception){tokenError="Нужен отдельный fine-grained токен GitHub"}
+   }
+  }){Text("Сохранить")}},
+  dismissButton={TextButton(onClick={tokenDraft="";privateEditing=false}){Text("Отмена")}}
+ )
  if(editing)AlertDialog(
   onDismissRequest={editing=false},
   title={Text("Каталог обновлений")},
@@ -76,7 +101,7 @@ internal fun AwgUpdateSectionRc(){
   }){Text("Сохранить")}},
   dismissButton={TextButton(onClick={editing=false}){Text("Отмена")}}
  )
- FilledTonalButton(
+ TextButton(
   onClick={
    busy=true;status="Проверяем обновления…";progress=null
    scope.launch{
@@ -89,7 +114,24 @@ internal fun AwgUpdateSectionRc(){
       AwgUpdateContract.compareTag(official.tag,AwgEnginePinRc.TAG)<0->"Установленная версия новее текущего официального релиза"
       else->"Официальная версия актуальна"
      }
-     if(endpoint.isEmpty()){
+     if(privateReady){
+      status="Проверяем закрытые обновления…"
+      val candidate=try{client.checkPrivateRelease()}catch(_:AwgUpdateContract.AlreadyCurrent){
+       status=when{
+        official==null->"Новых проверенных обновлений нет. Официальный релиз не проверен."
+        official.tag==AwgEnginePinRc.TAG&&official.commit!=AwgEnginePinRc.ANDROID_COMMIT->"Изменились исходники текущего релиза. Требуется проверка."
+        AwgUpdateContract.compareTag(official.tag,AwgEnginePinRc.TAG)>0->"Новая версия у разработчиков; сборка Обходуса ещё не готова"
+        else->"Новых проверенных обновлений нет"
+       }
+       return@launch
+      }
+      if(official!=null&&official.tag==candidate.catalog.awgTag)require(official.commit==candidate.catalog.androidCommit)
+      status="Загружаем Обходус ${candidate.catalog.versionName}…"
+      if(!installerOpened)client.discard(staged);staged=null;installerOpened=false
+      val apk=client.downloadPrivateRelease(candidate){progress=it}
+      staged=apk
+      status="Версия ${apk.catalog.versionName} готова к установке"
+     }else if(endpoint.isEmpty()){
       status=latestInfo+". Каталог подписанных обновлений не подключён."
      }else{
       status="Проверяем каталог…"
@@ -115,7 +157,7 @@ internal fun AwgUpdateSectionRc(){
     finally{busy=false;progress=null}
    }
   }, enabled=!busy,modifier=Modifier.fillMaxWidth().heightIn(min=48.dp),shape=RoundedCornerShape(16.dp),
-  colors=ButtonDefaults.filledTonalButtonColors(containerColor=scheme.surfaceContainerHighest,contentColor=scheme.onSurface)){
+  colors=ButtonDefaults.textButtonColors(contentColor=scheme.onSurface)){
   Text(if(busy)"Проверяем…"else"Проверить обновления")
  }
  progress?.let{LinearProgressIndicator(progress={it.coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth())}
@@ -131,7 +173,8 @@ internal fun AwgUpdateSectionRc(){
  }
  TextButton(onClick={advanced=!advanced},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(advanced)"Скрыть параметры обновлений"else"Параметры обновлений")}
  if(advanced){
-  Text(if(endpoint.isEmpty())"Источник не подключён"else"Источник подключён",style=MaterialTheme.typography.bodySmall,color=scheme.onSurfaceVariant)
+  Text(if(privateReady)"Закрытые обновления подключены"else if(endpoint.isEmpty())"Источник не подключён"else"Источник подключён",style=MaterialTheme.typography.bodySmall,color=scheme.onSurfaceVariant)
+  TextButton(onClick={tokenDraft="";tokenError="";privateEditing=true},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(privateReady)"Изменить закрытый источник"else"Подключить закрытые обновления")}
   TextButton(onClick={draft=endpoint;draftError="";editing=true},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text(if(endpoint.isEmpty())"Подключить каталог"else"Изменить источник")}
   TextButton(onClick={importer.launch(arrayOf("application/zip","application/octet-stream","*/*"))},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("Установить из ZIP")}
  }

@@ -1,0 +1,5 @@
+# 36.0.5 RC
+
+Base d55f899848544964cf754640e011577f3dac3869. Compact A segmented mode control, actual connection states, original four cat animations plus failure and reverse through foreground motion state machine. Existing Connections dialog contains LTE/WiFi keys and compact updater; root settings footer dynamic AWG pin. No core/native changes or new timers. 
+
+Public CI compiles/tests and signs only disposable internal test package; uploads verified unsigned candidate and proof, not owner-signed APK. Dedicated private repository signs and delivers after exact input SHA. Android private release updater accepts user-owned fine-grained read-only Contents token for dedicated repo only (encrypted with Android Keystore in no-backup directory). No CLI/admin token, no credential in source, strict API and signed CDN origins and never bearer to CDN. Package, version, SHA and same-signer catalog checks remain mandatory. No unapproved public release. Synthetic UI fixtures only; physical battery/throughput remain unverified.

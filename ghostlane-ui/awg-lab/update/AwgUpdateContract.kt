@@ -78,6 +78,15 @@ internal object AwgUpdateContract{
   return AwgCatalog(v("package"),version,v("versionName"),v("awgTag"),v("androidCommit"),v("goTag"),v("goCommit"),v("goSum"),
    v("apkName"),size,v("apkSha256"),v("signerSha256"),issued,expires)
  }
+ /** Only GitHub's signed download CDN may be followed, with no bearer header. */
+ fun githubAssetRedirect(text:String):URI{
+  require(text.length in 10..8192&&text.none{it.isWhitespace()||it=='\\'})
+  val uri=URI(text)
+  require(uri.scheme=="https"&&uri.host in setOf("release-assets.githubusercontent.com","objects.githubusercontent.com","github-releases.githubusercontent.com"))
+  require(uri.userInfo==null&&uri.fragment==null&&(uri.port==-1||uri.port==443))
+  require(uri.rawPath.startsWith("/")&&uri.rawQuery!=null)
+  return uri
+ }
  fun catalogUri(text:String):URI{
   require(text.length in 10..1024&&text.none{it.isWhitespace()||it=='\\'||it=='%'})
   val uri=URI(text)

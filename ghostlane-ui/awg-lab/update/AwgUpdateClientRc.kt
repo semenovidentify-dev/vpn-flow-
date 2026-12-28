@@ -27,6 +27,14 @@ import java.security.MessageDigest
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.util.zip.ZipInputStream
+import java.security.KeyStore
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.Cipher
+import javax.crypto.spec.GCMParameterSpec
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.AtomicFile
 import kotlin.coroutines.coroutineContext
 
 /** No credentials, APK URL or signer supplied by a user can replace trust in the
@@ -39,6 +47,48 @@ internal class AwgUpdateClientRc(context:Context){
  data class Release(val tag:String,val commit:String)
  data class VerifiedCatalog(val catalog:AwgCatalog,val uri:URI,val proxy:SubscriptionFetchProxy?)
  data class VerifiedApk(val catalog:AwgCatalog,val file:File)
+ data class PrivateCandidate(val catalog:AwgCatalog,val apkAssetId:Long,val proxy:SubscriptionFetchProxy?)
+ private val privateTokenFile=AtomicFile(File(app.noBackupFilesDir,"obhodus-update-source.enc"))
+ private val tokenAlias="obhodus-awg-update-readonly-v1"
+ private fun secretKey(create:Boolean):SecretKey?{
+  val store=KeyStore.getInstance("AndroidKeyStore").apply{load(null)}
+  (store.getKey(tokenAlias,null) as? SecretKey)?.let{return it}
+  if(!create)return null
+  return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore").run{
+   init(KeyGenParameterSpec.Builder(tokenAlias,KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+    .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
+   generateKey()
+  }
+ }
+ private fun privateToken():String?=runCatching{
+  if(!privateTokenFile.baseFile.isFile)return null
+  val raw=privateTokenFile.readFully()
+  try{
+   require(raw.size in 48..512)
+   val key=checkNotNull(secretKey(false));val iv=raw.copyOfRange(0,12)
+   val cipher=Cipher.getInstance("AES/GCM/NoPadding")
+   cipher.init(Cipher.DECRYPT_MODE,key,GCMParameterSpec(128,iv))
+   val data=cipher.doFinal(raw,12,raw.size-12)
+   try{data.toString(Charsets.US_ASCII).also{require(it.matches(Regex("github_pat_[A-Za-z0-9_]{40,255}")))}}finally{data.fill(0)}
+  }finally{raw.fill(0)}
+ }.getOrNull()
+ suspend fun privateSourceConfigured():Boolean=withContext(Dispatchers.IO){privateToken()!=null}
+ suspend fun savePrivateReadToken(value:String)=withContext(Dispatchers.IO){
+  val clean=value.trim()
+  if(clean.isEmpty()){privateTokenFile.delete();return@withContext}
+  require(clean.matches(Regex("github_pat_[A-Za-z0-9_]{40,255}")))
+  val data=clean.toByteArray(Charsets.US_ASCII)
+  try{
+   val cipher=Cipher.getInstance("AES/GCM/NoPadding")
+   cipher.init(Cipher.ENCRYPT_MODE,checkNotNull(secretKey(true)))
+   require(cipher.iv.size==12)
+   val encrypted=cipher.iv+cipher.doFinal(data)
+   val output=privateTokenFile.startWrite()
+   try{output.write(encrypted);privateTokenFile.finishWrite(output)}
+   catch(error:Exception){privateTokenFile.failWrite(output);throw error}
+   finally{encrypted.fill(0)}
+  }finally{data.fill(0)}
+ }
  private fun packageFlags()=if(Build.VERSION.SDK_INT>=28)PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
  @Suppress("DEPRECATION") private fun signer(info:PackageInfo):X509Certificate{
   val signatures=if(Build.VERSION.SDK_INT>=28){
@@ -101,6 +151,76 @@ internal class AwgUpdateClientRc(context:Context){
   }
   require(type=="commit"&&sha.matches(Regex("[0-9a-f]{40}")))
   Release(tag,sha)
+  }
+ }
+ /** The only supported private source. A manually provisioned fine-grained
+  * repository Contents read token is never attached to a redirect or another host. */
+ private fun privateApi(path:String,token:String,proxy:SubscriptionFetchProxy?,accept:String):HttpURLConnection{
+  require(path.matches(Regex("/repos/semenovidentify-dev/obhodus-updates/releases/(latest|assets/[1-9][0-9]{0,18})")))
+  return http(URI("https://api.github.com"+path),proxy).apply{
+   setRequestProperty("Accept",accept)
+   setRequestProperty("Authorization","Bearer "+token)
+   setRequestProperty("X-GitHub-Api-Version","2022-11-28")
+  }
+ }
+ private fun privateAsset(id:Long,token:String,proxy:SubscriptionFetchProxy?):HttpURLConnection{
+  require(id>0)
+  val api=privateApi("/repos/semenovidentify-dev/obhodus-updates/releases/assets/$id",token,proxy,"application/octet-stream")
+  try{
+   when(api.responseCode){
+    200->return api
+    302,303,307->{
+     val target=AwgUpdateContract.githubAssetRedirect(checkNotNull(api.getHeaderField("Location")))
+     api.disconnect()
+     // No bearer, cookies or referrer on the signed CDN URL.
+     return http(target,proxy)
+    }
+    else->error("Private update asset unavailable")
+   }
+  }catch(error:Exception){api.disconnect();throw error}
+ }
+ suspend fun checkPrivateRelease():PrivateCandidate=withContext(Dispatchers.IO){
+  val token=checkNotNull(privateToken())
+  val proxy=OlcboxVpnState.channelProxy
+  withProxyAuthentication(proxy){
+   val api=privateApi("/repos/semenovidentify-dev/obhodus-updates/releases/latest",token,proxy,"application/vnd.github+json")
+   val release=try{
+    require(api.responseCode==200)
+    org.json.JSONObject(api.inputStream.use{bounded(it,128*1024)}.toString(Charsets.UTF_8))
+   }finally{api.disconnect()}
+   require(!release.getBoolean("draft")&&!release.getBoolean("prerelease"))
+   val assets=release.getJSONArray("assets")
+   require(assets.length() in 2..12)
+   fun find(name:String):org.json.JSONObject{
+    val matched=(0 until assets.length()).map{assets.getJSONObject(it)}.filter{it.getString("name")==name}
+    return matched.single()
+   }
+   val catalogAsset=find("catalog.awg")
+   require(catalogAsset.getLong("size") in 128L..AwgUpdateContract.MAX_CATALOG.toLong())
+   require(OlcboxVpnState.channelProxy==proxy)
+   val conn=privateAsset(catalogAsset.getLong("id"),token,proxy)
+   val catalog=try{
+    require(conn.responseCode==200)
+    verify(conn.inputStream.use{bounded(it,AwgUpdateContract.MAX_CATALOG)})
+   }finally{conn.disconnect()}
+   val apk=find(catalog.apkName)
+   require(apk.getLong("size")==catalog.apkSize)
+   PrivateCandidate(catalog,apk.getLong("id"),proxy)
+  }
+ }
+ suspend fun downloadPrivateRelease(candidate:PrivateCandidate,progress:(Float)->Unit={}):VerifiedApk=withContext(Dispatchers.IO){
+  require(candidate.catalog.expiresAt>=System.currentTimeMillis()/1000)
+  require(OlcboxVpnState.channelProxy==candidate.proxy)
+  val token=checkNotNull(privateToken())
+  pruneStalePayloads()
+  withProxyAuthentication(candidate.proxy){
+   val conn=privateAsset(candidate.apkAssetId,token,candidate.proxy)
+   try{
+    require(conn.responseCode==200)
+    val declared=conn.contentLengthLong
+    require(declared==-1L||declared==candidate.catalog.apkSize)
+    VerifiedApk(candidate.catalog,conn.inputStream.use{writePayload(it,candidate.catalog,progress)})
+   }finally{conn.disconnect()}
   }
  }
  suspend fun checkCatalog(url:String):VerifiedCatalog=withContext(Dispatchers.IO){

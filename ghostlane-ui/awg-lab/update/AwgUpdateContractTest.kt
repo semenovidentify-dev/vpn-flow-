@@ -52,5 +52,11 @@ fun main(){
   "https://test.example/catalog.awg#x","file:///tmp/catalog.awg")){
   check(runCatching{AwgUpdateContract.catalogUri(bad)}.isFailure)
  }
+ check(AwgUpdateContract.githubAssetRedirect("https://release-assets.githubusercontent.com/path?sig=test").host=="release-assets.githubusercontent.com")
+ for(bad in listOf("https://example.com/a?sig=x","http://release-assets.githubusercontent.com/a?sig=x",
+   "https://api.github.com/a?sig=x","https://u@release-assets.githubusercontent.com/a?sig=x",
+   "https://release-assets.githubusercontent.com:8443/a?sig=x","https://release-assets.githubusercontent.com/a?sig=x#fragment")){
+   check(runCatching{AwgUpdateContract.githubAssetRedirect(bad)}.isFailure)
+ }
  println("AWG_SIGNED_CATALOG_TRUST_ROLLBACK_ORIGIN_DIGEST_MATRIX_PASS")
 }
