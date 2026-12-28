@@ -1,0 +1,3 @@
+# 36.0.4 Home interaction polish
+
+Baseline exact successful 36.0.3 commit 93a16e901804057ff2485e6438458e96a79f88e9, run 52342441087. Only presentation changes: combine both routes into one lightweight outline panel, each full row clickable with natural navigation chevron and action verb. One small lime icon for verified active or available configured transport; no concurrent competing lime CTAs. All 36.0.3 runtime/updater fixes and native pins retained. Tests verify both rows are full-width clickable in real Russian emulator, actual synthetic-only AWG import and persisted configured state, compact and dark. No real tunnel start, no signer/main/catalog change. The release gate requires all ten packaged native libs equal to 36.0.3.
