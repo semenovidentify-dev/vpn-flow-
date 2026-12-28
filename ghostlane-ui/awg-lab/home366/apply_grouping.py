@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""36.0.6: visually group existing LTE and Wi-Fi sections into exactly two cards."""
+"""36.0.7: visually group existing LTE and Wi-Fi sections into exactly two cards."""
 import pathlib,sys
 root=pathlib.Path(sys.argv[1])/"sharedUI/src/androidMain/kotlin/org/olcbox/app"
 def replace(s,old,new,path):
@@ -26,11 +26,6 @@ section=replace(section,'''                    Spacer(Modifier.height(18.dp))
                         org.olcbox.app.vpn.BundleChoices343(bundleProfile343, enabled && !importing)
                     } else if (selected?.config?.normalized()?.let(org.olcbox.app.vpn.ReservePlan338::eligible) == true) {''','''                    val bundleProfile343 = selected?.config?.normalized()
                     val bundleEligible366 = bundleProfile343?.let(org.olcbox.app.vpn.ReservePlan338::eligible) == true
-                    if (bundleProfile343 != null && bundleEligible366) {
-                        androidx.compose.material3.HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            color = scheme.outlineVariant.copy(alpha = .65f))
-                    }
                     if (bundleProfile343?.bundleKtalkRoom != null) {
                         org.olcbox.app.vpn.BundleChoices343(bundleProfile343, enabled && !importing, grouped = true)
                     } else if (bundleEligible366) {''',a)
@@ -78,8 +73,7 @@ s=replace(s,'''  }
    AwgUpdateSectionRc()
   }
  }
-}''','''  HorizontalDivider(modifier=Modifier.padding(horizontal=16.dp),color=scheme.outlineVariant.copy(alpha=.65f))
-  Column(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=10.dp),
+}''','''  Column(Modifier.fillMaxWidth().padding(horizontal=14.dp,vertical=10.dp),
       verticalArrangement=Arrangement.spacedBy(6.dp)){
    AwgUpdateSectionRc()
   }
@@ -94,5 +88,7 @@ assert main[i:j].count(".background(scheme.surfaceContainerLow)")==1
 assert "grouped = true" in main[i:j]
 assert s.count(".background(scheme.surfaceContainerLow)")==1
 assert s.count("AwgUpdateSectionRc()")==1
-print("AWG_RC_366_TWO_GROUPED_CONNECTION_CARDS")
+assert "HorizontalDivider" not in main[i:j]
+assert "HorizontalDivider" not in s
+print("AWG_RC_367_TWO_GROUPED_CONNECTION_CARDS_NO_INTERNAL_DIVIDERS")
 

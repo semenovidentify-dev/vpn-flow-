@@ -1,0 +1,14 @@
+# Obhodus 36.0.7 AWG RC — performance and truthful admission
+Base: exact 36.0.6 signed release source 2f9b600b2767b53fc945840179ee443eccce2709.
+
+Owner's field journal in 36.0.6 reports `awg_routed` under both Russia-direct and Global. These were mixed interactive/voice-call samples, not controlled battery experiments. A _Connected_ routed path with 7 intentionally excluded apps is not proof of native-direct activation or per-app adversarial isolation.
+
+## Changes
+- Outgoing UDP SOCKS frame parser and destination cache preserve legacy byte identity, authenticated source, RSV/FRAG/length checks, 16-flow limit and deadlines; no allocation in hot existing-flow parser/cache. Reverse response framing remains reusable from 36.0.6.
+- Native direct AWG stays Global-only, with no custom routing rules, no YouTube mode or kill-switch request. Standard IPv4-only profile with extra ::/0 is admitted while IPv6 remains blocked; full IPv4/IPv6 profiles are admitted only with both complete routes and explicit usable profile DNS, adequate MTU, exactly one peer, and Android owned VPN proof. No allowFamily, allowBypass or physical DNS fallback. Unsupported modes continue routed; every refusal gets an explicit redacted reason, no key, endpoint, DNS value or rule contents.
+- Direct liveness adds demand/stale-handshake detection to the existing watchdog only; no extra polling or network probes. Three consecutive sent-byte/no received-payload samples and a valid authenticated handshake older than four minutes may use existing bounded generation-fenced recovery. Idle, received traffic, fresh handshake, counter reset, and clock discontinuity do not trigger recovery.
+- Diagnostics: one passive baseline per verified generation; manual export reports matched live-thread CPU tick deltas and coverage (lower bound, not a complete process profile) and Go runtime-estimated CPU classes, cumulative allocations delta and gauges. No raw thread identifiers/names, no periodic additional samples, no profiler.
+- Two existing connection cards remain unchanged except removal of the two thin internal dividers. Current app settings/routing precedence and update UI stay intact.
+
+## Limits
+Russia-direct dynamic domain/IP policy and app exclusions remain routed; the direct AWG path uses profile DNS and is not equivalent to the routed core fake-IP DNS. App exclusions are intentional bypass, not a claim that excluded apps cannot observe VPN metadata or communicate via other applications. Android always-on/lockdown managed commands remain outside this experimental manual transport contract. Android dual-stack behavior, physical Pixel network/DNS/app isolation and temperature under comparable workload require device testing. Native parser microbenchmarks isolate computation/allocations, not end-to-end VPN throughput or battery.

@@ -43,14 +43,15 @@ internal class AwgLabRoutingSession(private val host:EngineHost) {
  data class ForceEndpoint(val port:Int,val login:SocksLogin)
  fun forceEndpoint():ForceEndpoint?=synchronized(lock){val n=native;val l=awgLoginActive;if(n!=null&&l!=null&&coreOwned)ForceEndpoint(n.port,l)else null}
  fun receivedBytes():Long=synchronized(lock){native?.receivedBytes() ?: 0L}
+ fun runtimeMetrics367():LongArray?=synchronized(lock){native?.runtimeMetrics367()}
  fun sentBytes():Long=synchronized(lock){if(directOwned)native?.sentBytes() ?: 0L else 0L}
  fun handshakeMillis():Long=synchronized(lock){if(directOwned)native?.handshakeMillis() ?: 0L else 0L}
  fun isDirect():Boolean=synchronized(lock){directOwned&&native!=null}
  fun isRunning():Boolean=synchronized(lock){val n=native; n!=null&&(if(directOwned)n.isRunning() else coreOwned&&RustCore.backend?.isCoreRunning()==true)}
- suspend fun prepareDirect(upstream:Network,isCurrent:()->Boolean):AwgDirectPrepared366?=withContext(Dispatchers.IO){
-  val service=host.context as? VpnService ?:return@withContext null
-  if(!isCurrent())return@withContext null
-  AwgLabBackendAccess.backend?.prepareDirect(service,upstream,isCurrent)
+ suspend fun prepareDirect(upstream:Network,isCurrent:()->Boolean):AwgDirectPreparation367=withContext(Dispatchers.IO){
+  val service=host.context as? VpnService ?:return@withContext AwgDirectPreparation367(null,"service_unavailable")
+  if(!isCurrent())return@withContext AwgDirectPreparation367(null,"owner_retired")
+  AwgLabBackendAccess.backend?.prepareDirect(service,upstream,isCurrent)?:AwgDirectPreparation367(null,"backend_unavailable")
  }
  suspend fun startDirect(prepared:AwgDirectPrepared366,upstream:Network,tun:ParcelFileDescriptor,isCurrent:()->Boolean):Boolean=try{
   val service=host.context as VpnService

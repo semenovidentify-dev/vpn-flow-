@@ -17,15 +17,21 @@ edit("                    if(rtcLteRequestedLab&&findActiveUpstreamNetwork()",''
                         }
                     }
                     if(rtcLteRequestedLab&&findActiveUpstreamNetwork()''')
-edit("        if(!awgLab.start(upstream,requestedGeneration,::current){engine.refilterDir(it)}){",'''        val eligibleDirect366=org.olcbox.app.vpn.service.engine.AwgDirectPolicy366.eligible(
+edit("        if(!awgLab.start(upstream,requestedGeneration,::current){engine.refilterDir(it)}){",'''        val policyReason367=org.olcbox.app.vpn.service.engine.AwgDirectPolicy366.reason(
             Build.VERSION.SDK_INT,configured.mode==RoutingMode.Global,configured.needsRules,
             YoutubeExperimentPrefs353.enabled(this),configured.killSwitch)
-        if(eligibleDirect366){
-            // Prepared official profile is parsed once; any unsupported shape keeps the routed policy.
-            val directProfile=try{awgLab.prepareDirect(upstream,::current)}
+        if(policyReason367!=null){
+            addLog("AWG native direct declined: $policyReason367")
+        }else{
+            // No secret profile data or parser exception text is ever logged.
+            val result=try{awgLab.prepareDirect(upstream,::current)}
                 catch(e:CancellationException){throw e}
-                catch(_:Exception){null}
-            if(directProfile!=null&&current()){
+                catch(_:Exception){org.olcbox.app.vpn.service.engine.AwgDirectPreparation367(null,"profile_prepare_failed")}
+            if(!current())return
+            val directProfile=result.profile
+            if(directProfile==null){addLog("AWG native direct declined: ${result.reason ?: "profile_unavailable"}")}
+            else{
+                addLog("AWG native direct attempting: ${if(directProfile.ipv6)"dual_stack" else "ipv4_only"}")
                 if(startAwgDirect366(directProfile,upstream,requestedGeneration,::current))return
                 if(!current())return
                 // One direct attempt per generation. Close/join it before a routed fallback.
@@ -44,25 +50,27 @@ edit("    private suspend fun startFullTunnel(",'''    /** One native direct dev
      * User-selected application lists themselves are unchanged. */
     private suspend fun startAwgDirect366(prepared:org.olcbox.app.vpn.service.engine.AwgDirectPrepared366,
         upstream:Network,expectedGeneration:Long,current:()->Boolean):Boolean {
+        fun reject(reason:String):Boolean{if(current())addLog("AWG native direct declined: $reason");return false}
         if(!current()||Build.VERSION.SDK_INT<29)return false
         val old=vpnInterface
         val spec=currentTunSpec()
         val pfd=try{
             val builder=Builder().setSession("Obhodus AWG").setMtu(prepared.mtu)
-                .addRoute("0.0.0.0",0).setBlocking(true)
+                 .addRoute("0.0.0.0",0).setBlocking(true)
+            if(prepared.ipv6)builder.addRoute("::",0)
             prepared.addresses.forEach{builder.addAddress(it.address,it.prefix)}
             prepared.dns.forEach{builder.addDnsServer(it)}
-            if(!applyDirectAppLists366(builder,spec))return false
+            if(!applyDirectAppLists366(builder,spec))return reject("app_list_unavailable")
             builder.setUnderlyingNetworks(arrayOf(upstream))
-            builder.establish()?:return false
-        }catch(_:Exception){return false}
-        if(!adoptInterface(pfd,spec,expectedGeneration))return false
+            builder.establish()?:return reject("android_tun_unavailable")
+        }catch(_:Exception){return reject("android_tun_configuration")}
+        if(!adoptInterface(pfd,spec,expectedGeneration))return reject("tun_owner_retired")
         directTunInterface366=true
         OlcboxVpnState.awgDirectPending366=true
         old?.let{runCatching{it.close()}}
         if(!current())return false
         unbindProcessFromNetwork()
-        if(!awgLab.startDirect(prepared,upstream,pfd,current))return false
+        if(!awgLab.startDirect(prepared,upstream,pfd,current))return reject("native_start_failed")
         val deadline=android.os.SystemClock.elapsedRealtime()+3_000L
         var owned:Network?=null
         while(current()&&android.os.SystemClock.elapsedRealtime()<deadline){
@@ -72,7 +80,7 @@ edit("    private suspend fun startFullTunnel(",'''    /** One native direct dev
                 caps.ownerUid==android.os.Process.myUid()){owned=network;break}
             delay(100)
         }
-        val vpn=owned?:return false
+        val vpn=owned?:return reject("android_vpn_owner_not_observed")
         fun ownedNow():Boolean{
             if(!current()||connectivityManager.activeNetwork!=vpn)return false
             val caps=connectivityManager.getNetworkCapabilities(vpn)?:return false
@@ -103,7 +111,11 @@ edit("    private suspend fun startFullTunnel(",'''    /** One native direct dev
             result
         }}catch(e:CancellationException){throw e}catch(_:Exception){false}
         coroutineContext.ensureActive()
-        if(!remote||!ownedNow()||awgLab.handshakeMillis()<=0L||awgLab.receivedBytes()<=before||!awgLab.isRunning())return false
+        if(!ownedNow())return reject("android_vpn_owner_changed")
+        if(!remote)return reject("remote_probe_unconfirmed")
+        if(awgLab.handshakeMillis()<=0L)return reject("peer_handshake_unconfirmed")
+        if(awgLab.receivedBytes()<=before)return reject("decrypted_payload_unconfirmed")
+        if(!awgLab.isRunning())return reject("native_device_stopped")
         directVpnNetwork366=vpn
         org.olcbox.app.vpn.service.engine.AwgControlLab.publish(org.olcbox.app.vpn.service.engine.AwgControlLab.State.Active)
         setStatus(VpnStatus.Connected)
@@ -123,12 +135,10 @@ edit("    private suspend fun startFullTunnel(",'''    /** One native direct dev
             AndroidSplitTunnelMode.ProxySelected->{
                 val packages=spec.proxyApps.filter{it.isNotBlank()&&it!=packageName}.distinct()
                 if(packages.isEmpty())false
-                else {val applied=packages.count{addAllowedApp(builder,it)}
-                    applied>0&&addAllowedApp(builder,packageName)}
+                else packages.all{addAllowedApp(builder,it)}&&addAllowedApp(builder,packageName)
             }
             AndroidSplitTunnelMode.BypassSelected->{
-                spec.bypassApps.filter{it.isNotBlank()&&it!=packageName}.distinct().forEach{addDisallowedApp(builder,it)}
-                true
+                spec.bypassApps.filter{it.isNotBlank()&&it!=packageName}.distinct().all{addDisallowedApp(builder,it)}
             }
         }
     }
@@ -140,10 +150,20 @@ edit("        if(awgOwnerLab){awgLab.stop();awgOwnerLab=false}else engine.stop()
 edit("        if (connectionMode != AndroidConnectionMode.Tun) return true\n        val pfd = vpnInterface ?: return false","        if (connectionMode != AndroidConnectionMode.Tun) return true\n        if(directTunInterface366)return awgLab.isDirect()&&awgLab.isRunning()\n        val pfd = vpnInterface ?: return false")
 edit("mode == AndroidConnectionMode.Tun && tun2socksThread?.isAlive != true","mode == AndroidConnectionMode.Tun && !directTunInterface366 && tun2socksThread?.isAlive != true")
 edit('if(awgOwnerLab)"AWG running=${awgLab.isRunning()} decrypted_payload_bytes=${awgLab.receivedBytes()}"','if(awgOwnerLab)"AWG path=${if(directTunInterface366)"native_direct" else "routed"} running=${awgLab.isRunning()} received_bytes=${awgLab.receivedBytes()} sent_bytes=${awgLab.sentBytes()}"')
-edit("        var powerSample = if (mode == AndroidConnectionMode.Tun) readTun2SocksStats() else null","        var powerSample = if (mode == AndroidConnectionMode.Tun&&!directTunInterface366) readTun2SocksStats() else null\n        var directTx366=if(directTunInterface366)awgLab.sentBytes()else 0L\n        var directRx366=if(directTunInterface366)awgLab.receivedBytes()else 0L")
+edit("        var powerSample = if (mode == AndroidConnectionMode.Tun) readTun2SocksStats() else null","        val directStall367=org.olcbox.app.vpn.service.engine.AwgDirectStall367()\n        var powerSample = if (mode == AndroidConnectionMode.Tun&&!directTunInterface366) readTun2SocksStats() else null\n        var directTx366=if(directTunInterface366)awgLab.sentBytes()else 0L\n        var directRx366=if(directTunInterface366)awgLab.receivedBytes()else 0L\n        if(directTunInterface366)directStall367.observe(directTx366,directRx366,android.os.SystemClock.elapsedRealtime(),System.currentTimeMillis()){0L}")
 edit("        if (powerSample != null) addLog(\"power: baseline age_ms=0 \" + batteryFields())","        if (powerSample != null || directTunInterface366) addLog(\"power: baseline age_ms=0 \" + batteryFields())")
 edit("                awgOwnerLab -> \"awg\"","                awgOwnerLab&&directTunInterface366 -> \"awg_native_direct\"\n                awgOwnerLab -> \"awg_routed\"")
 edit("                val stats = if (mode == AndroidConnectionMode.Tun) readTun2SocksStats() else null","                val stats = if (mode == AndroidConnectionMode.Tun&&!directTunInterface366) readTun2SocksStats() else null")
+edit("                if (!stillCurrent()) return@launch\n                if (mode == AndroidConnectionMode.Tun && stats == null) stallTracker.missingSample()",
+"""                if (!stillCurrent()) return@launch
+                if(directTunInterface366&&directStall367.observe(awgLab.sentBytes(),awgLab.receivedBytes(),
+                    sampleAt,System.currentTimeMillis(),awgLab::handshakeMillis)){
+                    if(!stillCurrent())return@launch
+                    addLog("Watchdog: direct AWG sent traffic, no received payload and stale authenticated handshake")
+                    requestTransportRecovery("AWG native traffic stalled",fullRestart=false,expectedGeneration=watchdogGeneration)
+                    return@launch
+                }
+                if (mode == AndroidConnectionMode.Tun && stats == null) stallTracker.missingSample()""")
 edit("                    val previous = powerSample\n                    if (stats != null","                    val previous = powerSample\n                    if(directTunInterface366){\n                        val tx=awgLab.sentBytes();val rx=awgLab.receivedBytes()\n                        val line=\"interval_ms=${sampleAt-powerSampleAt} tx_bytes=${(tx-directTx366).coerceAtLeast(0L)} rx_bytes=${(rx-directRx366).coerceAtLeast(0L)} \"+batteryFields()\n                        addLog(\"power: $line\");Log.i(\"VPNFlowPower\",line)\n                        directTx366=tx;directRx366=rx\n                    }\n                    if (stats != null")
 edit("    private fun currentTraffic(): TrafficCounters? =\n        readTun2SocksStats()?.let","    private fun currentTraffic(): TrafficCounters? =\n        if(directTunInterface366&&awgLab.isDirect())TrafficCounters(bytesIn=awgLab.receivedBytes(),bytesOut=awgLab.sentBytes())\n        else readTun2SocksStats()?.let")
 edit("        if (status is VpnStatus.Connected) {\n            val (username, password) = upstreamLogin()","        OlcboxVpnState.awgDirectNetwork366=if(status is VpnStatus.Connected&&directTunInterface366)directVpnNetwork366 else null\n        OlcboxVpnState.awgDirectPending366=directTunInterface366&&status !is VpnStatus.Connected\n        if (status is VpnStatus.Connected&&!directTunInterface366) {\n            val (username, password) = upstreamLogin()")

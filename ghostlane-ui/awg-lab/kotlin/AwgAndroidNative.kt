@@ -41,6 +41,7 @@ internal object AwgAndroidNative {
  @JvmStatic private external fun nativeDirectRunning(id:Long):Boolean
  @JvmStatic private external fun nativePort(id:Long):Int
  @JvmStatic private external fun nativeReceived(id:Long):Long
+ @JvmStatic private external fun nativeRuntimeMetrics367(id:Long):LongArray?
  @JvmStatic private external fun nativeStop(id:Long)
 
  class Handle internal constructor(id:Long,val port:Int,private val direct:Boolean=false):AutoCloseable{
@@ -49,6 +50,7 @@ internal object AwgAndroidNative {
   fun sentBytes():Long{val current=owner.get();return if(current==0L||!direct)0L else nativeSent(current)}
   fun handshakeMillis():Long{val current=owner.get();return if(current==0L||!direct)0L else nativeHandshakeMillis(current)}
   fun isRunning():Boolean{val current=owner.get();return current!=0L&&(!direct||nativeDirectRunning(current))}
+  fun runtimeMetrics367():LongArray?{val current=owner.get();return if(current==0L)null else nativeRuntimeMetrics367(current)}
   // Blocking native close must be joined on Dispatchers.IO before switching.
   override fun close(){val old=owner.getAndSet(0);if(old!=0L)nativeStop(old)}
  }
