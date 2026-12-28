@@ -161,6 +161,29 @@ type packetFlow struct{
  host string
  port uint16
  numeric netip.AddrPort
+ closeOnce sync.Once
+ // All activity/retirement fields are guarded by the association mutex.
+ lastActivity time.Time
+ writing,retiring bool
+ writeDone chan struct{} // allocated only if idle expiry races a write
+ retired chan struct{}
+}
+func(f *packetFlow) close(){f.closeOnce.Do(func(){_ = f.c.Close()})}
+func(f *packetFlow) deadline369()time.Time{return f.lastActivity.Add(udpIdleTimeout)}
+// Called only under association mutex. Preserve the existing deadline, and
+// distinguish a real timeout from a write that is still in flight at expiry.
+func(f *packetFlow) expire369(now time.Time)(retire bool,wait <-chan struct{}){
+ if f.retiring{return true,nil}
+ if now.Before(f.deadline369()){return false,nil}
+ if f.writing{if f.writeDone==nil{f.writeDone=make(chan struct{})};return false,f.writeDone}
+ f.retiring=true;return true,nil
+}
+func(f *packetFlow) completeWrite369(n,want int,e error,now time.Time)bool{
+ ok:=e==nil&&n==want
+ if ok{f.lastActivity=now}else{f.retiring=true}
+ f.writing=false
+ if f.writeDone!=nil{close(f.writeDone);f.writeDone=nil}
+ return ok
 }
 
 // UDP datagrams are parsed in the association's reusable receive buffer.
@@ -240,7 +263,7 @@ func(c *udpFlowCache)lookup(d udpDestination)*packetFlow{
  return c.byHost[string(d.domain)][d.port]
 }
 func(c *udpFlowCache)insert(d udpDestination,host string,remote net.Conn)*packetFlow{
- f:=&packetFlow{c:remote,host:host,port:d.port}
+ f:=&packetFlow{c:remote,host:host,port:d.port,retired:make(chan struct{})}
  bucket:=c.byHost[host]
  if bucket==nil{bucket=make(map[uint16]*packetFlow);c.byHost[host]=bucket}
  bucket[d.port]=f
@@ -256,8 +279,10 @@ func(c *udpFlowCache)remove(f *packetFlow){
  if f.numeric.IsValid()&&c.numeric[f.numeric]==f{delete(c.numeric,f.numeric)}
  c.size--
 }
-func(c *udpFlowCache)closeAll(){
- for _,bucket:=range c.byHost{for _,f:=range bucket{f.c.Close()}}
+func(c *udpFlowCache)snapshot()[]*packetFlow{
+ out:=make([]*packetFlow,0,c.size)
+ for _,bucket:=range c.byHost{for _,f:=range bucket{out=append(out,f)}}
+ return out
 }
 
 // One response frame belongs exclusively to a single destination-flow goroutine.
@@ -290,50 +315,89 @@ func(p *Proxy)udpAssociate(tcp net.Conn,client *net.UDPAddr){
  var wg sync.WaitGroup
  var mu sync.Mutex
  flows:=newUDPFlowCache()
+ closing:=false
+ var abortOnce sync.Once
+ // One existing owner watcher closes registered endpoints before joining
+ // the reader/writer. Never hold the cache lock across endpoint I/O.
+ abort:=func(){abortOnce.Do(func(){
+  mu.Lock();closing=true;active:=flows.snapshot();mu.Unlock()
+  cancel();_ = u.Close()
+  for _,f:=range active{f.close()}
+ })}
  // The authenticated sender was already validated by handle. Canonicalize
  // once so ReadFromUDPAddrPort avoids allocating a UDPAddr on each datagram.
  clientIP,ok:=netip.AddrFromSlice(client.IP)
  if !ok||client.Port<=0||client.Port>65535{return}
  expectedSender:=netip.AddrPortFrom(clientIP.Unmap(),uint16(client.Port))
  // When the authenticated controlling TCP closes, release relay + all flows.
- wg.Add(1);go func(){defer wg.Done();_,_=io.Copy(io.Discard,tcp);cancel();u.Close()}()
+ wg.Add(1);go func(){defer wg.Done();_,_=io.Copy(io.Discard,tcp);abort()}()
  defer func(){
-  tcp.Close();cancel()
-  mu.Lock();flows.closeAll();mu.Unlock()
-  wg.Wait()
+  _=tcp.Close();abort();wg.Wait()
  }()
  buf:=make([]byte,65535)
  for{
   n,addr,e:=u.ReadFromUDPAddrPort(buf);if e!=nil{return}
   if !udpSenderMatches(addr,expectedSender){continue}
   dst,ok:=parseUDPDestination(buf[:n]);if !ok{continue}
-  mu.Lock();flow:=flows.lookup(dst);size:=flows.size;mu.Unlock()
-  if flow==nil{
-   if size>=maxAssocFlows{continue}
+  // Sole association writer; a retiring flow stays counted until its
+  // reader closes the endpoint and removes exactly that cache identity.
+  var flow *packetFlow
+  for{
+   mu.Lock()
+   if closing||ctx.Err()!=nil{mu.Unlock();return}
+   flow=flows.lookup(dst);size:=flows.size
+   if flow!=nil{
+    if flow.retiring{done:=flow.retired;mu.Unlock();select{case <-done:continue;case <-ctx.Done():return}}
+    flow.writing=true;mu.Unlock();break
+   }
+   mu.Unlock()
+   if size>=maxAssocFlows{break}
    host:=dst.host()
    key:=net.JoinHostPort(host,strconv.Itoa(int(dst.port)))
    dctx,dcancel:=context.WithTimeout(ctx,connectTimeout)
-   remote,e:=p.dial.DialContext(dctx,"udp",key);dcancel()
-   if e!=nil{continue}
-   // Own the original header only after admission. The association receive
-   // buffer will be overwritten by the next datagram.
+   remote,e:=p.dial.DialContext(dctx,"udp",key);dialErr:=dctx.Err();dcancel()
+   if e!=nil||dialErr!=nil||remote==nil{if remote!=nil{_ = remote.Close()};if ctx.Err()!=nil{return};break}
    fallback:=append([]byte(nil),dst.wire...)
-   mu.Lock();flow=flows.insert(dst,host,remote);mu.Unlock()
+   mu.Lock()
+   if closing||ctx.Err()!=nil{mu.Unlock();_ = remote.Close();return}
+   flow=flows.insert(dst,host,remote)
+   flow.lastActivity=time.Now();flow.writing=true
+   mu.Unlock()
    wg.Add(1)
    go func(f *packetFlow,fallback []byte){
     defer wg.Done()
-    defer func(){f.c.Close();mu.Lock();flows.remove(f);mu.Unlock()}()
+    defer func(){
+     mu.Lock();f.retiring=true;mu.Unlock()
+     f.close()
+     mu.Lock();flows.remove(f);close(f.retired);mu.Unlock()
+    }()
     wire:=numericWire(f.c.RemoteAddr());if len(wire)==0{wire=fallback}
     response:=newUDPResponseFrame(wire)
     for{
-     f.c.SetReadDeadline(time.Now().Add(udpIdleTimeout))
-     n,e:=f.c.Read(response.payload());if e!=nil{return}
+     mu.Lock();deadline:=f.deadline369();retiring:=f.retiring;mu.Unlock()
+     if retiring||ctx.Err()!=nil{return}
+     if e:=f.c.SetReadDeadline(deadline);e!=nil{return}
+     n,e:=f.c.Read(response.payload())
+     if e!=nil{
+      timeout,ok:=e.(net.Error);if !ok||!timeout.Timeout(){return}
+      mu.Lock();retire,wait:=f.expire369(time.Now());mu.Unlock()
+      if retire{return}
+      if wait!=nil{select{case <-wait:case <-ctx.Done():return}}
+      continue
+     }
+     mu.Lock();f.lastActivity=time.Now();retiring=f.retiring;mu.Unlock()
+     if retiring||ctx.Err()!=nil{return}
      packet:=response.datagram(n);if packet==nil{continue}
      if _,e=u.WriteToUDP(packet,client);e!=nil{return};p.received.Add(uint64(n))
     }
    }(flow,fallback)
+   break
   }
-  _=flow.c.SetWriteDeadline(time.Now().Add(connectTimeout))
-  if _,e=flow.c.Write(dst.payload);e!=nil{flow.c.Close()}
+  if flow==nil{continue}
+  e=flow.c.SetWriteDeadline(time.Now().Add(connectTimeout))
+  written:=0
+  if e==nil{written,e=flow.c.Write(dst.payload)}
+  mu.Lock();ok=flow.completeWrite369(written,len(dst.payload),e,time.Now());mu.Unlock()
+  if !ok{flow.close()}
  }
 }
