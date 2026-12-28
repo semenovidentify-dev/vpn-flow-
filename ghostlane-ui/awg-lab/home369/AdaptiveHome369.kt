@@ -34,6 +34,23 @@ internal fun adaptiveChoice369(wifi:ObhodusPhase,lte:ObhodusPhase,global:Obhodus
     return AdaptiveChoice369(effective,if(ready)AdaptiveAction369.Start else AdaptiveAction369.Configure,failed=global==ObhodusPhase.Failed)
 }
 
+/** The primary, timer and artwork derive from this same globally confirmed choice. */
+internal fun adaptiveDisplayPhase369(choice:AdaptiveChoice369,global:ObhodusPhase,
+    wifi:ObhodusPhase,lte:ObhodusPhase):ObhodusPhase=when {
+    global==ObhodusPhase.Stopping||wifi==ObhodusPhase.Stopping||lte==ObhodusPhase.Stopping -> ObhodusPhase.Stopping
+    choice.active -> ObhodusPhase.Connected
+    choice.failed -> ObhodusPhase.Failed
+    choice.action==AdaptiveAction369.Cancel -> if(global==ObhodusPhase.Reconnecting)ObhodusPhase.Reconnecting else ObhodusPhase.Connecting
+    else -> ObhodusPhase.Disconnected
+}
+
+internal enum class AdaptiveBlock369 { None, SystemManaged, RoomFull }
+internal fun adaptiveBlock369(choice:AdaptiveChoice369,systemManaged:Boolean,roomFull:Boolean):AdaptiveBlock369=when {
+    systemManaged -> AdaptiveBlock369.SystemManaged
+    roomFull&&choice.route==AdaptiveRoute369.Lte&&choice.action==AdaptiveAction369.Start -> AdaptiveBlock369.RoomFull
+    else -> AdaptiveBlock369.None
+}
+
 /** Stale connect intent is rejected, never silently redirected or turned into stop.
  * A displayed stop/cancel may stop an owned handoff but never start a fresh VPN. */
 internal fun adaptiveTap369(shown:AdaptiveChoice369,fresh:AdaptiveChoice369):Boolean=when(shown.action){

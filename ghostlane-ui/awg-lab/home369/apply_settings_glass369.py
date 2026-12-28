@@ -16,57 +16,54 @@ s=s[:a]+'''    val settingsHapticView = LocalView.current
 '''+s[b:]
 edit('    val canCloseSettings by rememberUpdatedState(isAppSettingsOpen && !settingsMoving)\n','')
 edit('            sharedSettingsTitleVisible = true\n','')
-a=s.index('    // Owner prefers a more visible blur.');b=s.index('        awaitEachGesture {',a)
-s=s[:a]+'''    // The settings layer owns a pre-blurred bitmap. No render effect on Home.
+a=s.index('    // Owner prefers a more visible blur.');b=s.index('    ) {',s.index('    val glassBackdrop = false',a))
+s=s[:a]+'''    // The passive measured artwork owns the horizontal gesture. The root
+    // only blocks new touches during a finite settle, and never opens settings.
+    val artworkSwipe369=HomeSettingsSwipe369(
+        enabled={canOpenSettings},begin={beginPull(true)},
+        update={settingsFraction.floatValue=it},
+        cue={settingsHapticView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)},
+        finish={open,velocity,haptic->finishPull(open,velocity,haptic)})
     Box(Modifier.fillMaxSize().pointerInput(Unit) {
-'''+s[b:]
-a=s.index('            val opening = canOpenSettings');b=s.index('            var dragging = false',a)
-s=s[:a]+'''            val opening = canOpenSettings
-            val viewport = size.width.toFloat().coerceAtLeast(1f)
-            if(!SettingsOpenGesture369.eligible(opening, down.position.x, down.position.y,
-                    viewport,size.height.toFloat(),24.dp.toPx(),112.dp.toPx(),180.dp.toPx()))
-                return@awaitEachGesture
-            // Give the child at this down event its normal Main pass. A CTA,
-            // gear, or another consuming interactive target is never stolen.
-            if(awaitPointerEvent(PointerEventPass.Main).changes.any{it.isConsumed})
-                return@awaitEachGesture
-'''+s[b:]
-edit('            var velocityY = 0f','            var velocityX = 0f')
-edit('            var fraction = if (opening) 1f else 0f','            var fraction = 1f')
-edit('                            velocityY = tracker.calculateVelocity().y','                            velocityX = tracker.calculateVelocity().x')
-a=s.index('                        if (abs(dx) > slop');b=s.index('                    change.consume()',a)
-s=s[:a]+'''                        when(SettingsOpenGesture369.intention(dx,dy,slop)) {
-                            SettingsOpenGesture369.Intent.Reject->break
-                            SettingsOpenGesture369.Intent.Wait->continue
-                            SettingsOpenGesture369.Intent.Open->Unit
-                        }
-                        dragging = true
-                        beginPull(true)
-                        fraction = (fraction + (dx + slop) / viewport).coerceIn(0f, 1f)
-                    } else {
-                        fraction = (fraction + delta.x / viewport).coerceIn(0f, 1f)
-                    }
-'''+s[b:]
-edit('                    settingsFraction.floatValue = if (opening) 1f - progress * (0.78f + 0.22f * progress) else fraction','                    settingsFraction.floatValue = 1f - progress * (0.78f + 0.22f * progress)')
-edit('                            progress, -dy / 1.dp.toPx(), 0f, false)) {','                            progress, -dx / 1.dp.toPx(), 0f, false)) {')
-edit('                    val progress = if (opening) 1f - fraction else fraction','                    val progress = 1f - fraction')
-edit('                        travelDp = (dy * direction) / 1.dp.toPx(),\n                        velocityDp = (velocityY * direction) / 1.dp.toPx(),','                        travelDp = -dx / 1.dp.toPx(),\n                        velocityDp = -velocityX / 1.dp.toPx(),')
-edit('                    finishPull(if (commit) opening else !opening, if (cancelled) 0f else velocityY / viewport, opening && commit && !hapticSent)','                    finishPull(commit, if (cancelled) 0f else velocityX / viewport, commit && !hapticSent)')
-a=s.index('    val glassBackdrop = false');b=s.index('    ) {',a)
-s=s[:a]+'''    if (!isAppSettingsOpen || settingsMoving) {
+        awaitEachGesture {
+            val down=awaitFirstDown(requireUnconsumed=false,pass=PointerEventPass.Initial)
+            if(!motionInProgress)return@awaitEachGesture
+            down.consume()
+            do {
+                val event=awaitPointerEvent(PointerEventPass.Initial)
+                event.changes.forEach{it.consume()}
+            } while(event.changes.any{it.pressed})
+        }
+    }) {
+    if (!isAppSettingsOpen || settingsMoving) {
     Box(
         Modifier.fillMaxSize()
             .then(if (isAppSettingsOpen) Modifier.clearAndSetSemantics {} else Modifier)
 '''+s[b:]
+edit('        org.olcbox.app.ui.features.home.LocalHomeRoutes362 provides routes362,',
+    '        org.olcbox.app.ui.features.home.LocalHomeRoutes362 provides routes362,\n        LocalHomeSettingsSwipe369 provides artworkSwipe369,')
 edit('            translationY = size.height * settingsFraction.floatValue.coerceIn(0f,1f)','            translationX = size.width * settingsFraction.floatValue.coerceIn(0f,1f)')
 edit('''            onDismissGesturePriorityChanged = { settingsDismissFromContent.value = it },
             onSharedTitleVisibilityChanged = { sharedSettingsTitleVisible = it },
             glassBackdrop = glassBackdrop,
 ''','')
-for imp in ['androidx.compose.foundation.layout.WindowInsets','androidx.compose.ui.layout.onSizeChanged','androidx.compose.ui.platform.LocalDensity','androidx.compose.ui.graphics.RenderEffect','androidx.compose.ui.graphics.BlurEffect','androidx.compose.runtime.derivedStateOf','androidx.compose.ui.draw.drawWithContent']:
+for imp in ['androidx.compose.foundation.layout.WindowInsets','androidx.compose.ui.layout.onSizeChanged','androidx.compose.ui.platform.LocalDensity','androidx.compose.ui.graphics.RenderEffect','androidx.compose.ui.graphics.BlurEffect','androidx.compose.runtime.derivedStateOf','androidx.compose.ui.draw.drawWithContent','androidx.compose.ui.input.pointer.util.VelocityTracker']:
  s=s.replace('import '+imp+'\n','')
 p.write_text(s)
 q=root/'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/activities/SettingsOpenGesture369.kt';q.write_bytes((here/q.name).read_bytes())
+q=q.with_name('HomeSettingsSwipe369.kt');q.write_bytes((here/q.name).read_bytes())
+# Attach the pointer recognizer only to the adaptive art measurable, not the
+# panel CTA or a screen-wide parent. Use latest callbacks without restarts.
+main=p
+p=root/'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenContent.kt';s=p.read_text()
+edit('import androidx.compose.runtime.remember\n','import androidx.compose.runtime.remember\nimport androidx.compose.runtime.rememberUpdatedState\n')
+edit('import org.olcbox.app.ui.theme.LocalVpnFlowDashboard\n','import org.olcbox.app.ui.theme.LocalVpnFlowDashboard\nimport org.olcbox.app.ui.activities.LocalHomeSettingsSwipe369\nimport org.olcbox.app.ui.activities.artworkSettingsSwipe369\n')
+edit('    val routes=LocalHomeRoutes362.current','    val routes=LocalHomeRoutes362.current\n    val homeSettingsSwipe369=rememberUpdatedState(LocalHomeSettingsSwipe369.current)')
+edit('''                    BoxWithConstraints(Modifier.widthIn(max=500.dp).fillMaxWidth(),
+                        contentAlignment=Alignment.BottomCenter) {''','''                    BoxWithConstraints(Modifier.widthIn(max=500.dp).fillMaxWidth()
+                        .artworkSettingsSwipe369{homeSettingsSwipe369.value},contentAlignment=Alignment.BottomCenter) {''')
+p.write_text(s)
+p=main
 p=p.with_name('AndroidAppSettingsSheets.kt');s=p.read_text()
 edit('import multiplatform_app.sharedui.generated.resources.Res\n','import multiplatform_app.sharedui.generated.resources.Res\nimport multiplatform_app.sharedui.generated.resources.obhodus_settings_frost_369\n')
 edit('''    Surface(

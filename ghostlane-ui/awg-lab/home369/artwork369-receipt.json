@@ -1,17 +1,18 @@
 {
   "blur_radius_px_scaled": 26,
-  "feather_bottom": 24,
-  "feather_top": 30,
-  "frost_sha256": "6cc07053a10fbf68d8c92e5d61abce37eac4b36a30df9b0888d55430cfe112b0",
+  "feather_bottom": 54,
+  "feather_side": 29,
+  "feather_top": 67,
+  "frost_sha256": "149be84e29a5c1f6c05a9cf50eb69db3f9ea4242723885b4c96f264cd10fc94a",
   "packaged_dimensions": [
-    488,
-    643
+    1080,
+    1440
   ],
-  "palette_sha256": "f7ec9caa0b18e319248bff5d203238ba8183efaa1a1388d0f363cb5da88e0c5e",
-  "photo_sha256": "99efe02cd3dfffec37d357b5ffcb3f60e140c5d16c3cf02013ef86da2dcbebb1",
+  "palette_sha256": "f4fcac796784e8266994c801859c4591697d4f36c26c919379d6559676a5d7bf",
+  "photo_sha256": "53b08a726b2aca70237d4409e622f60c59532430c42066d7987d7e1c738498c1",
   "source_dimensions": [
-    488,
-    643
+    1086,
+    1448
   ],
-  "source_sha256": "0bc83d0837ad360624c8f2db48a471f36112fda08e46dc24a6937fbd9c723774"
+  "source_sha256": "650a81cd6c0315fc7421332df07e773bc9773909cfb91cf7c7cfd4cc737ebe93"
 }

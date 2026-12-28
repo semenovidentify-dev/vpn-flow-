@@ -18,7 +18,7 @@ internal object AdaptiveRouteControl369 {
         AwgControlLab.State.Held->ObhodusPhase.Failed
         else->ObhodusPhase.Disconnected
     }
-    private fun global()=when(OlcboxVpnState.status.value){
+    fun globalPhase(status:VpnStatus)=when(status){
         VpnStatus.Connected->ObhodusPhase.Connected
         VpnStatus.Connecting->ObhodusPhase.Connecting
         VpnStatus.Reconnecting->ObhodusPhase.Reconnecting
@@ -29,7 +29,7 @@ internal object AdaptiveRouteControl369 {
     fun snapshot(context:Context):AdaptiveChoice369 {
         // Main-thread callers: state publishers and service commands are also main.
         val physical=AwgControlLab.effectivePhysicalNetwork369(context)
-        return adaptiveChoice369(phase(AwgControlLab.state.value),phase(AwgControlLab.rtcState.value),global(),
+        return adaptiveChoice369(phase(AwgControlLab.state.value),phase(AwgControlLab.rtcState.value),globalPhase(OlcboxVpnState.status.value),
             when(physical){true->AdaptiveRoute369.Wifi;false->AdaptiveRoute369.Lte;null->null},true,true)
     }
     fun systemManaged()=OlcboxVpnState.systemVpnMode.value?.let{it.alwaysOn||it.lockdown}==true

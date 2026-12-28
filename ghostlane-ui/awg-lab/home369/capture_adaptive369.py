@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Real Android x86 source UI evidence, offline synthetic profiles, no tunnel."""
-import pathlib,subprocess,time,xml.etree.ElementTree as ET,re,sys,base64
+import pathlib,subprocess,time,xml.etree.ElementTree as ET,re,sys,base64,struct
 out=pathlib.Path(sys.argv[1]);out.mkdir(parents=True,exist_ok=True)
 pkg,launch=sys.argv[2:]
 def adb(*args,check=True):
@@ -12,9 +12,11 @@ def tree():
 def scan(name):
  time.sleep(2);r=tree()
  (out/(name+".xml")).write_text(ET.tostring(r,encoding="unicode"))
- (out/(name+".png")).write_bytes(adb("exec-out","screencap","-p"))
+ data=adb("exec-out","screencap","-p");(out/(name+".png")).write_bytes(data)
+ w,h=struct.unpack('>II',data[16:24]);print('actual screenshot',name,w,h)
+
  return r
-def labels(r):return " ".join(n.get("text","")+" "+n.get("content-desc","") for n in r.iter("node"))
+def labels(r):return " ".join(n.get("text","")+" "+n.get("content-desc","")+" "+n.get("state-desc","") for n in r.iter("node"))
 def tap(*values):
  for n in tree().iter("node"):
   if not any(v==n.get("text","") or v==n.get("content-desc","") for v in values):continue
@@ -30,10 +32,11 @@ def seek(*values):
   if tap(*values):return True
   scroll()
  return False
-shell("wm","size","1080x2340");shell("wm","density","420")
+shell("wm","size","1080x2340");shell("wm","density","420");time.sleep(2)
 shell("cmd","locale","set-app-locales",pkg,"--user","0","--locales","ru-RU",check=False)
 shell("am","force-stop",pkg);shell("am","start","-n",pkg+"/"+launch);time.sleep(5)
 r=scan("01-home-ru-fresh")
+assert struct.unpack('>II',(out/'01-home-ru-fresh.png').read_bytes()[16:24])[1]>=2200,"Tall AVD resolution did not take effect"
 assert "Настроить Wi-Fi" in labels(r) and "Настроить LTE" not in labels(r), labels(r)
 def bounds(n):return list(map(int,re.findall(r"\d+",n.get("bounds",""))))
 def route_parent(r,label):
@@ -50,13 +53,19 @@ def check_primary(r,label,scale=2.625,low=True):
  n=route_parent(r,label);x1,y1,x2,y2=bounds(n)
  assert x1>=vx and y1>=vy and x2<=vx2 and y2<=vy2,(n.attrib,viewport.attrib)
  assert x2-x1>=48*scale and y2-y1>=48*scale and n.get("enabled")=="true",n.attrib
- if low:assert viewport.get("scrollable")=="false" and vy2-y2<=48*scale,(n.attrib,viewport.attrib)
+ if low:
+  # The CTA alone is not enough: preserve its enclosing glass padding, so the
+  # rounded plate cannot be clipped flush by the viewport or navigation.
+  assert viewport.get("scrollable")=="false" and 8*scale<=vy2-y2<=48*scale,(n.attrib,viewport.attrib)
  return n
 check_primary(r,"Настроить Wi-Fi")
 print("AWG_ADAPTIVE_SINGLE_PRIMARY_FRESH_AND_LOW_PANEL_PASS")
-# Horizontal open from photo body, then vertical drag must not dismiss.
-shell("input","swipe","820","1000","280","1000","360");r=scan("02-horizontal-root-settings")
+# Begin 80 physical px inside right boundary, beyond the 24dp OS gesture inset.
+# This is an actual pointer gesture, not a settings navigation shortcut.
+(out/"navigation-mode.txt").write_bytes(shell("settings","get","secure","navigation_mode"))
+shell("input","swipe","1000","1000","280","1000","360");r=scan("02-horizontal-root-settings")
 assert "Подключения" in labels(r),labels(r)
+print("AWG_RIGHT_INSET_SWIPE_PASS")
 shell("input","swipe","540","900","540","1700","400");r=scan("03-settings-vertical-does-not-dismiss")
 assert "Подключения" in labels(r),labels(r)
 shell("input","keyevent","4");r=scan("04-system-back-home")
@@ -65,6 +74,11 @@ assert tap("Настройки"),labels(tree());r=scan("05-gear-root-settings")
 assert "Подключения" in labels(r),labels(r)
 shell("input","keyevent","4");r=scan("06-gear-back-home")
 n=check_primary(r,"Настроить Wi-Fi");x1,y1,x2,y2=bounds(n)
+# A horizontal drag beginning inside the low primary cannot be stolen by the
+# settings gesture. Drag past the view then inspect the same home again.
+shell("input","swipe",str(x2-30),str((y1+y2)//2),"10",str((y1+y2)//2),"350")
+r=scan("06b-primary-drag-keeps-home");n=check_primary(r,"Настроить Wi-Fi");x1,y1,x2,y2=bounds(n)
+print("AWG_PRIMARY_DRAG_NOT_STOLEN_PASS")
 # The margin is the same actual primary action, not an icon or tiny label.
 shell("input","tap",str(x1+15),str((y1+y2)//2));r=scan("07-settings-from-primary")
 assert "Подключения" in labels(r) and ("Ключ подключения Wi-Fi" in labels(r) or "Ключ подключения LTE" in labels(r)),labels(r)
@@ -116,25 +130,75 @@ assert "Разблокировать LTE" not in labels(r),labels(r)
 check_primary(r,"Разблокировать Wi-Fi")
 print("AWG_PHOTO_HOME_NATIVE_ROUTE_STATE_PASS")
 print("AWG_SYNTHETIC_OFFLINE_PROFILE_IMPORT_PERSISTENCE_UI_PASS")
+# Render actual live-state UI through the proof-only DEBUG receiver. No VPN
+# service is activated; no real connected claim is inferred from this test.
+def inject(wifi,lte,global_status,managed=False):
+ result=shell("am","broadcast","-n",pkg+"/org.olcbox.app.ui.activities.UiStateFixture369",
+     "-a","org.olcbox.app.proof.UI_STATE_369","--es","wifi",wifi,"--es","lte",lte,
+     "--es","global",global_status,"--ez","managed",str(managed).lower()).decode()
+ assert "result=369" in result,result
+ time.sleep(2)
+def simulated(name,wifi,lte,global_status,label,route=None,active=False,managed=False):
+ inject(wifi,lte,global_status,managed);r=scan(name)
+ if managed or label=="Отключаем…":
+  nodes=[n for n in r.iter("node") if n.get("content-desc")==label]
+  assert len(nodes)==1,labels(r)
+  # Compose exposes content-description, clickable parent and button role as
+  # distinct accessibility nodes with the same actual bounds. Check the real
+  # touch target rather than assuming the description node owns disabled state.
+  same=[n for n in r.iter("node") if n.get("bounds")==nodes[0].get("bounds")]
+  assert any(n.get("enabled")=="false" for n in same) and not any(n.get("clickable")=="true" and n.get("enabled")=="true" for n in same),[n.attrib for n in same]
+ else:
+  check_primary(r,label,low=False)
+  if route:
+   assert route in labels(r),labels(r)
+ if active:assert "Подключено" in labels(r),labels(r)
+ else:assert not any(n.get("text","").strip().startswith("Подключено") for n in r.iter("node")),labels(r)
+ return r
+simulated("12c-wifi-owner-before-global-proof","Active","Off","Connecting","Отмена","Wi-Fi")
+simulated("12d-wifi-global-proof","Active","Off","Connected","Отключить","Wi-Fi",True)
+simulated("12e-wifi-owner-lost-proof","Held","Off","Reconnecting","Отключить","Wi-Fi")
+# The real emulator physical network is Wi-Fi; owned LTE must still remain
+# the displayed/cancellable route. Then verify stale Connected cannot turn green.
+simulated("12f-lte-owner-on-wifi","Off","Starting","Connecting","Отмена","LTE")
+simulated("12g-lte-global-proof","Off","Active","Connected","Отключить","LTE",True)
+simulated("12h-lte-reconnecting","Off","Active","Reconnecting","Отмена","LTE")
+simulated("12i-ambiguous-owners","Active","Active","Connected","Отмена")
+simulated("12j-global-stopping","Active","Off","Stopping","Отключаем…")
+simulated("12k-system-managed","Off","Off","Disconnected","Управляется системой",managed=True)
+inject("Off","Off","Disconnected");r=scan("12l-synthetic-reset");check_primary(r,"Разблокировать Wi-Fi")
+print("AWG_ACTUAL_COMPOSE_SYNTHETIC_WIFI_LTE_TRANSITION_PROOF_PASS")
 # Normal shorter viewport also has a complete touch target; scroll only if the
 # image's approved aspect ratio plus actual panel text genuinely requires it.
 shell("am","force-stop",pkg);shell("wm","size","1080x1920");shell("am","start","-n",pkg+"/"+launch);time.sleep(4)
 r=scan("12b-normal-short-home")
+assert struct.unpack('>II',(out/'12b-normal-short-home.png').read_bytes()[16:24])[1]==1920
 for _ in range(3):
  if "Разблокировать Wi-Fi" in labels(r):break
  shell("input","swipe","540","1450","540","500","400");r=scan("12b-normal-short-home")
-check_primary(r,"Разблокировать Wi-Fi",low=False)
+check_primary(r,"Разблокировать Wi-Fi")
+# The previous root gesture failed on the actual 1920-high screen. Repeat the
+# same intentional interior swipe on the final art-specific target here.
+shell("input","swipe","1000","1000","280","1000","360");r=scan("12m-short-art-settings")
+assert "Подключения" in labels(r),labels(r)
+shell("input","keyevent","4");r=scan("12n-short-art-back");check_primary(r,"Разблокировать Wi-Fi")
+print("AWG_SHORT_ARTWORK_SWIPE_AND_FULL_PLATE_PASS")
 # Keep configured profile, capture same exact UI in compact/large font and dark.
 shell("am","force-stop",pkg)
 shell("wm","size","720x1280");shell("wm","density","320")
 shell("settings","put","system","font_scale","1.3")
 shell("am","start","-n",pkg+"/"+launch);time.sleep(4)
 r=scan("13-compact-large-text")
+assert struct.unpack('>II',(out/'13-compact-large-text.png').read_bytes()[16:24])==(720,1280)
 for _ in range(4):
  if "Разблокировать Wi-Fi" in labels(r):break
  shell("input","swipe","360","1030","360","350","450");r=scan("13-compact-large-text")
-check_primary(r,"Разблокировать Wi-Fi",scale=2,low=False)
+check_primary(r,"Разблокировать Wi-Fi",scale=2)
 print("AWG_COMPACT_LARGE_TEXT_HOME_PASS")
+shell("input","swipe","650","600","180","600","360");r=scan("13b-compact-art-settings")
+assert "Подключения" in labels(r),labels(r)
+shell("input","keyevent","4");r=scan("13c-compact-art-back");check_primary(r,"Разблокировать Wi-Fi",scale=2)
+print("AWG_COMPACT_ARTWORK_SWIPE_AND_FULL_PLATE_PASS")
 shell("settings","put","system","font_scale","1.0")
 shell("wm","size","1080x2340");shell("wm","density","420")
 shell("cmd","uimode","night","yes",check=False);shell("am","force-stop",pkg);shell("am","start","-n",pkg+"/"+launch);time.sleep(4)
@@ -150,4 +214,30 @@ for _ in range(6):
  scroll();r=scan("16-root-settings-bottom")
 assert "AWG 3.1.20260814" in labels(r),labels(r)
 print("AWG_ROOT_SETTINGS_VERSION_AND_CONNECTIONS_PASS")
-(out/"NOTICE.txt").write_text("Real Android x86 test app via actual home/gear/swipe/back/system file picker; synthetic profile is local only; no VPN activated or external traffic. Native active-state routing separately tested in Go; physical Pixel and connected UI remain unverified.")
+# The release keeps only the formerly installed LTE component. Inspect the
+# actual shade on this disposable emulator, never tap the tile or affect the
+# owner's shade. Restore the emulator's initial placement after the probe.
+shell("input","keyevent","4");time.sleep(2)
+component=pkg+"/org.olcbox.app.vpn.service.engine.ObhodusLteTileLab"
+original_tiles=shell("settings","get","secure","sysui_qs_tiles").decode().strip()
+try:
+ shell("cmd","statusbar","add-tile",component,check=False);time.sleep(2)
+ shell("settings","put","secure","sysui_qs_tiles","internet,custom("+component+")");time.sleep(2)
+ shell("cmd","statusbar","expand-settings",check=False);time.sleep(3)
+ r=scan("17-shade-single-universal-tile")
+ if "Обходус" in labels(r):
+  print("AWG_ACTUAL_EMULATOR_UNIVERSAL_TILE_VISIBLE_PASS")
+  inject("Active","Off","Connected");r=scan("18-shade-synthetic-active-owner")
+  assert "Обходус" in labels(r),labels(r)
+  inject("Off","Active","Reconnecting");r=scan("19-shade-synthetic-lte-reconnecting")
+  assert "Обходус" in labels(r),labels(r)
+  print("AWG_ACTUAL_EMULATOR_TILE_SYNTHETIC_LIFECYCLE_CAPTURED")
+ else:
+  print("AWG_EMULATOR_SHADE_TILE_PRESENTATION_UNAVAILABLE_MANIFEST_PROOF_REMAINS")
+finally:
+ inject("Off","Off","Disconnected")
+ shell("cmd","statusbar","collapse",check=False)
+ if original_tiles=="null":shell("settings","delete","secure","sysui_qs_tiles",check=False)
+ else:shell("settings","put","secure","sysui_qs_tiles",original_tiles,check=False)
+
+(out/"NOTICE.txt").write_text("Real Android x86 test app via actual home/gear/swipe/back/system file picker; synthetic profile is local only; no VPN activated or external traffic. Live UI states are synthetic flow publications in a proof-only debug receiver, never actual VPN activation. Native routing separately tested in Go; physical Pixel and real connected tunnel remain unverified.")

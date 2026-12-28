@@ -228,6 +228,8 @@ jobs:
           java -jar "$RUNNER_TEMP/combined.jar" | grep -Fx AWG_COMBINED_YOUTUBE_CLASSIFIER_PASS
       - name: Apply exact adaptive home, artwork receipt, settings and single tile; prove Kotlin matrices
         run: bash ghostlane-ui/awg-lab/home369/apply_verified_home369.sh upstream
+      - name: Prepare isolated synthetic state rendering probe for x86 DEBUG only
+        run: python3 ghostlane-ui/awg-lab/home369/prepare_x86_state_fixture369.py upstream
       - name: Stage UI-only local patch receipt, no native build
         run: |
           mkdir -p upstream/androidApp/src/main/assets/third_party
@@ -260,7 +262,7 @@ jobs:
           set -euo pipefail
           sdkmanager "platforms;android-35" "emulator" "system-images;android-35;google_apis;x86_64"
           if [ -e /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
-          echo no | avdmanager create avd --name awg-ui --package "system-images;android-35;google_apis;x86_64" --force
+          echo no | avdmanager create avd --name awg-ui --package "system-images;android-35;google_apis;x86_64" --force --device pixel_7
           mkdir -p ui-evidence
           cp "$RUNNER_TEMP/awg369-source.sha256" ui-evidence/source.sha256
           printf '%s\n' "$GITHUB_SHA" > ui-evidence/source-commit.txt
@@ -285,8 +287,9 @@ jobs:
           python3 - <<'PYVERIFY'
           from pathlib import Path
           s=Path('ui-evidence/manifest.txt').read_text()
-          assert s.count('android.permission.BIND_QUICK_SETTINGS_TILE')==1
+          assert sum('android:permission' in line and 'android.permission.BIND_QUICK_SETTINGS_TILE' in line for line in s.splitlines())==1
           assert 'ObhodusLteTileLab' in s and 'ObhodusWifiTileLab' not in s and 'QuickSettingsTileService' not in s
+          assert 'UiStateFixture369' in s and 'android.permission.DUMP' in s
           PYVERIFY
           adb install -g "$apk" | tee ui-evidence/install.txt
           python3 ghostlane-ui/awg-lab/home369/capture_adaptive369.py ui-evidence "$pkg" "$launch" | tee ui-evidence/capture.txt

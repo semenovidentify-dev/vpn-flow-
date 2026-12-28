@@ -25,6 +25,14 @@ fun main(){
     check(!adaptiveTap369(pick(),pick(w=c,g=c)))
     check(!adaptiveTap369(pick(w=c,g=c),pick()))
     check(adaptiveTap369(pick(w=c,g=c),pick(l=s,g=s)))
+    // Actual global proof must win over the optimistic/lagging owner phase.
+    check(adaptiveDisplayPhase369(pick(w=c,g=s),s,c,d)==s)
+    check(adaptiveDisplayPhase369(pick(w=f,g=c),c,f,d)==f)
+    check(adaptiveDisplayPhase369(pick(w=c,g=c),c,c,d)==c)
+    check(adaptiveBlock369(pick(),false,true)==AdaptiveBlock369.None)
+    check(adaptiveBlock369(pick(n=lte),false,true)==AdaptiveBlock369.RoomFull)
+    check(adaptiveBlock369(pick(l=c,g=c),false,true)==AdaptiveBlock369.None)
+    check(adaptiveBlock369(pick(),true,false)==AdaptiveBlock369.SystemManaged)
     var count=0
     for(w in ObhodusPhase.entries) for(l in ObhodusPhase.entries) for(g in ObhodusPhase.entries)
       for(n in listOf(null,wifi,lte)) for(wr in listOf(null,false,true)) for(lr in listOf(false,true)){
@@ -32,6 +40,9 @@ fun main(){
         if(a.action==AdaptiveAction369.Start||a.action==AdaptiveAction369.Configure)
             check(w==d&&l==d&&(g==d||g==f)&&a.route==n&&n!=null)
         if(a.active)check(g==c&&a.action==AdaptiveAction369.Stop&&!a.failed)
+        check((adaptiveDisplayPhase369(a,g,w,l)==c)==a.active)
+        check(adaptiveBlock369(a,true,false)==AdaptiveBlock369.SystemManaged)
+        check((adaptiveBlock369(a,false,true)==AdaptiveBlock369.RoomFull)==(a.route==lte&&a.action==AdaptiveAction369.Start))
         if(g==t||w==t||l==t)check(a.action==AdaptiveAction369.Wait)
       }
     // Synthetic delivery: default-only reroute, VPN default callback, old late
