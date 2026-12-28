@@ -12,7 +12,7 @@ def edit(old,new):
 edit("    val awg=LocalAwgHomeControlLab.current","    val awg=LocalAwgHomeControlLab.current\n    val routes=LocalHomeRoutes362.current")
 edit("                FlowPowerButton(displayLabel, busy, connected, !blocked, onClick = onPrimaryAction)",'''                if(routes==null) FlowPowerButton(displayLabel, busy, connected, !blocked, onClick = onPrimaryAction)
                 else {
-                    val rtcConfigured=selected?.let{it.kind==org.olcbox.app.net.LocationKind.Olcrtc&&it.isComplete()}==true
+                    val rtcConfigured=selected?.config?.let{it.kind==org.olcbox.app.net.LocationKind.Olcrtc&&it.isComplete()}==true
                     HomeRoutes362(routes,rtcConfigured,
                         onConfigureRtc=if(locations.isEmpty()) callbacks.onAddClick else callbacks.onSettingsClick)
                     // A legacy non-LTE connection or a standalone YouTube bridge may
