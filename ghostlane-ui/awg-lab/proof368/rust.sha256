@@ -1,0 +1,6 @@
+2c1fdb7d66d2334399056bcb57a13bcc0f719aa63e94a1a9e83f2e6fcd7528a6  crates/xray-proxy/src/outbound/socks.rs
+2c358f1f0e662f0e890d94100be7c02640814facec7a729af185cf9c6b0fe9b2  crates/xray-core-rs/src/outbound/datagram.rs
+3251f1efa9204cdbc2056dbdb613dfc7d502b3931c1e4830912e38af66e25a2a  crates/xray-core-rs/src/socks.rs
+88005cbe52016c80f682dd02856aa94cb52dd1383d702bad64495621c2212782  crates/xray-core-rs/src/udp_ingress.rs
+9a05e0b59e5c01e8db7dc7d01feeea29c32fa2deec087f11d4c9ce888f9c66c1  crates/xray-core-rs/src/socks/datagram.rs
+ca5a61a8c24989b907930ca533e6e9b51f85ca6fb418d0458cb6f6d757d6c31b  crates/xray-core-rs/src/outbound/socks.rs

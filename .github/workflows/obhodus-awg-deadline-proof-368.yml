@@ -7,6 +7,8 @@ on:
       - 'ghostlane-ui/awg-lab/proof368/*.go'
       - 'ghostlane-ui/awg-lab/proof368/run.sh'
       - 'ghostlane-ui/awg-lab/proof368/variant.py'
+      - 'ghostlane-ui/awg-lab/proof368/gonet-deadline.patch'
+      - 'ghostlane-ui/awg-lab/proof368/followup/**'
 permissions:
   contents: read
 jobs:
@@ -17,6 +19,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2
           sparse-checkout: |
             ghostlane-ui/awg-lab/proof368
             ghostlane-ui/awg-lab/go
@@ -24,8 +27,16 @@ jobs:
         with:
           go-version: '1.25.0'
           cache: false
-      - name: Check stock and candidate on isolated loopback and in-memory netstack
-        run: bash ghostlane-ui/awg-lab/proof368/run.sh evidence
+      - name: Execute only the affected isolated Go experiments
+        run: |
+          set -euo pipefail
+          p=ghostlane-ui/awg-lab/proof368
+          if ! git diff --quiet HEAD^ HEAD -- "$p"/{run.sh,variant.py,deadline_test.go,proxy_test.go}; then
+            bash "$p/run.sh" evidence/paired
+          fi
+          if ! git diff --quiet HEAD^ HEAD -- "$p/gonet-deadline.patch" "$p/followup"; then
+            bash "$p/followup/run.sh" evidence/controls
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:
