@@ -19,6 +19,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -80,6 +81,14 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/52380407806" --jq '[.conclusion,.head_sha]|join(" ")' | grep -Fx 'success 7e8af19cc4f0d75c311576af7d5f8ee5f8882032'
           restore 18085668785 2b78de11fdaa04ada28e97988eb6df5ad2f1b1e155c0bd3f5bc436fa47f01021 tested367
           (cd tested367; sha256sum -c SHA256SUMS.txt)
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52393351387" --jq .head_sha | grep -Fx 95efc7f3e60962a1e145c5be8b31d4bf5ec36bc8
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/162063229024" --jq '.steps[]|select(.name=="Rebuild pinned official AWG native engine with reproducibility and exact traffic tests")|.conclusion' | grep -Fx success
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/162063229024" --jq '.steps[]|select(.name=="Prove baseline native identity, new AWG identity, JNI boundary and signed APK")|.conclusion' | grep -Fx success
+          restore 18092520558 60625089a7d38c7179b67141a9c0cfa31fb8b25c34e561d852f69f97f43a0e5e tested368
+          (cd tested368; sha256sum -c SHA256SUMS.txt)
+          echo 'c81376bfdcdc96d0d580ed51b0ede99c4966b980980e63d51e53a50e4e439a6b  tested368/VPNFlow-unsigned.apk' | sha256sum -c
+          echo "4f6e58b064e241b14e33d7a9b1a5cc2da204f8ccbef72019a021060d88af2d8e  ghostlane-ui/awg-lab/home368/apply_photo_home368.py" | sha256sum -c
+          git diff --exit-code 95efc7f3e60962a1e145c5be8b31d4bf5ec36bc8 HEAD -- ghostlane-ui/awg-lab/go ghostlane-ui/awg-lab/update/build_verified_awg.sh ghostlane-ui/awg-lab/home368/gonet-deadline.patch ghostlane-ui/awg-lab/home368/ownership.patch ghostlane-ui/awg-lab/home368/local-awg-patches.json ghostlane-ui/awg-lab/home368/deadline_test.go
           (cd effective; sha256sum -c SHA256SUMS.txt)
           (cd base; sha256sum -c SHA256SUMS.txt)
           (cd previous; sha256sum -c SHA256SUMS.txt)
@@ -226,9 +235,17 @@ jobs:
           v=upstream/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn
           kotlinc "$v/YoutubeLocalPolicy.kt" "$v/YoutubeTransition353.kt" ghostlane-ui/awg-lab/combined/CombinedYoutubePolicyTest.kt -include-runtime -d "$RUNNER_TEMP/combined.jar"
           java -jar "$RUNNER_TEMP/combined.jar" | grep -Fx AWG_COMBINED_YOUTUBE_CLASSIFIER_PASS
-      - name: Rebuild pinned official AWG native engine with reproducibility and exact traffic tests
-        working-directory: ghostlane-ui/awg-lab/go
-        run: bash ../update/build_verified_awg.sh "$RUNNER_TEMP/verified-pins.json"
+      - name: Reuse the exact previously proven 36.0.8 AWG library without native source changes
+        run: |
+          set -euo pipefail
+          unzip -p tested368/VPNFlow-unsigned.apk lib/arm64-v8a/libobhodus_awg_lab.so > "$RUNNER_TEMP/awg-build1.so"
+          echo "e8c728b110bf622c935aeb3fe3595042f45d10e99258353f3a0ce7edc624467c  $RUNNER_TEMP/awg-build1.so" | sha256sum -c
+          printf '%s\n' 'Native source and local patch files unchanged; native fixtures, race and deterministic Android builds passed in original run 52393351387 job 162063229024. Exact packaged native SHA verified; no repeated native build for this responsive UI-only correction.' > "$RUNNER_TEMP/awg-go-tests.txt"
+          cd ghostlane-ui/awg-lab/go
+          export GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org GOTOOLCHAIN=local
+          go mod download -json github.com/amnezia-vpn/amneziawg-go/v3@v3.1.20260814 > "$RUNNER_TEMP/awg-module.json"
+          python3 -c 'import json,sys; p=json.load(open(sys.argv[1])); assert p["Sum"]=="h1:l2AhBD+sFycU8Im81n/bZORMxW7fWtlZJEuJ4Hh0+z0=" and p["Version"]=="v3.1.20260814"' "$RUNNER_TEMP/awg-module.json"
+          echo AWG_EXACT_PRIOR_NATIVE_PROOF_REUSED
       - name: Package verified native AWG library and upstream license notices
         run: |
           set -euo pipefail
@@ -262,6 +279,7 @@ jobs:
           cp "$RUNNER_TEMP/awg-go-tests.txt" dist-awgrc/go-tests.txt
           printf 'app_commit=%s\ncore_run=%s\ncore_sha256=%s\nawg_native_commit=%s\n' "$GITHUB_SHA" 52286041381 ee1b0f6fb0a6f0b08439f9cd70f5d4fb55f615a315ec364b6723909a3888df55 "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["go"]["commit"])' "$RUNNER_TEMP/verified-pins.json")" > dist-awgrc/build-revisions.txt
           printf '%s\n' 'awg_local_patch_set=obhodus-368-deadline-and-ownership' 'gonet_patch_sha256=ca2b992011a8b1a56620833d3195b306a82794a974fe4b35b93c718bec69e792' 'netstack_patch_sha256=147e0b310c7a0629eeaa6387dc5e6d1c954072da295c2214b1c64fa57af35d83' >> dist-awgrc/build-revisions.txt
+          printf '%s\n' 'native_reused_from_run=52393351387' 'native_reused_from_artifact=18092520558' 'native_reused_sha256=e8c728b110bf622c935aeb3fe3595042f45d10e99258353f3a0ce7edc624467c' 'responsive_ui_source_proof=aae1d243d7d79c262dd35bd318d014cd5f7d8cf5' 'responsive_ui_source_sha256=4f6e58b064e241b14e33d7a9b1a5cc2da204f8ccbef72019a021060d88af2d8e' 'responsive_ui_capture_run=52398543160' >> dist-awgrc/build-revisions.txt
       - name: Sign lab RC and create catalog (ephemeral signer, no cross-run in-place update)
         env:
           AWG_SIGNING_MODE: lab
@@ -342,6 +360,9 @@ jobs:
                   prev=libraries(previous);prev.pop(awg)
                   assert prev==new,"unrelated .7 native libraries changed"
                   print("EXACT_36_0_7_NON_AWG_NATIVE_IDENTITY_PASS")
+              with zipfile.ZipFile("tested368/VPNFlow-unsigned.apk") as previous:
+                  assert libraries(previous)==libraries(b),"responsive UI changed a preverified native library"
+                  print("EXACT_36_0_8_ALL_TEN_NATIVE_LIBRARIES_BYTE_IDENTICAL")
               import json
               receipt=[n for n in b.namelist() if n.endswith("/local-awg-patches.json")]
               assert len(receipt)==1 and json.loads(b.read(receipt[0]))["local_fork_patch_set"]=="obhodus-368-deadline-and-ownership"
@@ -408,55 +429,3 @@ jobs:
           path: private-sign-input/
           retention-days: 7
           if-no-files-found: error
-      - name: Build exact RC Compose source for x86_64 UI-only emulator
-        working-directory: upstream
-        run: |
-          set -euo pipefail
-          # Actual app UI source/manifest/resources. Do not load ARM64 AWG or
-          # activate a tunnel in this x86_64 emulator.
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
-          chmod +x gradlew
-          ./gradlew --no-daemon -Polcbox.version="$RC_VERSION_NAME" -Polcbox.versionCode="$RC_VERSION_CODE" -Polcbox.labSuffix=.vpnflowtheme -Polcbox.android.abiFilters=x86_64 -PghostlaneCoreDir="$PWD/out/core" -Pvpnflow.personalRelease=true :androidApp:assemblePlayDebug --stacktrace
-      - name: Save reusable UI-only x86 APK for capture retries (not user deliverable)
-        run: |
-          set -euo pipefail
-          mkdir -p ui-build
-          apk="$(find upstream/androidApp/build/outputs/apk/play/debug -maxdepth 1 -name '*.apk' -print -quit)"
-          test -s "$apk"
-          cp "$apk" ui-build/Obhodus-RC-x86_64-UI-only-debug.apk
-          (cd ui-build && sha256sum Obhodus-RC-x86_64-UI-only-debug.apk > SHA256SUMS.txt)
-      - uses: actions/upload-artifact@v4
-        with:
-          name: AWG-RC-x86_64-UI-only-debug-not-release
-          path: ui-build/
-      - name: Boot real x86_64 Android emulator and capture actual UI
-        run: |
-          set -euo pipefail
-          sdkmanager "platforms;android-35" "emulator" "system-images;android-35;google_apis;x86_64"
-          if [ -e /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
-          echo no | avdmanager create avd --name awg-ui --package "system-images;android-35;google_apis;x86_64" --force
-          mkdir -p ui-evidence
-          "$ANDROID_HOME/emulator/emulator" -avd awg-ui -no-window -no-audio -no-snapshot -wipe-data -gpu swiftshader_indirect > ui-evidence/emulator.log 2>&1 &
-          emu=$!
-          trap 'kill "$emu" || true' EXIT
-          timeout 240 adb wait-for-device
-          for i in $(seq 1 80);do
-            boot=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
-            if [ "$boot" = 1 ];then break;fi
-            sleep 3
-          done
-          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
-          apk="$(find upstream/androidApp/build/outputs/apk/play/debug -maxdepth 1 -name '*.apk' -print -quit)"
-          test -s "$apk"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > ui-evidence/badging.txt
-          pkg=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" ui-evidence/badging.txt | head -1)
-          launch=$(awk -F"'" '/launchable-activity: name=/{print $2;exit}' ui-evidence/badging.txt)
-          if [ -z "$launch" ]; then launch=org.olcbox.app.AppActivity; fi
-          test -n "$pkg" && test -n "$launch"
-          adb install -g "$apk" | tee ui-evidence/install.txt
-          python3 ghostlane-ui/awg-lab/home368/capture_photo_home.py ui-evidence "$pkg" "$launch" | tee ui-evidence/capture.txt
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: AWG-RC-real-Android-source-UI-screenshots
-          path: ui-evidence/

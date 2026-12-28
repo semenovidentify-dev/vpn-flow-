@@ -30,23 +30,34 @@ def seek(*values):
   if tap(*values):return True
   scroll()
  return False
-shell("wm","size","1080x2340");shell("wm","density","420")
+shell("wm","size","1080x1920");shell("wm","density","420")
 shell("cmd","locale","set-app-locales",pkg,"--user","0","--locales","ru-RU",check=False)
 shell("am","force-stop",pkg);shell("am","start","-n",pkg+"/"+launch);time.sleep(5)
 r=scan("01-home-ru-fresh")
 assert "Свобода в одном шаге" in labels(r),labels(r)
 assert "Настроить LTE" in labels(r) and "Настроить Wi-Fi" in labels(r),labels(r)
-for label in ("Настроить LTE","Настроить Wi-Fi"):
+def bounds(n):return list(map(int,re.findall(r"\d+",n.get("bounds",""))))
+def route_parent(r,label):
+ parents={child:parent for parent in r.iter("node") for child in list(parent)}
  n=next(n for n in r.iter("node") if n.get("content-desc")==label)
- full=next((x for x in r.iter("node") if x.get("bounds")==n.get("bounds") and x.get("clickable")=="true" and x.get("focusable")=="true"),None)
- if label=="Настроить Wi-Fi":assert full is not None,n.attrib
- elif n.get("enabled")=="false":assert full is None,n.attrib
- x1,y1,x2,y2=map(int,re.findall(r"\d+",n.get("bounds","")))
- assert x2-x1>=330 and y2-y1>=125,n.attrib
+ p=n
+ while p is not None and p.get("clickable")!="true":p=parents.get(p)
+ assert p is not None,n.attrib
+ return p
+viewport=next(n for n in r.iter("node") if n.get("class")=="android.widget.ScrollView")
+assert viewport.get("scrollable")=="false",viewport.attrib
+vx,vy,vx2,vy2=bounds(viewport)
+for label in ("Настроить LTE","Настроить Wi-Fi"):
+ p=route_parent(r,label)
+ x1,y1,x2,y2=bounds(p)
+ assert x1>=vx and y1>=vy and x2<=vx2 and y2<=vy2,(label,p.attrib,viewport.attrib)
+ assert x2-x1>=126 and y2-y1>=126,p.attrib
+ if label=="Настроить Wi-Fi":assert p.get("enabled")=="true" and p.get("focusable")=="true",p.attrib
+ print(label,p.attrib)
 print("AWG_COMPACT_SEGMENT_TOUCH_TARGETS_PASS")
 print("AWG_RUSSIAN_FRESH_HOME_CTA_PASS")
-n=next(n for n in r.iter("node") if n.get("content-desc")=="Настроить Wi-Fi")
-x1,y1,x2,y2=map(int,re.findall(r"\d+",n.get("bounds","")))
+n=route_parent(r,"Настроить Wi-Fi")
+x1,y1,x2,y2=bounds(n)
 # Tap the segment margin, not only the transport icon or label.
 shell("input","tap",str(x1+15),str((y1+y2)//2));time.sleep(2)
 r=scan("02-settings-from-home")
