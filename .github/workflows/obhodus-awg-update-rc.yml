@@ -171,6 +171,9 @@ jobs:
           cp ghostlane-ui/awg-lab/update/AwgUpdateSectionRc.kt "$a/ui/activities/"
           python3 ghostlane-ui/awg-lab/update/apply_update_ui.py upstream
           python3 ghostlane-ui/awg-lab/update/apply_install_permission.py upstream
+          python3 ghostlane-ui/awg-lab/update/apply_network_polish.py upstream
+          kotlinc upstream/sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/UpstreamNetworkSelector.kt ghostlane-ui/awg-lab/update/AwgTileNetworkTest.kt -include-runtime -d "$RUNNER_TEMP/tile-network.jar"
+          java -jar "$RUNNER_TEMP/tile-network.jar" | grep -Fx AWG_RC_DUAL_NETWORK_SELECTION_MATRIX_PASS
           python3 - "$RUNNER_TEMP/verified-pins.json" "$a/awgupdate/AwgEnginePinRc.kt" <<'PY'
           import json,sys,pathlib
           p=json.load(open(sys.argv[1]));a=p["android"];g=p["go"]

@@ -16,6 +16,11 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Proxy
+import org.olcbox.app.data.datasource.withProxyAuthentication
+import org.olcbox.app.data.repository.SubscriptionFetchProxy
+import org.olcbox.app.vpn.service.OlcboxVpnState
 import java.net.URI
 import java.net.URL
 import java.security.MessageDigest
@@ -63,16 +68,17 @@ internal class AwgUpdateClientRc(context:Context){
    return output.toByteArray()
   }finally{buffer.fill(0)}
  }
- private fun http(uri:URI):HttpURLConnection{
+ private fun http(uri:URI,proxy:SubscriptionFetchProxy?):HttpURLConnection{
   require(uri.scheme=="https"&&uri.host!=null&&uri.userInfo==null)
-  return (uri.toURL().openConnection() as HttpURLConnection).apply{
+  val connection=if(proxy==null)uri.toURL().openConnection()else uri.toURL().openConnection(Proxy(Proxy.Type.SOCKS,InetSocketAddress(proxy.host,proxy.port)))
+  return (connection as HttpURLConnection).apply{
    requestMethod="GET";instanceFollowRedirects=false;connectTimeout=8000;readTimeout=20000
    setRequestProperty("Accept-Encoding","identity")
   }
  }
- private fun json(url:String):org.json.JSONObject{
+ private fun json(url:String,proxy:SubscriptionFetchProxy?):org.json.JSONObject{
   val uri=URI(url);require(uri.host=="api.github.com")
-  val conn=http(uri);conn.setRequestProperty("Accept","application/vnd.github+json")
+  val conn=http(uri,proxy);conn.setRequestProperty("Accept","application/vnd.github+json")
   try{
    require(conn.responseCode==200)
    return org.json.JSONObject(conn.inputStream.use{bounded(it,128*1024)}.toString(Charsets.UTF_8))
@@ -80,27 +86,33 @@ internal class AwgUpdateClientRc(context:Context){
  }
  /** Official metadata, no executable code. Resolve annotated tag object and commit. */
  suspend fun officialRelease():Release=withContext(Dispatchers.IO){
-  val latest=json("https://api.github.com/repos/amnezia-vpn/amneziawg-android/releases/latest")
+  val proxy=OlcboxVpnState.channelProxy
+  withProxyAuthentication(proxy){
+  val latest=json("https://api.github.com/repos/amnezia-vpn/amneziawg-android/releases/latest",proxy)
   require(!latest.getBoolean("draft")&&!latest.getBoolean("prerelease"))
   val tag=latest.getString("tag_name")
   AwgUpdateContract.compareTag(tag,AwgEnginePinRc.TAG) // tag shape
-  val obj=json("https://api.github.com/repos/amnezia-vpn/amneziawg-android/git/ref/tags/$tag").getJSONObject("object")
+  val obj=json("https://api.github.com/repos/amnezia-vpn/amneziawg-android/git/ref/tags/$tag",proxy).getJSONObject("object")
   var sha=obj.getString("sha");var type=obj.getString("type")
   require(sha.matches(Regex("[0-9a-f]{40}")))
   if(type=="tag"){
-   val annotated=json("https://api.github.com/repos/amnezia-vpn/amneziawg-android/git/tags/$sha").getJSONObject("object")
+   val annotated=json("https://api.github.com/repos/amnezia-vpn/amneziawg-android/git/tags/$sha",proxy).getJSONObject("object")
    sha=annotated.getString("sha");type=annotated.getString("type")
   }
   require(type=="commit"&&sha.matches(Regex("[0-9a-f]{40}")))
   Release(tag,sha)
+  }
  }
  suspend fun checkCatalog(url:String):VerifiedCatalog=withContext(Dispatchers.IO){
-  val uri=AwgUpdateContract.catalogUri(url);val conn=http(uri)
+  val proxy=OlcboxVpnState.channelProxy
+  withProxyAuthentication(proxy){
+  val uri=AwgUpdateContract.catalogUri(url);val conn=http(uri,proxy)
   try{
    require(conn.responseCode==200)
    val data=conn.inputStream.use{bounded(it,AwgUpdateContract.MAX_CATALOG)}
    VerifiedCatalog(verify(data),uri)
   }finally{conn.disconnect()}
+  }
  }
  private suspend fun writePayload(input:InputStream,catalog:AwgCatalog,progress:(Float)->Unit):File{
   require(dir.isDirectory||dir.mkdirs())
@@ -137,7 +149,11 @@ internal class AwgUpdateClientRc(context:Context){
  suspend fun download(candidate:VerifiedCatalog,progress:(Float)->Unit={}):VerifiedApk=withContext(Dispatchers.IO){
   // The trusted signed catalog is already in memory; no browser link/redirect.
   require(candidate.catalog.expiresAt>=System.currentTimeMillis()/1000)
-  val conn=http(AwgUpdateContract.apkUri(candidate.uri,candidate.catalog.apkName))
+  val proxy=OlcboxVpnState.channelProxy
+  withProxyAuthentication(proxy){
+  // When a verified transport is active, use its existing authenticated
+  // loopback front. If it disappears this request fails; never retry direct.
+  val conn=http(AwgUpdateContract.apkUri(candidate.uri,candidate.catalog.apkName),proxy)
   try{
    require(conn.responseCode==200)
    val declared=conn.contentLengthLong
@@ -145,6 +161,7 @@ internal class AwgUpdateClientRc(context:Context){
    val file=conn.inputStream.use{writePayload(it,candidate.catalog,progress)}
    VerifiedApk(candidate.catalog,file)
   }finally{conn.disconnect()}
+  }
  }
  /** User-selected generated ZIP: catalog first, exact apk second, no extraction paths. */
  suspend fun importBundle(uri:Uri,progress:(Float)->Unit={}):VerifiedApk=withContext(Dispatchers.IO){
