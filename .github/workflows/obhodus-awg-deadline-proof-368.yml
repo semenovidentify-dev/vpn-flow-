@@ -1,0 +1,34 @@
+name: Obhodus 36.0.8 isolated Go deadline proof
+on:
+  push:
+    branches: [audit/obhodus-36-0-8-awg-deadline-proof]
+    paths:
+      - '.github/workflows/obhodus-awg-deadline-proof-368.yml'
+      - 'ghostlane-ui/awg-lab/proof368/*.go'
+      - 'ghostlane-ui/awg-lab/proof368/run.sh'
+      - 'ghostlane-ui/awg-lab/proof368/variant.py'
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            ghostlane-ui/awg-lab/proof368
+            ghostlane-ui/awg-lab/go
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.0'
+          cache: false
+      - name: Check stock and candidate on isolated loopback and in-memory netstack
+        run: bash ghostlane-ui/awg-lab/proof368/run.sh evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: deadline-proof-arm64
+          path: evidence/
+          if-no-files-found: warn
