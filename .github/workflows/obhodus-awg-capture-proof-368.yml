@@ -1,0 +1,61 @@
+name: Obhodus 36.0.8 exact x86 screenshot verification only
+on:
+  push:
+    branches: [audit/obhodus-36-0-8-awg-home-ui-capture-proof]
+    paths: ['.github/workflows/obhodus-awg-capture-proof-368.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Restore exact verified responsive x86 UI APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52396540957" --jq .head_sha | grep -Fx aae1d243d7d79c262dd35bd318d014cd5f7d8cf5
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18091493920/zip" > "$RUNNER_TEMP/ui.zip"
+          echo "14e4ebb733933aa55e03022c0548093daf2ed966f0a365275197ba1f893659dd  $RUNNER_TEMP/ui.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/ui.zip" -d ui-build
+          (cd ui-build; sha256sum -c SHA256SUMS.txt)
+          sdkmanager "build-tools;36.0.0"
+      - name: Boot real x86_64 Android emulator and capture actual UI
+        run: |
+          set -euo pipefail
+          sdkmanager "platforms;android-35" "emulator" "system-images;android-35;google_apis;x86_64"
+          if [ -e /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
+          echo no | avdmanager create avd --name awg-ui --package "system-images;android-35;google_apis;x86_64" --force
+          mkdir -p ui-evidence
+          "$ANDROID_HOME/emulator/emulator" -avd awg-ui -no-window -no-audio -no-snapshot -wipe-data -gpu swiftshader_indirect > ui-evidence/emulator.log 2>&1 &
+          emu=$!
+          trap 'kill "$emu" || true' EXIT
+          timeout 240 adb wait-for-device
+          for i in $(seq 1 80);do
+            boot=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
+            if [ "$boot" = 1 ];then break;fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          apk="$GITHUB_WORKSPACE/ui-build/Obhodus-RC-x86_64-UI-only-debug.apk"
+          test -s "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > ui-evidence/badging.txt
+          pkg=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" ui-evidence/badging.txt | head -1)
+          launch=$(awk -F"'" '/launchable-activity: name=/{print $2;exit}' ui-evidence/badging.txt)
+          if [ -z "$launch" ]; then launch=org.olcbox.app.AppActivity; fi
+          test -n "$pkg" && test -n "$launch"
+          adb install -g "$apk" | tee ui-evidence/install.txt
+          python3 ghostlane-ui/awg-lab/home368/capture_photo_home.py ui-evidence "$pkg" "$launch" | tee ui-evidence/capture.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: AWG-RC-real-Android-source-UI-screenshots
+          path: ui-evidence/

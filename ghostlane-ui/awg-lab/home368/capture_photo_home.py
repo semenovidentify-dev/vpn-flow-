@@ -44,7 +44,8 @@ def route_parent(r,label):
  while p is not None and p.get("clickable")!="true":p=parents.get(p)
  assert p is not None,n.attrib
  return p
-viewport=next(n for n in r.iter("node") if n.get("scrollable")=="true" and n.get("class")=="android.widget.ScrollView")
+viewport=next(n for n in r.iter("node") if n.get("class")=="android.widget.ScrollView")
+assert viewport.get("scrollable")=="false",viewport.attrib
 vx,vy,vx2,vy2=bounds(viewport)
 for label in ("Настроить LTE","Настроить Wi-Fi"):
  p=route_parent(r,label)
