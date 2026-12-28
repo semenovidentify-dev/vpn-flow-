@@ -66,6 +66,9 @@ done:
 JNIEXPORT jint JNICALL Java_org_olcbox_app_awglab_AwgAndroidNative_nativePort(JNIEnv *env,jclass cls,jlong id){
  (void)env;(void)cls;return (jint)ObhPort((uint64_t)id);
 }
+JNIEXPORT jlong JNICALL Java_org_olcbox_app_awglab_AwgAndroidNative_nativeReceived(JNIEnv *env,jclass cls,jlong id){
+ (void)env;(void)cls;return (jlong)ObhReceived((uint64_t)id);
+}
 JNIEXPORT void JNICALL Java_org_olcbox_app_awglab_AwgAndroidNative_nativeStop(JNIEnv *env,jclass cls,jlong id){
  (void)cls;release(env,(protect_binding*)ObhStop((uint64_t)id));
 }

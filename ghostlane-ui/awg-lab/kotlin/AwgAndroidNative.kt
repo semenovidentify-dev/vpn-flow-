@@ -36,10 +36,12 @@ internal object AwgAndroidNative {
   uapi:String,addresses:String,dns:String,mtu:Int,user:String,password:String,protector:Protector
  ):Long
  @JvmStatic private external fun nativePort(id:Long):Int
+ @JvmStatic private external fun nativeReceived(id:Long):Long
  @JvmStatic private external fun nativeStop(id:Long)
 
  class Handle internal constructor(id:Long,val port:Int):AutoCloseable{
   private val owner=AtomicLong(id)
+  fun receivedBytes():Long{val current=owner.get();return if(current==0L)0L else nativeReceived(current)}
   // Blocking native close must be joined on Dispatchers.IO before switching.
   override fun close(){val old=owner.getAndSet(0);if(old!=0L)nativeStop(old)}
  }

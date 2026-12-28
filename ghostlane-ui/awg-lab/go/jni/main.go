@@ -92,6 +92,11 @@ func ObhPort(id C.uint64_t) C.int {
  h:=owner.active;if h==nil||h.id!=uint64(id){return 0}
  return C.int(h.proxy.Port())
 }
+//export ObhReceived
+func ObhReceived(id C.uint64_t) C.uint64_t{
+ owner.Lock();defer owner.Unlock()
+ h:=owner.active;if h==nil||h.id!=uint64(id){return 0};return C.uint64_t(h.proxy.ReceivedBytes())
+}
 //export ObhStop
 func ObhStop(id C.uint64_t) unsafe.Pointer{
  owner.Lock();defer owner.Unlock()

@@ -11,6 +11,7 @@ import (
  "net"
  "strconv"
  "sync"
+ "sync/atomic"
  "time"
 )
 const (
@@ -35,6 +36,7 @@ type Proxy struct{
  closed bool
  clients map[net.Conn]struct{}
  wg sync.WaitGroup
+ received atomic.Uint64
 }
 func NewProxy(dial Dialer,user,pass string)(*Proxy,error){
  if dial==nil||len(user)==0||len(user)>255||len(pass)==0||len(pass)>255{
@@ -46,6 +48,8 @@ func NewProxy(dial Dialer,user,pass string)(*Proxy,error){
  p.wg.Add(1);go p.accept()
  return p,nil
 }
+// ReceivedBytes only counts tunneled payload received from the AWG netstack.
+func(p *Proxy) ReceivedBytes() uint64 { return p.received.Load() }
 func(p *Proxy) Port() int {return p.listener.Addr().(*net.TCPAddr).Port}
 func(p *Proxy) Close(){
  p.mu.Lock()
@@ -142,13 +146,15 @@ func(p *Proxy)relay(a,b net.Conn){
  // One cancellation watcher, no timer/tick. Half-close where supported.
  done:=make(chan struct{},2);stop:=make(chan struct{})
  go func(){select{case <-p.ctx.Done():a.Close();b.Close();case <-stop:}}()
- copyOne:=func(dst,src net.Conn){
-  _,_ =io.Copy(dst,src)
+ copyOne:=func(dst,src net.Conn,receive bool){
+  if receive{ _,_=io.Copy(dst,receivedReader{src,&p.received}) }else{ _,_=io.Copy(dst,src) }
   if h,ok:=dst.(interface{CloseWrite()error});ok{_ =h.CloseWrite()}else{dst.Close();src.Close()}
   done<-struct{}{}
  }
- go copyOne(a,b);go copyOne(b,a);<-done;<-done;close(stop)
+ go copyOne(a,b,true);go copyOne(b,a,false);<-done;<-done;close(stop)
 }
+type receivedReader struct{r io.Reader;n *atomic.Uint64}
+func(r receivedReader)Read(b []byte)(int,error){n,e:=r.r.Read(b);if n>0{r.n.Add(uint64(n))};return n,e}
 type packetFlow struct{c net.Conn}
 func(p *Proxy)udpAssociate(tcp net.Conn,client *net.UDPAddr){
  u,e:=net.ListenUDP("udp4",&net.UDPAddr{IP:net.IPv4(127,0,0,1)})
@@ -193,7 +199,7 @@ func(p *Proxy)udpAssociate(tcp net.Conn,client *net.UDPAddr){
      n,e:=f.c.Read(response);if e!=nil{return}
      if n+len(wire)+3>65507{continue}
      packet:=make([]byte,3+len(wire)+n);copy(packet[3:],wire);copy(packet[3+len(wire):],response[:n])
-     if _,e=u.WriteToUDP(packet,client);e!=nil{return}
+     if _,e=u.WriteToUDP(packet,client);e!=nil{return};p.received.Add(uint64(n))
     }
    }(flow,key,dst.wire)
   }
