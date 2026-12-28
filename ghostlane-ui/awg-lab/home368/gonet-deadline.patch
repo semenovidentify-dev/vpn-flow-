@@ -1,0 +1,26 @@
+--- a/pkg/tcpip/adapters/gonet/gonet.go
++++ b/pkg/tcpip/adapters/gonet/gonet.go
+@@ -163,7 +163,9 @@
+ //
+ // setDeadline must only be called while holding d.mu.
+ func (d *deadlineTimer) setDeadline(cancelCh *chan struct{}, timer **time.Timer, t time.Time) {
+-	if *timer != nil && !(*timer).Stop() {
++	previous := *cancelCh
++	stopped := *timer != nil && (*timer).Stop()
++	if *timer != nil && !stopped {
+ 		*cancelCh = make(chan struct{})
+ 	}
+ 
+@@ -193,6 +195,12 @@
+ 	// the cancel channel to prevent this code from racing with the next
+ 	// call of setDeadline replacing *cancelCh.
+ 	ch := *cancelCh
++	// d.mu excludes other setters. Only a successful Stop proves this
++	// timer's callback has not started. It must still own this channel.
++	if stopped && ch == previous {
++		(*timer).Reset(timeout)
++		return
++	}
+ 	*timer = time.AfterFunc(timeout, func() {
+ 		close(ch)
+ 	})

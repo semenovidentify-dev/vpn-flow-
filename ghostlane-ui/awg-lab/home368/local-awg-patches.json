@@ -1,0 +1,23 @@
+{
+  "local_fork_patch_set": "obhodus-368-deadline-and-ownership",
+  "upstream_awg_tag": "v3.1.20260814",
+  "upstream_go_sum": "h1:l2AhBD+sFycU8Im81n/bZORMxW7fWtlZJEuJ4Hh0+z0=",
+  "upstream_gvisor": "v0.0.0-20231202080848-1f7806d17489",
+  "proof_source": "23fdc0498c3c7e0e8afd2b1153b3b34fc7146166",
+  "proof_run": 52386104762,
+  "patches": [
+    {
+      "file": "gonet-deadline.patch",
+      "sha256": "ca2b992011a8b1a56620833d3195b306a82794a974fe4b35b93c718bec69e792",
+      "pre_sha256": "a87fb7e618ec493b090e789a0b254a800fd57050250902012684b5d9e58fcf58",
+      "post_sha256": "fdbed2acb005ffe67c24f5bf26b028f6dd28ba793d1c91726c172d13af40559d"
+    },
+    {
+      "file": "ownership.patch",
+      "sha256": "147e0b310c7a0629eeaa6387dc5e6d1c954072da295c2214b1c64fa57af35d83",
+      "pre_sha256": "a5c29a6d68b63012d012a2c978fbfff9e144407fb0a75215593f77781802fe82",
+      "post_sha256": "0d952616ca4075f4bc528d58a8155d4e7e84765eb8b48ba4df96fe3eac38cf89"
+    }
+  ],
+  "scope": "Explicit vendored source modifications; not stock-byte-identical AWG. No timeout or route policy changes."
+}

@@ -1,0 +1,23 @@
+--- a/tun.go
++++ b/tun.go
+@@ -127,6 +127,8 @@
+ 	}
+ 
+ 	n, err := view.Read(buf[0][offset:])
++	// ToView returned an owned copy. Read has copied its bytes to the caller.
++	view.Release()
+ 	if err != nil {
+ 		return 0, err
+ 	}
+@@ -148,8 +150,11 @@
+ 		case 6:
+ 			tun.ep.InjectInbound(header.IPv6ProtocolNumber, pkb)
+ 		default:
++			pkb.DecRef()
+ 			return 0, syscall.EAFNOSUPPORT
+ 		}
++		// InjectInbound borrows the packet. Drop the creator's reference.
++		pkb.DecRef()
+ 	}
+ 	return len(buf), nil
+ }
