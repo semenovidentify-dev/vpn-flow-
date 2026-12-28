@@ -72,6 +72,7 @@ jobs:
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
           adb shell wm size 1080x2424
+          sleep 12
           adb shell wm density ${{ matrix.density }}
           adb shell settings put system font_scale ${{ matrix.font }}
           adb shell cmd uimode night ${{ matrix.dark }}

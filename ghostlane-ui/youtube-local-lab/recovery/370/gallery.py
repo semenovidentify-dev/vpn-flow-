@@ -9,6 +9,15 @@ pkg='vpnflowpixel357yt' if version=='35.7.0' else 'vpnflowpixel3571yt'
 exec(compile(src.read_text().replace('vpnflowpixel367',pkg).replace('35.6.367',version).replace('Обновить YouTube без рекламы','Восстановить YouTube'),str(src),'exec'),ui.__dict__)
 P=ui.PKG
 def shell(*args):return ui.adb('shell',*args).stdout.decode(errors='replace').strip()
+def wait_launcher():
+    # Ignore only Pixel Launcher's boot dialog. An application ANR is fatal.
+    ns=ui.nodes()
+    if any(n.get("package")=="android" and "Pixel Launcher" in n.get("text","") for n in ns):
+        close=next(n for n in ns if n.get("package")=="android" and n.get("text")=="Close app")
+        x,y=ui.center(close)
+        shell("input","tap",str(x),str(y))
+        time.sleep(2)
+        print("Dismissed launcher boot dialog")
 def shot(name):
     time.sleep(.6)
     ui.screen(name,[])
@@ -28,8 +37,11 @@ def root():
 def main():
     assert shell('getprop','ro.kernel.qemu')=='1' and shell('settings','get','global','airplane_mode_on')=='1'
     for family in ['iptables','ip6tables']:shell(family,'-C','OUTPUT','!','-o','lo','-j','DROP')
+    wait_launcher()
     ui.launch()
+    wait_launcher()
     for _ in range(2):ui.tap(["Продолжить","Принять","Согласен","Continue","Accept"],optional=True,wait=1)
+    assert ui.find('Вставить из буфера обмена',wait=20) is not None
     shot('01-empty')
     ui.send_link(ui.bundle())
     shot('02-confirm')
