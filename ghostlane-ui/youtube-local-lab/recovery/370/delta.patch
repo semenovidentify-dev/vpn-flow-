@@ -1,0 +1,417 @@
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt
+@@ -656,9 +656,11 @@
+         val uri = LocalUriHandler.current
+         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+         val viewport = maxHeight
+         val rootScroll344 = rememberScrollState()
+-        LaunchedEffect(rootScroll344.value) { onRootScrollTopChanged(rootScroll344.value == 0) }
++        // Observe the top boundary, not every pixel of a fling.
++        val atTop by remember(rootScroll344) { androidx.compose.runtime.derivedStateOf { rootScroll344.value == 0 } }
++        LaunchedEffect(atTop) { onRootScrollTopChanged(atTop) }
+         Column(Modifier.fillMaxWidth().verticalScroll(rootScroll344, enabled = rootScroll344.maxValue > 0).heightIn(min = viewport)
+             .padding(start = 20.dp, end = 20.dp, bottom = 52.dp), verticalArrangement = Arrangement.SpaceBetween) {
+             Column(Modifier.fillMaxWidth()) {
+             // Keep the existing header spacing. Drag-to-dismiss is handled
+@@ -692,9 +694,15 @@
+                 PdfSettingsRow(stringResource(Res.string.flow_notifications_title), stringResource(Res.string.flow_notifications_summary), ObhodusPdfIcons.Notifications, true) {
+                     val intent = if (android.os.Build.VERSION.SDK_INT >= 26)
+                         android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                     else android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:" + context.packageName))
+-                    context.startActivity(intent)
++                    try {
++                        context.startActivity(intent)
++                    } catch (_: android.content.ActivityNotFoundException) {
++                        android.widget.Toast.makeText(context, "Настройки уведомлений недоступны", android.widget.Toast.LENGTH_SHORT).show()
++                    } catch (_: SecurityException) {
++                        android.widget.Toast.makeText(context, "Настройки уведомлений недоступны", android.widget.Toast.LENGTH_SHORT).show()
++                    }
+                 }
+                 PdfSettingsRow(stringResource(Res.string.obhodus_error_journal),
+                     stringResource(Res.string.obhodus_error_journal_summary),
+                     PkIcons.History, true, onDiagnosticsClick)
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidMainScreen.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidMainScreen.kt
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidMainScreen.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidMainScreen.kt
+@@ -921,8 +921,9 @@
+                 strategyUpdate=when(experiment.update){
+                     ManualUpdatePhase353.Fetching->YoutubeStrategyUpdateUi353.Fetching
+                     ManualUpdatePhase353.Testing->YoutubeStrategyUpdateUi353.Testing
+                     ManualUpdatePhase353.Applied->YoutubeStrategyUpdateUi353.Applied
++                    ManualUpdatePhase353.UpToDate->YoutubeStrategyUpdateUi353.UpToDate
+                     ManualUpdatePhase353.NoCompatible->YoutubeStrategyUpdateUi353.NoCompatible
+                     ManualUpdatePhase353.FailedRetained->YoutubeStrategyUpdateUi353.FailedRetained
+                     ManualUpdatePhase353.CancelledRetained->YoutubeStrategyUpdateUi353.CancelledRetained
+                     null->YoutubeStrategyUpdateUi353.NotUpdated
+@@ -942,8 +943,9 @@
+                 }else applyYoutubePreference(on,false)
+             },
+             onUpdateStrategies={
+                 if(YoutubeExperimentControl353.request(context,YoutubeExperimentControl353.UPDATE)){
++                    Toast.makeText(context,"Откройте YouTube и запустите видео.",Toast.LENGTH_SHORT).show()
+                     // User chooses when to open YouTube. No activity launch,
+                     // accessibility permission or synthetic traffic.
+                 }else Toast.makeText(context,"Не удалось начать проверку",Toast.LENGTH_SHORT).show()
+             })
+@@ -1148,9 +1150,9 @@
+             Spacer(Modifier.size(12.dp))
+             val mode345 = selected.config?.let { org.olcbox.app.vpn.ReserveModeLabel344(it) } ?: "Подключение"
+             Text(mode345, modifier = Modifier.weight(1f),
+                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+-                color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
++                color = scheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+             Spacer(Modifier.size(8.dp))
+             Text("Настроить", fontWeight = FontWeight.Medium,
+                 color = scheme.onSurfaceVariant.copy(alpha = if (enabled && !importing) 1f else .38f))
+         }
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/YoutubeExperimentSettingsCard353.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/YoutubeExperimentSettingsCard353.kt
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/YoutubeExperimentSettingsCard353.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/YoutubeExperimentSettingsCard353.kt
+@@ -109,9 +109,10 @@
+         // A disabled mode cannot update a strategy; omit the entire
+         // secondary action and its spacing rather than drawing a dead button.
+         if (state.enabled) {
+             Column(Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 12.dp)) {
+-                val showState = state.strategyUpdate.busy
++                val showState = state.strategyUpdate.busy && !state.togglePending &&
++                    state.visibleMode == YoutubeLocalModeUi353.LocalWifiActive
+                 if (showState) {
+                     Text(YoutubeExperimentCopy353.strategy(state),
+                         modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 6.dp),
+                         style = MaterialTheme.typography.bodySmall, color = secondary)
+@@ -119,10 +120,8 @@
+                 FilledTonalButton(
+                     enabled = state.updateEnabled,
+                     onClick = {
+                         if (state.updateEnabled) {
+-                            android.widget.Toast.makeText(context,
+-                                "Откройте YouTube и запустите видео.", android.widget.Toast.LENGTH_SHORT).show()
+                             binding.onUpdateStrategies()
+                         }
+                     },
+                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/YoutubeExperimentUiState353.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/YoutubeExperimentUiState353.kt
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/YoutubeExperimentUiState353.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/YoutubeExperimentUiState353.kt
+@@ -80,10 +80,10 @@
+     }
+ 
+     fun strategy(state: YoutubeExperimentUiState353): String = when (state.strategyUpdate) {
+         YoutubeStrategyUpdateUi353.NotUpdated -> "Стратегии ещё не обновлялись"
+-        YoutubeStrategyUpdateUi353.Fetching -> "Подключаем…"
+-        YoutubeStrategyUpdateUi353.Testing -> "Восстанавливаем…"
++        YoutubeStrategyUpdateUi353.Fetching -> "Проверяем настройки…"
++        YoutubeStrategyUpdateUi353.Testing -> "Проверяем видео…"
+         YoutubeStrategyUpdateUi353.Applied -> if (state.validAppliedEpochMillis != null)
+             "Подключение проверено" else "Видео не проверено"
+         YoutubeStrategyUpdateUi353.UpToDate -> "Стратегии актуальны"
+         YoutubeStrategyUpdateUi353.NoCompatible -> "Новые настройки не найдены"
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeManualUpdate353.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeManualUpdate353.kt
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeManualUpdate353.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeManualUpdate353.kt
+@@ -12,9 +12,9 @@
+ 
+ /** Driver proof is real, bound official-YouTube media traffic observed through
+  * the local engine, not HTTP syntax success and not a claim about ads/rendering.
+  * A driver must not fabricate observation when no official app traffic occurs. */
+-internal enum class ManualUpdatePhase353 { Fetching, Testing, Applied, NoCompatible, FailedRetained, CancelledRetained }
++internal enum class ManualUpdatePhase353 { Fetching, Testing, Applied, UpToDate, NoCompatible, FailedRetained, CancelledRetained }
+ internal data class ManualTrialObservation353(val result:TypedDpiProbeResult,val elapsedMs:Long)
+ internal class YoutubeManualUpdate353(private val context:Context) {
+     @androidx.annotation.RequiresApi(26)
+     private fun store()=YoutubeTypedStore.open(YoutubeExternalAtomicFile(File(context.filesDir,"youtube-strategies-v2.bin").toPath()))
+@@ -36,9 +36,9 @@
+         val current=s.lastWorking(token,1)?:return false
+         if(current.program!=program)return false
+         return s.rollback(token,1,current)==ExternalStoreResult.Saved
+     }
+-    /** Explicit gesture only; caller owns a single cancellable job. Each trial
++    /** One automatic pass or an explicit gesture; caller owns a single cancellable job. Each trial
+      * is bounded by the coordinator, and driver joins the old native session.
+      * A failed fetch/probe never silently commits a different strategy.
+      */
+     suspend fun update(network:Network,operation:Long,stillCurrent:()->Boolean,
+@@ -56,25 +56,27 @@
+         var skipped369=false
+         var store:YoutubeTypedStore?=null
+         try {
+             if(!stillCurrent())return
+-            phase(ManualUpdatePhase353.Fetching,null)
+             val imported=withContext(Dispatchers.IO){
+                 if(!stillCurrent())return@withContext null
+                 val key=YoutubeWifiProfileKey353.key(context,network,true)?:return@withContext null
+                 val s=store()
+                 if(s.isBlocked())return@withContext null
+                 val now=System.currentTimeMillis()/1000
+-                val last=s.snapshot().lastCheckedEpochSeconds
++                val snapshot=s.snapshot()
++                val last=snapshot.lastCheckedEpochSeconds
+                 // A proven working profile does not need a fresh network request
+                 // on every enable. Manual recovery always bypasses this gate.
+-                if(auto369 && s.snapshot().networks[key]?.current?.program==prior &&
++                if(auto369 && snapshot.networks[key]?.current?.program==prior &&
+                     YoutubeActivationBudget369.fresh(now,last)){
+                     skipped369=true
+                     return@withContext null
+                 }
++                if(!stillCurrent())return@withContext null
++                phase(ManualUpdatePhase353.Fetching,null)
+                 val source=YoutubeTypedStrategySource.fetch(
+-                    YoutubeExternalGitHubRest(AndroidExternalGitHubReader(stillCurrent)),s.snapshot().highWater)?:return@withContext null
++                    YoutubeExternalGitHubRest(AndroidExternalGitHubReader(stillCurrent)),snapshot.highWater)?:return@withContext null
+                 if(!stillCurrent())return@withContext null
+                 val stored=s.observe(source,System.currentTimeMillis()/1000)
+                 if(stored!=ExternalStoreResult.Saved && stored!=ExternalStoreResult.NoChange)return@withContext null
+                 Triple(s,key,source)
+@@ -92,8 +94,9 @@
+             val token=s.begin(operation,key)
+             if(auto369 && s.lastWorking(token,operation)?.program==prior){
+                 // Fresh metadata was checked; leave a proven live route untouched.
+                 completed=true
++                phase(ManualUpdatePhase353.UpToDate,null)
+                 return
+             }
+             // Automatic use is bounded to one candidate only, with the original
+             // six-second media proof timeout. Manual recovery retains the verified
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeTransition353.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeTransition353.kt
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeTransition353.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/YoutubeTransition353.kt
+@@ -66,8 +66,20 @@
+         if(appOnly && (s.systemAlwaysOn || s.lockdown || s.youtubeUid==null))return false
+         current=s.copy(pending=false,localReady=local,rtcReady=rtc,appOnly=appOnly)
+         return true
+     }
++    // Clear just this failure latch while still holding all traffic. The
++    // service consumes its one retry first. A stale ticket cannot unlock a
++    // replacement network or change the UID, RTC or system ownership.
++    @Synchronized fun armStartupRetry(ticket: Ticket): Boolean {
++        val s = current
++        if (!valid(ticket) || !s.pending || s.network.kind != DpiPhysical.Wifi ||
++            !s.network.validated || s.network.handle == null || s.network.handle == 0L ||
++            s.foreignOwner || s.systemAlwaysOn || s.lockdown || s.youtubeUid == null ||
++            s.rtcRequested || s.rtcAllowed) return false
++        current = s.copy(localFailed = false)
++        return true
++    }
+     @Synchronized fun localFailure(ticket:Ticket):Boolean {
+         if(!valid(ticket))return false
+         current=current.copy(pending=true,localReady=false,localFailed=true,rtcReady=false)
+         revokeLocal()
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt
+@@ -475,8 +475,12 @@
+                 startTunnel(isMigration=true,forceFullRestart=true,isRestart=true)
+                 return
+             }
+             if (currentNetwork == upstream) {
++                // A terminal local startup failure cannot be retried by every
++                // RSSI callback. A new physical network is handled above.
++                if (youtubeRequested && youtubeLocalOnly &&
++                    experimental?.transitions?.read()?.localFailed == true) return
+                 // A capabilities callback on the same network is not a new
+                 // network. Do not replace an already scheduled retry, which
+                 // may be using the bounded exponential recovery backoff.
+                 if ((reason == "Restored" && OlcboxVpnState.status.value is VpnStatus.Connected) ||
+@@ -1501,9 +1505,22 @@
+                     if(failed!=null && current!=null && youtubeUpdateJob?.isCompleted!=false)
+                         scope.launch(Dispatchers.IO){
+                             YoutubeManualUpdate353(this@OlcboxVpnService).confirmedFailure(current,failed)
+                         }
+-                    startTunnel(isMigration=true,forceFullRestart=true,isRestart=true)
++                    synchronized(this@OlcboxVpnService) {
++                        if (r === youtubeRuntime && youtubeRequested && youtubeTicket == ticket &&
++                            r.transitions.read().generation == ticket.generation &&
++                            YoutubeExperimentControl353.ownsDisable366(youtubeDisableOwner366) &&
++                            YoutubeExperimentPrefs353.enabled(this)) {
++                            if (youtubeLocalOnly) {
++                                cancelYoutubeUpdate364()
++                                stopTun2socks()
++                                setStatus(VpnStatus.Reconnecting)
++                                updateNotification("YouTube: waiting for safe connection")
++                                retryYoutubeStartup369(generation, r, current)
++                            } else startTunnel(isMigration=true,forceFullRestart=true,isRestart=true)
++                        }
++                    }
+                 }
+             },onMediaTransport={ token,bytes ->
+                 val ep=youtubeTicket?.let{youtubeRuntime?.endpoint(it)}
+                 if(youtubeRequested && ep?.generation==token)youtubeMediaSignal?.complete(bytes)
+@@ -1593,16 +1610,25 @@
+                 YoutubeExperimentControl353.mode(true,YoutubeExperimentControl353.Mode.Held)
+                 retryYoutubeStartup369(requestedGeneration,runtime,upstream)
+                 return true
+             }
+-            // Local-only is not an authenticated RTC session. Do not start its
+-            // watchdog, lazy subscription probe, channel proxy or wake lock.
+-            OlcboxVpnState.channelProxy=null
+-            OlcboxVpnState.channelProbe?.close();OlcboxVpnState.channelProbe=null
+-            OlcboxVpnState.setStatus(VpnStatus.Connected,null)
+-            publishSystemVpnMode(VpnStatus.Connected)
+-            updateNotification("YouTube: local Wi-Fi")
+-            YoutubeExperimentControl353.mode(true,YoutubeExperimentControl353.Mode.LocalWifi)
++            // A bridge launch can race OFF/loss while stopMobileAndWait or
++            // native dispatch runs. Never publish a superseded local route.
++            synchronized(this@OlcboxVpnService) {
++                if (requestedGeneration != generation || !youtubeRequested ||
++                    !YoutubeExperimentPrefs353.enabled(this) || currentNetwork != upstream ||
++                    runtime !== youtubeRuntime || !YoutubeExperimentControl353.ownsDisable366(youtubeDisableOwner366) ||
++                    runtime.endpoint(ticket) == null || !runtime.transitions.read().localReady ||
++                    runtime.physicalNetwork(upstream) != ticket.network) return true
++                // Local-only is not an authenticated RTC session. Do not start its
++                // watchdog, lazy subscription probe, channel proxy or wake lock.
++                OlcboxVpnState.channelProxy=null
++                OlcboxVpnState.channelProbe?.close();OlcboxVpnState.channelProbe=null
++                OlcboxVpnState.setStatus(VpnStatus.Connected,null)
++                publishSystemVpnMode(VpnStatus.Connected)
++                updateNotification("YouTube: local Wi-Fi")
++                YoutubeExperimentControl353.mode(true,YoutubeExperimentControl353.Mode.LocalWifi)
++            }
+             if(upstream!=null)refreshYoutube369(requestedGeneration,runtime,upstream)
+             // One local-only baseline; no watchdog, polling or new wake lock.
+             addLog("power: baseline age_ms=0 route=youtube_local_only " +
+                 Power331.read(applicationContext, runCatching {
+@@ -1624,14 +1650,23 @@
+         if(admitted)YoutubeExperimentControl353.mode(true,if(local)YoutubeExperimentControl353.Mode.LocalWifi else if(eligible && activeCorePort==null)YoutubeExperimentControl353.Mode.StandardRtc else YoutubeExperimentControl353.Mode.Held)
+         return admitted
+     }
+ 
++    @Synchronized
+     private fun retryYoutubeStartup369(requestedGeneration:Long,runtime:YoutubeRuntime353,network:Network?){
+-        if(!youtubeRequested || requestedGeneration!=generation || network==null ||
+-            currentNetwork!=network || !YoutubeExperimentPrefs353.enabled(this) ||
+-            !runtime.physicalNetwork(network).validated ||
+-            runtime.physicalNetwork(network).kind!=DpiPhysical.Wifi ||
+-            !youtubeBudget369.claimRetry())return
++        val ticket = youtubeTicket ?: return
++        if (!youtubeRequested || !youtubeLocalOnly || requestedGeneration != generation ||
++            network == null || currentNetwork != network || runtime !== youtubeRuntime ||
++            !YoutubeExperimentControl353.ownsDisable366(youtubeDisableOwner366) ||
++            !YoutubeExperimentPrefs353.enabled(this) || !isCallbackRegistered ||
++            !ticket.network.validated || ticket.network.kind != DpiPhysical.Wifi ||
++            runtime.physicalNetwork(network) != ticket.network ||
++            runtime.transitions.read().generation != ticket.generation) return
++        if (!youtubeBudget369.claimRetry() || !runtime.transitions.armStartupRetry(ticket)) {
++            runtime.transitions.localFailure(ticket)
++            addLog("YouTube startup: retry exhausted, waiting for new network or enable")
++            return
++        }
+         addLog("YouTube startup: one bounded restart")
+         waitAndRetry361(requestedGeneration,"YouTube: reconnecting","local YouTube startup failed",
+             RetryStart361(true,true,true))
+     }
+@@ -1674,9 +1709,11 @@
+         val operation=android.os.SystemClock.elapsedRealtime().coerceAtLeast(1)
+         val requestedGeneration364=generation
+         fun owns():Boolean = manualYoutubeUpdateOwned364(requestedGeneration364,generation,
+             youtubeRequested,runtime===youtubeRuntime,network==currentNetwork,
+-            cancelled=youtubeUpdateJob?.isCancelled==true)
++            cancelled=youtubeUpdateJob?.isCancelled==true) &&
++            YoutubeExperimentControl353.ownsDisable366(youtubeDisableOwner366) &&
++            YoutubeExperimentPrefs353.enabled(this)
+         fun current():Boolean = owns() && runtime.physicalNetwork(network)==initial.network
+         youtubeUpdateJob=scope.launch(start=CoroutineStart.LAZY) {
+             try{
+                 YoutubeManualUpdate353(this@OlcboxVpnService).update(network,operation,::current,prior,
+@@ -1689,16 +1726,12 @@
+                     trial=trial@{ program,limit ->
+                         if(!current())return@trial ManualTrialObservation353(TypedDpiProbeResult.Indeterminate,0)
+                         val at=android.os.SystemClock.elapsedRealtime()
+                         val signal=CompletableDeferred<Long>()
+-                        synchronized(this@OlcboxVpnService) {
+-                            if(!owns())return@trial ManualTrialObservation353(TypedDpiProbeResult.Indeterminate,0)
+-                            youtubeMediaSignal=signal
+-                        }
+                         // No polling. Reconfiguration and one native media-data
+                         // threshold event share the explicit bounded deadline.
+                         val outcome=withTimeoutOrNull(limit){
+-                            if(!switchYoutubeProgram(runtime,network,program,true,::owns,::current)) {
++                            if(!switchYoutubeProgram(runtime,network,program,true,::owns,::current,signal)) {
+                                 if(current())TypedDpiProbeResult.ConfirmedLocalFailure else TypedDpiProbeResult.Indeterminate
+                             }else{
+                                 signal.await()
+                                 // Actual bound Googlevideo data from the official
+@@ -1736,9 +1769,10 @@
+         return youtubeUpdateJob?.start()==true
+     }
+ 
+     private suspend fun switchYoutubeProgram(runtime:YoutubeRuntime353,network:Network,
+-        program:TypedDpiProgram,probe:Boolean,owns:()->Boolean,current:()->Boolean):Boolean=tunnelMutex.withLock{
++        program:TypedDpiProgram,probe:Boolean,owns:()->Boolean,current:()->Boolean,
++        signal:CompletableDeferred<Long>?=null):Boolean=tunnelMutex.withLock{
+         if(!current() || !youtubeRequested || runtime!==youtubeRuntime || currentNetwork!=network)return@withLock false
+         val physical=runtime.physicalNetwork(network)
+         if(physical.kind!=DpiPhysical.Wifi || !physical.validated)return@withLock false
+         val old=runtime.transitions.read()
+@@ -1762,8 +1796,11 @@
+         if(!runtime.startLocal(ticket,network,program,probe) || !current())return@withLock false
+         val rtc=old.rtcAllowed && activeCorePort==null && socksUsername.startsWith("obd-ytrtc-v1-") && isActiveTransportRunning()
+         synchronized(this@OlcboxVpnService) {
+             if(!owns() || !runtime.transitions.ready(ticket,youtubeAppOnly,true,rtc))return@withLock false
++            // Only arm this trial after revoking and joining the previous engine.
++            // No old media event can be credited to a subsequent program.
++            youtubeMediaSignal=signal
+         }
+         if(!current())return@withLock false
+         val pfd=vpnInterface?:return@withLock false
+         if(!startTun2socks(pfd,reportError=false)){
+@@ -2117,13 +2154,14 @@
+                                             activeStatus = status363 is VpnStatus.Connected || status363 is VpnStatus.Reconnecting
+                                         )) return@synchronized null
+                                     val pending = youtubeUpdateJob?.takeIf { !it.isCompleted }
+                                     if (pending != null) return@synchronized pending
+-                                    runtime.transitions.fence()
++                                    runtime.transitions.localFailure(ticket)
+                                     YoutubeExperimentControl353.mode(true, YoutubeExperimentControl353.Mode.Held)
+-                                    addLog("YouTube local bridge exited; scheduling recovery")
+-                                    waitAndRetry361(bridgeGeneration363, "Waiting for tunnel",
+-                                        "local YouTube bridge exited", RetryStart361(true, true, true))
++                                    setStatus(VpnStatus.Reconnecting)
++                                    updateNotification("YouTube: waiting for safe connection")
++                                    addLog("YouTube local bridge exited")
++                                    retryYoutubeStartup369(bridgeGeneration363, runtime, currentNetwork)
+                                     null
+                                 }
+                             }
+                         }
+diff --git a/sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/Provider370Test.kt b/sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/Provider370Test.kt
+new file mode 100644
+--- /dev/null
++++ b/sharedUI/src/commonTest/kotlin/org/olcbox/app/vpn/Provider370Test.kt
+@@ -0,0 +1,35 @@
++package org.olcbox.app.vpn
++
++import org.olcbox.app.data.model.LocationConfig
++import kotlinx.coroutines.test.runTest
++import kotlin.test.*
++
++class Provider370Test {
++    @Test fun providerOrderBothNetworksWithLostGeneration() = runTest {
++        val base = LocationConfig("test", "primary", "a".repeat(64), "mtslink", "vp8channel")
++        val backup = mapOf("ktalk" to "https://example.ktalk.ru/abc-12")
++        for (mobile in listOf(false, true)) {
++            for ((mode, expected) in mapOf("auto" to listOf("mtslink","ktalk"),
++                    "mtslink" to listOf("mtslink"), "ktalk" to listOf("ktalk"))) {
++                val plan = ReservePlan338.order(base, backup, mode, mobile)
++                assertEquals(expected, plan.map { it.bypassProvider })
++                val calls = mutableListOf<String>()
++                assertTrue(ReservePlan338.start(plan, { true }) { provider, last ->
++                    calls += provider.bypassProvider
++                    last
++                })
++                assertEquals(expected, calls)
++                for (staleSuccess in listOf(true,false)) {
++                    var current = true
++                    calls.clear()
++                    assertFalse(ReservePlan338.start(plan, { current }) { provider, _ ->
++                        calls += provider.bypassProvider
++                        current = false
++                        staleSuccess
++                    })
++                    assertEquals(expected.take(1), calls)
++                }
++            }
++        }
++    }
++}
