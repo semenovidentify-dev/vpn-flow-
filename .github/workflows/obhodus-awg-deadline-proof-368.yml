@@ -9,6 +9,7 @@ on:
       - 'ghostlane-ui/awg-lab/proof368/variant.py'
       - 'ghostlane-ui/awg-lab/proof368/gonet-deadline.patch'
       - 'ghostlane-ui/awg-lab/proof368/followup/**'
+      - 'ghostlane-ui/awg-lab/proof368/tun/**'
 permissions:
   contents: read
 jobs:
@@ -36,6 +37,9 @@ jobs:
           fi
           if ! git diff --quiet HEAD^ HEAD -- "$p/gonet-deadline.patch" "$p/followup"; then
             bash "$p/followup/run.sh" evidence/controls
+          fi
+          if ! git diff --quiet HEAD^ HEAD -- "$p/gonet-deadline.patch" "$p/tun"; then
+            bash "$p/tun/run.sh" evidence/tun
           fi
       - uses: actions/upload-artifact@v4
         if: always()
