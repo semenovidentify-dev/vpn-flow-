@@ -1,4 +1,8 @@
 """Install into a protected Program Files directory. No passwords in the service command line."""
+import multiprocessing
+if __name__=='__main__':
+    multiprocessing.freeze_support()
+
 import asyncio
 import ctypes
 import hmac
@@ -185,6 +189,14 @@ def check_runtime():
     asyncio.run(offline())
     buf=io.BytesIO()
     segno.make('sales-flow-offline-check',error='m').save(buf,kind='svg')
+    from work_media import render
+    from PIL import Image
+    image=Image.new('RGB',(140,200),'white')
+    for fmt,mime,count in [('PNG','image/png',2),('PDF','application/pdf',3)]:
+        src=io.BytesIO()
+        image.save(src,format=fmt)
+        if len(render(src.getvalue(),mime))!=count:
+            raise RuntimeError('preview')
     if b'<svg' not in buf.getvalue():
         raise RuntimeError('qr')
 

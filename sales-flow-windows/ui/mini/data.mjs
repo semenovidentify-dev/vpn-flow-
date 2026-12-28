@@ -12,19 +12,24 @@ export function decode(row){
 export class Windows {
   constructor(call=globalThis.fetch.bind(globalThis)){this.call=call;this.token=''}
   async request(path,body){
-    const headers={'Content-Type':'application/json'};
+    const binary=body instanceof Blob;
+    const headers={'Content-Type':binary?'application/octet-stream':'application/json'};
     if(this.token)headers.Authorization='Bearer '+this.token;
-    const c=new AbortController(),timer=setTimeout(()=>c.abort(),11000);
+    const c=new AbortController(),timer=setTimeout(()=>c.abort(),binary||body?.action==='finish'?60000:15000);
     try{
-      const response=await this.call('/api/'+path,{method:body?'POST':'GET',body:body?JSON.stringify(body):undefined,headers,cache:'no-store',credentials:'omit',redirect:'error',signal:c.signal});
+      const response=await this.call('/api/'+path,{method:body?'POST':'GET',body:binary?body:body?JSON.stringify(body):undefined,headers,cache:'no-store',credentials:'omit',redirect:'error',signal:c.signal});
       if(response.status===401){this.token='';throw Error('Заново откройте Sales Flow из меню бота.')}
       if(!response.ok){
         const err=new Error(response.status===409?'Запись изменилась на другом устройстве.':'Сервер не смог выполнить действие.');
-        if(response.status===400 && ['membership','outbox'].includes(path)){
+        if(response.status===400 && ['membership','outbox','works'].includes(path.split('/')[0])){
           const data=await response.json();
           if(typeof data.error==='string')err.message=data.error;
         }
         err.status=response.status;throw err;
+      }
+      if(body?.action==='image'&&path==='works'){
+        if(response.headers.get('content-type')!=='image/jpeg')throw Error('Файл недоступен.');
+        return await response.blob();
       }
       return await response.json();
     } finally {clearTimeout(timer)}

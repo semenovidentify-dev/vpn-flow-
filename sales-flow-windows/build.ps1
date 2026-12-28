@@ -6,11 +6,11 @@ if (!(Test-Path $compiler)) {
     if ($LASTEXITCODE) {throw 'Inno Setup installation failed'}
 }
 & "$PSScriptRoot\make-icon.ps1"
-python -m PyInstaller --icon SalesFlow.ico --noconfirm --clean --onedir --windowed --name SalesFlow --paths ..\sales-flow-rc2 --add-data "ui;ui" --collect-all telethon --collect-all segno --hidden-import win32timezone --hidden-import servicemanager --hidden-import win32serviceutil --hidden-import win32security windows.py
+python -m PyInstaller --icon SalesFlow.ico --noconfirm --clean --onedir --windowed --name SalesFlow --paths ..\sales-flow-rc2 --add-data "ui;ui" --collect-all telethon --collect-all segno --collect-all pypdfium2_raw --collect-all pypdfium2 --hidden-import PIL.PdfImagePlugin --hidden-import PIL.WebPImagePlugin --hidden-import win32timezone --hidden-import servicemanager --hidden-import win32serviceutil --hidden-import win32security windows.py
 if ($LASTEXITCODE) { throw 'PyInstaller failed' }
 & $compiler /Qp setup.iss
 if ($LASTEXITCODE) { throw 'Installer build failed' }
-$file = 'SalesFlow-0.1.7-Setup-x64.exe'
+$file = 'SalesFlow-0.1.8-Setup-x64.exe'
 $hash = (Get-FileHash "output\$file" -Algorithm SHA256).Hash.ToLowerInvariant()
 "$hash  $file" | Set-Content "output\$file.sha256" -Encoding ascii
 Write-Host "SHA256 $hash"

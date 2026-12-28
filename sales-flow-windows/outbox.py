@@ -10,6 +10,10 @@ from telethon import errors, functions, types, utils
 
 from qualify import ORDER, assess, defaults, fingerprint
 from sf import analyze
+import work_send
+
+# Release-level gate. No API payload or persisted setting can enable automatic messages.
+AUTO_ENABLED = False
 from sf.models import SERVICE_LABELS
 
 SCHEMA = """
@@ -111,6 +115,7 @@ class Outbox:
         ensure(set(d)=={'action','profile','confirm'} and isinstance(p,dict) and set(p)==set(defaults(self.core.s.filters)))
         ensure(type(p['rev']) is int and p['rev']==self.profile()['rev'],'Настройки изменились. Откройте их ещё раз.')
         ensure(p['mode'] in ('search','draft','auto') and all(type(p[k]) is bool for k in ('remote','unknown')))
+        ensure(p['mode']!='auto' or AUTO_ENABLED,'В этой версии требуется подтверждение владельца.')
         for k,lo,hi in [('hour',1,3),('day',1,10),('threshold',85,100),('minimum',0,50_000_000)]:
             ensure(type(p[k]) is int and lo<=p[k]<=hi)
         for k in ('services','include','exclude','locations','sources'):
@@ -142,8 +147,14 @@ class Outbox:
               (?=0 OR r.state IN ('queued','draft','manual','sending','uncertain'))
               ORDER BY r.lead DESC LIMIT 21""",
             (before or 2**53,lid,lid,int(not lid and view=='active'))).fetchall() if view!='events' else []
+        catalog=None
         def render(row):
+            nonlocal catalog
             a=json.loads(row['detail'])
+            if a.get('works'):
+                if catalog is None:
+                    catalog=self.core.works.catalog()
+                a['works']=self.core.works.present(a,catalog)
             return dict(id=row['lead'],state=row['state'],why=row['reason'],review=a,source=row['source_title'],
                         text=row['text'][:320],due=int(row['due']*1000))
         audit=self.db.execute("""SELECT seq,ts,lead,action,reason FROM sf_actions WHERE seq<?
@@ -158,13 +169,16 @@ class Outbox:
         op=d.get('action')
         if op=='info':
             return self.info(d)
+        if op=='select':
+            self.core.works.change(d,self.profile())
+            return self.info(dict(action='info',id=d['id']))
         if op=='save':
             self.save(d)
         elif op=='stop':
             self.stop()
         elif op in ('approve','cancel'):
             lid=d.get('id')
-            ensure(set(d)=={'action','id','rev'} and type(lid) is int and 0<lid<2**53)
+            ensure(set(d)-({'pickRev'} if op=='approve' else set())=={'action','id','rev'} and type(lid) is int and 0<lid<2**53)
             p=self.profile()
             ensure(type(d['rev']) is int and d['rev']==p['rev'],'Настройки изменились. Обновите список.')
             r=self.db.execute('SELECT * FROM sf_reviews WHERE lead=?',(lid,)).fetchone()
@@ -173,6 +187,11 @@ class Outbox:
                 ensure(r['state']=='draft' and r['revision']==p['rev'] and self.core.engine.running
                        and p['mode']!='search' and self.clock()-r['created']<=3600
                        and json.loads(r['detail'])['sendable'],'Нужна ручная проверка.')
+                review=json.loads(r['detail'])
+                if type(d.get('pickRev',0)) is not int or d.get('pickRev',0)!=review.get('pickRev',0):
+                    from aiohttp import web
+                    raise web.HTTPConflict()
+                self.core.works.payload(review,False)
                 self.event('approve','Подтверждение владельца',lid)
                 self.db.execute("""UPDATE sf_reviews SET state='queued',origin='approved',due=?,
                     reason='Подтверждено владельцем' WHERE lead=? AND state='draft'""",(self.clock()+10,lid))
@@ -214,7 +233,7 @@ class Outbox:
                 if not allowed:
                     reason='Проверьте правила источника'
                 elif e['sendable'] and inc.author_user_id!=c.s.owner_user_id:
-                    state='queued' if p['mode']=='auto' and e['auto'] else 'draft'
+                    state='queued' if AUTO_ENABLED and p['mode']=='auto' and e['auto'] else 'draft'
                     if inc.posted_at<float(self.store.get_kv('flow17_from','0')) or getattr(inc,'restored',False):
                         state,reason='draft','Восстановленное объявление. Требуется подтверждение'
                     if self.db.execute("SELECT 1 FROM sf_reviews WHERE fingerprint=? LIMIT 1",(fp,)).fetchone():
@@ -223,6 +242,8 @@ class Outbox:
                     reason='Собственная публикация'
             else:
                 e['draft']=''
+            if state in ('draft','manual'):
+                c.works.suggest(e,v.services,inc.text)
             if status=='stale':
                 reason='Истёк срок хранения в ленте'
             self.db.execute("""INSERT INTO sf_reviews(lead,detail,state,reason,uid,fingerprint,revision,created,due,origin)
@@ -238,13 +259,13 @@ class Outbox:
         c=self.core
         p=self.profile()
         s=next((x for x in c.s.sources if x.id==r['source_id'] and x.enabled and x.chat_id==r['chat_id']),None)
-        state=self.db.execute("""SELECT r.state,m.replied,m.rating,l.sent_at FROM sf_reviews r
+        state=self.db.execute("""SELECT r.state,m.replied,m.rating,l.sent_at,r.detail FROM sf_reviews r
             JOIN leads l ON l.id=r.lead LEFT JOIN sf_marks m ON m.lead=r.lead WHERE r.lead=?""",(r['lead'],)).fetchone()
-        return (state and state[0]=='queued' and not state[1] and state[2]!='no' and not state[3]
+        return (state and state[0]=='queued' and not state[1] and state[2]!='no' and not state[3] and state[4]==r['detail']
             and c.engine.running and c.s.running and online(c) and c.bot.online and c.reader.live_ready.is_set()
             and s and s.id in p['sources'] and s.id not in c.reader.problems and s.chat_id!=c.s.bot_chat_id
             and r['revision']==p['rev'] and r['uid'] and r['uid']!=c.s.owner_user_id
-            and p['mode']!='search' and (r['origin']=='approved' or p['mode']=='auto')
+            and p['mode']!='search' and (r['origin']=='approved' or (AUTO_ENABLED and p['mode']=='auto'))
             and 0<=self.clock()-r['posted_at']<=min(3600,c.s.filters.max_age_minutes*60)
             and self.clock()>=float(self.store.get_kv('flow_pause','0')))
 
@@ -313,17 +334,28 @@ class Outbox:
                     self.db.execute("""UPDATE sf_reviews SET state='manual',reason='Изменение, прежний диалог или потеря доступа'
                                        WHERE lead=? AND state='queued'""",(lid,))
                     return
-                nonce=secrets.randbits(63) or 1
-                request=functions.messages.SendMessageRequest(peer=peer,message=json.loads(r['detail'])['draft'],
-                                                              random_id=nonce,no_webpage=True)
+                review=json.loads(r['detail'])
+                if review.get('works') and r['origin']!='approved':
+                    raise PolicyError('Нужно подтверждение работ.')
+                caption,files=self.core.works.payload(review)
+                def valid():
+                    return self.current(r) and client is self.core.reader.client and self.within_limits(r)
+                request,ids=await asyncio.wait_for(work_send.prepare(client,peer,caption,files,valid),150)
+                if files:
+                    # Upload can take time. Re-read the post and dialogue before committing.
+                    if not valid() or await asyncio.wait_for(self.inspect(r,client),12)!=peer:
+                        raise PolicyError('Запись изменилась.')
+                if not valid():
+                    raise PolicyError('Подтверждение устарело.')
+                nonce=ids[0]
+                review['attemptIds']=ids
                 # No await between final check and durable claim. Unknown RPC results are terminal.
-                if not self.db.execute("""UPDATE sf_reviews SET state='sending',nonce=?,attempt=?,reason='Запрос Telegram'
-                    WHERE lead=? AND state='queued' AND attempt IS NULL""",(nonce,self.clock(),lid)).rowcount:
+                if not self.db.execute("""UPDATE sf_reviews SET state='sending',nonce=?,attempt=?,detail=?,reason='Запрос Telegram'
+                    WHERE lead=? AND state='queued' AND attempt IS NULL""",(nonce,self.clock(),json.dumps(review),lid)).rowcount:
                     return
                 sent=True
                 result=await asyncio.wait_for(client(request),18)
-                mid=result.id if isinstance(result,types.UpdateShortSentMessage) else next(
-                    (u.id for u in getattr(result,'updates',[]) if isinstance(u,types.UpdateMessageID) and u.random_id==nonce),0)
+                mid=work_send.confirmed(result,ids)
                 if type(mid) is not int or mid<=0:
                     self.set(lid,'uncertain','Нет подтверждения. Без повтора')
                     self.stop('Неизвестен результат отправки. Проверьте диалог.')

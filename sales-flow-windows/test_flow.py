@@ -292,6 +292,9 @@ class Rules(unittest.TestCase):
 
 class Contract(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
+        # Exercise the preserved 0.1.7 engine with synthetic actors only.
+        # Release gate covered separately without any patch by test_works.py.
+        self.enterContext(patch('outbox.AUTO_ENABLED',True))
         self.temp=TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.path=Path(self.temp.name)

@@ -19,13 +19,13 @@ def packaged_mini():
             con.close()
     code,html=request('GET','/')
     assert code==200 and b'data-mode="mini"' in html and b'telegram-web-app.js' in html
-    for name in ['app.mjs','flow.mjs','contacts.mjs','data.mjs','motion.mjs','rules.mjs','style.css',
+    for name in ['app.mjs','flow.mjs','works.mjs','workview.mjs','contacts.mjs','data.mjs','motion.mjs','rules.mjs','style.css',
                  'ui.mjs','icon.svg']:
         code,blob=request('GET','/'+name)
         assert code==200 and blob and b'anna_demo' not in blob
         assert blob==(Path(__file__).parent/'ui'/'mini'/name).read_bytes(),name
     assert request('POST','/api/auth',b'{}')[0]==401
-    for path in ('orders','journal','mark','preview','dashboard','item','run','source','membership','outbox'):
+    for path in ('orders','journal','mark','preview','dashboard','item','run','source','membership','outbox','works','works/part'):
         assert request('POST','/api/'+path,b'{}')[0]==401
     print('Installed Mini App matches bundled v4 files, no anonymous access.')
 
@@ -50,7 +50,7 @@ async def main():
             assert '#' not in page.url
             await page.reload()
             await page.wait_for_selector('input[name=hash]',timeout=8000)
-            assert '0.1.7' in await page.locator('#place').inner_text()
+            assert '0.1.8' in await page.locator('#place').inner_text()
             Path('previews-installed').mkdir(exist_ok=True)
             await page.screenshot(path='previews-installed/installed-setup.png',full_page=True)
             assert not errors, errors

@@ -23,6 +23,7 @@ from mobile import MobileStore, mobile_api
 from sf.tgclient import TelegramService
 from outbox import Outbox, PolicyError, restricted
 from membership import Membership, DENIED
+from works import Library
 
 LOCAL, MINI = 47824, 47825
 UI = Path(__file__).resolve().parent / "ui"
@@ -398,6 +399,7 @@ class Core:
         self.notify_wake = asyncio.Event()
         self.maintenance_issue = ''
         self.outbox = Outbox(self)
+        self.works = Library(self)
         self.members = Membership(self)
         self.reader = self.new_reader()
         self.mini_available = True
@@ -689,6 +691,7 @@ class Core:
         while True:
             self.notify_wake.clear()
             try:
+                self.works.expire()
                 if not recovered:
                     await self.engine.recover()
                     recovered = True
@@ -783,7 +786,7 @@ def panel(core, mini=False, port=LOCAL):
                   "; style-src 'self'; connect-src 'self'; img-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors "+frames})
         return resp
 
-    extra_files = {'flow.mjs':'application/javascript','app.mjs': 'application/javascript', 'ui.mjs': 'application/javascript', 'data.mjs': 'application/javascript', 'rules.mjs': 'application/javascript', 'motion.mjs': 'application/javascript', 'contacts.mjs': 'application/javascript'} if mini else {}
+    extra_files = {'works.mjs':'application/javascript','workview.mjs':'application/javascript','flow.mjs':'application/javascript','app.mjs': 'application/javascript', 'ui.mjs': 'application/javascript', 'data.mjs': 'application/javascript', 'rules.mjs': 'application/javascript', 'motion.mjs': 'application/javascript', 'contacts.mjs': 'application/javascript'} if mini else {}
     assets = UI / "mini" if mini else UI
 
     async def static(req):
@@ -802,10 +805,15 @@ def panel(core, mini=False, port=LOCAL):
     async def proof(req):
         return web.Response(text=sign(core.access.key,'server:'+req.match_info['nonce']))
 
-    views=('orders','journal','dashboard','mark','item','preview','outbox','membership')
+    views=('orders','journal','dashboard','mark','item','preview','outbox','membership','works','works/part')
 
     async def api(req):
         name=req.path[5:]
+        def recheck():
+            if not mini or not core.access.valid(req.headers.get('Authorization',''),True,core.s.owner_user_id):
+                raise web.HTTPUnauthorized()
+        if mini and name=='works/part':
+            return await core.works.part(req,recheck)
         if name=='qr':
             return web.Response(body=core.reader.qr_svg() or b'', content_type='image/svg+xml')
         if req.method=='POST':
@@ -830,6 +838,8 @@ def panel(core, mini=False, port=LOCAL):
             if mini and name=='membership':
                 async with core.setup_lock:
                     return web.json_response(await core.members.api(d,req.headers.get('Authorization','')))
+            if mini and name=='works':
+                return await core.works.api(d,recheck)
             if mini and name=='outbox':
                 return web.json_response(core.outbox.api(d))
             if mini and name in views:

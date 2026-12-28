@@ -5,7 +5,7 @@ const bridge = mini && window.Telegram?.WebApp;
 let launch = mini ? bridge?.initData : location.hash.slice(1);
 if (!mini) history.replaceState(null,'','/');
 if (bridge) bridge.ready();
-$('place').textContent = mini ? 'Управление' : 'Windows · 0.1.7';
+$('place').textContent = mini ? 'Управление' : 'Windows · 0.1.8';
 let token, state, lastView = '', waiting = false, revision = 0, dialogs = [], qrURL = '', expired = false;
 let generation = 0, polling = false, networkError = false, noticeTimer, pendingConfirm = null;
 const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);

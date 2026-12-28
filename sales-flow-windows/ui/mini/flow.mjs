@@ -1,3 +1,5 @@
+import {portfolio} from './works.mjs';
+import {caption,picked} from './workview.mjs';
 import {esc,btn,dt} from './ui.mjs';
 
 const modes={search:'Только поиск',draft:'Черновики с подтверждением',auto:'Автоотклики'};
@@ -17,25 +19,27 @@ export function flow(provider,modal,layers,sync,endSession){
   const $=k=>document.getElementById('sf-'+k);
   const api=d=>provider.request('outbox',d);
   const member=d=>provider.request('membership',d);
-  const show=(t,body)=>modal('flow',t,'<div class="sf-flow">'+body+'<p class="error" role="alert" id="sf-error"></p></div>');
+  const show=(t,body)=>{modal('flow',t,'<div class="sf-flow">'+body+'<p class="error" role="alert" id="sf-error"></p></div>');
+    works.hydrate()};
+  const works=portfolio(provider,show,result=>queue(result,'all',true),endSession);
   const done=async()=>{layers.close();await sync()};
   function editor(result){
     current=result;
     const p=result.profile;
     show('Поиск и отклики', '<form id="sf-options"><label class="sf-field">Режим<select id="sf-mode">'+Object.entries(modes).map(([v,n])=>
-      '<option value="'+v+'" '+(v===p.mode?'selected':'')+'>'+n+'</option>').join('')+'</select></label>'+
-      hint('По умолчанию работает только поиск. Новые правила применяются к новым публикациям. При сохранении старые отправки отменяются.')+
+      '<option value="'+v+'" '+(v==='auto'?'disabled ':'')+(v===p.mode?'selected':'')+'>'+n+'</option>').join('')+'</select></label>'+
+      hint('Автоотправка отключена. Каждый отклик подтверждаете вы. Новые правила применяются к новым публикациям. При сохранении старые отправки отменяются.')+
       '<h3>Направления</h3>'+Object.entries(result.labels).map(([v,n])=>tick('services',n,v,p.services.includes(v))).join('')+
       '<h3>Условия заказа</h3>'+field('minimum','Минимум за проект, ₽',p.minimum,'min="0" max="50000000"')+
       tick('unknown','Показывать без точной суммы','yes',p.unknown)+tick('remote','Исключать офис и встречи','yes',p.remote)+
       field('locations','Города или регионы',p.locations.join(', '))+field('include','Любое из слов',p.include.join(', '))+
       field('exclude','Исключить слова',p.exclude.join(', '))+
       hint('Списки через запятую. Удалённые заказы подходят из любого региона. Неясная оплата и внешние инструкции остаются на проверку.')+
-      '<h3>Правила отправки</h3>'+field('threshold','Порог автоотклика, баллы',p.threshold,'min="85" max="100"')+
+      '<h3>Правила отправки</h3>'+field('threshold','Порог автоотклика · неактивен',p.threshold,'min="85" max="100" readonly')+
       field('hour','В час, до 3',p.hour,'min="1" max="3"')+field('day','В сутки, до 10',p.day,'min="1" max="10"')+
       hint('Выберите только проверенные источники, где правила разрешают такие ответы. Без выбора будут доступны лишь ручные черновики.')+
       provider.raw.sources.filter(s=>s.enabled).map(s=>tick('sources',s.title,s.id,p.sources.includes(s.id))).join('')+
-      hint('Автоотклик возможен только при явном разрешении автора. Между попытками не меньше 5 минут. Повторный контакт заблокирован на 30 дней.')+
+      hint('Порог сохранён на будущее. Между подтверждёнными попытками не меньше 5 минут. Повторный контакт заблокирован на 30 дней.')+
       call('save','Сохранить','','primary')+'</form>');
     $('options').onsubmit=e=>e.preventDefault();
   }
@@ -52,7 +56,8 @@ export function flow(provider,modal,layers,sync,endSession){
     const r=x.review;
     return '<div class="sf-review"><small>№'+x.id+' · '+esc(x.source)+'</small><h3>'+esc(states[x.state])+' · '+r.score+'/100</h3>'+
       '<small>'+esc([r.format,r.region,r.payment,r.quality,r.urgent?'срочно':''].filter(Boolean).join(' · '))+'</small>'+
-      '<p class="postbody">'+esc(x.text)+'</p>'+hint(x.why)+(r.draft?'<div class="sf-copy">'+esc(r.draft)+'</div>':'')+
+      '<p class="postbody">'+esc(x.text)+'</p>'+hint(x.why)+(r.draft?'<div class="sf-copy">'+esc(caption(r))+'</div>':'')+
+      (r.draft&&['draft','manual','queued'].includes(x.state)?picked(r,x.id,x.state!=='queued'):'')+
       (r.target?hint('Личные сообщения @'+r.target):'')+
       (x.state==='draft'?call('ask','Проверить перед отправкой',x.id,'primary'):'')+
       (x.state==='queued'?hint('Попытка не раньше '+dt(x.due)+'. Для отмены нажмите кнопку «Отменить».'):'')+
@@ -79,6 +84,7 @@ export function flow(provider,modal,layers,sync,endSession){
       call('join',titles[result.result],'','primary')+call('dismiss','Отмена'));
   }
   async function handle(act,id){
+    if(act.startsWith('w-'))return works.handle(act.slice(2),id,current?.items||[]);
     if(busy && act!=='stop')return;
     busy=true;
     try{
@@ -89,7 +95,7 @@ export function flow(provider,modal,layers,sync,endSession){
         const p=options();
         if(p.mode==='search'){await api({action:'save',profile:p,confirm:''});return done()}
         const names=provider.raw.sources.filter(s=>p.sources.includes(s.id)).map(s=>s.title);
-        if(p.mode==='auto'&&!names.length)throw Error('Выберите источник, где разрешены автоотклики.');
+        if(p.mode==='auto')throw Error('Включите режим черновиков.');
         confirm=p;
         show('Подтвердить режим','<h3>'+esc(modes[p.mode])+'</h3>'+hint((names.length?'Проверенные источники — '+names.join(', '):'Без отправки')+
           '. Лимит '+p.hour+' в час и '+p.day+' в сутки. Порог '+p.threshold+' из 100.')+
@@ -109,11 +115,12 @@ export function flow(provider,modal,layers,sync,endSession){
       if(act==='ask'){
         const x=current.items.find(r=>r.id===Number(id));
         show('Подтвердить отправку',hint('От вашего аккаунта в личные сообщения @'+x.review.target)+
-          '<div class="sf-copy">'+esc(x.review.draft)+'</div>'+hint('Подтверждаю, что правила и автор разрешают такой ответ. После проверки адресата будет одна попытка.')+
+          '<div class="sf-copy">'+esc(caption(x.review))+'</div>'+picked(x.review,id,false)+hint('Подтверждаю, что правила и автор разрешают такой ответ. После проверки адресата будет одна попытка.')+
           call('approve','Подтверждаю отправку',id,'primary')+call('list','Назад'));return;
       }
       if(['approve','cancel','stop'].includes(act)){
-        const result=await api(act==='stop'?{action:act}:{action:act,id:Number(id),rev:current.profile.rev});
+        const result=await api(act==='stop'?{action:act}:{action:act,id:Number(id),rev:current.profile.rev,
+          ...(act==='approve'?{pickRev:current.items.find(x=>x.id===Number(id)).review.pickRev||0}:{})});
         await sync();return queue(result);
       }
       if(act==='dialogs'){

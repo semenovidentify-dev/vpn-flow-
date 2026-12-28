@@ -102,7 +102,7 @@ function statistics(){
     '<div class="charts">'+chart('blue','Заявки',t.orders,t.leads)+chart('indigo','Отклики',t.replies,t.answers)+'</div>'+
     '<div class="group">'+btn('duplicates',ico('copy')+'Дубли<b>'+t.dup+'</b>','pref')+
     btn('rejected',ico('filter')+'Отсеяно<b>'+t.skip+'</b>','pref')+'</div>'+
-    '<p class="caption">Периоды считаются по часам сервера. Отклики учитываются в день отметки. Дубли фиксируются с версии 0.1.6.</p>'+btn('journal','Журнал проверок','primary wide','period'));
+    '<p class="caption">Периоды считаются по часам сервера. Отклики учитываются в день отметки. Дубли фиксируются с версии 0.1.7.</p>'+btn('journal','Журнал проверок','primary wide','period'));
 }
 
 // Each response belongs to a route and a specific set of filters.
@@ -183,7 +183,7 @@ function settings(){
   const row=(id,ic,t)=>btn(id,ico(ic)+t,'pref');
   return '<div class="section-name">Оформление</div><section class="group prefs">'+seg('theme',{auto:'Авто',light:'Светлая',dark:'Тёмная'},look)+'</section>'+
     '<div class="section-name">Управление</div><section class="group">'+
-    row('sf-filters','settings','Поиск и отклики')+row('sf-list','plane','Отклики и журнал')+
+    row('sf-w-list','layers','Работы')+row('sf-filters','settings','Поиск и отклики')+row('sf-list','plane','Отклики и журнал')+
     (provider.raw.replyMode!=='search'&&provider.raw.replyMode?row('sf-stop','pause','Остановить отклики'):'')+
     row('journal','history','Журнал проверок')+row('report','document','Отчёт об оценках')+
     row('info','info','О панели')+'</section><p class="caption">Поиск выполняет домашний сервер. Для выхода закройте окно.</p>';
@@ -275,7 +275,7 @@ function composer(){
   };
 }
 function info(){
-  modal('info','О панели','<p>Sales Flow 0.1.7 · Поиск работает на компьютере, даже если закрыть Telegram. Уведомления приходят в подключённую группу.</p><p>Кнопка «Отметить отклик» меняет статистику без отправки сообщения. Отложенные заявки и оценки доступны на всех устройствах владельца.</p>'+
+  modal('info','О панели','<p>Sales Flow 0.1.8 · Поиск работает на компьютере, даже если закрыть Telegram. Уведомления приходят в подключённую группу.</p><p>Кнопка «Отметить отклик» меняет статистику без отправки сообщения. Отложенные заявки и оценки доступны на всех устройствах владельца.</p>'+
     line('Последняя заявка',provider.raw.lastLead?dt(provider.raw.lastLead*1000):'Пока нет')+
     line('Уведомление',provider.raw.last?dt(provider.raw.last*1000):'Пока нет')+
     btn('close','Готово','primary wide'));

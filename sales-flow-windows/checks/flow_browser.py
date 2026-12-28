@@ -106,13 +106,9 @@ async def run():
                 await p.locator('dialog').get_by_text('Telegram подтвердил приём',exact=False).wait_for()
                 await close()
                 await click('sf-filters')
-                await p.select_option('#sf-mode','auto')
-                await click('sf-save')
-                await p.locator('[data-act=sf-arm]').wait_for()
+                assert await p.locator('#sf-mode option[value=auto]').evaluate('o=>o.disabled&&o.matches(":disabled")')
                 assert c.outbox.profile()['mode']=='draft'
-                await click('sf-arm')
-                await p.locator('dialog[open]').wait_for(state='hidden')
-                assert c.outbox.profile()['mode']=='auto'
+                await close()
                 await incoming(2,POST.replace('лендинг','логотип'))
                 await click('sf-list')
                 await p.locator('dialog [data-act=sf-stop]').click()
@@ -124,7 +120,7 @@ async def run():
                 await browser.close()
         finally:
             await c.close()
-    print('Mobile owner / joined sources / request / approval / settings / confirmed simulated response / log / auto stop OK')
+    print('Mobile owner / joined sources / request / approval / settings / confirmed simulated response / log / manual-only gate / stop OK')
 
 if __name__=='__main__':
     asyncio.run(run())
