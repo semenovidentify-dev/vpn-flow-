@@ -34,11 +34,13 @@ func requestFixture(t *testing.T,c net.Conn,cmd byte,ip net.IP,port int)(byte,so
 func testProxyOverAWG(t *testing.T,a *Session,b *Session){
  t.Helper()
  p,e:=NewProxy(a,"fixture-user","fixture-password");if e!=nil{t.Fatal(e)};defer p.Close()
+ if p.ReceivedBytes()!=0{t.Fatal("new native admission counter is nonzero")}
  unauth,ok:=authFixture(t,p.Port(),"wrong-password");unauth.Close();if ok{t.Fatal("bad credentials accepted")}
  ctl,ok:=authFixture(t,p.Port(),"fixture-password");if !ok{t.Fatal("valid credentials refused")}
  status,_:=requestFixture(t,ctl,3,net.IPv4(127,0,0,1),0)
  if status==0{t.Fatal("UDP associate admitted unspecified socket port")}
  ctl.Close()
+ if p.ReceivedBytes()!=0{t.Fatal("rejected credentials/association fabricated traffic proof")}
  listener,e:=b.net.ListenTCP(&net.TCPAddr{IP:net.IPv4(10,77,0,2),Port:8082});if e!=nil{t.Fatal(e)}
  defer listener.Close()
  result:=make(chan error,1)
@@ -55,6 +57,7 @@ func testProxyOverAWG(t *testing.T,a *Session,b *Session){
  if e=writeAll(tc,[]byte(payload));e!=nil{t.Fatal(e)}
  got,e:=readFull(tc,len(payload));if e!=nil||string(got)!=payload{t.Fatal("SOCKS TCP echo failed",e)}
  if e=<-result;e!=nil{t.Fatal(e)};tc.Close()
+ if p.ReceivedBytes()!=uint64(len(payload)){t.Fatal("TCP admission counter mismatch",p.ReceivedBytes())}
  server,e:=b.net.ListenUDP(&net.UDPAddr{IP:net.IPv4(10,77,0,2),Port:8083});if e!=nil{t.Fatal(e)}
  defer server.Close();server.SetDeadline(time.Now().Add(5*time.Second))
  go func(){
@@ -79,4 +82,6 @@ func testProxyOverAWG(t *testing.T,a *Session,b *Session){
  if buf[0]!=0||buf[1]!=0||buf[2]!=0||buf[3]!=1||binary.BigEndian.Uint16(buf[8:10])!=8083||string(buf[10:n])!=payload{t.Fatal("UDP response mismatch")}
  if e=<-result;e!=nil{t.Fatal(e)}
  ctl.Close()
+ p.Close() // joins relay goroutines, including last UDP payload accounting
+ if p.ReceivedBytes()!=uint64(2*len(payload)){t.Fatal("AWG received bytes proof incorrect",p.ReceivedBytes())}
 }
