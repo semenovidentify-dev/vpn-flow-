@@ -205,6 +205,17 @@ class Rules(unittest.TestCase):
         self.assertFalse(self.score('Ищем дизайнера с выездом на объект')[0].relevant)
         self.assertFalse(self.score('Доработка МИС с интеграцией через API')[0].relevant)
 
+    def test_compound_words_and_inauthentic_activity(self):
+        for text,term in [('Нужен веб-дизайн для калькулятора котельной','калькулятора'),
+                          ('Нужен сайт для отеля','отеля'),
+                          ('Нужен сайт-визитка','сайту-визитке'),
+                          ('Ищем дизайнера для верстки каталога продукции','каталога'),
+                          ('Нужна визитка для врача','визитке')]:
+            self.assertIn(term,self.score(text)[1]['draft'],text)
+        for text in ['Ищем SEO для накрутки поведенческих факторов сайта',
+                     'Нужно накрутить подписчиков и оформить сайт']:
+            self.assertFalse(self.score(text)[0].relevant,text)
+
     def test_questions_stay_on_topic(self):
         for body,word in [('Ищу специалиста для SEO-аудита сайта','консоли'),
                           ('Создать сайт перевозчика на Тильде','груза'),
