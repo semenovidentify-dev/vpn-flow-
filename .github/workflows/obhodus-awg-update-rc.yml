@@ -18,9 +18,37 @@ on:
         required: false
         default: false
         type: boolean
+  workflow_call:
+    inputs:
+      awg_tag:
+        required: true
+        type: string
+      rc_patch:
+        required: true
+        type: string
+      source_ref:
+        description: Exact isolated RC source commit, verified by checkout
+        required: true
+        type: string
+      use_owner_signer:
+        required: false
+        default: false
+        type: boolean
+    secrets:
+      AWG_RC_SIGNING_KEY_B64:
+        required: false
+      AWG_RC_SIGNING_PASSWORD:
+        required: false
+      AWG_RC_SIGNING_ALIAS:
+        required: false
+      AWG_RC_SIGNER_SHA256:
+        required: false
 permissions:
   contents: read
   actions: read
+concurrency:
+  group: obhodus-awg-rc-candidate
+  cancel-in-progress: false
 jobs:
   awg-experimental-apk:
     runs-on: ubuntu-24.04
@@ -30,9 +58,11 @@ jobs:
       UPSTREAM_COMMIT: '9bde5e4c023a96cabc04d43f3a111f9c5d7b433c'
       AWG_REQUESTED_TAG: ${{ inputs.awg_tag || 'v3.1.20260814' }}
       RC_PATCH: ${{ inputs.rc_patch || '1' }}
+      RC_SOURCE_REF: ${{ inputs.source_ref || github.sha }}
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.RC_SOURCE_REF }}
           persist-credentials: false
       - uses: actions/setup-java@v4
         with:
@@ -49,6 +79,8 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$RC_PATCH" =~ ^[1-9][0-9]{0,3}$ ]]
+          [[ "$RC_SOURCE_REF" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$RC_SOURCE_REF"
           echo "RC_VERSION_NAME=36.0.$RC_PATCH" >> "$GITHUB_ENV"
           echo "RC_VERSION_CODE=$((100600+RC_PATCH))" >> "$GITHUB_ENV"
           if [ "$AWG_REQUESTED_TAG" != latest ]; then [[ "$AWG_REQUESTED_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; fi
@@ -227,14 +259,14 @@ jobs:
           cp ghostlane-ui/awg-lab/THIRD_PARTY_NOTICES.md dist-awgrc/
           cp "$RUNNER_TEMP/verified-pins.json" dist-awgrc/verified-pins.json
           cp "$RUNNER_TEMP/awg-go-tests.txt" dist-awgrc/go-tests.txt
-          printf 'app_commit=%s\ncore_run=%s\ncore_sha256=%s\nawg_native_commit=%s\n' "$GITHUB_SHA" 52286041381 ee1b0f6fb0a6f0b08439f9cd70f5d4fb55f615a315ec364b6723909a3888df55 "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["go"]["commit"])' "$RUNNER_TEMP/verified-pins.json")" > dist-awgrc/build-revisions.txt
+          printf 'app_commit=%s\ncore_run=%s\ncore_sha256=%s\nawg_native_commit=%s\n' "$(git rev-parse HEAD)" 52286041381 ee1b0f6fb0a6f0b08439f9cd70f5d4fb55f615a315ec364b6723909a3888df55 "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["go"]["commit"])' "$RUNNER_TEMP/verified-pins.json")" > dist-awgrc/build-revisions.txt
       - name: Sign lab RC and create catalog (ephemeral signer, no cross-run in-place update)
-        if: github.event_name != 'workflow_dispatch' || inputs.use_owner_signer != true
+        if: inputs.use_owner_signer != true
         env:
           AWG_SIGNING_MODE: lab
         run: bash ghostlane-ui/awg-lab/update/sign_candidate.sh dist-awgrc "$RC_VERSION_NAME" "$RC_VERSION_CODE" "$RUNNER_TEMP/verified-pins.json"
       - name: Sign owner-authorized RC with already provisioned key (no publication)
-        if: github.event_name == 'workflow_dispatch' && inputs.use_owner_signer == true
+        if: inputs.use_owner_signer == true
         env:
           AWG_SIGNING_MODE: owner
           AWG_OWNER_KEY_B64: ${{ secrets.AWG_RC_SIGNING_KEY_B64 }}

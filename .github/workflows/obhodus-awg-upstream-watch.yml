@@ -1,0 +1,71 @@
+name: Obhodus private AWG upstream release watch
+on:
+  # GitHub executes cron only when this workflow is installed on its default
+  # branch. This RC-branch copy is an audited activation template; no main
+  # or stable branch is modified until owner separately approves that step.
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Check only, without dispatching a candidate
+        type: boolean
+        default: true
+      allow_candidate:
+        description: Explicitly permit private candidate build for a new official upstream release
+        type: boolean
+        default: false
+  push:
+    branches: [audit/obhodus-36-0-1-awg-update-rc]
+    paths: ['ghostlane-ui/awg-lab/watch/**','.github/workflows/obhodus-awg-upstream-watch.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: obhodus-awg-private-watch
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      build: ${{ steps.watch.outputs.build }}
+      tag: ${{ steps.watch.outputs.tag }}
+      patch: ${{ steps.watch.outputs.patch }}
+      source_ref: ${{ steps.watch.outputs.source_ref }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: audit/obhodus-36-0-1-awg-update-rc
+          persist-credentials: false
+      - name: Prove monotonic decision, moved-tag and dry-run behavior
+        run: python3 ghostlane-ui/awg-lab/watch/test_watch_policy.py
+      - name: Check official release and latest verified private artifact
+        id: watch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AWG_WATCH_DRY_RUN: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.allow_candidate == true && inputs.dry_run == false)) && 'false' || 'true' }}
+        run: python3 ghostlane-ui/awg-lab/watch/watch_official_awg.py
+  private-lab-candidate:
+    needs: check
+    if: needs.check.outputs.build == 'true' && vars.AWG_RC_AUTO_SIGNER_ENABLED != 'true'
+    uses: semenovidentify-dev/vpn-flow-/.github/workflows/obhodus-awg-update-rc.yml@audit/obhodus-36-0-1-awg-update-rc
+    with:
+      awg_tag: ${{ needs.check.outputs.tag }}
+      rc_patch: ${{ needs.check.outputs.patch }}
+      source_ref: ${{ needs.check.outputs.source_ref }}
+      use_owner_signer: false
+  private-owner-candidate:
+    needs: check
+    if: needs.check.outputs.build == 'true' && vars.AWG_RC_AUTO_SIGNER_ENABLED == 'true'
+    uses: semenovidentify-dev/vpn-flow-/.github/workflows/obhodus-awg-update-rc.yml@audit/obhodus-36-0-1-awg-update-rc
+    with:
+      awg_tag: ${{ needs.check.outputs.tag }}
+      rc_patch: ${{ needs.check.outputs.patch }}
+      source_ref: ${{ needs.check.outputs.source_ref }}
+      use_owner_signer: true
+    secrets:
+      AWG_RC_SIGNING_KEY_B64: ${{ secrets.AWG_RC_SIGNING_KEY_B64 }}
+      AWG_RC_SIGNING_PASSWORD: ${{ secrets.AWG_RC_SIGNING_PASSWORD }}
+      AWG_RC_SIGNING_ALIAS: ${{ secrets.AWG_RC_SIGNING_ALIAS }}
+      AWG_RC_SIGNER_SHA256: ${{ secrets.AWG_RC_SIGNER_SHA256 }}
