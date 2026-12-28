@@ -1,0 +1,1 @@
+Owner-supplied approved mockup, third panel artwork crop only (488x643 JPEG). No UI, statusbar, gear or timer baked into artwork. Native Compose controls and lifecycle-safe original motion; idle photo desaturated, connected photo displays only after actual phase confirmation. No full mockup is included.
