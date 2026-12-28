@@ -1,0 +1,136 @@
+name: Obhodus 36.0 AWG architecture lab (not APK)
+on:
+  push:
+    branches: [audit/obhodus-36-0-awg-lab]
+    paths: ['ghostlane-ui/awg-lab/**', '.github/workflows/obhodus-awg-lab.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  netstack-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.0'
+          cache: false
+      - name: Verify official upstream tag pins
+        run: |
+          set -euo pipefail
+          git ls-remote --tags https://github.com/amnezia-vpn/amneziawg-android.git refs/tags/v3.1.20260814 'refs/tags/v3.1.20260814^{}' | tee /tmp/awg-android-tag
+          git ls-remote --tags https://github.com/amnezia-vpn/amneziawg-go.git refs/tags/v3.1.20260814 'refs/tags/v3.1.20260814^{}' | tee /tmp/awg-go-tag
+          grep -F '5c16489e2cd9ed3a0a7a27c7445bba5238132f86' /tmp/awg-android-tag
+          grep -F '1b86b2ae0e493e7ea93f8c1a0f0cb6735b1551f1' /tmp/awg-go-tag
+      - name: Establish pinned Go module and run controlled loopback tests
+        working-directory: ghostlane-ui/awg-lab/go
+        run: |
+          set -euo pipefail
+          export GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org GOTOOLCHAIN=local
+          go mod tidy
+          test "$(go list -m -f '{{.Version}}' github.com/amnezia-vpn/amneziawg-go/v3)" = v3.1.20260814
+          go mod verify
+          go test -v -count=1 -timeout 80s ./... | tee test-report.txt
+          grep -F -- '--- PASS: TestPinnedAWGNetstackTCPUDP' test-report.txt
+          grep -F -- '--- PASS: TestProtectionGate' test-report.txt
+          grep -F -- '--- PASS: TestRoutingMatrix' test-report.txt
+      - name: Validate Android ARM64 Go package compiles (not JNI)
+        working-directory: ghostlane-ui/awg-lab/go
+        run: |
+          set -euo pipefail
+          GOOS=android GOARCH=arm64 CGO_ENABLED=0 go build ./...
+          echo AWG_ANDROID_PACKAGE_COMPILE_PASS
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: awg-netstack-lab-evidence
+          path: |
+            ghostlane-ui/awg-lab/go/test-report.txt
+            ghostlane-ui/awg-lab/go/go.mod
+            ghostlane-ui/awg-lab/go/go.sum
+  routing-and-tile-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      ANDROID_NDK_VERSION: '28.2.13676358'
+      UPSTREAM_COMMIT: '9bde5e4c023a96cabc04d43f3a111f9c5d7b433c'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Restore exact verified 35.7.1 Android source and baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          restore() {
+            local id="$1" digest="$2" dir="$3"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/$dir.zip"
+            echo "$digest  $RUNNER_TEMP/$dir.zip" | sha256sum -c
+            unzip -q "$RUNNER_TEMP/$dir.zip" -d "$dir"
+          }
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52282578189" --jq '[.conclusion,.head_sha]|join(" ")' | grep -Fx 'success 0d953d633a6236e828f50b77e6cf0952eb0e7b6f'
+          restore 18042634998 4e1edac402bdcdef801df8cf5ffb18a811e7a03a3a01fe6ea69e189ab2b45b1d effective
+          restore 18044443487 d5f2b83889911622373b3e9cfee8868140cf6acecdcb4df8034775a6cf65b749 base
+          restore 18043174970 203677d8bec7d920c92506b7653bc129c37c59410a7c287635b2c337c1a0af26 frame
+          restore 17965964157 3bb4f2893cd066c09e760bda4c616fd112cdb932b1ab1c79cdca9948f4650b5e core
+          (cd effective; sha256sum -c SHA256SUMS.txt)
+          (cd base; sha256sum -c SHA256SUMS.txt)
+          echo "d2d820fb26096200e2e21dac52a70b7d496009ab597b4f65e8c454f20768fdca  base/Obhodus-35.7.1-YT-arm64.apk" | sha256sum -c
+          git init upstream
+          cd upstream
+          git fetch --no-tags --depth=1 https://github.com/ghostlane-project/ghostlane.git "$UPSTREAM_COMMIT"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$UPSTREAM_COMMIT"
+          git apply ../frame/frame.patch
+          sed -i 's/\.vpnflowpixel357yt"/.vpnflowpixel3571yt"/' androidApp/build.gradle.kts
+          rm -rf sharedUI/src/{commonMain,androidMain,jvmAndroidMain,commonTest,jvmTest}/kotlin sharedUI/src/commonMain/composeResources androidApp/src/main/res/xml
+          tar xzf ../effective/source.tar.gz
+          mkdir -p androidApp/src/main/jniLibs/arm64-v8a out/core
+          cp -a ../core/. out/core/
+          echo "587783106cbc09fcbfd0ebb38101f23b8bf4f6c376e70b831ccea32cfeeddf1e  out/core/jniLibs/arm64-v8a/libghostlane_core.so" | sha256sum -c
+          unzip -p ../base/Obhodus-35.7.1-YT-arm64.apk lib/arm64-v8a/libobhodus_youtube_dpi.so > androidApp/src/main/jniLibs/arm64-v8a/libobhodus_youtube_dpi.so
+          cp ../ghostlane-ui/awg-lab/kotlin/AwgFrontLab.kt sharedUI/src/commonMain/kotlin/org/olcbox/app/net/core/
+          cp ../ghostlane-ui/awg-lab/kotlin/AwgFrontLabTest.kt sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/
+      - name: Install Android SDK and prove tile policy on JVM
+        run: |
+          set -euo pipefail
+          sdkmanager "platforms;android-36" "platforms;android-37.0" "build-tools;36.0.0" "ndk;$ANDROID_NDK_VERSION"
+          kotlinc ghostlane-ui/awg-lab/kotlin/TransportTilePolicy.kt ghostlane-ui/awg-lab/kotlin/TransportTilePolicyTest.kt -include-runtime -d "$RUNNER_TEMP/tile-lab.jar"
+          java -jar "$RUNNER_TEMP/tile-lab.jar" | grep -Fx AWG_QS_POLICY_PASS
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+      - name: Verify shared routing proof and existing JVM regression
+        working-directory: upstream
+        run: |
+          set -euo pipefail
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+          chmod +x gradlew
+          ./gradlew --no-daemon -Polcbox.version=35.7.1 -Polcbox.versionCode="100540" -Polcbox.labSuffix=.vpnflowtheme -Polcbox.android.abiFilters=arm64-v8a -PghostlaneCoreDir="$PWD/out/core" -Pvpnflow.personalRelease=true :sharedUI:jvmTest --stacktrace
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          files=list(pathlib.Path("sharedUI/build/test-results/jvmTest").glob("TEST-*.xml"))
+          assert files, "no test reports"
+          target=[ET.parse(f).getroot() for f in files if "AwgFrontLabTest" in f.name]
+          assert len(target)==1, "specific AWG routing test did not run"
+          assert int(target[0].attrib["tests"])==2 and target[0].attrib["failures"]=="0" and target[0].attrib["errors"]=="0"
+          print("AWG_EXACT_SHARED_ROUTING_PASS")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: awg-routing-lab-evidence
+          path: upstream/sharedUI/build/test-results/jvmTest/

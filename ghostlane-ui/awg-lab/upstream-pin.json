@@ -1,0 +1,19 @@
+{
+  "android": {
+    "repository": "amnezia-vpn/amneziawg-android",
+    "tag": "v3.1.20260814",
+    "commit": "5c16489e2cd9ed3a0a7a27c7445bba5238132f86"
+  },
+  "go": {
+    "repository": "amnezia-vpn/amneziawg-go",
+    "module": "github.com/amnezia-vpn/amneziawg-go/v3",
+    "version": "v3.1.20260814",
+    "commit": "1b86b2ae0e493e7ea93f8c1a0f0cb6735b1551f1",
+    "sum": "h1:l2AhBD+sFycU8Im81n/bZORMxW7fWtlZJEuJ4Hh0+z0="
+  },
+  "lab": {
+    "base": "0d953d633a6236e828f50b77e6cf0952eb0e7b6f",
+    "nativeCore": "587783106cbc09fcbfd0ebb38101f23b8bf4f6c376e70b831ccea32cfeeddf1e",
+    "releaseReady": false
+  }
+}
