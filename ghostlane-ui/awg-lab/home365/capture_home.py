@@ -39,7 +39,8 @@ assert "Настроить LTE" in labels(r) and "Настроить Wi-Fi" in l
 for label in ("Настроить LTE","Настроить Wi-Fi"):
  n=next(n for n in r.iter("node") if n.get("content-desc")==label)
  full=next((x for x in r.iter("node") if x.get("bounds")==n.get("bounds") and x.get("clickable")=="true" and x.get("focusable")=="true"),None)
- assert full is not None,n.attrib
+ if label=="Настроить Wi-Fi":assert full is not None,n.attrib
+ elif n.get("enabled")=="false":assert full is None,n.attrib
  x1,y1,x2,y2=map(int,re.findall(r"\d+",n.get("bounds","")))
  assert x2-x1>=330 and y2-y1>=125,n.attrib
 print("AWG_COMPACT_SEGMENT_TOUCH_TARGETS_PASS")
@@ -50,6 +51,7 @@ x1,y1,x2,y2=map(int,re.findall(r"\d+",n.get("bounds","")))
 shell("input","tap",str(x1+15),str((y1+y2)//2));time.sleep(2)
 r=scan("02-settings-from-home")
 assert "Подключения" in labels(r) and ("Ключ подключения Wi-Fi" in labels(r) or "Ключ подключения LTE" in labels(r)),labels(r)
+assert "Параметры обновлений" not in labels(r),labels(r)
 print("AWG_WIFI_HOME_CTA_NAVIGATION_PASS")
 # Synthetic offline profile, official format; no actual connection is ever initiated.
 key=base64.b64encode(bytes(range(1,33))).decode()

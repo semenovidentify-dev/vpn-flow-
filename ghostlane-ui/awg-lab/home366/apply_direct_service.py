@@ -85,8 +85,10 @@ edit("    private suspend fun startFullTunnel(",'''    /** One native direct dev
             var result=false
             for(url in TunnelVerifier.DEFAULT_PROBE_URLS){
                 if(!ownedNow())break
-                val conn=vpn.openConnection(java.net.URL(url)) as? java.net.HttpURLConnection ?: continue
+                var opened:java.net.HttpURLConnection?=null
                 try{
+                    val conn=vpn.openConnection(java.net.URL(url)) as? java.net.HttpURLConnection ?: continue
+                    opened=conn
                     conn.instanceFollowRedirects=false;conn.connectTimeout=6000;conn.readTimeout=6000
                     if(conn.responseCode!=200)continue
                     val body=conn.inputStream.use{input->
@@ -96,7 +98,7 @@ edit("    private suspend fun startFullTunnel(",'''    /** One native direct dev
                         out.toString("UTF-8")
                     }
                     if(TunnelVerifier.parseTrace(body)!=null){result=true;break}
-                }catch(_:Exception){}finally{conn.disconnect()}
+                }catch(e:CancellationException){throw e}catch(_:Exception){}finally{opened?.disconnect()}
             }
             result
         }}catch(e:CancellationException){throw e}catch(_:Exception){false}
