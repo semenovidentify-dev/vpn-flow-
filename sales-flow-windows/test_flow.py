@@ -183,6 +183,16 @@ class Rules(unittest.TestCase):
         for value in ('50 000 ₽','50 000 рублей','50000 руб'):
             self.assertTrue(self.score(POST.replace('50 000 ₽',value))[1]['auto'],value)
 
+    def test_marketing_app_without_build_or_bulk_contact(self):
+        for text in ('Привлечь новых клиентов в приложение','Привлечь мастеров в приложение для записи'):
+            v,e=self.score(text)
+            self.assertTrue(v.relevant)
+            self.assertEqual(e['topic'],'marketing')
+            self.assertFalse(e['sendable'])
+        for text in ('Нужен мультфильм с ИИ','Нужна вёрстка художественной книги',
+                     'Нужен Fullstack developer для сайта','Привлечь клиентов через массовую рассылку'):
+            self.assertFalse(self.score(text)[0].relevant,text)
+
     def test_questions_stay_on_topic(self):
         for body,word in [('Ищу специалиста для SEO-аудита сайта','консоли'),
                           ('Создать сайт перевозчика на Тильде','груза'),
