@@ -11,11 +11,11 @@ def edit(a,b):
 edit('import multiplatform_app.sharedui.generated.resources.obhodus_photo_home_368\n','import multiplatform_app.sharedui.generated.resources.obhodus_photo_home_369\n')
 a=s.index('    val photoSky368=');b=s.index('    Scaffold(',a)
 s=s[:a]+'''    val photoSky368=if(routes==null)scheme.background else if(connected){
-        Color(0xFF6E88A7)
-    }else Color(0xFF85878C)
+        Color(PhotoSkyTop369)
+    }else Color(PhotoSkyTopMuted369)
     val photoSkyBottom368=if(routes==null)scheme.background else if(connected){
-        Color(0xFF849595)
-    }else Color(0xFF909294)
+        Color(PhotoSkyBottom369)
+    }else Color(PhotoSkyBottomMuted369)
 '''+s[b:]
 edit('''Row(Modifier.background(Brush.verticalGradient(listOf(photoSky368,photoSkyBottom368))).pkTopBarsPadding()''','''Row(Modifier.background(photoSky368).pkTopBarsPadding()''')
 a=s.index('    val photoSky368=');b=s.index('        if(routes!=null)',a);head=s[a:b]
@@ -57,7 +57,10 @@ part=part.replace('if(connected)ObhodusLime else scheme.onSurfaceVariant.copy(al
 # For a compact-height fallback preserve entire image via Fit; the neutral sky
 # continues around the art. No sign or cat clipping is introduced.
 s=s[:a]+part+s[b:]
+edit('maxWidth*(643f/488f)','maxWidth*PhotoHeightPerWidth369')
+edit('(w*643f/488f).toInt()','(w*PhotoHeightPerWidth369).toInt()')
 p.write_text(s)
+(root/'PhotoPalette369.kt').write_bytes((here/'PhotoPalette369.kt').read_bytes())
 assets=Path(sys.argv[1])/"sharedUI/src/commonMain/composeResources/drawable"
 (assets/'obhodus_photo_home_369.png').write_bytes((here/'obhodus_photo_home_369.png').read_bytes())
 # The .8 JPEG is no longer referenced by the integrated .9 photo home.

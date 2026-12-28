@@ -1,0 +1,17 @@
+{
+  "blur_radius_px_scaled": 26,
+  "feather_bottom": 24,
+  "feather_top": 30,
+  "frost_sha256": "6cc07053a10fbf68d8c92e5d61abce37eac4b36a30df9b0888d55430cfe112b0",
+  "packaged_dimensions": [
+    488,
+    643
+  ],
+  "palette_sha256": "f7ec9caa0b18e319248bff5d203238ba8183efaa1a1388d0f363cb5da88e0c5e",
+  "photo_sha256": "99efe02cd3dfffec37d357b5ffcb3f60e140c5d16c3cf02013ef86da2dcbebb1",
+  "source_dimensions": [
+    488,
+    643
+  ],
+  "source_sha256": "0bc83d0837ad360624c8f2db48a471f36112fda08e46dc24a6937fbd9c723774"
+}

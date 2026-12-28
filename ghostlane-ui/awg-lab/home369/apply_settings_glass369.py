@@ -26,6 +26,10 @@ s=s[:a]+'''            val opening = canOpenSettings
             if(!SettingsOpenGesture369.eligible(opening, down.position.x, down.position.y,
                     viewport,size.height.toFloat(),24.dp.toPx(),112.dp.toPx(),180.dp.toPx()))
                 return@awaitEachGesture
+            // Give the child at this down event its normal Main pass. A CTA,
+            // gear, or another consuming interactive target is never stolen.
+            if(awaitPointerEvent(PointerEventPass.Main).changes.any{it.isConsumed})
+                return@awaitEachGesture
 '''+s[b:]
 edit('            var velocityY = 0f','            var velocityX = 0f')
 edit('            var fraction = if (opening) 1f else 0f','            var fraction = 1f')

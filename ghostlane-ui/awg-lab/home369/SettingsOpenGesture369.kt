@@ -5,7 +5,7 @@ import kotlin.math.abs
 internal object SettingsOpenGesture369 {
     enum class Intent { Wait, Reject, Open }
     fun eligible(opening:Boolean,x:Float,y:Float,width:Float,height:Float,edge:Float,top:Float,bottom:Float):Boolean =
-        opening && x>=edge && x<=width-edge && y>=top && y<=height-bottom
+        opening && x>=edge && x<=width-edge && y>=top && y<=minOf(height-bottom,height*.58f)
     fun intention(dx:Float,dy:Float,slop:Float):Intent {
         if(abs(dy)>slop&&abs(dy)>=abs(dx))return Intent.Reject
         if(dx>slop)return Intent.Reject
