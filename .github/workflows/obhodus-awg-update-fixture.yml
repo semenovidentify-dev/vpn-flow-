@@ -1,0 +1,50 @@
+name: AWG isolated Android signed update fixture
+on:
+  push:
+    branches: [audit/obhodus-36-0-1-awg-update-rc]
+    paths: ['ghostlane-ui/awg-lab/update/fixture_updates.sh','.github/workflows/obhodus-awg-update-fixture.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  signed-android-updates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Install Android emulator and SDK
+        run: |
+          set -euo pipefail
+          sdkmanager "platforms;android-35" "build-tools;36.0.0" "emulator" "system-images;android-35;google_apis;x86_64"
+          if [ -e /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
+          echo no | avdmanager create avd --name awg-update-fixture --package "system-images;android-35;google_apis;x86_64" --force
+      - name: Boot real Android emulator and prove two signed package replacements
+        run: |
+          set -euo pipefail
+          mkdir -p fixture-evidence
+          "$ANDROID_HOME/emulator/emulator" -avd awg-update-fixture -no-window -no-audio -no-snapshot -wipe-data -gpu swiftshader_indirect > fixture-evidence/emulator.log 2>&1 &
+          emu=$!
+          trap 'kill "$emu" || true' EXIT
+          timeout 240 adb wait-for-device
+          for i in $(seq 1 80);do
+            boot=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
+            if [ "$boot" = 1 ];then break;fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          bash ghostlane-ui/awg-lab/update/fixture_updates.sh | tee fixture-evidence/updates.txt
+          grep -Fx AWG_ANDROID_TWO_SEQUENTIAL_SAME_SIGNER_UPDATES_AND_WRONG_SIGNER_REFUSAL_PASS fixture-evidence/updates.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: isolated-awg-android-update-fixture-evidence
+          path: fixture-evidence/
