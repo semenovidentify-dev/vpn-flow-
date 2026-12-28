@@ -193,6 +193,18 @@ class Rules(unittest.TestCase):
                      'Нужен Fullstack developer для сайта','Привлечь клиентов через массовую рассылку'):
             self.assertFalse(self.score(text)[0].relevant,text)
 
+    def test_no_bot_inside_work_or_office_inside_trip(self):
+        for text,term in [('Автоматизация работы с КП в Битрикс24','автоматизации КП'),
+                          ('Автоматизация работы отдела','процесс'),
+                          ('Настроить телеграм-бота','боту'),
+                          ('Прогноз дефицита по артикулам. Нужна таблица','продажи'),
+                          ('ИИ-помощник для подбора товаров на сайте для выезда на природу','каталог')]:
+            v,e=self.score(text)
+            self.assertTrue(v.relevant,text)
+            self.assertIn(term,e['draft'],text)
+        self.assertFalse(self.score('Ищем дизайнера с выездом на объект')[0].relevant)
+        self.assertFalse(self.score('Доработка МИС с интеграцией через API')[0].relevant)
+
     def test_questions_stay_on_topic(self):
         for body,word in [('Ищу специалиста для SEO-аудита сайта','консоли'),
                           ('Создать сайт перевозчика на Тильде','груза'),
