@@ -1,5 +1,6 @@
 package awglab
 import(
+ "bytes"
  "encoding/binary"
  "io"
  "net"
@@ -60,8 +61,16 @@ func testProxyOverAWG(t *testing.T,a *Session,b *Session){
  if p.ReceivedBytes()!=uint64(len(payload)){t.Fatal("TCP admission counter mismatch",p.ReceivedBytes())}
  server,e:=b.net.ListenUDP(&net.UDPAddr{IP:net.IPv4(10,77,0,2),Port:8083});if e!=nil{t.Fatal(e)}
  defer server.Close();server.SetDeadline(time.Now().Add(5*time.Second))
+ // Vary payload sizes on the same destination flow to exercise buffer reuse,
+ // especially short packets immediately after long packets.
+ udpPayloads:=[][]byte{bytes.Repeat([]byte{0x41},1200),{0x42},[]byte(payload),bytes.Repeat([]byte{0x43},512),{0x44,0x45}}
  go func(){
-  buf:=make([]byte,128);n,from,e:=server.ReadFrom(buf);if e==nil{_,e=server.WriteTo(buf[:n],from)};result<-e
+  buf:=make([]byte,1280)
+  for range udpPayloads {
+   n,from,e:=server.ReadFrom(buf);if e==nil{_,e=server.WriteTo(buf[:n],from)}
+   if e!=nil{result<-e;return}
+  }
+  result<-nil
  }()
  u,e:=net.ListenUDP("udp4",&net.UDPAddr{IP:net.IPv4(127,0,0,1)});if e!=nil{t.Fatal(e)}
  defer u.Close();u.SetDeadline(time.Now().Add(5*time.Second))
@@ -77,11 +86,18 @@ func testProxyOverAWG(t *testing.T,a *Session,b *Session){
  if _,e=rogue.WriteToUDP(frame,relay);e!=nil{t.Fatal(e)}
  buf:=make([]byte,256);if _,_,e=rogue.ReadFromUDP(buf);e==nil{t.Fatal("foreign UDP source accepted")}
  rogue.Close()
- if _,e=u.WriteToUDP(frame,relay);e!=nil{t.Fatal(e)}
- n,_,e:=u.ReadFromUDP(buf);if e!=nil||n<10{t.Fatal("SOCKS UDP echo failed",e)}
- if buf[0]!=0||buf[1]!=0||buf[2]!=0||buf[3]!=1||binary.BigEndian.Uint16(buf[8:10])!=8083||string(buf[10:n])!=payload{t.Fatal("UDP response mismatch")}
+ buf=make([]byte,1500)
+ wantReceived:=uint64(len(payload))
+ header:=[]byte{0,0,0,1,10,77,0,2,byte(8083>>8),byte(8083&255)}
+ for _,udpPayload:=range udpPayloads{
+  frame:=append(append([]byte(nil),header...),udpPayload...)
+  if _,e=u.WriteToUDP(frame,relay);e!=nil{t.Fatal(e)}
+  n,_,e:=u.ReadFromUDP(buf);if e!=nil||n!=10+len(udpPayload){t.Fatal("SOCKS UDP echo failed",e,n)}
+  if !bytes.Equal(buf[:10],header)||binary.BigEndian.Uint16(buf[8:10])!=8083||!bytes.Equal(buf[10:n],udpPayload){t.Fatal("UDP response mismatch")}
+  wantReceived+=uint64(len(udpPayload))
+ }
  if e=<-result;e!=nil{t.Fatal(e)}
  ctl.Close()
  p.Close() // joins relay goroutines, including last UDP payload accounting
- if p.ReceivedBytes()!=uint64(2*len(payload)){t.Fatal("AWG received bytes proof incorrect",p.ReceivedBytes())}
+ if p.ReceivedBytes()!=wantReceived{t.Fatal("AWG received bytes proof incorrect",p.ReceivedBytes())}
 }

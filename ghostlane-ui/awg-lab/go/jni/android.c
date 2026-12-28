@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include <stdlib.h>
 #include <stdint.h>
+#include <unistd.h>
 #include <jni.h>
 #include "_cgo_export.h"
 
@@ -63,11 +64,47 @@ done:
  if(!id)release(env,binding);
  return (jlong)id;
 }
+// FD ownership transfers from Java even when validation, JNI allocation,
+// argument extraction or Go startup fails. On Go entry only Go closes it.
+JNIEXPORT jlong JNICALL Java_org_olcbox_app_awglab_AwgAndroidNative_nativeStartDirect(
+ JNIEnv *env,jclass cls,jint fd,jstring uapi,jobject protector) {
+ (void)cls;
+ if(fd<0)return 0;
+ protect_binding *binding=NULL;
+ jclass type=NULL;
+ const char *args=NULL;
+ uint64_t id=0;
+ if(!uapi||!protector)goto done;
+ binding=calloc(1,sizeof(*binding));if(!binding)goto done;
+ if((*env)->GetJavaVM(env,&binding->vm)!=JNI_OK)goto done;
+ binding->cb=(*env)->NewGlobalRef(env,protector);if(!binding->cb)goto done;
+ type=(*env)->GetObjectClass(env,protector);if(type==NULL)goto done;
+ binding->method=(*env)->GetMethodID(env,type,"protect","(I)Z");
+ if(!binding->method)goto done;
+ args=(*env)->GetStringUTFChars(env,uapi,NULL);if(!args)goto done;
+ id=ObhStartDirect((int)fd,(char*)args,binding);
+ fd=-1; // consumed by Go on every path
+done:
+ if(args)(*env)->ReleaseStringUTFChars(env,uapi,args);
+ if(type)(*env)->DeleteLocalRef(env,type);
+ if(!id)release(env,binding);
+ if(fd>=0)close((int)fd);
+ return (jlong)id;
+}
+JNIEXPORT jlong JNICALL Java_org_olcbox_app_awglab_AwgAndroidNative_nativeHandshakeMillis(JNIEnv *env,jclass cls,jlong id){
+ (void)env;(void)cls;return (jlong)ObhHandshakeMillis((uint64_t)id);
+}
 JNIEXPORT jint JNICALL Java_org_olcbox_app_awglab_AwgAndroidNative_nativePort(JNIEnv *env,jclass cls,jlong id){
  (void)env;(void)cls;return (jint)ObhPort((uint64_t)id);
 }
 JNIEXPORT jlong JNICALL Java_org_olcbox_app_awglab_AwgAndroidNative_nativeReceived(JNIEnv *env,jclass cls,jlong id){
  (void)env;(void)cls;return (jlong)ObhReceived((uint64_t)id);
+}
+JNIEXPORT jlong JNICALL Java_org_olcbox_app_awglab_AwgAndroidNative_nativeSent(JNIEnv *env,jclass cls,jlong id){
+ (void)env;(void)cls;return (jlong)ObhSent((uint64_t)id);
+}
+JNIEXPORT jboolean JNICALL Java_org_olcbox_app_awglab_AwgAndroidNative_nativeDirectRunning(JNIEnv *env,jclass cls,jlong id){
+ (void)env;(void)cls;return ObhDirectRunning((uint64_t)id)==1?JNI_TRUE:JNI_FALSE;
 }
 JNIEXPORT void JNICALL Java_org_olcbox_app_awglab_AwgAndroidNative_nativeStop(JNIEnv *env,jclass cls,jlong id){
  (void)cls;release(env,(protect_binding*)ObhStop((uint64_t)id));

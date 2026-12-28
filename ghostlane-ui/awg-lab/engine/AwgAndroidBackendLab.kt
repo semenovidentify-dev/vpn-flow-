@@ -3,6 +3,9 @@ package org.olcbox.app.awglab
 import android.content.Context
 import android.net.Network
 import android.net.VpnService
+import android.os.ParcelFileDescriptor
+import org.olcbox.app.vpn.service.engine.AwgDirectPrepared366
+import org.olcbox.app.vpn.service.engine.AwgDirectAddress366
 import org.olcbox.app.vpn.service.engine.AwgLabBackend
 import org.olcbox.app.vpn.service.engine.AwgLabHandle
 
@@ -11,6 +14,32 @@ object AwgAndroidBackendLab:AwgLabBackend {
  override fun importProfile(context:Context,input:ByteArray){
   try{OfficialAwgProfileLab.validate(input);AwgProfileStoreLab(context).replaceValidated(input)}
   finally{input.fill(0)}
+ }
+ override fun prepareDirect(service:VpnService,network:Network,isOwner:()->Boolean):AwgDirectPrepared366?{
+  require(isOwner())
+  val plain=AwgProfileStoreLab(service).read() ?: return null
+  val prepared=try{OfficialAwgProfileLab.prepare(plain){host->val all=network.getAllByName(host)
+   all.firstOrNull{it is java.net.Inet4Address}?:all.first() }} finally{plain.fill(0)}
+  if(!isOwner()||!prepared.directCompatible)return null
+  return object:AwgDirectPrepared366 {
+   override val addresses=prepared.directAddresses.map{AwgDirectAddress366(it.address,it.prefix)}
+   override val dns=prepared.dns.split(',').filter{it.isNotBlank()}
+   override val mtu=prepared.mtu
+   override fun start(service:VpnService,network:Network,tun:ParcelFileDescriptor,isOwner:()->Boolean):AwgLabHandle?{
+    if(!isOwner())return null
+    val native=AwgAndroidNative.startDirect(prepared.uapi,tun,AwgAndroidNative.Protector(service,network,isOwner))?:return null
+    if(!isOwner()){native.close();return null}
+    return object:AwgLabHandle{
+     override val port=0
+     override fun receivedBytes()=native.receivedBytes()
+     override fun sentBytes()=native.sentBytes()
+     override fun handshakeMillis()=native.handshakeMillis()
+     override fun isRunning()=native.isRunning()
+     override fun close()=native.close()
+    }
+   }
+   override fun toString()="Direct AWG profile [redacted]"
+  }
  }
  override fun start(service:VpnService,network:Network,user:String,pass:String,isOwner:()->Boolean):AwgLabHandle?{
   require(isOwner())

@@ -15,11 +15,14 @@ import java.nio.charset.CodingErrorAction
  */
 internal object OfficialAwgProfileLab {
  const val MAX_BYTES = 64 * 1024
+ data class DirectAddress(val address:String,val prefix:Int)
  class Prepared(
   val uapi:String,
   val addresses:String,
   val dns:String,
-  val mtu:Int
+  val mtu:Int,
+  val directAddresses:List<DirectAddress>,
+  val directCompatible:Boolean
  ) {
   override fun toString()="Prepared AWG profile [redacted]"
  }
@@ -76,7 +79,11 @@ internal object OfficialAwgProfileLab {
    uapi=uapi,
    addresses=iface.addresses.joinToString(","){it.address.hostAddress.substringBefore('%')},
    dns=iface.dnsServers.joinToString(","){it.hostAddress.substringBefore('%')},
-   mtu=iface.mtu.orElse(1280)
+   mtu=iface.mtu.orElse(1280),
+   directAddresses=iface.addresses.map{DirectAddress(it.address.hostAddress.substringBefore('%'),it.mask)},
+   directCompatible=iface.addresses.all{it.address.address.size==4} &&
+       iface.dnsServers.isNotEmpty() && iface.dnsServers.all{it.address.size==4} &&
+       peer.allowedIps.all{it.address.address.size==4}
   )
  }
 }

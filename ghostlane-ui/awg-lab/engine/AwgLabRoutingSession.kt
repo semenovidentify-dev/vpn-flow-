@@ -3,6 +3,7 @@ package org.olcbox.app.vpn.service.engine
 
 import android.net.Network
 import android.net.VpnService
+import android.os.ParcelFileDescriptor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -35,13 +36,33 @@ internal class AwgLabRoutingSession(private val host:EngineHost) {
  private val lock=Any()
  private var native:AwgLabHandle?=null
  private var coreOwned=false
+ private var directOwned=false
  private var awgLoginActive:SocksLogin?=null
  private val random=SecureRandom()
  private fun randomSecret()=ByteArray(24).also(random::nextBytes).joinToString(""){"%02x".format(it.toInt() and 255)}
  data class ForceEndpoint(val port:Int,val login:SocksLogin)
  fun forceEndpoint():ForceEndpoint?=synchronized(lock){val n=native;val l=awgLoginActive;if(n!=null&&l!=null&&coreOwned)ForceEndpoint(n.port,l)else null}
  fun receivedBytes():Long=synchronized(lock){native?.receivedBytes() ?: 0L}
- fun isRunning():Boolean=synchronized(lock){native!=null&&coreOwned&&RustCore.backend?.isCoreRunning()==true}
+ fun sentBytes():Long=synchronized(lock){if(directOwned)native?.sentBytes() ?: 0L else 0L}
+ fun handshakeMillis():Long=synchronized(lock){if(directOwned)native?.handshakeMillis() ?: 0L else 0L}
+ fun isDirect():Boolean=synchronized(lock){directOwned&&native!=null}
+ fun isRunning():Boolean=synchronized(lock){val n=native; n!=null&&(if(directOwned)n.isRunning() else coreOwned&&RustCore.backend?.isCoreRunning()==true)}
+ suspend fun prepareDirect(upstream:Network,isCurrent:()->Boolean):AwgDirectPrepared366?=withContext(Dispatchers.IO){
+  val service=host.context as? VpnService ?:return@withContext null
+  if(!isCurrent())return@withContext null
+  AwgLabBackendAccess.backend?.prepareDirect(service,upstream,isCurrent)
+ }
+ suspend fun startDirect(prepared:AwgDirectPrepared366,upstream:Network,tun:ParcelFileDescriptor,isCurrent:()->Boolean):Boolean=try{
+  val service=host.context as VpnService
+  withContext(Dispatchers.IO){synchronized(lock){
+   check(native==null&&!coreOwned&&!directOwned&&isCurrent())
+   val h=checkNotNull(prepared.start(service,upstream,tun,isCurrent))
+   native=h;directOwned=true
+   check(isCurrent()&&h.isRunning())
+  }}
+  coroutineContext.ensureActive();check(isCurrent());true
+ }catch(e:CancellationException){withContext(NonCancellable+Dispatchers.IO){stop()};throw e}
+  catch(_:Exception){withContext(NonCancellable+Dispatchers.IO){stop()};false}
 
  /** No secret, endpoint, or third-party configuration appears in error logs. */
  suspend fun start(upstream:Network,expectedGeneration:Long,isCurrent:()->Boolean,
@@ -62,7 +83,7 @@ internal class AwgLabRoutingSession(private val host:EngineHost) {
    host.waitForSocksPortReleased(port,host.socksReleaseQuickTimeoutMs)
    withContext(Dispatchers.IO){
     synchronized(lock){
-     check(native==null&&!coreOwned)
+     check(native==null&&!coreOwned&&!directOwned)
      check(isCurrent())
      backend.load()
      check(!backend.isOlcRunning()&&!backend.isCoreRunning())
@@ -112,7 +133,7 @@ internal class AwgLabRoutingSession(private val host:EngineHost) {
  /** Must be called off the main thread; never overlap previous stop/start. */
  fun stop()=synchronized(lock){
   if(coreOwned){runCatching{RustCore.backend?.stopCore()};coreOwned=false}
-  native?.let{h->runCatching{h.close()}};native=null;awgLoginActive=null
+  native?.let{h->runCatching{h.close()}};native=null;awgLoginActive=null;directOwned=false
   host.activeCorePort=null;host.activeCoreLogin=null;host.sessionCorePort.release()
  }
 }

@@ -12,6 +12,12 @@ def edit(old,new):
  body=body.replace(old,new,1)
 edit("    val awg=LocalAwgHomeControlLab.current","    val awg=LocalAwgHomeControlLab.current\n    val routes=LocalHomeRoutes362.current")
 edit("val empty = locations.isEmpty()&&awg==null","val empty = locations.isEmpty()&&awg==null&&routes?.wifiProfile!=true")
+edit('''                awg?.let { route ->
+                    Spacer(Modifier.height(6.dp))
+                    Text(route.subtitle,textAlign=TextAlign.Center,style=MaterialTheme.typography.bodyMedium,
+                        color=MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+''', "")
 edit("else ObhodusArtwork(phase = phase, session = motionSession, revision = motionRevision,","else ObhodusArtwork(phase = phase, session = motionSession, revision = motionRevision, autoMotion = routes!=null,")
 edit("                FlowPowerButton(displayLabel, busy, connected, !blocked, onClick = onPrimaryAction)",'''                if(routes==null) FlowPowerButton(displayLabel, busy, connected, !blocked, onClick = onPrimaryAction)
                 else {
@@ -55,8 +61,8 @@ private fun HomeRoutes362(routes:HomeRoutesState362,rtcConfigured:Boolean,onConf
             ObhodusPhase.Failed->stringResource(Res.string.route_failed_363)
             else->when{
                 checking->stringResource(Res.string.route_loading_363)
-                !configured->stringResource(if(wifi)Res.string.route_profile_missing_363 else Res.string.route_server_missing_363)
                 !route.available->stringResource(if(wifi)Res.string.route_no_wifi_363 else Res.string.route_no_lte_363)
+                !configured->stringResource(if(wifi)Res.string.route_profile_missing_363 else Res.string.route_server_missing_363)
                 switching->stringResource(Res.string.route_wait_363)
                 else->stringResource(Res.string.route_unblock_363)
             }
@@ -65,7 +71,7 @@ private fun HomeRoutes362(routes:HomeRoutesState362,rtcConfigured:Boolean,onConf
             if(!owned&&configured&&route.available&&!switching)onRouteStart()
             route.onAction()
         })
-        val enabled=route.phase!=ObhodusPhase.Stopping&&!checking&&(owned||!configured||route.available&&!switching)
+        val enabled=route.phase!=ObhodusPhase.Stopping&&!checking&&(owned||route.available&&!switching)
         val routeName=if(wifi)"Wi-Fi" else "LTE"
         val action=when(route.phase){
             ObhodusPhase.Connected,ObhodusPhase.Failed->stringResource(Res.string.route_disconnect_363)
@@ -73,8 +79,8 @@ private fun HomeRoutes362(routes:HomeRoutesState362,rtcConfigured:Boolean,onConf
             ObhodusPhase.Stopping->stringResource(Res.string.route_stopping_363)
             else->stringResource(if(configured)Res.string.route_unblock_363 else Res.string.route_configure_363)
         }
-        val accent=route.phase==ObhodusPhase.Connected || (!owned&&configured&&route.available&&!switching&&other.phase==ObhodusPhase.Disconnected)
-        HomeRouteCard362(wifi,route.phase,routeName,subtitle,action,enabled,accent,onClick,m)
+        val accent=route.phase==ObhodusPhase.Connected
+        HomeRouteCard362(wifi,route.phase,routeName,subtitle,action,enabled,accent,owned||route.available,onClick,m)
     }
     BoxWithConstraints(Modifier.widthIn(max=380.dp).fillMaxWidth().padding(horizontal=6.dp)){
         val panel=Modifier.fillMaxWidth().clip(shape).background(scheme.surface.copy(alpha=.78f))
@@ -87,10 +93,10 @@ private fun HomeRoutes362(routes:HomeRoutesState362,rtcConfigured:Boolean,onConf
     }
 }
 @Composable
-private fun HomeRouteCard362(wifi:Boolean,phase:ObhodusPhase,routeName:String,subtitle:String,action:String,enabled:Boolean,accent:Boolean,onClick:()->Unit,modifier:Modifier){
+private fun HomeRouteCard362(wifi:Boolean,phase:ObhodusPhase,routeName:String,subtitle:String,action:String,enabled:Boolean,accent:Boolean,showSubtitle:Boolean,onClick:()->Unit,modifier:Modifier){
     val scheme=MaterialTheme.colorScheme
     val tint=if(accent)ObhodusInk else if(enabled)scheme.onSurface else scheme.onSurfaceVariant.copy(alpha=.70f)
-    val container=if(accent)ObhodusLime else Color.Transparent
+    val container=if(accent)ObhodusLime else if(enabled)scheme.surface else Color.Transparent
     // Entire segment is the action, not an inset button or navigation field.
     Row(modifier.heightIn(min=62.dp).clip(RoundedCornerShape(19.dp)).background(container)
         .semantics{contentDescription="$action $routeName";stateDescription=subtitle}
@@ -116,7 +122,7 @@ private fun HomeRouteCard362(wifi:Boolean,phase:ObhodusPhase,routeName:String,su
         }
         Column(horizontalAlignment=Alignment.Start,verticalArrangement=Arrangement.spacedBy(2.dp)){
             Text(routeName,style=MaterialTheme.typography.titleMedium.copy(fontWeight=FontWeight.Bold),color=tint)
-            Text(subtitle,style=MaterialTheme.typography.bodySmall,color=if(accent)ObhodusInk else scheme.onSurfaceVariant)
+            if(showSubtitle)Text(subtitle,style=MaterialTheme.typography.bodySmall,color=if(accent)ObhodusInk else scheme.onSurfaceVariant)
         }
     }
 }

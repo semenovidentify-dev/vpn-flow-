@@ -16,12 +16,14 @@ import(
  "time"
  "unsafe"
  "github.com/amnezia-vpn/amneziawg-go/v3/conn"
+ "golang.org/x/sys/unix"
  awg "github.com/semenovidentify-dev/vpn-flow-/awg-lab"
 )
 type nativeHandle struct{
  id uint64
  session *awg.Session
  proxy *awg.Proxy
+ direct *awg.DirectSession // exactly one of routed session/proxy or direct
  callback unsafe.Pointer // C-owned memory, released only after joined shutdown
 }
 var owner struct{
@@ -86,23 +88,62 @@ func ObhStart(uapi,addresses,dns *C.char,mtu C.int,user,pass *C.char,callback un
  owner.active=&nativeHandle{id:owner.sequence,session:s,proxy:proxy,callback:callback}
  return C.uint64_t(owner.sequence)
 }
+//export ObhStartDirect
+func ObhStartDirect(fd C.int,uapi *C.char,callback unsafe.Pointer) C.uint64_t {
+ rawFD:=int(fd)
+ // JNI transferred ownership even on failure. Until NewDirectSession is
+ // called this function owns it. That constructor consumes it regardless.
+ if rawFD<0{return 0}
+ owner.Lock();defer owner.Unlock()
+ if callback==nil||uapi==nil||owner.active!=nil{_ =unix.Close(rawFD);return 0}
+ conf:=C.GoString(uapi)
+ if !checkUAPI(conf){_ =unix.Close(rawFD);return 0}
+ bind,e:=newAndroidBind(callback);if e!=nil{_ =unix.Close(rawFD);return 0}
+ d,e:=awg.NewDirectSession(rawFD,conf,bind);if e!=nil{return 0}
+ owner.sequence++;if owner.sequence==0{owner.sequence++}
+ owner.active=&nativeHandle{id:owner.sequence,direct:d,callback:callback}
+ return C.uint64_t(owner.sequence)
+}
+//export ObhHandshakeMillis
+func ObhHandshakeMillis(id C.uint64_t) C.uint64_t {
+ owner.Lock();defer owner.Unlock()
+ h:=owner.active
+ if h==nil||h.id!=uint64(id)||h.direct==nil{return 0}
+ return C.uint64_t(h.direct.HandshakeMillis())
+}
 //export ObhPort
 func ObhPort(id C.uint64_t) C.int {
  owner.Lock();defer owner.Unlock()
- h:=owner.active;if h==nil||h.id!=uint64(id){return 0}
+ h:=owner.active;if h==nil||h.id!=uint64(id)||h.proxy==nil{return 0}
  return C.int(h.proxy.Port())
 }
 //export ObhReceived
 func ObhReceived(id C.uint64_t) C.uint64_t{
  owner.Lock();defer owner.Unlock()
- h:=owner.active;if h==nil||h.id!=uint64(id){return 0};return C.uint64_t(h.proxy.ReceivedBytes())
+ h:=owner.active;if h==nil||h.id!=uint64(id){return 0}
+ if h.direct!=nil{return C.uint64_t(h.direct.ReceivedBytes())}
+ return C.uint64_t(h.proxy.ReceivedBytes())
+}
+//export ObhSent
+func ObhSent(id C.uint64_t) C.uint64_t{
+ owner.Lock();defer owner.Unlock()
+ h:=owner.active;if h==nil||h.id!=uint64(id)||h.direct==nil{return 0}
+ return C.uint64_t(h.direct.SentBytes())
+}
+//export ObhDirectRunning
+func ObhDirectRunning(id C.uint64_t) C.int {
+ owner.Lock();defer owner.Unlock()
+ h:=owner.active
+ if h==nil||h.id!=uint64(id)||h.direct==nil||!h.direct.Running(){return 0}
+ return 1
 }
 //export ObhStop
 func ObhStop(id C.uint64_t) unsafe.Pointer{
  owner.Lock();defer owner.Unlock()
  h:=owner.active
  if h==nil||h.id!=uint64(id){return nil}
- h.proxy.Close();h.session.Close();owner.active=nil
+ if h.direct!=nil{h.direct.Close()}else{h.proxy.Close();h.session.Close()}
+ owner.active=nil
  return h.callback
 }
 func main(){}

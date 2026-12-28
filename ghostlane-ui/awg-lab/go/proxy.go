@@ -156,6 +156,27 @@ func(p *Proxy)relay(a,b net.Conn){
 type receivedReader struct{r io.Reader;n *atomic.Uint64}
 func(r receivedReader)Read(b []byte)(int,error){n,e:=r.r.Read(b);if n>0{r.n.Add(uint64(n))};return n,e}
 type packetFlow struct{c net.Conn}
+
+// One response frame belongs exclusively to a single destination-flow goroutine.
+// The fixed SOCKS5 RSV/FRAG/address header is written once; a synchronous
+// WriteToUDP finishes using this datagram before the next remote Read.
+type udpResponseFrame struct {
+ packet []byte
+ header int
+}
+func newUDPResponseFrame(wire []byte)udpResponseFrame {
+ header:=3+len(wire)
+ packet:=make([]byte,header+65535) // keep the original full 65535-byte read width
+ copy(packet[3:header],wire)
+ return udpResponseFrame{packet:packet,header:header}
+}
+func(f udpResponseFrame) payload()[]byte{return f.packet[f.header:]}
+func(f udpResponseFrame) datagram(n int)[]byte {
+ // Never truncate an oversized reply to fit the IPv4 loopback UDP limit.
+ if n<0||n>len(f.payload())||n>65507-f.header{return nil}
+ return f.packet[:f.header+n]
+}
+
 func(p *Proxy)udpAssociate(tcp net.Conn,client *net.UDPAddr){
  u,e:=net.ListenUDP("udp4",&net.UDPAddr{IP:net.IPv4(127,0,0,1)})
  if e!=nil{_ =reply(tcp,1,nil);return}
@@ -192,13 +213,12 @@ func(p *Proxy)udpAssociate(tcp net.Conn,client *net.UDPAddr){
    go func(f *packetFlow,k string,fallback []byte){
     defer wg.Done()
     defer func(){f.c.Close();mu.Lock();if flows[k]==f{delete(flows,k)};mu.Unlock()}()
-    response:=make([]byte,65535)
     wire:=numericWire(f.c.RemoteAddr());if len(wire)==0{wire=fallback}
+    response:=newUDPResponseFrame(wire)
     for{
      f.c.SetReadDeadline(time.Now().Add(udpIdleTimeout))
-     n,e:=f.c.Read(response);if e!=nil{return}
-     if n+len(wire)+3>65507{continue}
-     packet:=make([]byte,3+len(wire)+n);copy(packet[3:],wire);copy(packet[3+len(wire):],response[:n])
+     n,e:=f.c.Read(response.payload());if e!=nil{return}
+     packet:=response.datagram(n);if packet==nil{continue}
      if _,e=u.WriteToUDP(packet,client);e!=nil{return};p.received.Add(uint64(n))
     }
    }(flow,key,dst.wire)
