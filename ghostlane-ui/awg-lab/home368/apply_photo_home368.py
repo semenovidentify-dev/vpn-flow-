@@ -14,13 +14,23 @@ start=s.index("private fun FlowHome(")
 anchor="    Scaffold(\n        modifier = modifier.fillMaxSize(),\n        containerColor = MaterialTheme.colorScheme.background,"
 pos=s.index(anchor,start)
 s=s[:pos]+s[pos:].replace(anchor,'''    val photoSky368=if(routes==null)scheme.background else if(connected){
-        if(scheme.background.luminance()<.5f)Color(0xFF526D89) else Color(0xFF90A8BF)
+        if(scheme.background.luminance()<.5f)Color(0xFF526D89) else Color(0xFF829CB7)
     }else{
-        if(scheme.background.luminance()<.5f)Color(0xFF52606D) else Color(0xFFA8B0B7)
+        if(scheme.background.luminance()<.5f)Color(0xFF52606D) else Color(0xFF969DA4)
     }
+    val photoSkyBottom368=if(routes==null)scheme.background else if(connected)Color(0xFF6D88A7) else Color(0xFF898D91)
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = photoSky368,''',1)
+# The top bar is still a native row with safe status inset, now visually
+# blending into the sky instead of a separate hard color boundary.
+top=s.index("            Row(Modifier.pkTopBarsPadding().fillMaxWidth()",start)
+after=s.index("        bottomBar = {",top)
+part=s[top:after]
+part=part.replace("Row(Modifier.pkTopBarsPadding().fillMaxWidth()","Row(Modifier.background(Brush.verticalGradient(listOf(photoSky368,photoSkyBottom368))).pkTopBarsPadding().fillMaxWidth()",1)
+part=part.replace(".heightIn(min = 60.dp)",".heightIn(min = if(routes!=null)48.dp else 60.dp)")
+part=part.replace("Box(Modifier.size(56.dp).clickable(","Box(Modifier.size(if(routes!=null)48.dp else 56.dp).clickable(")
+s=s[:top]+part+s[after:]
 at=s.index("        BoxWithConstraints(Modifier.fillMaxSize().padding(padding)) {",start)
 end=s.index("\n    }\n}\n\n@Composable\nprivate fun LegacyFlowHome(",at)
 original=s[at:end]
@@ -29,10 +39,17 @@ new='''        if(routes!=null) {
                 val artWidth=maxWidth.coerceAtMost(500.dp)
                 // Match the exact crop aspect ratio; no clipped sign, face or paws.
                 // Narrow/short screens retain scroll rather than cropping artwork.
-                val artHeight=artWidth*(643f/488f)
+                val ideal=artWidth*(643f/488f)
+                val reserve=if(LocalDensity.current.fontScale>1.25f)190.dp else 150.dp
+                // At most a small balanced crop of sky and lower portal; the
+                // sign and cat face remain on screen. Extremely short widths/heights scroll.
+                val overlap=25.dp
+                val artHeight=minOf(ideal,maxOf(ideal*.88f,(maxHeight-reserve+overlap).coerceAtLeast(120.dp)))
                 Column(Modifier.fillMaxWidth().verticalScroll(scrollState)
                     .padding(bottom=8.dp),
                     horizontalAlignment=Alignment.CenterHorizontally) {
+                    Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally,
+                        verticalArrangement=Arrangement.spacedBy(-overlap)) {
                     // The resource is only the selected photograph: no system bars,
                     // controls, gear or timer are printed into the artwork.
                     Box(Modifier.widthIn(max=500.dp).fillMaxWidth().height(artHeight),
@@ -43,13 +60,13 @@ new='''        if(routes!=null) {
                             autoMotion=true, staticContent={
                                 Image(painterResource(Res.drawable.obhodus_photo_home_368),
                                     contentDescription=null,modifier=Modifier.fillMaxSize(),
-                                    contentScale=ContentScale.FillWidth,
+                                    contentScale=ContentScale.Crop,
                                     colorFilter=if(connected)null else neutral)
                             })
                     }
                     val panelShape=RoundedCornerShape(28.dp)
                     val panelInk=scheme.onSurface
-                    Column(Modifier.widthIn(max=500.dp).fillMaxWidth().offset(y=(-15).dp).padding(horizontal=14.dp)
+                    Column(Modifier.widthIn(max=500.dp).fillMaxWidth().padding(horizontal=14.dp)
                         .clip(panelShape)
                         .background(Brush.verticalGradient(listOf(scheme.surface.copy(alpha=.82f),scheme.surface.copy(alpha=.94f))))
                         .border(1.dp,scheme.outlineVariant.copy(alpha=.68f),panelShape)
@@ -75,6 +92,7 @@ new='''        if(routes!=null) {
                             })
                         if(awg==null && routes.lte.phase==ObhodusPhase.Disconnected && (connected||busy))
                             TextButton(onClick=onPrimaryAction) { Text(displayLabel) }
+                    }
                     }
                     if(failed) {
                         Text(stringResource(Res.string.obhodus_pdf_failure_caption),
