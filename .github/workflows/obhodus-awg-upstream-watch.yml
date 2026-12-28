@@ -1,5 +1,8 @@
 name: Obhodus approved AWG upstream watch (public unsigned only)
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/obhodus-awg-upstream-watch.yml']
   schedule:
     - cron: '17 */6 * * *'
   workflow_dispatch:
@@ -33,7 +36,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DRY_RUN: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.allow_candidate == true && inputs.dry_run == false)) && 'false' || 'true' }}
-          APPROVED_SOURCE: '97b54bec8fa3838f41c7dd400dc3f64699e9fad0'
+          APPROVED_SOURCE: '2f9b600b2767b53fc945840179ee443eccce2709'
         run: |
           set -euo pipefail
           python3 - <<'PY'
@@ -57,7 +60,7 @@ jobs:
           assert commit and re.fullmatch(r"[0-9a-f]{40}",commit)
           if key(tag)==key(current):assert commit==current_sha,"Official existing tag moved; manual review required"
           patch=ledger["version_code"]-100600
-          assert 5<=patch<9999 and ledger["version"]==f"36.0.{patch}"
+          assert 6<=patch<9999 and ledger["version"]==f"36.0.{patch}"
           build=key(tag)>key(current) and os.environ["DRY_RUN"]=="false"
           outputs={"build":str(build).lower(),"tag":tag,"patch":str(patch+1),"source_ref":os.environ["APPROVED_SOURCE"]}
           with open(os.environ["GITHUB_OUTPUT"],"a") as out:
@@ -70,7 +73,7 @@ jobs:
     permissions:
       contents: write
       actions: read
-    uses: semenovidentify-dev/vpn-flow-/.github/workflows/obhodus-awg-approved-unsigned-candidate.yml@b04f92c13ad2c3561a1d01bdab7b0dea4296a92a
+    uses: semenovidentify-dev/vpn-flow-/.github/workflows/obhodus-awg-approved-unsigned-candidate.yml@12853e547d9ac6744685b07e09330579412fce03
     with:
       awg_tag: ${{ needs.check.outputs.tag }}
       rc_patch: ${{ needs.check.outputs.patch }}
