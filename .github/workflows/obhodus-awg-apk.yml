@@ -25,7 +25,7 @@ jobs:
       - uses: android-actions/setup-android@v4
         with:
           packages: platform-tools
-      - name: Restore exact verified 35.7.1 Android source and baseline
+      - name: Restore exact verified 35.7.2 Android source, DNS core and baseline
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -37,13 +37,20 @@ jobs:
             unzip -q "$RUNNER_TEMP/$dir.zip" -d "$dir"
           }
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/52282578189" --jq '[.conclusion,.head_sha]|join(" ")' | grep -Fx 'success 0d953d633a6236e828f50b77e6cf0952eb0e7b6f'
-          restore 18042634998 4e1edac402bdcdef801df8cf5ffb18a811e7a03a3a01fe6ea69e189ab2b45b1d effective
-          restore 18044443487 d5f2b83889911622373b3e9cfee8868140cf6acecdcb4df8034775a6cf65b749 base
+          restore 18042634998 4e1edac402bdcdef801df8cf5ffb18a811e7a03a3a01fe6ea69e189ab2b45b1d previous
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52286041381" --jq '[.conclusion,.head_sha]|join(" ")' | grep -Fx 'success 8c600ac0d396973c8ef6fd75b598dd1a7dcef1cb'
+          restore 18045634560 cc0f687e675130ada4fe2d81250dc25f6f45ca2a0d41e04921677ea66a13ef20 effective
+          restore 18048611181 8638fd46b662f496f117f0a864a123fe0d1332b7e1473229e497878c5c329c14 base
           restore 18043174970 203677d8bec7d920c92506b7653bc129c37c59410a7c287635b2c337c1a0af26 frame
-          restore 17965964157 3bb4f2893cd066c09e760bda4c616fd112cdb932b1ab1c79cdca9948f4650b5e core
+          restore 18047468023 076767ce8569c4b47cdf7df8fd1f9f264cec4151ac990afc616cbd344602708f core
           (cd effective; sha256sum -c SHA256SUMS.txt)
           (cd base; sha256sum -c SHA256SUMS.txt)
-          echo "d2d820fb26096200e2e21dac52a70b7d496009ab597b4f65e8c454f20768fdca  base/Obhodus-35.7.1-YT-arm64.apk" | sha256sum -c
+          (cd previous; sha256sum -c SHA256SUMS.txt)
+          mkdir src3571 src3572
+          tar xzf previous/source.tar.gz -C src3571
+          tar xzf effective/source.tar.gz -C src3572
+          diff -qr src3571 src3572
+          echo VERIFIED_ANDROID_SOURCES_3571_AND_3572_IDENTICAL
           git init upstream
           cd upstream
           git fetch --no-tags --depth=1 https://github.com/ghostlane-project/ghostlane.git "$UPSTREAM_COMMIT"
@@ -55,8 +62,8 @@ jobs:
           tar xzf ../effective/source.tar.gz
           mkdir -p androidApp/src/main/jniLibs/arm64-v8a out/core
           cp -a ../core/. out/core/
-          echo "587783106cbc09fcbfd0ebb38101f23b8bf4f6c376e70b831ccea32cfeeddf1e  out/core/jniLibs/arm64-v8a/libghostlane_core.so" | sha256sum -c
-          unzip -p ../base/Obhodus-35.7.1-YT-arm64.apk lib/arm64-v8a/libobhodus_youtube_dpi.so > androidApp/src/main/jniLibs/arm64-v8a/libobhodus_youtube_dpi.so
+          echo "ee1b0f6fb0a6f0b08439f9cd70f5d4fb55f615a315ec364b6723909a3888df55  out/core/jniLibs/arm64-v8a/libghostlane_core.so" | sha256sum -c
+          unzip -p ../base/Obhodus-35.7.2-YT-arm64.apk lib/arm64-v8a/libobhodus_youtube_dpi.so > androidApp/src/main/jniLibs/arm64-v8a/libobhodus_youtube_dpi.so
           cp ../ghostlane-ui/awg-lab/kotlin/AwgFrontLab.kt sharedUI/src/commonMain/kotlin/org/olcbox/app/net/core/
           cp ../ghostlane-ui/awg-lab/kotlin/AwgFrontLabTest.kt sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/
 
@@ -190,7 +197,7 @@ jobs:
           from pathlib import Path
           def libraries(z):
               return {n:z.read(n) for n in z.namelist() if n.startswith('lib/') and n.endswith('.so')}
-          with zipfile.ZipFile("base/Obhodus-35.7.1-YT-arm64.apk") as a,zipfile.ZipFile(sys.argv[1]) as b:
+          with zipfile.ZipFile("base/Obhodus-35.7.2-YT-arm64.apk") as a,zipfile.ZipFile(sys.argv[1]) as b:
               old,new=libraries(a),libraries(b)
               assert len(old)==9
               awg="lib/arm64-v8a/libobhodus_awg_lab.so"

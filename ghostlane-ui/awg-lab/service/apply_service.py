@@ -141,12 +141,12 @@ edit("    private suspend fun startFullTunnel(",'''    private suspend fun start
         }else if(TunnelSession.needsHandover(tunSpec,spec)&&handOverInterface(requestedGeneration)!=null){
             failure();return
         }
+        if(!awgLab.proveRemotePayload(::current)){failure();return}
         if(!ensureBridge()){failure();return}
         val identity=captureAdmissionIdentity(upstream,requestedGeneration)
         val exit=verifyTunnel(identity)
-        // Existing verifier can be routed directly under Russia-direct settings.
-        // Native received-byte evidence is separately mandatory (false negatives
-        // are safer than false Connected; test before enabling such mode in lab).
+        // Separate authenticated AWG admission probe proved actual remote payload;
+        // verify the shared routing front and current bridge as well.
         if(exit==null||awgLab.receivedBytes()<=0L||!isAdmissionIdentityCurrent(identity)){failure();return}
         if(!current())return
         control.publish(org.olcbox.app.vpn.service.engine.AwgControlLab.State.Active)

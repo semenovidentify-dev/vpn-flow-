@@ -11,6 +11,7 @@ import kotlinx.coroutines.withContext
 import org.olcbox.app.net.IosCore
 import org.olcbox.app.net.Routing
 import org.olcbox.app.net.SocksLogin
+import org.olcbox.app.net.TunnelVerifier
 import org.olcbox.app.net.XrayGeodata
 import org.olcbox.app.net.core.AwgFrontLab
 import org.olcbox.app.net.core.CoreInbound
@@ -34,6 +35,7 @@ internal class AwgLabRoutingSession(private val host:EngineHost) {
  private val lock=Any()
  private var native:AwgLabHandle?=null
  private var coreOwned=false
+ private var awgLoginActive:SocksLogin?=null
  private val random=SecureRandom()
  private fun randomSecret()=ByteArray(24).also(random::nextBytes).joinToString(""){"%02x".format(it.toInt() and 255)}
  fun receivedBytes():Long=synchronized(lock){native?.receivedBytes() ?: 0L}
@@ -59,10 +61,12 @@ internal class AwgLabRoutingSession(private val host:EngineHost) {
    withContext(Dispatchers.IO){
     synchronized(lock){
      check(native==null&&!coreOwned)
-     check(isCurrent()&&!backend.isOlcRunning()&&!backend.isCoreRunning())
+     check(isCurrent())
      backend.load()
+     check(!backend.isOlcRunning()&&!backend.isCoreRunning())
      val h=checkNotNull(awg.start(service,upstream,awgLogin.username,awgLogin.password,isCurrent))
      native=h
+     awgLoginActive=awgLogin
      check(isCurrent())
      val json=AwgFrontLab.build(CoreInbound.Plan(CoreInbound.Tunnel(port,login)),awgLogin,h.port,
        routing,geodata,refilterDat=blockedDir!=null)
@@ -90,10 +94,23 @@ internal class AwgLabRoutingSession(private val host:EngineHost) {
    false
   }
  }
+ /** Verify a real internet response through the actual native AWG SOCKS
+  * listener; the Rust front's exit may legitimately be Russia-direct. This
+  * is one bounded startup probe only, never a polling or background loop. */
+ suspend fun proveRemotePayload(isCurrent:()->Boolean):Boolean {
+  val session=synchronized(lock){val n=native;val l=awgLoginActive;if(n!=null&&l!=null)n to l else null}?:return false
+  if(!isCurrent())return false
+  val before=session.first.receivedBytes()
+  val exit=TunnelVerifier.verify(startupHedge=true,socksHost="127.0.0.1",socksPort=session.first.port,
+      username=session.second.username,password=session.second.password)
+  return exit!=null&&isCurrent()&&synchronized(lock){
+      native===session.first&&awgLoginActive===session.second&&session.first.receivedBytes()>before
+  }
+ }
  /** Must be called off the main thread; never overlap previous stop/start. */
  fun stop()=synchronized(lock){
   if(coreOwned){runCatching{RustCore.backend?.stopCore()};coreOwned=false}
-  native?.let{h->runCatching{h.close()}};native=null
+  native?.let{h->runCatching{h.close()}};native=null;awgLoginActive=null
   host.activeCorePort=null;host.activeCoreLogin=null;host.sessionCorePort.release()
  }
 }
