@@ -137,6 +137,9 @@ jobs:
           cp ghostlane-ui/awg-lab/combined/AwgSmartHandoffPolicyLab.kt upstream/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/
           python3 ghostlane-ui/awg-lab/combined/apply_smart_handoff.py upstream
           python3 ghostlane-ui/awg-lab/combined/apply_independent_youtube.py upstream
+          python3 ghostlane-ui/awg-lab/combined/apply_home_and_power.py upstream
+          mkdir -p upstream/androidApp/src/main/assets/third_party
+          cp ghostlane-ui/awg-lab/THIRD_PARTY_NOTICES.md upstream/androidApp/src/main/assets/third_party/AmneziaWG-NOTICES.md
           kotlinc ghostlane-ui/awg-lab/combined/AwgSmartHandoffPolicyLab.kt ghostlane-ui/awg-lab/combined/AwgSmartHandoffTest.kt -include-runtime -d "$RUNNER_TEMP/smart.jar"
           java -jar "$RUNNER_TEMP/smart.jar" | grep -Fx AWG_EXPLICIT_LTE_HANDOFF_MATRIX_PASS
           h=upstream/androidApp/src/main/jni/hev-socks5-tunnel/src
@@ -178,6 +181,9 @@ jobs:
           apk="$(find upstream/androidApp/build/outputs/apk/play/release -maxdepth 1 -name '*.apk' -print -quit)"
           test -s "$apk"
           cp "$apk" dist360awg/VPNFlow-unsigned.apk
+          cp ghostlane-ui/awg-lab/THIRD_PARTY_NOTICES.md dist360awg/
+          cp ghostlane-ui/awg-lab/upstream-pin.json dist360awg/
+          printf 'app_commit=%s\ncore_run=%s\ncore_sha256=%s\nawg_native_run=%s\n' "$GITHUB_SHA" 52286041381 ee1b0f6fb0a6f0b08439f9cd70f5d4fb55f615a315ec364b6723909a3888df55 52290277671 > dist360awg/build-revisions.txt
       - name: Sign release APK with disposable test certificate
         run: |
           set -euo pipefail
@@ -262,6 +268,22 @@ jobs:
           "$ndk/llvm-readelf" --dyn-syms --wide "$RUNNER_TEMP/hev-route.so" | grep -F Java_org_olcbox_app_vpn_YoutubeHevRoute353_nativeRunAwg
           printf '%s\n' 'Experimental side-by-side APK; AWG Wi-Fi handover, actual Pixel networking, battery, and advertisement-free playback remain unverified; combined force-AWG route has synthetic C and Kotlin proof. No production key or server changes.' > dist360awg/LAB-LIMITS.txt
           (cd dist360awg && sha256sum Obhodus-36.0.0-AWG-LAB-arm64.apk > SHA256SUMS.txt)
+      - name: Run existing signed APK packaging tests
+        working-directory: upstream
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon -Polcbox.version=36.0.0 -Polcbox.versionCode=100600 -Polcbox.labSuffix=.vpnflowtheme -Pvpnflow.personalRelease=true -Polcbox.android.abiFilters=arm64-v8a -PghostlaneCoreDir="$PWD/out/core" -Pghostlane.apk="$PWD/../dist360awg/Obhodus-36.0.0-AWG-LAB-arm64.apk" :androidApp:testPlayDebugUnitTest --stacktrace
+      - name: Record actual test totals and source map
+        run: |
+          python3 - <<'PY' | tee dist360awg/tests.txt
+          import xml.etree.ElementTree as ET,pathlib
+          for module in ('sharedUI','androidApp'):
+              roots=[ET.parse(p).getroot() for p in pathlib.Path('upstream',module,'build/test-results').rglob('TEST-*.xml')]
+              assert roots
+              result={k:sum(int(r.attrib[k]) for r in roots) for k in ('tests','failures','errors','skipped')}
+              assert result['failures']==0 and result['errors']==0
+              print(module,len(roots),result)
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: Obhodus-36.0.0-AWG-experimental-temporary-arm64
