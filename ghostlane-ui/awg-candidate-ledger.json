@@ -1,11 +1,11 @@
 {
-  "source_commit": "97b54bec8fa3838f41c7dd400dc3f64699e9fad0",
-  "run_id": 52368880726,
-  "artifact_id": 18080228403,
-  "artifact_sha256": "f94eea3ceb1c5b5a46fbf76cb69004458efd426b9424e52d44e83baf6bd202b5",
-  "apk_sha256": "45d683b02a6ed42293be3626621386a2ffc475e3e5e2da10ed41fa36342eb1a9",
-  "version": "36.0.5",
-  "version_code": 100605,
+  "source_commit": "2f9b600b2767b53fc945840179ee443eccce2709",
+  "run_id": 52374931449,
+  "artifact_id": 18082864141,
+  "artifact_sha256": "89aebbd3e17b2bb6e58d636f5a23ab8fbc16a7a4ca498a70fdab3fff3b61d824",
+  "apk_sha256": "8ced183beb56563798ffd1c860f1860c021e4fefcff3db0863fefc96040eb0e1",
+  "version": "36.0.6",
+  "version_code": 100606,
   "pins": {
     "android": {
       "commit": "5c16489e2cd9ed3a0a7a27c7445bba5238132f86",
@@ -20,5 +20,5 @@
       "tag": "v3.1.20260814"
     }
   },
-  "source_workflow": ".github/workflows/obhodus-awg-connections-365.yml"
+  "source_workflow": ".github/workflows/obhodus-awg-native-fastpath-366.yml"
 }
