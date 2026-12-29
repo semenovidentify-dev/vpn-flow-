@@ -87,12 +87,61 @@ def main():
                                 expect(page.locator('#awg-status')).to_have_text('Интерфейс работает')
                                 assert page.locator('#pair-open').is_hidden()
                                 page.locator('#awg-configure').click();expect(page.locator('#awg-template')).to_be_visible()
+                                submit=page.locator('#awg-template-form button[type=submit]')
+                                expect(submit).to_be_disabled();expect(submit).to_have_text('Проверить и сохранить')
+                                blank=page.evaluate("async ()=>{let r=await fetch('/',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({csrf:'test',action:'awg_template',config:''})});return [r.status,(await r.json()).error]}")
+                                assert blank[0]==400 and 'файл .conf' in blank[1],blank
                                 page.locator('#awg-template details summary').click();page.locator('#awg-template-text').fill('bad profile')
-                                page.locator('#awg-template-form button[type=submit]').click();expect(page.locator('#awg-feedback')).not_to_be_empty()
-                                assert not fake.writes
-                                page.locator('#awg-template-file').set_input_files({'name':'test.conf','mimeType':'text/plain','buffer':PROFILE.encode()})
-                                expect(page.locator('#awg-file-status')).to_contain_text('Файл выбран')
-                                page.locator('#awg-template-form button[type=submit]').click();expect(page.locator('#awg-template-status')).to_have_text('Конфигурация подтверждена')
+                                submit.click();expect(page.locator('#awg-feedback')).not_to_be_empty()
+                                expect(submit).to_have_text('Проверить и сохранить');expect(submit).to_be_enabled()
+                                assert 'Создание' not in page.locator('#awg-feedback').inner_text() and not fake.writes
+                                assert page.locator('#awg-template-form input[type=hidden]').count()==0
+                                # Real browser file read: delay, force File.text failure and verify FileReader fallback.
+                                page.evaluate("()=>{window.__fileText=File.prototype.text;File.prototype.text=function(){return new Promise((_,reject)=>setTimeout(()=>reject(Error('mock file provider')),350))}}")
+                                page.locator('#awg-template-file').set_input_files({'name':'test.conf','mimeType':'text/plain','buffer':('\ufeff'+PROFILE).encode()})
+                                expect(submit).to_be_disabled();expect(submit).to_have_text('Читаем файл…')
+                                expect(page.locator('#awg-file-status')).to_contain_text('Файл прочитан');expect(submit).to_be_enabled()
+                                page.evaluate('()=>{File.prototype.text=window.__fileText}')
+                                assert page.locator('#awg-template-text').input_value()==PROFILE
+                                # Network error before server receives the request: the button is restored and receipt remains unknown.
+                                def fail_request(route):
+                                    if route.request.method=='POST' and 'action=awg_template' in (route.request.post_data or ''):route.abort('failed')
+                                    else:route.continue_()
+                                page.route('http://127.0.0.1:8790/',fail_request)
+                                submit.click();expect(page.locator('#awg-feedback')).to_contain_text('Ответ не получен')
+                                expect(submit).to_have_text('Проверить и сохранить');expect(submit).to_be_enabled();expect(page.locator('#awg-check-receipt')).to_be_visible()
+                                page.unroute('http://127.0.0.1:8790/',fail_request);assert not awgobj.probe()['template']
+                                # Actual AbortController timeout on deliberately stalled browser request.
+                                page.evaluate("()=>{window.__timer=setTimeout;window.setTimeout=(fn,ms,...a)=>window.__timer(fn,ms===25000?150:ms,...a)}")
+                                def delayed_request(route):
+                                    if route.request.method=='POST' and 'action=awg_template' in (route.request.post_data or ''):
+                                        time.sleep(.45)
+                                        try:route.abort('timedout')
+                                        except Exception:pass
+                                    else:route.continue_()
+                                page.route('http://127.0.0.1:8790/',delayed_request)
+                                submit.click();expect(page.locator('#awg-feedback')).to_contain_text('Ответ не получен')
+                                expect(submit).to_have_text('Проверить и сохранить');expect(submit).to_be_enabled();page.unroute('http://127.0.0.1:8790/',delayed_request)
+                                page.evaluate('()=>{window.setTimeout=window.__timer}')
+                                # Cancel an in-flight browser wait without claiming server rollback. The drawer closes and leaves a receipt check.
+                                page.route('http://127.0.0.1:8790/',delayed_request)
+                                page.evaluate("()=>{document.querySelector('#awg-template-form [type=submit]').click();setTimeout(()=>document.getElementById('awg-template-cancel').click(),50)}")
+                                expect(page.locator('#awg-template')).to_be_hidden();expect(page.locator('#awg-feedback')).to_contain_text('Ожидание отменено')
+                                expect(submit).to_have_text('Проверить и сохранить');expect(page.locator('#awg-check-receipt')).to_be_visible()
+                                page.unroute('http://127.0.0.1:8790/',delayed_request);assert not awgobj.probe()['template']
+                                page.locator('#awg-configure').click();page.locator('#awg-template-file').set_input_files({'name':'test.conf','mimeType':'text/plain','buffer':PROFILE.encode()})
+                                expect(page.locator('#awg-file-status')).to_contain_text('Файл прочитан');expect(submit).to_be_enabled()
+                                # Server commits metadata but browser loses reply; local receipt proves exact successful request.
+                                def lose_reply(route):
+                                    if route.request.method=='POST' and 'action=awg_template' in (route.request.post_data or ''):
+                                        actual=route.fetch();assert actual.status==200,actual.status;route.abort('failed')
+                                    else:route.continue_()
+                                page.route('http://127.0.0.1:8790/',lose_reply)
+                                submit.click();expect(page.locator('#awg-feedback')).to_contain_text('Конфигурация сохранена')
+                                expect(page.locator('#awg-template-status')).to_have_text('Конфигурация подтверждена')
+                                expect(page.locator('#awg-template')).to_be_hidden();expect(submit).to_have_text('Проверить и сохранить')
+                                assert not fake.writes;page.unroute('http://127.0.0.1:8790/',lose_reply)
+                                print('Browser template blank / file fallback / network timeout / cancel / exact receipt PASS',flush=True)
                                 page.locator('nav a[href="#access"]').click();expect(page.locator('#pair-setup')).to_be_hidden()
                                 page.locator('#pair-open').click();page.locator('#pair-form input[name=name]').fill('Мой Pixel')
                                 page.locator('#pair-form input[name=owner]').check();page.locator('#pair-form button[type=submit]').click()

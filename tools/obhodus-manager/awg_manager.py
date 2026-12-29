@@ -225,7 +225,7 @@ class Manager:
     def __init__(self,state,call=run):
         self.state=Path(state); self.call=call
     @contextmanager
-    def lock(self,mutate=False):
+    def lock(self,mutate=False,wait_seconds=None):
         path=self.state/'awg-manager'
         path.mkdir(mode=0o700,exist_ok=True)
         if path.is_symlink() or path.stat().st_mode&0o077: fail('Небезопасное хранилище.')
@@ -239,7 +239,15 @@ class Manager:
             try: fcntl.flock(upgrade,fcntl.LOCK_SH|fcntl.LOCK_NB)
             except BlockingIOError: fail('Обновление панели. Повторите после завершения.')
             with (path/'lock').open('a') as f:
-                fcntl.flock(f,fcntl.LOCK_EX); yield path
+                if wait_seconds is None:fcntl.flock(f,fcntl.LOCK_EX)
+                else:
+                    end=time.monotonic()+wait_seconds
+                    while True:
+                        try:fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB);break
+                        except BlockingIOError:
+                            if time.monotonic()>=end:fail('Панель занята другой операцией. Повторите проверку позже.')
+                            time.sleep(.1)
+                yield path
     def load(self,p):
         if not (p/'clients.json').exists(): return {'template':None,'clients':{}}
         doc=json.loads((p/'clients.json').read_text())
@@ -307,7 +315,7 @@ class Manager:
         installed=self.call('awg','--version').strip()
         match=re.search(r'v(\d+\.\d+\.\d+)',installed)
         try:
-            req=Request('https://api.github.com/repos/amnezia-vpn/amneziawg-tools/releases/latest',headers={'User-Agent':'Obhodus-Manager/1.3.24','Accept':'application/vnd.github+json'})
+            req=Request('https://api.github.com/repos/amnezia-vpn/amneziawg-tools/releases/latest',headers={'User-Agent':'Obhodus-Manager/1.3.25','Accept':'application/vnd.github+json'})
             with urlopen(req,timeout=6) as response:
                 raw=response.read(1024*1024+1)
             if len(raw)>1024*1024: fail('Ответ GitHub слишком большой.')
@@ -321,17 +329,29 @@ class Manager:
                 state='Есть обновление инструментов' if latest>current else ('Инструменты актуальны' if latest==current else 'Установленная версия новее')
             return {'status':state,'latest':tag}
         except (OSError,ValueError,TypeError,KeyError): fail('Не удалось проверить официальные обновления.')
-    def template(self,raw):
+    def template(self,raw,request_id=None):
         # The owner supplies a known working client config once, on the private panel.
         # Neither the source private key nor preshared key is retained.
-        if len(raw)>20000: fail('Конфигурация слишком большая.')
+        if not isinstance(raw,str) or not raw.strip():fail('Выберите файл .conf или вставьте его текст.')
+        if len(raw.encode('utf-8'))>20000: fail('Конфигурация слишком большая.')
+        if request_id is not None and (not isinstance(request_id,str) or not ID.fullmatch(request_id)):fail('Неверный идентификатор проверки.')
+        raw=raw.lstrip('\ufeff') # UTF-8 BOM from exported Windows/Android files
         iface,peers=section_config(raw)
         if len(peers)!=1 or not set(iface)<=CLIENT or not set(peers[0])<=PEER: fail('Неподдерживаемая конфигурация клиента.')
         peer=peers[0]
-        with self.lock(mutate=True) as p:
-            server,meta,live,pub,port=read_server(self.call)
+        with self.lock(mutate=True,wait_seconds=4) as p:
+            # Template validation reads only local AWG state; bounded separately
+            # from existing create/revoke transaction calls.
+            deadline=time.monotonic()+16
+            def call(*args,data=None):
+                remaining=deadline-time.monotonic()
+                if remaining<=0:fail('Проверка сервера заняла слишком много времени. Повторите.')
+                if self.call is run:return run(*args,data=data,timeout=min(4,remaining))
+                return self.call(*args,data=data)
+            call('test','!','-d','/opt/amnezia/awg/.obhodus-manager-lock')
+            server,meta,live,pub,port=read_server(call)
             if key(peer.get('publickey'))!=pub: fail('Конфигурация не относится к этому серверу.')
-            existing=key(self.call('awg','pubkey',data=key(iface.get('privatekey'))+'\n').strip())
+            existing=key(call('awg','pubkey',data=key(iface.get('privatekey'))+'\n').strip())
             if existing not in live: fail('Не найден действующий клиент этого сервера.')
             if not norm_ips(peer.get('allowedips','')): fail('Маршруты не заданы.')
             address=norm_ips(iface.get('address',''))
@@ -345,7 +365,21 @@ class Manager:
             if not any(k in PARAMS for k in iface): fail('В конфигурации не найдено параметров AmneziaWG.')
             # For existing 3.1 installations, preserve keepalive range and header protection.
             options={k:v for k,v in iface.items() if k not in ('privatekey','address','listenport')}
-            doc=self.load(p); doc['template']={'server':pub,'source_public':existing,'options':options,'endpoint':endpoint(peer['endpoint']),'allowedips':peer['allowedips'],'keepalive':peer.get('persistentkeepalive','25'),'psk':bool(peer.get('presharedkey')),'server_advanced':modes[0],'client_advanced':modes[1]}; self.save(p,doc)
+            doc=self.load(p); candidate={'server':pub,'source_public':existing,'options':options,'endpoint':endpoint(peer['endpoint']),'allowedips':peer['allowedips'],'keepalive':peer.get('persistentkeepalive','25'),'psk':bool(peer.get('presharedkey')),'server_advanced':modes[0],'client_advanced':modes[1]}
+            if request_id is not None:candidate['revision']=request_id
+            if doc['template'] and request_id is not None and doc['template'].get('revision')==request_id:
+                if doc['template']!=candidate:fail('Запрос уже использован для другой конфигурации.')
+                return
+            doc['template']=candidate;self.save(p,doc)
+    def template_receipt(self,request_id):
+        if not isinstance(request_id,str) or not ID.fullmatch(request_id):fail('Неверный идентификатор проверки.')
+        p=self.state/'awg-manager'
+        if not p.exists():return {'saved':False}
+        if p.is_symlink() or p.stat().st_mode&0o077:fail('Небезопасное хранилище.')
+        # Atomic file replacement means a concurrent read sees old or new complete metadata.
+        # No Docker invocation and no mutation lock: a slow import cannot block receipt lookups.
+        doc=self.load(p)
+        return {'saved':bool(doc['template'] and doc['template'].get('revision')==request_id)}
     def has_client(self,uid):
         with self.lock() as p:return uid in self.load(p)['clients']
     def issue_preflight(self):

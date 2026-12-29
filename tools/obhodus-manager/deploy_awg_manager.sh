@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Execute from a checksum-verified reviewed 1.3.24 source package.
+# Execute from a checksum-verified reviewed 1.3.25 source package.
 # Only replaces Manager code; never restarts AWG or the RTC services.
 set -Eeuo pipefail
 umask 077
@@ -8,17 +8,29 @@ APP=/opt/obhodus-manager
 STATE=/var/lib/obhodus-manager
 UNIT=obhodus-manager.service
 FILES=(manager.py awg_panel.py awg_manager.py paired_access.py paired_panel.py)
-EXPECTED_BASE='5cb6fdf65fd96fc2f8d516b4acd6ec8f37e936de599bb927bf268e4b0a9aa639'
-EXPECTED_PANEL='ca1ce3a74b9883653ae54f62b28333fbf7750f5d28346266a6c147752abc8a87'
-EXPECTED_BACKEND='0ed0015401a1e7d6579654ee605e144f099598e73c9ad9e7299042043d23b2e6'
+EXPECTED_BASE23='5cb6fdf65fd96fc2f8d516b4acd6ec8f37e936de599bb927bf268e4b0a9aa639'
+EXPECTED_PANEL23='ca1ce3a74b9883653ae54f62b28333fbf7750f5d28346266a6c147752abc8a87'
+EXPECTED_BACKEND23='0ed0015401a1e7d6579654ee605e144f099598e73c9ad9e7299042043d23b2e6'
+EXPECTED_BASE24='dd972b8f5048f22c0cdbfc5c9fe2e1747fdc09dbcfd13a2f8fa39ca118db6eb6'
+EXPECTED_PANEL24='a02965a376252c7300f51efa108863bfef3f9756ef571858a305debb0a13c044'
+EXPECTED_BACKEND24='8fe850af6552c4470b71049599774ebcee3687e27f2f3949c836f23913990145'
+EXPECTED_PAIRACCESS24='3fb6d681160c5947c8fef802d8be88785a6522f9175e183d7d3a1a82a46d8f05'
+EXPECTED_PAIRPANEL24='6ea410c3690bb53dc9d714e37ad0316bb84e9ebe682f10b68551dce53350e549'
 [[ $EUID -eq 0 ]] || { echo 'Run as root'; exit 1; }
 [[ -d "$APP" && ! -L "$APP" && -d "$STATE" && ! -L "$STATE" ]] || { echo 'Existing Manager not found'; exit 1; }
 [[ -f "$APP/manager.py" && ! -L "$APP/manager.py" && -f "$STATE/password" && ! -L "$STATE/password" ]] || exit 1
-[[ "$(sha256sum "$APP/manager.py"|cut -d' ' -f1)" == "$EXPECTED_BASE" ]] || { echo 'STOP: installed Manager differs from reviewed 1.3.23; no changes'; sha256sum "$APP/manager.py"; exit 1; }
-[[ -f "$APP/awg_panel.py" && ! -L "$APP/awg_panel.py" && -f "$APP/awg_manager.py" && ! -L "$APP/awg_manager.py" && -d "$APP/vendor" && ! -L "$APP/vendor" ]] || { echo 'STOP: expected 1.3.23 dependencies missing'; exit 1; }
-[[ "$(sha256sum "$APP/awg_panel.py" | cut -d' ' -f1)" == "$EXPECTED_PANEL" && "$(sha256sum "$APP/awg_manager.py" | cut -d' ' -f1)" == "$EXPECTED_BACKEND" ]] || { echo 'STOP: installed AWG code differs from reviewed 1.3.23; no changes'; exit 1; }
-[[ ! -e "$APP/paired_access.py" && ! -L "$APP/paired_access.py" && ! -e "$APP/paired_panel.py" && ! -L "$APP/paired_panel.py" && ! -e "$STATE/paired-users.json" && ! -L "$STATE/paired-users.json" ]] || { echo 'STOP: existing paired-user state or modules; no overwrite'; exit 1; }
-# Only this offline package's two reviewed source files may be replaced.
+[[ -f "$APP/awg_panel.py" && ! -L "$APP/awg_panel.py" && -f "$APP/awg_manager.py" && ! -L "$APP/awg_manager.py" && -d "$APP/vendor" && ! -L "$APP/vendor" ]] || { echo 'STOP: expected Manager dependencies missing'; exit 1; }
+file_sha() { [[ ! -L "$1" ]] || return 1; if [[ -f "$1" ]]; then sha256sum "$1" | cut -d' ' -f1; elif [[ ! -e "$1" ]]; then echo absent; else return 1; fi; }
+base_version() {
+    local m p b pa pp pairs
+    m=$(file_sha "$APP/manager.py") && p=$(file_sha "$APP/awg_panel.py") && b=$(file_sha "$APP/awg_manager.py") && pa=$(file_sha "$APP/paired_access.py") && pp=$(file_sha "$APP/paired_panel.py") && pairs=$(file_sha "$STATE/paired-users.json") || return 1
+    if [[ "$m" == "$EXPECTED_BASE23" && "$p" == "$EXPECTED_PANEL23" && "$b" == "$EXPECTED_BACKEND23" && "$pa" == absent && "$pp" == absent && "$pairs" == absent ]]; then echo 1.3.23
+    elif [[ "$m" == "$EXPECTED_BASE24" && "$p" == "$EXPECTED_PANEL24" && "$b" == "$EXPECTED_BACKEND24" && "$pa" == "$EXPECTED_PAIRACCESS24" && "$pp" == "$EXPECTED_PAIRPANEL24" ]]; then echo 1.3.24
+    else return 1; fi
+}
+BASE_VERSION=$(base_version) || { echo 'STOP: установленная версия не совпадает с проверенной 1.3.23 или 1.3.24; изменений нет'; exit 1; }
+echo "Обновление Manager $BASE_VERSION → 1.3.25"
+# Only this offline package's reviewed source files may be replaced.
 sha256sum -c SHA256SUMS.txt
 # Read-only live compatibility: no private keys or peer configuration are printed.
 [[ "$(docker inspect --format '{{.State.Running}}' amnezia-awg2)" == true ]] || { echo 'STOP: expected AWG container unavailable'; exit 1; }
@@ -63,7 +75,9 @@ flock -w 15 -x 9
 [[ ! -e "$STATE/core-trial.json" ]] || { echo 'STOP: core trial pending'; exit 1; }
 exec 10>>"$STATE/awg-manager/lock"
 flock -w 15 -x 10
-[[ "$(sha256sum "$APP/manager.py" | cut -d' ' -f1)" == "$EXPECTED_BASE" && "$(sha256sum "$APP/awg_panel.py" | cut -d' ' -f1)" == "$EXPECTED_PANEL" && "$(sha256sum "$APP/awg_manager.py" | cut -d' ' -f1)" == "$EXPECTED_BACKEND" ]] || { echo 'STOP: another deployment changed Manager'; exit 1; }
+[[ "$(base_version)" == "$BASE_VERSION" ]] || { echo 'STOP: другой процесс обновил Manager'; exit 1; }
+CLIENT_SHA=$(file_sha "$STATE/awg-manager/clients.json")
+PAIR_SHA=$(file_sha "$STATE/paired-users.json")
 # No in-flight peer transaction can now survive the service stop.
 docker exec amnezia-awg2 test ! -d /opt/amnezia/awg/.obhodus-manager-lock
 [[ "$(docker exec amnezia-awg2 sha256sum /opt/amnezia/awg/awg0.conf | cut -d' ' -f1)" == "$AWG_SHA" ]] || { echo 'STOP: AWG configuration changed before upgrade'; exit 1; }
@@ -116,14 +130,14 @@ def fetch(path):
     with opener.open(req,timeout=12) as r: return r.read()
 for attempt in range(10):
     try:
-        assert 'Manager 1.3.24 · МТС / Толк / AmneziaWG'.encode() in fetch('')
+        assert 'Manager 1.3.25 · МТС / Толк / AmneziaWG'.encode() in fetch('')
         assert json.loads(fetch('?view=manifest'))['display']=='standalone'
         snapshot=json.loads(fetch('?view=snapshot'))
         assert 'transports' in snapshot['live'] and 'widths' in snapshot['history']
         awg=json.loads(fetch('?view=awg-status'))
         assert awg['ready'] and not awg['locked'] and awg['qr']
         paired=json.loads(fetch('?view=paired-status'))
-        assert paired['users']==[] and paired['wifi']['ready']
+        assert isinstance(paired['users'],list) and paired['wifi']['ready']
         break
     except (OSError,ValueError,AssertionError,KeyError):
         if attempt==9: raise SystemExit('Authenticated Manager/AWG read-only health check failed')
@@ -139,9 +153,10 @@ fi
 [[ "$(docker inspect --format '{{.Id}} {{.State.StartedAt}}' amnezia-awg2)" == "$AWG_ID" ]]
 [[ "$(docker exec amnezia-awg2 sha256sum /opt/amnezia/awg/awg0.conf | cut -d' ' -f1)" == "$AWG_SHA" ]]
 (cd "$APP"; sha256sum -c "$STAGE/checksums")
+[[ "$(file_sha "$STATE/awg-manager/clients.json")" == "$CLIENT_SHA" && "$(file_sha "$STATE/paired-users.json")" == "$PAIR_SHA" ]] || { echo 'STOP: состояние пользователей изменилось во время проверки'; exit 1; }
 trap - EXIT HUP INT TERM
 flock -u 11
 exec 11>&-
 rm -rf "$STAGE"
-echo "MANAGER 1.3.24 READY; backup: $BACKUP"
+echo "MANAGER 1.3.25 READY; backup: $BACKUP"
 echo 'AWG, RTC, existing configuration and access keys were not changed.'

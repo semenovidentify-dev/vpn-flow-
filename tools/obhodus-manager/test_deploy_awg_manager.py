@@ -18,8 +18,11 @@ class DeployTests(unittest.TestCase):
         shutil.copytree(source/'vendor',self.app/'vendor',dirs_exist_ok=True)
         script=(source/'deploy_awg_manager.sh').read_text().replace('APP=/opt/obhodus-manager','APP='+str(self.app)).replace('STATE=/var/lib/obhodus-manager','STATE='+str(self.state)).replace('/root/obhodus-manager-backup.',str(root/'backup.')).replace('[[ $EUID -eq 0 ]]','true')
         import re
-        for var,file in [('BASE','manager.py'),('PANEL','awg_panel.py'),('BACKEND','awg_manager.py')]:
+        fixture24={'BASE24':'old manager 24','PANEL24':'old panel 24','BACKEND24':'old backend 24','PAIRACCESS24':'old pairs access','PAIRPANEL24':'old pairs panel'}
+        for var,file in [('BASE23','manager.py'),('PANEL23','awg_panel.py'),('BACKEND23','awg_manager.py')]:
             script=re.sub(r"EXPECTED_"+var+r"='[0-9a-f]+'","EXPECTED_"+var+"='"+hashlib.sha256((self.app/file).read_bytes()).hexdigest()+"'",script)
+        for var,value in fixture24.items():
+            script=re.sub(r"EXPECTED_"+var+r"='[0-9a-f]+'","EXPECTED_"+var+"='"+hashlib.sha256(value.encode()).hexdigest()+"'",script)
         (self.source/'deploy_awg_manager.sh').write_text(script)
         sy='''#!/bin/sh
 echo "systemctl $*" >> "$TEST_LOG"
@@ -59,7 +62,7 @@ exec "$REAL_PYTHON" "$@"
         env=dict(os.environ,PATH=str(self.fake)+':'+os.environ['PATH'],TEST_LOG=str(self.root/'calls'),HEALTH_FAILURE=str(fail),REAL_PYTHON=sys.executable)
         return subprocess.run(['bash',str(self.source/'deploy_awg_manager.sh')],env=env,capture_output=True,text=True,timeout=25)
     def test_success_and_unchanged_core(self):
-        r=self.deploy();self.assertEqual(r.returncode,0,r.stderr);self.assertIn('MANAGER 1.3.24 READY',r.stdout)
+        r=self.deploy();self.assertEqual(r.returncode,0,r.stderr);self.assertIn('MANAGER 1.3.25 READY',r.stdout)
         self.assertIn('import awg_manager', (self.app/'manager.py').read_text())
         self.assertIn('Выпустить ключ',(self.app/'paired_panel.py').read_text());self.assertEqual((self.app/'vendor'/'keep.txt').read_text(),'vendor preserved');self.assertIn('def resume_create', (self.app/'awg_manager.py').read_text());self.assertTrue((self.app/'paired_access.py').exists());self.assertTrue((self.app/'paired_panel.py').exists());self.assertEqual((self.state/'state-fixture').read_text(),'state preserved');self.assertEqual((self.state/'awg-manager'/'clients.json').read_text(),'private fixture')
         self.assertEqual((self.state/'keys.txt').read_text(),'untouched')
@@ -79,4 +82,16 @@ exec "$REAL_PYTHON" "$@"
     def test_tampered_package_no_writes(self):
         (self.source/'manager.py').write_text('tampered');r=self.deploy()
         self.assertNotEqual(r.returncode,0);self.assertEqual((self.app/'manager.py').read_text(),'old manager');self.assertFalse((self.root/'calls').exists())
+    def prepare24(self):
+        for name,value in [('manager.py','old manager 24'),('awg_panel.py','old panel 24'),('awg_manager.py','old backend 24'),('paired_access.py','old pairs access'),('paired_panel.py','old pairs panel')]:
+            (self.app/name).write_text(value)
+        (self.state/'paired-users.json').write_text('existing paired state')
+    def test_exact_24_upgrade_preserves_paired_and_template_state(self):
+        self.prepare24();r=self.deploy();self.assertEqual(r.returncode,0,r.stderr);self.assertIn('MANAGER 1.3.25 READY',r.stdout)
+        self.assertEqual((self.state/'paired-users.json').read_text(),'existing paired state');self.assertEqual((self.state/'awg-manager'/'clients.json').read_text(),'private fixture')
+    def test_exact_24_rollback_restores_all_five_files(self):
+        self.prepare24();r=self.deploy(1);self.assertNotEqual(r.returncode,0)
+        self.assertEqual((self.app/'paired_access.py').read_text(),'old pairs access');self.assertEqual((self.app/'paired_panel.py').read_text(),'old pairs panel');self.assertEqual((self.app/'manager.py').read_text(),'old manager 24');self.assertEqual((self.state/'paired-users.json').read_text(),'existing paired state')
+    def test_mixed_base_is_rejected(self):
+        self.prepare24();(self.app/'awg_panel.py').write_text('old panel');r=self.deploy();self.assertNotEqual(r.returncode,0);self.assertFalse((self.root/'calls').exists())
 if __name__=='__main__':unittest.main()

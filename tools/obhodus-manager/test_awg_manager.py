@@ -240,4 +240,22 @@ class TestManager(unittest.TestCase):
         self.fake.live=a.file_peers(a.section_config(self.fake.raw)[1]);restarted=a.Manager(self.path,self.fake)
         self.assertEqual(restarted.probe()['rows'][0]['status'],'active');self.assertEqual(restarted.export(uid),config)
         writes=len(self.fake.writes);restarted.set_access(uid,True);self.assertEqual(len(self.fake.writes),writes)
+    def test_template_receipt_bom_idempotency_no_private_key(self):
+        uid='a'*32;self.assertFalse(self.m.template_receipt(uid)['saved'])
+        self.m.template('\ufeff'+PROFILE,uid);self.assertTrue(self.m.template_receipt(uid)['saved']);self.assertFalse(self.fake.writes)
+        state=self.path/'awg-manager'/'clients.json';before=state.read_bytes()
+        self.m.template(PROFILE,uid);self.assertEqual(state.read_bytes(),before)
+        self.assertNotIn(OLD_PRIV,state.read_text());self.assertNotIn(OLD_PSK,state.read_text());self.assertNotIn(SERVER_PRIV,state.read_text())
+        with self.assertRaises(a.AwgError):self.m.template(PROFILE.replace('DNS = 1.1.1.1','DNS = 8.8.8.8'),uid)
+        self.assertEqual(state.read_bytes(),before);self.assertTrue(self.m.template_receipt(uid)['saved'])
+    def test_blank_or_wrong_template_does_not_change_existing(self):
+        uid='a'*32;self.m.template(PROFILE,uid);state=self.path/'awg-manager'/'clients.json';original=state.read_bytes()
+        for value in ('','  ','bad',PROFILE.replace(SERVER_PUB,OTHER_PUB)):
+            with self.assertRaises(a.AwgError):self.m.template(value,'b'*32)
+        self.assertEqual(state.read_bytes(),original);self.assertTrue(self.m.template_receipt(uid)['saved']);self.assertFalse(self.m.template_receipt('b'*32)['saved'])
+    def test_receipt_read_is_independent_of_mutation_lock(self):
+        import fcntl
+        uid='a'*32;self.m.template(PROFILE,uid)
+        with (self.path/'awg-manager'/'lock').open('a') as f:
+            fcntl.flock(f,fcntl.LOCK_EX);self.assertTrue(self.m.template_receipt(uid)['saved'])
 if __name__=='__main__':unittest.main()
