@@ -83,7 +83,18 @@
  }
 --- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt
 +++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt
-@@ -401,7 +401,7 @@
+@@ -190,6 +190,10 @@
+     private val tun2socksThread: Thread?
+         get() = tun2socksRun.inProgress()
+     @Volatile
++    private var hevTicket37: NativeTunnelRun.Ticket? = null
++    private val ownedHev37: Thread?
++        get() = tun2socksRun.ownedBy(hevTicket37)
++    @Volatile
+     private var tun2socksStarted = false
+     // Atomic, not volatile: stop is asked for from the main thread, the startup
+     // job and the cleanup job, and hev's stop must be called once per run. A
+@@ -401,7 +405,7 @@
                      if (!networkLossFence.resolve(lossGeneration, loss).accepted ||
                          generation != lossGeneration || network != currentNetwork ||
                          networkLossFence.snapshot(lossGeneration) != null) return@launch
@@ -92,7 +103,7 @@
                      return@launch
                  }
  
-@@ -468,10 +468,18 @@
+@@ -468,10 +472,18 @@
              resolved.previous?.cancel()
              if (generation != eventGeneration || networkLossFence.snapshot(eventGeneration) != null) return
              val restored = loss != null && upstream == loss.network
@@ -115,7 +126,7 @@
              // A Wi-Fi callback cannot retarget an explicitly requested LTE session.
              // The existing physical selector still decides what the selected network is;
              // this guard is deliberately not a global Cellular preference.
-@@ -1278,16 +1286,18 @@
+@@ -1278,16 +1290,18 @@
                  scheduleTransportRetry(requestedGeneration, "tunnel carried no traffic")
                  return
              }
@@ -144,7 +155,7 @@
          } else {
              if (requestedGeneration != generation) return
              // Before the look at other lines, which can take minutes: nothing
-@@ -1438,13 +1448,15 @@
+@@ -1438,13 +1452,15 @@
              // connects what the store names.
              OlcboxVpnState.announce(notice)
              if (requestedGeneration != generation) return false
@@ -167,7 +178,7 @@
              return true
          }
          // None carried, or the user chose another location meanwhile. Whatever
-@@ -1610,10 +1622,12 @@
+@@ -1610,10 +1626,12 @@
          // verify the shared routing front and current bridge as well.
          if(exit==null||awgLab.receivedBytes()<=0L||!isAdmissionIdentityCurrent(identity)){failure();return}
          if(!current())return
@@ -184,7 +195,7 @@
          addLog("AWG routed path: HEV and authenticated routing front verified")
          val localRuntime=youtubeRuntime
          val localTicket=youtubeTicket
-@@ -1624,7 +1638,7 @@
+@@ -1624,7 +1642,7 @@
              if(ready)refreshYoutube369(requestedGeneration,localRuntime,upstream)
              addLog("AWG YouTube classifier: local ready=$ready; unknown traffic forced through authenticated AWG")
          }
@@ -193,7 +204,7 @@
      }
  
      /** One native direct device, raw duplicated Android FD. Internal control UID
-@@ -1698,13 +1712,15 @@
+@@ -1698,13 +1716,15 @@
          if(awgLab.handshakeMillis()<=0L)return reject("peer_handshake_unconfirmed")
          if(awgLab.receivedBytes()<=before)return reject("decrypted_payload_unconfirmed")
          if(!awgLab.isRunning())return reject("native_device_stopped")
@@ -215,7 +226,7 @@
          return true
      }
  
-@@ -1795,14 +1811,16 @@
+@@ -1795,14 +1815,16 @@
                  failUnverifiedTunnel("Proxy mode", retries, requestedGeneration)
                  return
              }
@@ -240,7 +251,7 @@
              return
          }
  
-@@ -1872,11 +1890,13 @@
+@@ -1872,11 +1894,13 @@
              return
          }
  
@@ -259,7 +270,16 @@
      }
  
      /**
-@@ -2951,11 +2971,16 @@
+@@ -2682,7 +2706,7 @@
+                     }
+                 }
+             }
+-            tun2socksRun.started(run)
++            hevTicket37 = tun2socksRun.started(run)
+             true
+         } catch (e: Exception) {
+             addLog("tun2socks start failed: ${e.message}")
+@@ -2951,11 +2975,16 @@
      private fun reconnectingText(): String =
          if (connectionMode == AndroidConnectionMode.Tun && vpnInterface != null) HOLDING_TEXT else "Reconnecting..."
  
@@ -278,7 +298,7 @@
          // Capture the baseline at connection, not after the first watchdog delay.
          // This is a local native counter read, not a network request.
          val stallTracker = TunStallTracker(WATCHDOG_STALLED_TX_PACKET_DELTA, WATCHDOG_STALLED_SAMPLE_LIMIT)
-@@ -3187,12 +3212,13 @@
+@@ -3187,12 +3216,13 @@
  
          val status = OlcboxVpnState.status.value
          if (!reuseCleanup && status is VpnStatus.Disconnected &&
@@ -288,13 +308,14 @@
 +            startupAbortGate.pending()?.isCompleted != false &&
              youtubeRuntime == null &&
              vpnInterface == null &&
-             !tun2socksToStop && tun2socksThread == null &&
+-            !tun2socksToStop && tun2socksThread == null &&
++            !tun2socksToStop && ownedHev37 == null &&
              socksProxy == null &&
 +            !awgOwnerLab && !directTunInterface366 && activeCorePort == null &&
              !cleanupRtcLive372() && !cleanupAwgLive372() &&
              cleanupJob?.isActive != true && processCleanup372.pending() == null
          ) {
-@@ -3227,7 +3253,9 @@
+@@ -3227,7 +3257,9 @@
          if (reuseCleanup) return
          val listenerPorts = mutableSetOf<Int>()
          if (socksProxy != null) listenerPorts.add(socksListenPort)
@@ -305,7 +326,7 @@
          stopAuthenticatedSocksProxy()
          updateUnderlyingNetwork(null)
          unbindProcessFromNetwork()
-@@ -3248,6 +3276,8 @@
+@@ -3248,6 +3280,8 @@
                          } ?: false
                          if (barriersEnded) {
                              if (!initialStopDone) {
@@ -314,8 +335,12 @@
                                  stopCleanupYoutube372()
                                  stopVisibleVpnProcesses()
                                  stopMobileAndWait()
-@@ -3263,9 +3293,12 @@
-                                 if (vpnInterface != null || tun2socksThread != null || tun2socksToStop || socksProxy != null)
+@@ -3260,14 +3294,17 @@
+                                 // An uncooperative old startup could have created resources after
+                                 // the first pass. Do the final drain only once that startup ended.
+                                 if (socksProxy != null) listenerPorts.add(socksListenPort)
+-                                if (vpnInterface != null || tun2socksThread != null || tun2socksToStop || socksProxy != null)
++                                if (vpnInterface != null || ownedHev37 != null || tun2socksToStop || socksProxy != null)
                                      stopVisibleVpnProcesses()
                                  if (youtubeRuntime != null) stopCleanupYoutube372()
 -                                if (cleanupAwgLive372() || cleanupRtcLive372()) listenerPorts.add(activeCorePort ?: socksListenPort)
@@ -328,9 +353,30 @@
 +                                if (awgResidual) awgLab.stop()
 +                                if (rtcResidual) engine.stop()
                                  val listenerLive = listenerPorts.any(::isLocalSocksPortOpen)
-                                 val residualHev = tun2socksThread != null
+-                                val residualHev = tun2socksThread != null
++                                val residualHev = ownedHev37 != null
                                  val rtcLive = cleanupRtcLive372()
-@@ -3408,8 +3441,9 @@
+                                 val awgLive = cleanupAwgLive372()
+                                 val done = synchronized(this@OlcboxVpnService) {
+@@ -3331,7 +3368,7 @@
+     }
+ 
+     private suspend fun stopVisibleVpnProcesses() {
+-        val tunThread = tun2socksThread
++        val tunThread = ownedHev37
+         stopAuthenticatedSocksProxy()
+         stopTun2socks()
+         cleanupVpnInterface()
+@@ -3364,7 +3401,7 @@
+         waitForSocksPort: Boolean = true,
+         stopMobileBeforeTun: Boolean = false
+     ) {
+-        val tunThread = tun2socksThread
++        val tunThread = ownedHev37
+         stopAuthenticatedSocksProxy()
+         if (stopMobileBeforeTun) {
+             stopMobile()
+@@ -3408,8 +3445,9 @@
  
      private suspend fun stopMobileAndWait() {
          val socksPort = activeCorePort ?: socksListenPort
@@ -521,3 +567,74 @@
          .rejectPrimaryDrags371(enabled)
          .clickable(enabled=enabled,role=Role.Button,onClickLabel=label,onClick={
              when(choice.action){
+--- a/sharedUI/src/jvmAndroidMain/kotlin/org/olcbox/app/vpn/NativeTunnelRun.kt
++++ b/sharedUI/src/jvmAndroidMain/kotlin/org/olcbox/app/vpn/NativeTunnelRun.kt
+@@ -17,6 +17,14 @@
+  * where the run is.
+  */
+ class NativeTunnelRun {
++    /** An instance keeps only this identity, never a second reference to the thread. */
++    class Ticket internal constructor()
++    private var ticket: Ticket? = null
++
++    @Synchronized
++    fun ownedBy(candidate: Ticket?): Thread? =
++        if (candidate != null && candidate === ticket) inProgress() else null
++
+     @Volatile
+     private var thread: Thread? = null
+ 
+@@ -27,8 +35,12 @@
+     fun mayStart(): Boolean = inProgress() == null
+ 
+     /** [run] is the thread a run has just been started on. */
+-    fun started(run: Thread) {
++    @Synchronized
++    fun started(run: Thread): Ticket {
++        val next = Ticket()
++        ticket = next
+         thread = run
++        return next
+     }
+ 
+     /**
+@@ -38,8 +50,12 @@
+      * the next start put a second run beside it. A wait that was for an older
+      * run, or for none, says nothing about the one in progress.
+      */
++    @Synchronized
+     fun waited(run: Thread?, ended: Boolean) {
+-        if (ended && thread === run) thread = null
++        if (ended && thread === run) {
++            thread = null
++            ticket = null
++        }
+     }
+ 
+     companion object {
+--- a/sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/NativeTunnelRunTest.kt
++++ b/sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/NativeTunnelRunTest.kt
+@@ -100,4 +100,23 @@
+         assertFalse(run.mayStart())
+         assertSame(native, run.inProgress())
+     }
++
++    @Test
++    fun onlyTheStartingServiceCanObserveItsResidualRun() {
++        val run = NativeTunnelRun()
++        val previous = endedRun()
++        val retired = run.started(previous)
++        val active = liveRun()
++        val owner = run.started(active)
++        run.waited(previous, ended = true)
++        run.waited(active, ended = false)
++        assertNull(run.ownedBy(null))
++        assertNull(run.ownedBy(retired))
++        assertSame(active, run.ownedBy(owner))
++        assertFalse(run.mayStart())
++        release.countDown()
++        active.join()
++        assertNull(run.ownedBy(owner))
++        assertTrue(run.mayStart())
++    }
+ }

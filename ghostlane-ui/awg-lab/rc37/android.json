@@ -13,7 +13,7 @@
   ],
   "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt": [
     "8e381bf9230bb7e678522efee1bd5912ad60f1c6c1a28ebe5efd717dea4fb946",
-    "56a11a38cea611467723eb566fcb409cdcd11899cb7dfdd0f0fd12e68a78362f"
+    "0b5d3b1c8cc222975aab448b9e8d52b666e82b4f19f0a9623b4256b708fec9eb"
   ],
   "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnState.kt": [
     "c747694dbeb9d5bdaa4f3beb25011086412c78c8c8fba551858f86b4ca5d6fb9",
@@ -30,5 +30,13 @@
   "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenContent.kt": [
     "0eb1070e064fd783f41d49d3529ce8ae0f6ef383a7751232c1aa2f4ab18409f4",
     "8ae32fbd656428d0982f6e06a81f9452e25a02fdc86cec17289e06fe6550b6e8"
+  ],
+  "sharedUI/src/jvmAndroidMain/kotlin/org/olcbox/app/vpn/NativeTunnelRun.kt": [
+    "b14e46bd81e0b4c2f2be3432e93a12165605b8b4f0823315d3bb0d671436709b",
+    "07e8749c049f8888685f058f8c316181cec3d877f75979359be6d0b9a483b833"
+  ],
+  "sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/NativeTunnelRunTest.kt": [
+    "68a319fea31c08e392648a9f475018767dbefbb808ebfea49b3aae7cd60a249c",
+    "069245595adc99ceba12f06f1ece5d38513f1d8847014e4042a87e03a9323444"
   ]
 }
