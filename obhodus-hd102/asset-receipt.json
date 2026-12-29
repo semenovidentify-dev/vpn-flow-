@@ -1,0 +1,89 @@
+{
+  "source_sha256": "273cbff96b976a88db789e9abffe1eee4c482709e27ee951de3730b87bc66b1d",
+  "normalized_frame": [
+    720,
+    1616
+  ],
+  "strip_crop_rows": [
+    193,
+    1271
+  ],
+  "tile_size": [
+    640,
+    958
+  ],
+  "atlas_columns": 6,
+  "old_logical_canvas": [
+    432,
+    970
+  ],
+  "old_logical_strip": [
+    0,
+    116,
+    432,
+    647
+  ],
+  "pending_frames": 17,
+  "finish_frames": 12,
+  "sample_hz": 12,
+  "assets": {
+    "finish-atlas.webp": {
+      "size": [
+        3840,
+        1916
+      ],
+      "bytes": 526076,
+      "rgba_bytes": 29429760,
+      "sha256": "0660be9e9bc06519b054080183c45ce56b77d8f85b2ba15a7835076f81003de6"
+    },
+    "off-frost.webp": {
+      "size": [
+        108,
+        242
+      ],
+      "bytes": 1038,
+      "rgba_bytes": 104544,
+      "sha256": "54ecd2e8a0c40f097c4c37a4f35b3debb23e48be7d245a0c30a2e86516834d9e"
+    },
+    "off-strip.webp": {
+      "size": [
+        720,
+        1078
+      ],
+      "bytes": 60842,
+      "rgba_bytes": 3104640,
+      "sha256": "43f43d2014c2d2120b97c96a8af69dd87320284aced7386296ae3e52f445e6ca"
+    },
+    "on-frost.webp": {
+      "size": [
+        108,
+        242
+      ],
+      "bytes": 1180,
+      "rgba_bytes": 104544,
+      "sha256": "adb70a55ca76440f308302c6588c09c27a6829093ad7487e033849e137fca12e"
+    },
+    "on-strip.webp": {
+      "size": [
+        720,
+        1078
+      ],
+      "bytes": 64332,
+      "rgba_bytes": 3104640,
+      "sha256": "0e7eda2f102687de2b7a571619df9c8f9a3449dd79585e9cb368f545e1147ad2"
+    },
+    "pending-atlas.webp": {
+      "size": [
+        3840,
+        2874
+      ],
+      "bytes": 868024,
+      "rgba_bytes": 44144640,
+      "sha256": "6ac4c11a19ec0115f7f5239b2a64d913faad5393bb6cdd19bd48ca79f1ff1c9e"
+    }
+  },
+  "old_decoded_rgba_all": 30707520,
+  "new_decoded_rgba_all": 79992768,
+  "renderer_base_sha256": "127ef4c5932fdc31f749d61c23450f01d7ac782ce49a9cc75bcaa9144ad86f70",
+  "renderer_hd_sha256": "662da91d087ef1377f89b4921618d4d312a644787caac27e5a4f789a6ce02b4c"
+}
