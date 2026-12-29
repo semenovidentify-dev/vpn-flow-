@@ -10,7 +10,7 @@ if len(sys.argv)==1:
  for path,name in files.items():
   if name.endswith('.png'):shutil.copyfile(F/name,Path('upstream')/path)
  source=(R/'verify_106.py').read_text()
- assert source.count("ROOT/'assets'/")==2
+ assert source.count("ROOT/'assets'/")==3
  (R/'verify_110.py').write_text(source.replace("ROOT/'assets'/","ROOT.parent/'obhodus-unified110'/'fresh'/"))
 else:
  tmp,apk=map(Path,sys.argv[1:])
