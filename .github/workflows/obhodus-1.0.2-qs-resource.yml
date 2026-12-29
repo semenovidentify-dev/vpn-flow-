@@ -1,0 +1,117 @@
+name: Obhodus 1.0.2 - approved QS vector resource-only verified ARM64
+on:
+  push:
+    branches: [obhodus-1.0.2-smooth-ui]
+    paths: ['obhodus-qs102/**','.github/workflows/obhodus-1.0.2-qs-resource.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    name: verify (arm64-v8a)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Restore exact successful full 1.0.2 ARM64 candidate and source proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+          base="repos/$GITHUB_REPOSITORY/actions"
+          parent=f09a343cfd1013b4d4d25b3458a6e903015c995a
+          run=52573490227
+          artifact=18167312012
+          test "$(git rev-parse HEAD^)" = "$parent"
+          git diff --name-only "$parent" HEAD | python3 -c 'import sys; p=sys.stdin.read().splitlines(); assert len(p)==4 and all(x.startswith("obhodus-qs102/") or x==".github/workflows/obhodus-1.0.2-qs-resource.yml" for x in p)'
+          gh api "$base/runs/$run" --jq '[.head_sha,.conclusion]|join(" ")' | grep -Fx "$parent success"
+          gh api "$base/runs/$run/jobs" --jq '.jobs|length' | grep -Fx 1
+          gh api "$base/runs/$run/jobs" --jq '.jobs[]|select(.id==162671438383)|[.name,.conclusion]|join(" ")' | grep -Fx 'verify (arm64-v8a) success'
+          gh api "$base/artifacts/$artifact" --jq .digest | grep -Fx 'sha256:ac96cb5eecc40f9af3b67c6ed8ec62958375ec2c04d78e7ad577294f1e829d17'
+          gh api "$base/artifacts/$artifact" --jq .workflow_run.id | grep -Fx "$run"
+          gh api "$base/artifacts/$artifact/zip" > "$RUNNER_TEMP/base102.zip"
+          echo "ac96cb5eecc40f9af3b67c6ed8ec62958375ec2c04d78e7ad577294f1e829d17  $RUNNER_TEMP/base102.zip" | sha256sum -c
+          mkdir -p base102
+          unzip -q "$RUNNER_TEMP/base102.zip" -d base102
+          (cd base102 && sha256sum -c SHA256SUMS.txt)
+          echo "411049d9292f83cbbe32f9cef5eff2916f63b79f640d62d7536ed58254fd2613  base102/VPNFlow-unsigned.apk" | sha256sum -c
+          echo "06e7270fdbb8a665068712d4023c430e444118d4e44b2e63708f5d26fa88b025  base102/ui102-proof.json" | sha256sum -c
+          test "$(cat base102/source-commit.txt)" = "$parent"
+          test "$(cat base102/version-name.txt)" = 1.0.2
+          test "$(cat base102/version-code.txt)" = 101011
+          sha256sum -c --quiet base102/source.sha256
+          python3 obhodus-qs102/apply_qs102.py
+          echo "272d076b0df458b42a832f695a49e864857043e8fc9a1ce9f79b86196d330d6d  obhodus-qs102/obhodus_qs_lte_lab.xml" | sha256sum -c
+      - name: Compile selected static vector with real Android AAPT2
+        run: |
+          set -euo pipefail
+          aapt2="$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          mkdir -p "$RUNNER_TEMP/vector-src/res/drawable"
+          cp obhodus-qs102/obhodus_qs_lte_lab.xml "$RUNNER_TEMP/vector-src/res/drawable/"
+          printf '%s\n' '<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.olcbox.qs.vector.proof"><uses-sdk android:minSdkVersion="21"/><application/></manifest>' > "$RUNNER_TEMP/vector-src/AndroidManifest.xml"
+          "$aapt2" compile --dir "$RUNNER_TEMP/vector-src/res" -o "$RUNNER_TEMP/vector-compiled.zip"
+          "$aapt2" link -I "$ANDROID_HOME/platforms/android-36/android.jar" --manifest "$RUNNER_TEMP/vector-src/AndroidManifest.xml" -o "$RUNNER_TEMP/vector.apk" "$RUNNER_TEMP/vector-compiled.zip"
+          unzip -p "$RUNNER_TEMP/vector.apk" res/drawable/obhodus_qs_lte_lab.xml > "$RUNNER_TEMP/compiled-vector.xml"
+          test -s "$RUNNER_TEMP/compiled-vector.xml"
+          "$aapt2" dump xmltree "$RUNNER_TEMP/vector.apk" --file res/drawable/obhodus_qs_lte_lab.xml > "$RUNNER_TEMP/vector-tree.txt"
+          "$aapt2" dump resources base102/VPNFlow-unsigned.apk > "$RUNNER_TEMP/base-resources.txt"
+      - name: Replace only the manifest-mapped vector and prove all other payloads identical
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          if "$tools/apksigner" verify base102/VPNFlow-unsigned.apk >/dev/null 2>&1; then echo 'Expected unsigned base';exit 1;fi
+          python3 obhodus-qs102/package_qs102.py replace base102/VPNFlow-unsigned.apk "$RUNNER_TEMP/base-resources.txt" "$RUNNER_TEMP/compiled-vector.xml" "$RUNNER_TEMP/raw.apk" "$RUNNER_TEMP/qs102-proof.json"
+          mkdir private-sign-input
+          cp base102/* private-sign-input/
+          "$tools/zipalign" -f -P 16 4 "$RUNNER_TEMP/raw.apk" private-sign-input/VPNFlow-unsigned.apk
+          apk=private-sign-input/VPNFlow-unsigned.apk
+          "$tools/zipalign" -c -P 16 -v 4 "$apk"
+          "$tools/aapt2" dump resources "$apk" > "$RUNNER_TEMP/final-resources.txt"
+          python3 obhodus-qs102/package_qs102.py verify base102/VPNFlow-unsigned.apk "$apk" "$RUNNER_TEMP/final-resources.txt" "$RUNNER_TEMP/qs102-proof.json"
+          target="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["entry"])' "$RUNNER_TEMP/qs102-proof.json")"
+          "$tools/aapt2" dump xmltree "$apk" --file "$target" > "$RUNNER_TEMP/final-vector-tree.txt"
+          "$tools/aapt" dump badging base102/VPNFlow-unsigned.apk > "$RUNNER_TEMP/base-badging.txt"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/final-badging.txt"
+          cmp "$RUNNER_TEMP/base-badging.txt" "$RUNNER_TEMP/final-badging.txt"
+          grep -F "package: name='org.proofkit.app.vpnflowpixel36updateawg' versionCode='101011' versionName='1.0.2'" "$RUNNER_TEMP/final-badging.txt"
+          grep -Fx "native-code: 'arm64-v8a'" "$RUNNER_TEMP/final-badging.txt"
+          if "$tools/apksigner" verify "$apk" >/dev/null 2>&1; then echo 'Expected unsigned output';exit 1;fi
+          python3 obhodus-ripple101/verify_ripple101.py "$apk"
+      - name: Bind exact resource-only proof to new head and retained full regression
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,os,hashlib
+          from pathlib import Path
+          p=Path('private-sign-input')
+          receipt=Path(os.environ['RUNNER_TEMP'])/'qs102-proof.json'
+          proof=json.loads(receipt.read_text())
+          proof.update(base_commit='f09a343cfd1013b4d4d25b3458a6e903015c995a',base_run=52573490227,base_job=162671438383,
+              base_artifact=18167312012,base_archive_sha256='ac96cb5eecc40f9af3b67c6ed8ec62958375ec2c04d78e7ad577294f1e829d17',
+              base_regression_tests_retained=True,source_commit=os.environ['GITHUB_SHA'],resource_packaging_run=int(os.environ['GITHUB_RUN_ID']),
+              full_gradle_recompiled=False,zipalign_16k_pass=True,package_badging_identical=True,aapt2_compiled=True)
+          (p/'qs102-proof.json').write_text(json.dumps(proof,sort_keys=True,indent=2)+'\n')
+          r=p/'build-revisions.txt';s=r.read_text()
+          for old,new in (('app_commit=f09a343cfd1013b4d4d25b3458a6e903015c995a','app_commit='+os.environ['GITHUB_SHA']),
+              ('ui_source_commit=f09a343cfd1013b4d4d25b3458a6e903015c995a','ui_source_commit='+os.environ['GITHUB_SHA']),
+              ('ui_workflow_run=52573490227','ui_workflow_run='+os.environ['GITHUB_RUN_ID'])):
+              assert s.count(old)==1
+              s=s.replace(old,new)
+          s+='qs_resource_only=true\nbase_full_ui102_commit=f09a343cfd1013b4d4d25b3458a6e903015c995a\nbase_full_ui102_run=52573490227\n'
+          r.write_text(s)
+          (p/'source-commit.txt').write_text(os.environ['GITHUB_SHA']+'\n')
+          PY
+          git ls-files -z obhodus-qs102 .github/workflows/obhodus-1.0.2-qs-resource.yml | sort -z | xargs -0 sha256sum >> private-sign-input/source.sha256
+          (cd private-sign-input && sha256sum VPNFlow-unsigned.apk verified-pins.json tests.txt build-revisions.txt source-commit.txt version-name.txt version-code.txt portal371-receipt.json source.sha256 go-tests.txt rc2-proof.json rc3-proof.json rc4-proof.json rc5-proof.json rc6-proof.json rc7-proof.json rc8-proof.json rc8-portal-proof.json ripple101-proof.json ui102-proof.json qs102-proof.json > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Obhodus-1.0.2-AWG-unsigned-verified-input
+          path: private-sign-input/
+          retention-days: 7
