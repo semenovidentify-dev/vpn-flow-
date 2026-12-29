@@ -597,5 +597,4 @@ if __name__=='__main__':
     except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):
         print('WI-FI TEMPLATE NOT SAVED: Проверка не завершена.',file=sys.stderr);sys.exit(1)
 
-def qr_payload(config):
-    return Manager.make_qr(config)
+qr_payload = Manager.make_qr
