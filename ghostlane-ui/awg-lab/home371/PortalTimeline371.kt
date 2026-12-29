@@ -17,3 +17,7 @@ internal fun portalFrame371(phase:ObhodusPhase,blocked:Boolean,beat:Int):PortalF
     }
     else -> PortalFrame371.Off
 }
+
+/** Absolute displacement is intentional: final UP may be the only large delta. */
+internal fun primaryDragReject371(dx:Float,dy:Float,slop:Float,pointers:Int):Boolean=
+    pointers!=1 || dx*dx+dy*dy>=slop*slop

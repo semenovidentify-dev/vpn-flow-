@@ -114,7 +114,13 @@ n=check_primary(r,"Настроить Wi-Fi");x1,y1,x2,y2=bounds(n)
 # settings gesture. Drag past the view then inspect the same home again.
 shell("input","swipe",str(x2-30),str((y1+y2)//2),"10",str((y1+y2)//2),"350")
 r=scan("06b-primary-drag-keeps-home");n=check_primary(r,"Настроить Wi-Fi");x1,y1,x2,y2=bounds(n)
+# Reverse and vertical drags also cannot be interpreted as a tap.
+shell("input","swipe",str(x1+30),str((y1+y2)//2),str(x2-30),str((y1+y2)//2),"250")
+r=scan("06c-primary-reverse-drag-keeps-home");n=check_primary(r,"Настроить Wi-Fi");x1,y1,x2,y2=bounds(n)
+shell("input","swipe",str((x1+x2)//2),str((y1+y2)//2),str((x1+x2)//2),str(y1-180),"300")
+r=scan("06d-primary-vertical-drag-keeps-home");n=check_primary(r,"Настроить Wi-Fi");x1,y1,x2,y2=bounds(n)
 print("AWG_PRIMARY_DRAG_NOT_STOLEN_PASS")
+print("AWG371_ACTUAL_PRIMARY_DRAG_GUARD_BOTH_DIRECTIONS_AND_VERTICAL_PASS")
 # The margin is the same actual primary action, not an icon or tiny label.
 shell("input","tap",str(x1+15),str((y1+y2)//2));r=scan("07-settings-from-primary")
 assert "Подключения" in labels(r) and ("Ключ подключения Wi-Fi" in labels(r) or "Ключ подключения LTE" in labels(r)),labels(r)

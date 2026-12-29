@@ -35,9 +35,13 @@ s=s[:a]+s[b:]
 one('Box(Modifier.widthIn(max=500.dp).fillMaxWidth().padding(horizontal=14.dp).clip(panelShape)) {','Box(Modifier.widthIn(max=500.dp).fillMaxWidth().padding(horizontal=14.dp).clip(panelShape)\n                        .background(Brush.verticalGradient(listOf(photoSky368,photoSkyBottom368)))) {')
 # Keep previous .10 minimum art geometry to prioritize the full CTA at large fonts.
 assert 'val ideal=(w*PhotoHeightPerWidth369).toInt().coerceAtLeast(1)' in s
+# Actual Android test observed a coalesced horizontal drag firing Configure.
+# Keep existing role/semantics/clickable and reject drag before its Main pass.
+one('.semantics{contentDescription=label;stateDescription=subtitle}\n        .clickable(enabled=enabled,role=Role.Button,onClickLabel=label,onClick={',
+    '.semantics{contentDescription=label;stateDescription=subtitle}\n        .rejectPrimaryDrags371(enabled)\n        .clickable(enabled=enabled,role=Role.Button,onClickLabel=label,onClick={')
 p.write_text(s)
 receipt=json.loads((here/'portal371-receipt.json').read_text())
-for name in ['PortalTimeline371.kt','PortalArtwork371.kt','PortalPalette371.kt']:
+for name in ['PortalTimeline371.kt','PortalArtwork371.kt','PortalPalette371.kt','PrimaryTapGuard371.kt']:
  (home/name).write_bytes((here/name).read_bytes())
 assets=root/'composeResources/drawable'
 for row in receipt['frames']:

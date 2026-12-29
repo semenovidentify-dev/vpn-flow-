@@ -13,4 +13,14 @@ fun main() {
     }
     check(PortalBeatMillis371 in 500L..1200L)
     println("AWG371_PORTAL_TRUTHFUL_BOUNDED_PHASE_MATRIX_PASS $count")
+    check(!primaryDragReject371(0f,0f,8f,1))
+    check(!primaryDragReject371(3f,4f,8f,1))
+    for(sign in listOf(-1f,1f)) {
+        check(primaryDragReject371(sign*300f,0f,8f,1))
+        check(primaryDragReject371(0f,sign*300f,8f,1))
+        check(primaryDragReject371(sign*6f,sign*6f,8f,1))
+        check(primaryDragReject371(sign*8f,0f,8f,1))
+    }
+    check(primaryDragReject371(0f,0f,8f,2))
+    println("AWG371_PRIMARY_DRAG_GUARD_MATRIX_PASS")
 }
