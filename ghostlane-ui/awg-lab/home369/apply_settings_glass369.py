@@ -17,22 +17,81 @@ s=s[:a]+'''    val settingsHapticView = LocalView.current
 edit('    val canCloseSettings by rememberUpdatedState(isAppSettingsOpen && !settingsMoving)\n','')
 edit('            sharedSettingsTitleVisible = true\n','')
 a=s.index('    // Owner prefers a more visible blur.');b=s.index('    ) {',s.index('    val glassBackdrop = false',a))
-s=s[:a]+'''    // The passive measured artwork owns the horizontal gesture. The root
-    // only blocks new touches during a finite settle, and never opens settings.
-    val artworkSwipe369=HomeSettingsSwipe369(
-        enabled={canOpenSettings},begin={beginPull(true)},
-        update={settingsFraction.floatValue=it},
-        cue={settingsHapticView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)},
-        finish={open,velocity,haptic->finishPull(open,velocity,haptic)})
-    Box(Modifier.fillMaxSize().pointerInput(Unit) {
+s=s[:a]+'''    // Keep the proven screen-root drag recognizer. The passive art reports
+    // actual measured bounds; there is no competing child pointer recognizer
+    // or arbitrary height fraction that could reject the short-screen swipe.
+    val rootBounds369=remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    val artworkBounds369=remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    Box(Modifier.fillMaxSize().onGloballyPositioned{rootBounds369.value=it.boundsInRoot()}.pointerInput(Unit) {
         awaitEachGesture {
             val down=awaitFirstDown(requireUnconsumed=false,pass=PointerEventPass.Initial)
-            if(!motionInProgress)return@awaitEachGesture
-            down.consume()
-            do {
-                val event=awaitPointerEvent(PointerEventPass.Initial)
-                event.changes.forEach{it.consume()}
-            } while(event.changes.any{it.pressed})
+            if(motionInProgress){
+                // No new touches may reach either screen during a finite settle.
+                down.consume()
+                do {
+                    val event=awaitPointerEvent(PointerEventPass.Initial)
+                    event.changes.forEach{it.consume()}
+                }while(event.changes.any{it.pressed})
+                return@awaitEachGesture
+            }
+            val rootRect=rootBounds369.value?:return@awaitEachGesture
+            val artRect=artworkBounds369.value?:return@awaitEachGesture
+            val insets=androidx.core.view.ViewCompat.getRootWindowInsets(settingsHapticView)
+                ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemGestures())
+            val limits=SettingsOpenGesture369.measuredBounds(rootRect.left,rootRect.right,
+                SettingsOpenGesture369.Bounds(artRect.left,artRect.top,artRect.right,artRect.bottom),
+                (insets?.left?:0).toFloat(),(insets?.right?:0).toFloat(),24.dp.toPx(),8.dp.toPx(),32.dp.toPx())
+            if(!SettingsOpenGesture369.eligible(canOpenSettings,rootRect.left+down.position.x,
+                    rootRect.top+down.position.y,limits))return@awaitEachGesture
+            // No Main-pass down guard: the measured artwork excludes every
+            // interactive CTA/gear target by geometry. Leave all pre-slop
+            // events unconsumed so vertical scrolling can behave normally.
+            val viewport=size.width.toFloat().coerceAtLeast(1f)
+            var dragging=false;var hapticSent=false;var cancelled=false
+            var dx=0f;var dy=0f;var velocityX=0f;var fraction=1f
+            val slop=viewConfiguration.touchSlop
+            val tracker=VelocityTracker()
+            tracker.addPosition(down.uptimeMillis,down.position)
+            try {
+                while(true){
+                    val event=awaitPointerEvent(PointerEventPass.Initial)
+                    val change=event.changes.firstOrNull{it.id==down.id}
+                    if(change==null||event.changes.size!=1){cancelled=true;break}
+                    if(!change.pressed){
+                        if(dragging){
+                            change.consume();tracker.addPosition(change.uptimeMillis,change.position)
+                            velocityX=tracker.calculateVelocity().x
+                        }
+                        break
+                    }
+                    if(change.isConsumed){cancelled=true;break}
+                    tracker.addPosition(change.uptimeMillis,change.position)
+                    val delta=change.position-change.previousPosition
+                    dx+=delta.x;dy+=delta.y
+                    if(!dragging){
+                        when(SettingsOpenGesture369.intention(dx,dy,slop)){
+                            SettingsOpenGesture369.Intent.Reject->break
+                            SettingsOpenGesture369.Intent.Wait->continue
+                            SettingsOpenGesture369.Intent.Open->Unit
+                        }
+                        if(!canOpenSettings)break
+                        dragging=true;beginPull(true)
+                        fraction=(fraction+(dx+slop)/viewport).coerceIn(0f,1f)
+                    }else fraction=(fraction+delta.x/viewport).coerceIn(0f,1f)
+                    change.consume()
+                    val progress=1f-fraction
+                    settingsFraction.floatValue=1f-progress*(0.78f+0.22f*progress)
+                    if(!hapticSent&&SettingsMotionPolicy.shouldCommit(progress,-dx/1.dp.toPx(),0f,false)){
+                        hapticSent=true;settingsHapticView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                    }
+                }
+            }catch(e:CancellationException){cancelled=true;throw e}
+            finally{
+                if(dragging){
+                    val commit=SettingsMotionPolicy.shouldCommit(1f-fraction,-dx/1.dp.toPx(),-velocityX/1.dp.toPx(),cancelled)
+                    finishPull(commit,if(cancelled)0f else velocityX/viewport,commit&&!hapticSent)
+                }
+            }
         }
     }) {
     if (!isAppSettingsOpen || settingsMoving) {
@@ -41,27 +100,27 @@ s=s[:a]+'''    // The passive measured artwork owns the horizontal gesture. The 
             .then(if (isAppSettingsOpen) Modifier.clearAndSetSemantics {} else Modifier)
 '''+s[b:]
 edit('        org.olcbox.app.ui.features.home.LocalHomeRoutes362 provides routes362,',
-    '        org.olcbox.app.ui.features.home.LocalHomeRoutes362 provides routes362,\n        LocalHomeSettingsSwipe369 provides artworkSwipe369,')
+    '        org.olcbox.app.ui.features.home.LocalHomeRoutes362 provides routes362,\n        LocalHomeSettingsArtworkBounds369 provides { bounds->artworkBounds369.value=bounds },')
+edit('import androidx.compose.ui.layout.onSizeChanged\n','import androidx.compose.ui.layout.onGloballyPositioned\nimport androidx.compose.ui.layout.boundsInRoot\n')
 edit('            translationY = size.height * settingsFraction.floatValue.coerceIn(0f,1f)','            translationX = size.width * settingsFraction.floatValue.coerceIn(0f,1f)')
 edit('''            onDismissGesturePriorityChanged = { settingsDismissFromContent.value = it },
             onSharedTitleVisibilityChanged = { sharedSettingsTitleVisible = it },
             glassBackdrop = glassBackdrop,
 ''','')
-for imp in ['androidx.compose.foundation.layout.WindowInsets','androidx.compose.ui.layout.onSizeChanged','androidx.compose.ui.platform.LocalDensity','androidx.compose.ui.graphics.RenderEffect','androidx.compose.ui.graphics.BlurEffect','androidx.compose.runtime.derivedStateOf','androidx.compose.ui.draw.drawWithContent','androidx.compose.ui.input.pointer.util.VelocityTracker']:
+for imp in ['androidx.compose.foundation.layout.WindowInsets','androidx.compose.ui.layout.onSizeChanged','androidx.compose.ui.platform.LocalDensity','androidx.compose.ui.graphics.RenderEffect','androidx.compose.ui.graphics.BlurEffect','androidx.compose.runtime.derivedStateOf','androidx.compose.ui.draw.drawWithContent']:
  s=s.replace('import '+imp+'\n','')
 p.write_text(s)
 q=root/'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/activities/SettingsOpenGesture369.kt';q.write_bytes((here/q.name).read_bytes())
 q=q.with_name('HomeSettingsSwipe369.kt');q.write_bytes((here/q.name).read_bytes())
-# Attach the pointer recognizer only to the adaptive art measurable, not the
-# panel CTA or a screen-wide parent. Use latest callbacks without restarts.
+# Only report passive layout geometry from the artwork. The screen-root
+# recognizer uses measured bounds and actual Android system gesture insets.
 main=p
 p=root/'sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenContent.kt';s=p.read_text()
-edit('import androidx.compose.runtime.remember\n','import androidx.compose.runtime.remember\nimport androidx.compose.runtime.rememberUpdatedState\n')
-edit('import org.olcbox.app.ui.theme.LocalVpnFlowDashboard\n','import org.olcbox.app.ui.theme.LocalVpnFlowDashboard\nimport org.olcbox.app.ui.activities.LocalHomeSettingsSwipe369\nimport org.olcbox.app.ui.activities.artworkSettingsSwipe369\n')
-edit('    val routes=LocalHomeRoutes362.current','    val routes=LocalHomeRoutes362.current\n    val homeSettingsSwipe369=rememberUpdatedState(LocalHomeSettingsSwipe369.current)')
+edit('import org.olcbox.app.ui.theme.LocalVpnFlowDashboard\n','import org.olcbox.app.ui.theme.LocalVpnFlowDashboard\nimport org.olcbox.app.ui.activities.LocalHomeSettingsArtworkBounds369\nimport org.olcbox.app.ui.activities.reportHomeSettingsArtwork369\n')
+edit('    val routes=LocalHomeRoutes362.current','    val routes=LocalHomeRoutes362.current\n    val reportArtwork369=LocalHomeSettingsArtworkBounds369.current')
 edit('''                    BoxWithConstraints(Modifier.widthIn(max=500.dp).fillMaxWidth(),
                         contentAlignment=Alignment.BottomCenter) {''','''                    BoxWithConstraints(Modifier.widthIn(max=500.dp).fillMaxWidth()
-                        .artworkSettingsSwipe369{homeSettingsSwipe369.value},contentAlignment=Alignment.BottomCenter) {''')
+                        .reportHomeSettingsArtwork369(reportArtwork369),contentAlignment=Alignment.BottomCenter) {''')
 p.write_text(s)
 p=main
 p=p.with_name('AndroidAppSettingsSheets.kt');s=p.read_text()

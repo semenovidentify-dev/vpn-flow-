@@ -60,10 +60,14 @@ def check_primary(r,label,scale=2.625,low=True):
  return n
 check_primary(r,"Настроить Wi-Fi")
 print("AWG_ADAPTIVE_SINGLE_PRIMARY_FRESH_AND_LOW_PANEL_PASS")
-# Begin 80 physical px inside right boundary, beyond the 24dp OS gesture inset.
+# Begin 230 physical px (87dp) inside right boundary, clearly beyond OS gesture inset.
 # This is an actual pointer gesture, not a settings navigation shortcut.
 (out/"navigation-mode.txt").write_bytes(shell("settings","get","secure","navigation_mode"))
-shell("input","swipe","1000","1000","280","1000","360");r=scan("02-horizontal-root-settings")
+(out/"window-insets.txt").write_bytes(shell("dumpsys","window","displays",check=False))
+(out/"back-gesture-scale.txt").write_bytes(shell("settings","get","secure","back_gesture_inset_scale_right",check=False))
+adb("logcat","-c",check=False)
+shell("input","swipe","850","1000","280","1000","360");r=scan("02-horizontal-root-settings")
+(out/"gesture-proof-logcat.txt").write_bytes(adb("logcat","-d","-s","UIProof369",check=False))
 assert "Подключения" in labels(r),labels(r)
 print("AWG_RIGHT_INSET_SWIPE_PASS")
 shell("input","swipe","540","900","540","1700","400");r=scan("03-settings-vertical-does-not-dismiss")
@@ -72,7 +76,11 @@ shell("input","keyevent","4");r=scan("04-system-back-home")
 check_primary(r,"Настроить Wi-Fi")
 assert tap("Настройки"),labels(tree());r=scan("05-gear-root-settings")
 assert "Подключения" in labels(r),labels(r)
-shell("input","keyevent","4");r=scan("06-gear-back-home")
+# Actual OS edge owns Android Back; do not confuse this with the in-app swipe.
+assert (out/"navigation-mode.txt").read_text().strip()=="2","Expected gestural navigation on proof emulator"
+shell("input","swipe","1077","900","730","900","420");r=scan("06-gear-back-home")
+assert "Настроить Wi-Fi" in labels(r) and "Подключения" not in labels(r),labels(r)
+print("AWG_ACTUAL_SYSTEM_EDGE_BACK_PASS")
 n=check_primary(r,"Настроить Wi-Fi");x1,y1,x2,y2=bounds(n)
 # A horizontal drag beginning inside the low primary cannot be stolen by the
 # settings gesture. Drag past the view then inspect the same home again.
@@ -179,7 +187,8 @@ for _ in range(3):
 check_primary(r,"Разблокировать Wi-Fi")
 # The previous root gesture failed on the actual 1920-high screen. Repeat the
 # same intentional interior swipe on the final art-specific target here.
-shell("input","swipe","1000","1000","280","1000","360");r=scan("12m-short-art-settings")
+shell("input","swipe","850","1000","280","1000","360");r=scan("12m-short-art-settings")
+(out/"gesture-proof-logcat-short.txt").write_bytes(adb("logcat","-d","-s","UIProof369",check=False))
 assert "Подключения" in labels(r),labels(r)
 shell("input","keyevent","4");r=scan("12n-short-art-back");check_primary(r,"Разблокировать Wi-Fi")
 print("AWG_SHORT_ARTWORK_SWIPE_AND_FULL_PLATE_PASS")
@@ -195,7 +204,7 @@ for _ in range(4):
  shell("input","swipe","360","1030","360","350","450");r=scan("13-compact-large-text")
 check_primary(r,"Разблокировать Wi-Fi",scale=2)
 print("AWG_COMPACT_LARGE_TEXT_HOME_PASS")
-shell("input","swipe","650","600","180","600","360");r=scan("13b-compact-art-settings")
+shell("input","swipe","540","600","180","600","360");r=scan("13b-compact-art-settings")
 assert "Подключения" in labels(r),labels(r)
 shell("input","keyevent","4");r=scan("13c-compact-art-back");check_primary(r,"Разблокировать Wi-Fi",scale=2)
 print("AWG_COMPACT_ARTWORK_SWIPE_AND_FULL_PLATE_PASS")

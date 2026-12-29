@@ -49,4 +49,30 @@ if app is None:app=ET.SubElement(root,'application')
 name='org.olcbox.app.ui.activities.UiStateFixture369';assert not any(x.get('{'+ns+'}name')==name for x in app.iter('receiver'))
 ET.SubElement(app,'receiver',{ '{'+ns+'}name':name,'{'+ns+'}exported':'true','{'+ns+'}permission':'android.permission.DUMP'})
 ET.ElementTree(root).write(manifest,encoding='utf-8',xml_declaration=True)
+# Diagnostic logging exclusively in the ephemeral x86 DEBUG tree. It makes a
+# failed actual swipe attributable to bounds, event ownership or settlement
+# without modifying production gesture behavior or introducing runtime logs.
+main=p/'sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidMainScreen.kt';text=main.read_text()
+def replace(old,new):
+ global text
+ assert text.count(old)==1,old
+ text=text.replace(old,new,1)
+replace('''            val rootRect=rootBounds369.value?:return@awaitEachGesture
+            val artRect=artworkBounds369.value?:return@awaitEachGesture''','''            val rootRect=rootBounds369.value
+            val artRect=artworkBounds369.value
+            if(rootRect==null||artRect==null){
+                android.util.Log.d("UIProof369","missing measured bounds: root=$rootRect artwork=$artRect")
+                return@awaitEachGesture
+            }''')
+replace('''            if(!SettingsOpenGesture369.eligible(canOpenSettings,rootRect.left+down.position.x,
+                    rootRect.top+down.position.y,limits))return@awaitEachGesture''','''            val eligible369=SettingsOpenGesture369.eligible(canOpenSettings,rootRect.left+down.position.x,rootRect.top+down.position.y,limits)
+            android.util.Log.d("UIProof369","down=${down.position} root=$rootRect art=$artRect limits=$limits insets=$insets eligible=$eligible369")
+            if(!eligible369)return@awaitEachGesture''')
+replace('''                    if(change.isConsumed){cancelled=true;break}''','''                    if(change.isConsumed){android.util.Log.d("UIProof369","gesture event already consumed; dragging=$dragging");cancelled=true;break}''')
+replace('''                        when(SettingsOpenGesture369.intention(dx,dy,slop)){''','''                        val intended369=SettingsOpenGesture369.intention(dx,dy,slop)
+                        if(intended369!=SettingsOpenGesture369.Intent.Wait)android.util.Log.d("UIProof369","intent=$intended369 dx=$dx dy=$dy slop=$slop")
+                        when(intended369){''')
+replace('''                    finishPull(commit,if(cancelled)0f else velocityX/viewport,commit&&!hapticSent)''','''                    android.util.Log.d("UIProof369","settle commit=$commit cancelled=$cancelled fraction=$fraction velocity=$velocityX")
+                    finishPull(commit,if(cancelled)0f else velocityX/viewport,commit&&!hapticSent)''')
+main.write_text(text)
 print('AWG_X86_DEBUG_ONLY_UI_STATE_FIXTURE_PREPARED')

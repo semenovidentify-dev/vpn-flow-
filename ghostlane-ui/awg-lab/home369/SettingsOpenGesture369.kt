@@ -4,11 +4,17 @@ import kotlin.math.abs
 
 internal object SettingsOpenGesture369 {
     enum class Intent { Wait, Reject, Open }
-    fun eligible(opening:Boolean,x:Float,y:Float,width:Float,height:Float,edge:Float,top:Float,bottom:Float):Boolean =
-        opening && x>=edge && x<=width-edge && y>=top && y<=minOf(height-bottom,height*.58f)
-    /** The caller is the measured artwork itself, not the whole display. */
-    fun eligibleArtwork(opening:Boolean,x:Float,width:Float,edge:Float):Boolean =
-        opening && width>2f*edge && x>=edge && x<=width-edge
+    data class Bounds(val left:Float,val top:Float,val right:Float,val bottom:Float)
+    /** All coordinates in root space. Trim the visible overlapping glass plate,
+     * the real Android system gesture insets plus inner margin, and small side
+     * margins on a tablet's centered art. No screen-height fraction cutoff. */
+    fun measuredBounds(rootLeft:Float,rootRight:Float,art:Bounds,
+        systemLeft:Float,systemRight:Float,edge:Float,insetMargin:Float,panelOverlap:Float):Bounds=Bounds(
+        maxOf(art.left+edge,rootLeft+maxOf(edge,systemLeft+insetMargin)),art.top,
+        minOf(art.right-edge,rootRight-maxOf(edge,systemRight+insetMargin)),art.bottom-panelOverlap)
+    fun eligible(opening:Boolean,x:Float,y:Float,bounds:Bounds):Boolean=opening&&
+        bounds.right>bounds.left&&bounds.bottom>bounds.top&&
+        x>=bounds.left&&x<=bounds.right&&y>=bounds.top&&y<=bounds.bottom
     fun intention(dx:Float,dy:Float,slop:Float):Intent {
         if(abs(dy)>slop&&abs(dy)>=abs(dx))return Intent.Reject
         if(dx>slop)return Intent.Reject
