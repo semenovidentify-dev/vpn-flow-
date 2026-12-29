@@ -1,0 +1,50 @@
+name: Obhodus Manager 1.3.28 AWG verification
+on:
+  push:
+    branches: [feature/obhodus-manager-1328-compact-copy]
+    paths:
+      - 'tools/obhodus-manager/**'
+      - '.github/workflows/manager-awg-1328-check.yml'
+      - 'release-bundles/Obhodus-Manager-1.3.28.tar.gz'
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: tools/obhodus-manager
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify the exact offline archive against reviewed source bytes
+        run: |
+          archive=../../release-bundles/Obhodus-Manager-1.3.28.tar.gz
+          printf '%s  %s\n' dbd08ea43d0a64963f60fc6f554e17c06f739c97973b7677d5bdb2a11884b0e7 "$archive" | sha256sum -c -
+          d=$(mktemp -d)
+          tar -xzf "$archive" -C "$d"
+          for f in manager.py awg_panel.py awg_manager.py paired_access.py paired_panel.py deploy_awg_manager.sh SHA256SUMS.txt; do cmp "$f" "$d/$f"; done
+          (cd "$d"; sha256sum -c SHA256SUMS.txt)
+      - name: Pinned offline QR runtime and test dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/manager-awg"
+          py="$RUNNER_TEMP/manager-awg/bin/python"
+          "$py" -m pip install --no-deps --no-index --target vendor qr-wheels/*.whl
+          "$py" -m pip install playwright==1.52.0 Pillow==11.3.0 zxing-cpp==2.3.0
+      - name: Manager and AWG regressions; actual isolated transaction and installer rollback
+        run: |
+          py="$RUNNER_TEMP/manager-awg/bin/python"
+          "$py" -m py_compile manager.py awg_manager.py awg_panel.py paired_access.py paired_panel.py
+          bash -n deploy_awg_manager.sh bootstrap_awg_manager.sh
+          "$py" -m unittest -v test_manager test_flow_core test_stage_core test_activate_core test_deploy_manager test_import_core_candidate test_awg_manager test_awg_transaction test_paired_access test_deploy_awg_manager test_legacy_bulk
+      - name: Browser template failure recovery and unified Users on mobile and desktop
+        run: |
+          py="$RUNNER_TEMP/manager-awg/bin/python"
+          "$py" -m playwright install --with-deps chromium
+          "$py" check_awg_browser.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: manager-awg-1328-ui-evidence
+          path: tools/obhodus-manager/browser-evidence/
+          if-no-files-found: warn
+

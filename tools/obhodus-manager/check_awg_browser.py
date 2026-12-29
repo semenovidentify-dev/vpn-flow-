@@ -140,17 +140,31 @@ def main():
                                 expect(page.locator('#pair-setup')).to_be_hidden();expect(page.locator('#pair-form input[name=name]')).to_have_value('Мой Pixel')
                                 page.locator('#pair-form button[type=submit]').click()
                                 expect(page.locator('#pair-list')).to_contain_text('Мой Pixel · Владелец')
-                                expect(page.locator('#pair-result')).to_be_visible();expect(page.locator('#pair-result-actions').get_by_role('button',name='Копировать LTE')).to_be_visible();expect(page.locator('#pair-result-actions').get_by_role('button',name='Конфиг Wi-Fi')).to_be_visible()
+                                expect(page.locator('#pair-result')).to_be_visible();expect(page.locator('#pair-result-actions').get_by_role('button',name='Копировать LTE')).to_be_hidden();expect(page.locator('#pair-result-actions').get_by_role('button',name='Конфиг Wi-Fi')).to_be_hidden()
                                 expect(page.locator('#pair-list')).to_contain_text('LTE · МТС и Толк');expect(page.locator('#pair-list')).to_contain_text('Wi-Fi')
                                 assert len(m.load()['users'])==3 and len(fake.writes)==1
                                 assert page.locator('#pair-list').get_by_role('button',name='Удалить',exact=True).count()==0
                                 assert page.locator('#pair-list').get_by_role('button',name='Блокировать',exact=True).count()==0
                                 page.screenshot(path=str(out/'paired-owner-320.png'),full_page=False)
                                 reserve['sync']=True
-                                page.evaluate("()=>{Object.defineProperty(navigator,'clipboard',{value:{writeText:async t=>{window.__validKey=t.startsWith('obhodus://import/v1/')}}})}")
+                                page.evaluate("()=>{Object.defineProperty(navigator,'clipboard',{value:{writeText:async t=>{window.__validKey=t.startsWith('obhodus://import/v1/')}},configurable:true})}")
                                 page.locator('#pair-result-actions').get_by_role('button',name='Копировать ключ',exact=True).click()
                                 expect(page.locator('#pair-feedback')).to_contain_text('Ключ скопирован')
                                 assert page.evaluate('window.__validKey===true')
+                                for clipboard in ("{writeText:async()=>{throw Error('denied')}}","undefined"):
+                                    page.evaluate("v=>{Object.defineProperty(navigator,'clipboard',{value:eval('('+v+')'),configurable:true});document.execCommand=()=>false}",clipboard)
+                                    page.locator('#pair-result-actions').get_by_role('button',name='Копировать ключ',exact=True).click()
+                                    expect(page.locator('#pair-secret')).to_be_visible()
+                                    assert page.locator('#pair-secret').input_value().startswith('obhodus://import/v1/')
+                                    expect(page.locator('#pair-local-feedback')).to_contain_text('Автокопирование недоступно')
+                                    assert page.locator('#pair-secret').evaluate('e=>e.selectionStart===0 && e.selectionEnd===e.value.length')
+                                    page.locator('#pair-close').click()
+                                    assert page.locator('#pair-secret').input_value()==''
+                                page.evaluate("()=>{Object.defineProperty(navigator,'clipboard',{value:{writeText:async()=>{}},configurable:true})}")
+                                # Export endpoint is authenticated, CSRF protected and never cacheable.
+                                response=page.evaluate("""async id=>{let r=await fetch('/',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({csrf:'bad',action:'pair_export',id})});return [r.status,r.headers.get('Cache-Control')]}""",next(iter(m.paired_access.records(state))))
+                                assert response==[403,'no-store']
+
                                 page.locator('#pair-result-actions').get_by_role('button',name='QR-код ключа',exact=True).click()
                                 expect(page.locator('#pair-qr-image')).to_be_visible()
                                 assert page.locator('#pair-qr-image').evaluate('async e=>{await e.decode();return e.naturalWidth>1}')
@@ -158,7 +172,7 @@ def main():
                                 reserve['sync']=None
                                 page.locator('#pair-result-actions').get_by_role('button',name='Копировать ключ',exact=True).click()
                                 expect(page.locator('#pair-feedback')).to_contain_text('Доступ не подтверждён')
-                                page.locator('#pair-list').get_by_role('button',name='Копировать LTE',exact=True).click()
+                                page.locator('#pair-list .pair-more summary').click();page.locator('#pair-list').get_by_role('button',name='Копировать LTE',exact=True).click()
                                 expect(page.locator('#pair-export')).to_be_visible();uri=page.locator('#pair-secret').input_value();assert uri.startswith('olcrtc-bundle://v1?')
                                 page.locator('#pair-close').click();page.locator('#pair-list').get_by_role('button',name='Конфиг',exact=True).click()
                                 expect(page.locator('#pair-export')).to_be_visible();assert NEW_PRIV in page.locator('#pair-secret').input_value()
@@ -177,13 +191,13 @@ def main():
                                 page.locator('#pair-open').click();page.locator('#pair-form input[name=name]').fill('Гость LTE');page.locator('#pair-form input[value=lte]').check();page.locator('#pair-form button[type=submit]').click()
                                 expect(page.locator('#pair-list')).to_contain_text('Гость LTE');assert len(m.load()['users'])==4 and len(fake.writes)==1
                                 card=page.locator('#pair-list .pair-card').filter(has_text='Гость LTE')
-                                page.once('dialog',lambda dialog:dialog.accept());card.get_by_role('button',name='Блокировать',exact=True).click();expect(card).to_contain_text('Заблокирован')
+                                card.locator('.pair-more summary').click();page.once('dialog',lambda dialog:dialog.accept());card.get_by_role('button',name='Блокировать',exact=True).click();expect(card).to_contain_text('Заблокирован');expect(card.get_by_role('button',name='Копировать ключ',exact=True)).to_have_count(0);card.locator('.pair-more summary').click()
                                 card.get_by_role('button',name='Разблокировать',exact=True).click();expect(card).to_contain_text('МТС подтверждён')
                                 fake.new_private=key(11);fake.new_public=key(12)
                                 page.locator('#pair-open').click();page.locator('#pair-form input[name=name]').fill('Гость Wi-Fi');page.locator('#pair-form input[value=wifi]').check();page.locator('#pair-form button[type=submit]').click()
                                 wifi=page.locator('#pair-list .pair-card').filter(has_text='Гость Wi-Fi')
                                 expect(wifi).to_contain_text('Wi-Fi');expect(wifi).not_to_contain_text('LTE · МТС и Толк')
-                                expect(page.locator('#pair-result-actions').get_by_role('button',name='Конфиг Wi-Fi')).to_be_visible()
+                                expect(page.locator('#pair-result-actions').get_by_role('button',name='Конфиг Wi-Fi')).to_be_hidden()
                                 assert len(m.load()['users'])==4 and len(fake.writes)==2
 
                             expect(page.locator('#pair-list')).to_contain_text('Мой Pixel · Владелец')
@@ -194,7 +208,15 @@ def main():
                             if width==1280:
                                 # No automatic retirement: explicitly chosen old guest only.
                                 assert any(u['id']==guest['id'] for u in m.load()['users'])
-                                assert page.evaluate("async ()=>{let r=await fetch('/',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({csrf:'test',action:'delete',id:'"+guest['id']+"'})});return r.status}")==200
+                                reserve['sync']=True
+                                preview=m.legacy_lte_bulk()
+                                assert preview['count']==1
+                                try:m.legacy_lte_bulk('0'*32);raise AssertionError('stale preview accepted')
+                                except m.paired_access.PairError:pass
+                                assert any(u['id']==guest['id'] for u in m.load()['users'])
+                                result=m.legacy_lte_bulk(preview['token'])
+                                assert result['count']==1, result
+                                assert all(u['owner'] or u['id'] in m.paired_access.records(state) for u in m.load()['users'])
                                 assert not any(u['id']==guest['id'] for u in m.load()['users'])
                                 assert any(u['owner'] for u in m.load()['users'])
                             assert not errors,errors
