@@ -17,6 +17,11 @@ import base64
 def bundle(key):
     return 'olcrtc-bundle://v1?mts=https%3A%2F%2Fmy.mts-link.ru%2Fj%2F123%2F456&ktalk=https%3A%2F%2Ffixture.ktalk.ru%2Ftest-room&key='+key+'&name=LTE-Permanent'
 
+def assert_stale_bulk():
+    try:m.legacy_lte_bulk('0'*32)
+    except m.paired_access.PairError:return
+    raise AssertionError('stale preview accepted')
+
 def main():
     with tempfile.TemporaryDirectory() as d:
         state=Path(d); room=state/'ktalk.room'
@@ -211,8 +216,7 @@ def main():
                                 reserve['sync']=True
                                 preview=m.legacy_lte_bulk()
                                 assert preview['count']==1
-                                try:m.legacy_lte_bulk('0'*32);raise AssertionError('stale preview accepted')
-                                except m.paired_access.PairError:pass
+                                assert_stale_bulk()
                                 assert any(u['id']==guest['id'] for u in m.load()['users'])
                                 result=m.legacy_lte_bulk(preview['token'])
                                 assert result['count']==1, result
