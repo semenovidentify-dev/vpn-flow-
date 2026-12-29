@@ -23,8 +23,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = 8479073a5539607297e225fbbe48464f5d1f68e4
-          git diff --exit-code HEAD^ HEAD -- ghostlane-ui
+          git fetch --no-tags --depth=1 origin 8479073a5539607297e225fbbe48464f5d1f68e4
+          git diff --exit-code 8479073a5539607297e225fbbe48464f5d1f68e4 HEAD -- ghostlane-ui
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/52528252871" --jq '[.head_sha,.conclusion]|join(" ")' | grep -Fx '8479073a5539607297e225fbbe48464f5d1f68e4 success'
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18148651619/zip" > "$RUNNER_TEMP/exact.zip"
           echo "8f182e9a48b518a33805398d38886604ae5001717d1aa29a44addaf1c2960580  $RUNNER_TEMP/exact.zip" | sha256sum -c
@@ -70,14 +70,24 @@ jobs:
               t=time.monotonic();data=adb('exec-out','screencap','-p');elapsed=time.monotonic()-t
               (out/(name+'.png')).write_bytes(data)
               return Image.open(io.BytesIO(data)).convert('RGB'),elapsed
-          def labels():
-              shell('uiautomator','dump','/sdcard/obhodus373.xml')
-              return adb('exec-out','cat','/sdcard/obhodus373.xml').decode()
-          shell('wm','size','1080x2340');shell('wm','density','420')
-          shell('cmd','locale','set-app-locales',pkg,'--user','0','--locales','ru-RU')
+          def labels(required):
+              # Boot completed does not guarantee launcher/Compose idle. Poll
+              # the actual tree, and never accept a stale/missing dump file.
+              for i in range(12):
+                  adb('shell','rm','-f','/sdcard/obhodus373.xml',check=False)
+                  result=adb('shell','uiautomator','dump','/sdcard/obhodus373.xml',check=False).decode(errors='replace')
+                  tree=adb('exec-out','cat','/sdcard/obhodus373.xml',check=False).decode(errors='replace')
+                  print('tree readiness',i,result.strip(),required in tree)
+                  if tree.startswith('<?xml') and required in tree:return tree
+                  time.sleep(2)
+              capture('tree-readiness-failure')
+              raise AssertionError((required,result,tree))
+          shell('wm','size','1080x2340');shell('wm','density','420');time.sleep(3)
+          adb('shell','wm','dismiss-keyguard',check=False)
+          adb('shell','cmd','locale','set-app-locales',pkg,'--user','0','--locales','ru-RU',check=False)
           for k in ('window_animation_scale','transition_animation_scale','animator_duration_scale'):shell('settings','put','global',k,'1')
-          shell('am','force-stop',pkg);shell('am','start','-n',pkg+'/'+launch);time.sleep(6)
-          before=labels();assert 'Настроить Wi-Fi' in before,before
+          shell('am','force-stop',pkg);print(shell('am','start','-W','-n',pkg+'/'+launch).decode());time.sleep(12)
+          before=labels('Настроить Wi-Fi');(out/'initial.xml').write_text(before)
           def diff(a,b):
               a=a.resize((216,468));b=b.resize((216,468))
               return sum(ImageStat.Stat(ImageChops.difference(a,b)).mean)/3
@@ -97,7 +107,7 @@ jobs:
               log=proc.communicate(timeout=18)[0];assert proc.returncode==0,log
               time.sleep(2)
               final,_=capture(direction+'-end')
-              tree=labels();(out/(direction+'-end.xml')).write_text(tree)
+              tree=labels('Подключения' if opening else 'Настроить Wi-Fi');(out/(direction+'-end.xml')).write_text(tree)
               assert ('Подключения' in tree if opening else 'Настроить Wi-Fi' in tree),tree
               log=adb('logcat','-d','-s','UIProof371Motion',check=False).decode(errors='replace');(out/(direction+'-motion.txt')).write_text(log)
               rows=[tuple(map(float,x)) for x in re.findall(r"sheet hidden=([0-9.]+) x=([0-9.]+) width=([0-9.]+) alpha=([0-9.]+) blur=([0-9.]+) feather=([0-9.]+)",log)]
