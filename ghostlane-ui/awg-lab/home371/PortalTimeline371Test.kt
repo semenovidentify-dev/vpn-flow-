@@ -34,4 +34,15 @@ fun main() {
     check(portalObservation371(hidden,ObhodusPhase.Reconnecting,false,true).beat==-1)
     check(portalObservation371(PortalObservation371(),ObhodusPhase.Connecting,false,true).beat==-1)
     println("AWG371_PERSISTENT_OBSERVATION_AND_NO_RESTART_MATRIX_PASS")
+    for(w in listOf(720f,1080f,1440f)) for(dp in listOf(2f,2.625f,3.5f)) {
+        val closed=settingsMotion371(1f,true,w,dp,true)
+        check(closed.translationPx==w&&closed.homeAlpha==1f&&closed.homeBlurPx==0f)
+        val middle=settingsMotion371(.5f,true,w,dp,true)
+        check(middle.translationPx==w*.5f&&middle.homeAlpha<1f&&middle.homeBlurPx>0f)
+        val rest=settingsMotion371(0f,false,w,dp,true)
+        check(rest.translationPx==0f&&rest.homeAlpha==1f&&rest.homeBlurPx==0f)
+        val old=settingsMotion371(.5f,true,w,dp,false)
+        check(old.translationPx==middle.translationPx&&old.homeAlpha==middle.homeAlpha&&old.homeBlurPx==0f)
+    }
+    println("AWG371_RIGHT_SLIDE_HOME_ONLY_BLUR_MOTION_MATRIX_PASS")
 }

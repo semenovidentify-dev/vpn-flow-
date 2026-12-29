@@ -73,13 +73,33 @@ shell("input","swipe","850","900","850","1200","350");r=scan("01c-artwork-vertic
 shell("input","swipe","850","1000","820","1000","350");r=scan("01d-artwork-tiny-pull-stays-home");check_primary(r,"Настроить Wi-Fi")
 (out/"gesture-negative-logcat.txt").write_bytes(adb("logcat","-d","-s","UIProof369",check=False))
 print("AWG_ARTWORK_TAP_VERTICAL_SHORT_PULL_NO_OPEN_PASS")
-adb("logcat","-c",check=False)
-shell("input","swipe","850","1000","280","1000","360");r=scan("02-horizontal-root-settings")
+def motion_swipe371(name,x1,x2,opening):
+ adb("logcat","-c",check=False)
+ proc=subprocess.Popen(["adb","shell","input","swipe",str(x1),"1000",str(x2),"1000","1600"],stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+ time.sleep(.42)
+ data=adb("exec-out","screencap","-p");(out/(name+"-mid.png")).write_bytes(data)
+ output=proc.communicate(timeout=10)[0]
+ assert proc.returncode==0,output
+ time.sleep(.8)
+ log=adb("logcat","-d","-s","UIProof371Motion",check=False).decode(errors="replace")
+ (out/(name+"-motion.txt")).write_text(log)
+ sheet=[tuple(map(float,x)) for x in re.findall(r"sheet hidden=([0-9.]+) x=([0-9.]+) width=([0-9.]+) alpha=([0-9.]+) blur=([0-9.]+)",log)]
+ home=[tuple(map(float,x)) for x in re.findall(r"home hidden=([0-9.]+) alpha=([0-9.]+) blur=([0-9.]+)",log)]
+ assert len(sheet)>=2 and len(home)>=2,(sheet,home)
+ assert all(alpha==1.0 and blur==0.0 and abs(x-width*h)<2 for h,x,width,alpha,blur in sheet),sheet
+ assert any(.25*width<x<.85*width for h,x,width,alpha,blur in sheet),sheet
+ assert any(alpha<.96 and blur>3 for h,alpha,blur in home),home
+ assert (sheet[0][0]-sheet[-1][0]>.15 if opening else sheet[-1][0]-sheet[0][0]>.15),sheet
+ print("actual motion direction",name,"sheet frames",len(sheet),"home frames",len(home),"hidden",sheet[0][0],sheet[-1][0])
+motion_swipe371("02-motion-opening",850,280,True)
+r=scan("02-horizontal-root-settings")
 (out/"gesture-proof-logcat.txt").write_bytes(adb("logcat","-d","-s","UIProof369",check=False))
 assert "Подключения" in labels(r),labels(r)
 print("AWG_RIGHT_INSET_SWIPE_PASS")
 # Actual interior left-to-right swipe, not Android edge Back.
-shell("input","swipe","270","1000","850","1000","360");r=scan("02b-settings-return-home")
+motion_swipe371("02b-motion-closing",270,850,False)
+r=scan("02b-settings-return-home")
+print("AWG371_ACTUAL_RIGHT_SLIDE_BOTH_DIRECTIONS_HOME_ONLY_BLUR_OPAQUE_SHEET_PASS")
 check_primary(r,"Настроить Wi-Fi")
 assert "Подключения" not in labels(r),labels(r)
 assert tap("Настройки"),labels(tree());r=scan("02c-settings-reopened")
@@ -237,7 +257,22 @@ inject("Off","Off","Disconnected");r=scan("portal-cancel-off");check_primary(r,"
 inject("Active","Off","Connecting");inject("Active","Off","Error")
 r=scan("portal-failed-off")
 assert "Подключено" not in labels(r),labels(r)
+check_primary(r,"Отключить")
+assert "Подробности" in labels(r) and "Девять жизней" not in labels(r),labels(r)
+assert tap("Подробности"),labels(tree());r=scan("portal-failed-details-dialog")
+assert "Подробности" in labels(r),labels(r)
+shell("input","keyevent","4");r=scan("portal-failed-details-return");check_primary(r,"Отключить")
+# Actual user screenshot: held LTE ownership while the physical device is Wi-Fi.
+# It must remain a truthful stop action, with the low fully visible plate.
+inject("Off","Held","Error");r=scan("portal-lte-held-failure-low-cta")
+check_primary(r,"Отключить")
+assert "LTE" in labels(r) and "Подробности" in labels(r) and "Подключено" not in labels(r) and "Девять жизней" not in labels(r),labels(r)
+# Once ownership is truly gone, the ready physical Wi-Fi route can retry.
+inject("Off","Off","Error");r=scan("portal-failed-unowned-wifi-retry-low-cta")
+check_primary(r,"Разблокировать")
+assert "Подробности" in labels(r) and "Подключено" not in labels(r),labels(r)
 inject("Off","Off","Disconnected")
+print("AWG371_ACTUAL_FAILED_HELD_STOP_UNOWNED_RETRY_FIXED_LOW_PRIMARY_DETAILS_PASS")
 inject("Active","Off","Connected");r=scan("portal-global-on");check_primary(r,"Отключить",low=False)
 assert "Подключено" in labels(r),labels(r)
 inject("Active","Off","Reconnecting");r=scan("portal-proof-lost");check_primary(r,"Отмена",low=False)
@@ -309,6 +344,13 @@ shell("input","swipe","540","600","180","600","360");r=scan("13b-compact-art-set
 assert "Подключения" in labels(r),labels(r)
 shell("input","keyevent","4");r=scan("13c-compact-art-back");check_primary(r,"Разблокировать",scale=2)
 print("AWG_COMPACT_ARTWORK_SWIPE_AND_FULL_PLATE_PASS")
+inject("Off","Held","Error");r=scan("portal-compact-large-font-held-failure")
+check_primary(r,"Отключить",scale=2)
+assert "Подробности" in labels(r) and "LTE" in labels(r) and "Девять жизней" not in labels(r),labels(r)
+inject("Off","Off","Disconnected");r=scan("portal-compact-large-font-retry")
+check_primary(r,"Разблокировать",scale=2)
+print("AWG371_ACTUAL_COMPACT_LARGE_FONT_FAILURE_PRIMARY_LOW_PASS")
+
 shell("settings","put","system","font_scale","1.0")
 shell("wm","size","1080x2340");shell("wm","density","420")
 shell("cmd","uimode","night","yes",check=False);shell("am","force-stop",pkg);shell("am","start","-n",pkg+"/"+launch);time.sleep(4)

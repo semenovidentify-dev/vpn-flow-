@@ -35,3 +35,12 @@ internal fun portalObservation371(previous:PortalObservation371,phase:ObhodusPha
     }
     return PortalObservation371(phase,blocked,beat)
 }
+
+/** One shared fraction controls reversible full-width sheet motion. The opaque
+ * incoming sheet never receives blur. Only exposed Home dims/softens. */
+internal data class SettingsMotion371(val translationPx:Float,val homeAlpha:Float,val homeBlurPx:Float)
+internal fun settingsMotion371(hidden:Float,moving:Boolean,widthPx:Float,dpPx:Float,blurCapable:Boolean):SettingsMotion371 {
+    val h=hidden.coerceIn(0f,1f)
+    val revealed=if(moving)1f-h else 0f
+    return SettingsMotion371(widthPx*h,1f-.22f*revealed,if(blurCapable)14f*dpPx*revealed else 0f)
+}

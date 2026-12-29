@@ -33,6 +33,50 @@ one('import multiplatform_app.sharedui.generated.resources.obhodus_settings_fros
 a=s.index('                        // Same preblurred asset');b=s.index('                    Column(Modifier.fillMaxWidth()',a)
 s=s[:a]+s[b:]
 one('Box(Modifier.widthIn(max=500.dp).fillMaxWidth().padding(horizontal=14.dp).clip(panelShape)) {','Box(Modifier.widthIn(max=500.dp).fillMaxWidth().padding(horizontal=14.dp).clip(panelShape)\n                        .background(Brush.verticalGradient(listOf(photoSky368,photoSkyBottom368)))) {')
+# User's real .9 failed LTE screenshot proved variable footer under CTA
+# moves the action up. Keep details/notice reachable in the existing glass
+# status header, never append captions/buttons below the primary.
+one('    val failed = !empty && phase == ObhodusPhase.Failed\n    val errorText = if (failed) chrome.notice ?: chrome.statusMeta() else ""',
+    '    val failed = (routes!=null||!empty) && phase == ObhodusPhase.Failed\n'
+    '    val adaptiveNotice371=routes!=null&&!blocked&&!(adaptive369?.route==AdaptiveRoute369.Wifi&&chrome.action.kind==PkActionKind.Blocked)&&chrome.notice!=null\n'
+    '    val detailsAvailable371=failed||adaptiveNotice371\n'
+    '    val errorText=if(failed)chrome.notice?:chrome.statusMeta() else if(adaptiveNotice371)chrome.notice.orEmpty() else ""')
+one('    if (details && failed) {','    if (details && detailsAvailable371) {')
+one('            text = { Text(errorText.ifBlank { stringResource(Res.string.obhodus_pdf_error_help) }) },\n            confirmButton',
+    '            text = { Text(errorText.ifBlank { stringResource(Res.string.obhodus_pdf_error_help) }) },\n'
+    '            dismissButton = if(adaptiveNotice371&&chrome.noticeDismissible) ({\n'
+    '                TextButton(onClick={ callbacks.onDismissNotice();details=false }) { Text("Скрыть") }\n'
+    '            }) else null,\n'
+    '            confirmButton')
+a=s.index('                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,',s.index('                    val panelInk=Color.White'))
+b=s.index('                        val rtcConfigured=',a)
+s=s[:a]+"""                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
+                            horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            Box(Modifier.size(9.dp).clip(CircleShape)
+                                .background(if(connected)ObhodusLime else Color.White.copy(alpha=.72f)))
+                            Text(if(failed)"Не удалось подключиться" else technical,modifier=Modifier.weight(1f)
+                                .then(if(connected&&detailsAvailable371)Modifier.clickable(onClick={details=true})
+                                    .semantics{contentDescription="Подробности"} else Modifier),
+                                style=MaterialTheme.typography.titleMedium.copy(fontWeight=FontWeight.Bold),
+                                color=panelInk)
+                            if(connected) Text(chrome.statusValue(),style=MaterialTheme.typography.titleMedium.copy(fontWeight=FontWeight.Medium),
+                                color=panelInk)
+                            else if(detailsAvailable371) TextButton(onClick={details=true},
+                                contentPadding=androidx.compose.foundation.layout.PaddingValues(horizontal=4.dp),
+                                modifier=Modifier.heightIn(min=48.dp)) {
+                                Text(stringResource(Res.string.obhodus_pdf_details),color=panelInk,
+                                    style=MaterialTheme.typography.labelLarge)
+                            }
+                        }
+"""+s[b:]
+a=s.index('                    Column(Modifier.widthIn(max=500.dp).fillMaxWidth(),',s.index('                    val panelInk=Color.White'))
+b=s.index('                }) { measurables,constraints ->',a)
+s=s[:a]+s[b:]
+one('                    check(measurables.size==3)','                    check(measurables.size==2)')
+one('                    val footer=measurables[2].measure(natural)\n','')
+one('val geometry=lowerPanelGeometry369(viewport.roundToPx(),ideal,panel.height,footer.height,25.dp.roundToPx())',
+    'val geometry=lowerPanelGeometry369(viewport.roundToPx(),ideal,panel.height,0,25.dp.roundToPx())')
+one('                        footer.placeRelative((constraints.maxWidth-footer.width)/2,geometry.footerY)\n','')
 # Keep previous .10 minimum art geometry to prioritize the full CTA at large fonts.
 assert 'val ideal=(w*PhotoHeightPerWidth369).toInt().coerceAtLeast(1)' in s
 # Actual Android test observed a coalesced horizontal drag firing Configure.
@@ -61,6 +105,36 @@ ms=ms.replace(a,a+"""
 a='        LocalFlowHomeVisible provides !isAppSettingsOpen,'
 assert ms.count(a)==1
 ms=ms.replace(a,a+'\n        org.olcbox.app.ui.features.home.LocalPortalSession371 provides portalSession371,')
+# User requested directional right-side slide and opacity/blur only on the
+# outgoing Home. Full-width gesture position; settings stay fully opaque.
+a='import androidx.compose.ui.graphics.graphicsLayer\n'
+assert ms.count(a)==1
+ms=ms.replace(a,a+'import androidx.compose.ui.draw.clipToBounds\n')
+a='    Box(Modifier.fillMaxSize().onGloballyPositioned{rootBounds369.value=it.boundsInRoot()}.pointerInput(Unit) {'
+assert ms.count(a)==1
+ms=ms.replace(a,'    Box(Modifier.fillMaxSize().clipToBounds().background(MaterialTheme.colorScheme.background).onGloballyPositioned{rootBounds369.value=it.boundsInRoot()}.pointerInput(Unit) {')
+a='        Modifier.fillMaxSize()\n            .then(if (isAppSettingsOpen) Modifier.clearAndSetSemantics {} else Modifier)'
+assert ms.count(a)==1
+ms=ms.replace(a, """        Modifier.fillMaxSize().graphicsLayer {
+            val hidden=settingsFraction.floatValue.coerceIn(0f,1f)
+            val motion=org.olcbox.app.ui.features.home.settingsMotion371(hidden,settingsMoving,size.width,1.dp.toPx(),android.os.Build.VERSION.SDK_INT>=31)
+            alpha=motion.homeAlpha
+            clip=true
+            renderEffect=if(motion.homeBlurPx>0.1f)
+                androidx.compose.ui.graphics.BlurEffect(motion.homeBlurPx,motion.homeBlurPx) else null
+        }
+            .then(if (isAppSettingsOpen) Modifier.clearAndSetSemantics {} else Modifier)""")
+a=ms.index('        Box(Modifier.fillMaxSize().graphicsLayer {\n            // The frosted edge')
+b=ms.index('        }) {\n        AppSettingsSheet(',a)
+ms=ms[:a]+"""        Box(Modifier.fillMaxSize().graphicsLayer {
+            val hidden=settingsFraction.floatValue.coerceIn(0f,1f)
+            val motion=org.olcbox.app.ui.features.home.settingsMotion371(hidden,settingsMoving,size.width,1.dp.toPx(),android.os.Build.VERSION.SDK_INT>=31)
+            translationX=motion.translationPx
+            alpha=1f
+            clip=true
+            // Never blur the incoming text or reveal ghosted home through it.
+            renderEffect=null
+"""+ms[b:]
 main.write_text(ms)
 settings=Path(sys.argv[1])/'sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt'
 ss=settings.read_text();line='import multiplatform_app.sharedui.generated.resources.obhodus_settings_frost_369\n'
