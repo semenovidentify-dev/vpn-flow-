@@ -1,0 +1,1603 @@
+diff --git a/androidApp/src/main/java/org/olcbox/app/awglab/OfficialAwgProfileLab.kt b/androidApp/src/main/java/org/olcbox/app/awglab/OfficialAwgProfileLab.kt
+index c997f14..916fb3e 100644
+--- a/androidApp/src/main/java/org/olcbox/app/awglab/OfficialAwgProfileLab.kt
++++ b/androidApp/src/main/java/org/olcbox/app/awglab/OfficialAwgProfileLab.kt
+@@ -43,5 +43,5 @@ internal object OfficialAwgProfileLab {
+    "Профиль содержит отдельный список приложений; используйте общие настройки Обходуса"
+   }
+-  require(cfg.peers.size==1){"Лабораторная версия поддерживает один peer"}
++  require(cfg.peers.size==1){"Нужен профиль с одним сервером"}
+   val peer=cfg.peers.single()
+   require(peer.endpoint.isPresent&&peer.endpoint.get().port in 1..65535){
+@@ -49,5 +49,5 @@ internal object OfficialAwgProfileLab {
+   }
+   require(peer.allowedIps.any{it.address.address.size==4&&it.mask==0}){
+-   "Лабораторная версия требует IPv4-маршрут 0.0.0.0/0"
++   "В профиле нужен маршрут 0.0.0.0/0"
+   }
+   require(iface.mtu.orElse(1280) in 576..9000){"Недопустимый MTU"}
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/awgupdate/AwgUpdateClientRc.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/awgupdate/AwgUpdateClientRc.kt
+index 14756d8..9856316 100644
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/awgupdate/AwgUpdateClientRc.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/awgupdate/AwgUpdateClientRc.kt
+@@ -50,4 +50,5 @@ internal class AwgUpdateClientRc(context:Context){
+  data class VerifiedApk(val catalog:AwgCatalog,val file:File)
+  data class PrivateCandidate(val catalog:AwgCatalog,val apkAssetId:Long,val proxy:SubscriptionFetchProxy?,val network:Network?)
++ private companion object { val tokenLock = Any() }
+  private val privateTokenFile=AtomicFile(File(app.noBackupFilesDir,"obhodus-update-source.enc"))
+  private val tokenAlias="obhodus-awg-update-readonly-v1"
+@@ -62,7 +63,7 @@ internal class AwgUpdateClientRc(context:Context){
+   }
+  }
+- private fun privateToken():String?=runCatching{
+-  if(!privateTokenFile.baseFile.isFile)return null
+-  val raw=privateTokenFile.readFully()
++ private fun privateToken():String?=synchronized(tokenLock){runCatching{
++  // AtomicFile.openRead also restores a pending backup after an interrupted write.
++  val raw=try{privateTokenFile.readFully()}catch(_:java.io.FileNotFoundException){return null}
+   try{
+    require(raw.size in 48..512)
+@@ -73,7 +74,8 @@ internal class AwgUpdateClientRc(context:Context){
+    try{data.toString(Charsets.US_ASCII).also{require(it.matches(Regex("github_pat_[A-Za-z0-9_]{40,255}")))}}finally{data.fill(0)}
+   }finally{raw.fill(0)}
+- }.getOrNull()
++ }.getOrNull()}
+  suspend fun privateSourceConfigured():Boolean=withContext(Dispatchers.IO){privateToken()!=null}
+  suspend fun savePrivateReadToken(value:String)=withContext(Dispatchers.IO){
++  synchronized(tokenLock){
+   val clean=value.trim()
+   if(clean.isEmpty()){privateTokenFile.delete();return@withContext}
+@@ -86,8 +88,10 @@ internal class AwgUpdateClientRc(context:Context){
+    val encrypted=cipher.iv+cipher.doFinal(data)
+    val output=privateTokenFile.startWrite()
+-   try{output.write(encrypted);privateTokenFile.finishWrite(output)}
++   try{output.write(encrypted);output.fd.sync();privateTokenFile.finishWrite(output)}
+    catch(error:Exception){privateTokenFile.failWrite(output);throw error}
+    finally{encrypted.fill(0)}
++   check(privateToken()==clean)
+   }finally{data.fill(0)}
++  }
+  }
+  private fun packageFlags()=if(Build.VERSION.SDK_INT>=28)PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt
+index f151f6d..8cb6c57 100644
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt
+@@ -1,3 +1,5 @@
+ package org.olcbox.app.ui.activities
++import org.olcbox.app.vpn.service.LiveRoutes
++import org.olcbox.app.data.model.RouteTransport
+ import org.olcbox.app.ui.theme.obhodusControlAccent
+ import multiplatform_app.sharedui.generated.resources.obhodus_menu_smart_dark
+@@ -348,4 +350,8 @@ internal fun AppSettingsSheet(
+     routingSettings: RoutingSettings = RoutingSettings(),
+     onRoutingSettingsChanged: (RoutingSettings) -> Unit = {},
++    awgRouting: RoutingSettings,
++    onAwgRoutingChanged: (RoutingSettings) -> Unit,
++    routesReady: Boolean,
++    routingFailure: Boolean,
+     /** What the provider of the selected server's list asks of routing; null draws nothing. */
+     providerRoutingCard: ProviderRoutingCard? = null,
+@@ -380,4 +386,6 @@ internal fun AppSettingsSheet(
+         mutableStateOf(if (directSettings) AppSettingsRoute.ConnectionSettings else initialRoute.toRoute())
+     }
++    val liveSession by LiveRoutes.state.collectAsStateWithLifecycle()
++    val verified = liveSession?.verified
+     var rootAtTop344 by remember { mutableStateOf(true) }
+     LaunchedEffect(route, rootAtTop344) {
+@@ -491,5 +499,6 @@ internal fun AppSettingsSheet(
+                         enabled = enabled,
+                         onBack = { if (directSettings) closeSheet() else route = AppSettingsRoute.Hub },
+-                        routingMode = providerRoutingCard.modeInForce(routingSettings.mode),
++                        routeSummary = verified?.let { it.routeSummary() }
++                            ?: "LTE · ${providerRoutingCard.modeInForce(routingSettings.mode).shortRoute()}\nWi-Fi · ${awgRouting.mode.shortRoute()}",
+                         onRoutingClick = { route = AppSettingsRoute.Routing },
+                         onSplitTunnelingClick = { route = AppSettingsRoute.SplitTunneling },
+@@ -497,13 +506,31 @@ internal fun AppSettingsSheet(
+                     )
+ 
+-                    AppSettingsRoute.Routing -> RoutingSettingsScreen(
+-                        settings = routingSettings,
+-                        enabled = enabled,
+-                        availableModes = listOf(RoutingMode.Global, RoutingMode.BypassRussia),
+-                        onBack = { route = AppSettingsRoute.ConnectionSettings },
+-                        onChanged = onRoutingSettingsChanged,
+-                        providerCard = providerRoutingCard,
+-                        onProviderRoutingChanged = onProviderRoutingChanged
+-                    )
++                    AppSettingsRoute.Routing -> {
++                        var target by androidx.compose.runtime.saveable.rememberSaveable {
++                            mutableStateOf(verified?.transport ?: RouteTransport.Rtc)
++                        }
++                        val wifi = target == RouteTransport.Awg
++                        val choice = if (wifi) awgRouting else routingSettings
++                        val provider = if (wifi) null else providerRoutingCard
++                        // Isolate both the rule editor's draft and its error state.
++                        key(target) {
++                            RoutingSettingsScreen(
++                                settings = choice,
++                                enabled = enabled && routesReady,
++                                availableModes = listOf(RoutingMode.BypassRussia, RoutingMode.Global) +
++                                    listOfNotNull(RoutingMode.BlockedOnly.takeIf {
++                                        choice.mode == it || provider?.mode == it
++                                    }),
++                                onBack = { route = AppSettingsRoute.ConnectionSettings },
++                                onChanged = if (wifi) onAwgRoutingChanged else onRoutingSettingsChanged,
++                                providerCard = provider,
++                                onProviderRoutingChanged = onProviderRoutingChanged,
++                                transport = target,
++                                transportHeader = {
++                                    RouteChooser(target, verified, routingFailure, choice.mode) { target = it }
++                                }
++                            )
++                        }
++                    }
+ 
+                     AppSettingsRoute.SplitTunneling -> SplitTunnelingSettingsContent(
+@@ -665,5 +692,5 @@ private fun ConnectionSettingsContent(
+     onBack: () -> Unit,
+     /** The mode in force: the list's while its provider's routing applies, else the user's own. Shown, never saved. */
+-    routingMode: RoutingMode,
++    routeSummary: String,
+     onRoutingClick: () -> Unit,
+     onSplitTunnelingClick: () -> Unit,
+@@ -709,5 +736,5 @@ private fun ConnectionSettingsContent(
+                 .background(scheme.surfaceContainerLow)) {
+                 reserveContent()
+-                PdfSettingsRow(stringResource(Res.string.settings_routing), routingMode.localizedTitle(), ObhodusPdfIcons.Route, enabled, onRoutingClick)
++                PdfSettingsRow(stringResource(Res.string.settings_routing), routeSummary, ObhodusPdfIcons.Route, enabled, false, onRoutingClick)
+                 PdfSettingsRow(stringResource(Res.string.split_tunneling_title), splitTunnelSettings.mode.title(), ObhodusPdfIcons.Apps, enabled, onSplitTunnelingClick)
+                 PdfSettingsRow(stringResource(Res.string.flow_notifications_title), stringResource(Res.string.flow_notifications_summary), ObhodusPdfIcons.Notifications, true) {
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidMainScreen.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidMainScreen.kt
+index aa2d200..5aecda5 100644
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidMainScreen.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidMainScreen.kt
+@@ -1,3 +1,5 @@
+ package org.olcbox.app.ui.activities
++import org.olcbox.app.vpn.service.androidRouteModes
++import org.olcbox.app.data.model.RouteTransport
+ import androidx.compose.foundation.layout.offset
+ import androidx.compose.foundation.layout.navigationBarsPadding
+@@ -345,5 +347,5 @@ private fun AndroidMainScreenContent(
+     fun applyPendingSplitTunnelRestart() {
+         if (splitTunnelRestartPending && viewModel.state.value.isVpnConnected && vpnManager.connectionMode.value == AndroidConnectionMode.Tun) {
+-            viewModel.restartVpnIfRunning()
++            vpnManager.applyAppSelectionToLiveTunnel()
+         }
+         splitTunnelRestartPending = false
+@@ -1001,7 +1003,8 @@ private fun AndroidMainScreenContent(
+             })
+         val subscriptionSettings by viewModel.subscriptionSettings.collectAsStateWithLifecycle()
+-        val savedRoutingSettings by viewModel.routingSettings.collectAsStateWithLifecycle()
+-        val routingSettings = if (savedRoutingSettings.mode in listOf(RoutingMode.Global, RoutingMode.BypassRussia)) savedRoutingSettings
+-            else savedRoutingSettings.copy(mode = RoutingMode.Global)
++        val routingSettings by viewModel.routingSettings.collectAsStateWithLifecycle()
++        val awgRouting by viewModel.awgRouting.collectAsStateWithLifecycle()
++        val routesReady by viewModel.routesReady.collectAsStateWithLifecycle()
++        val routingFailure by viewModel.routingFailure.collectAsStateWithLifecycle()
+         val locationsSnapshot = locationViewModel.locations.toList()
+         val subscriptionRows = remember(locationsSnapshot) { subscriptionShareItems(locationsSnapshot) }
+@@ -1039,9 +1042,13 @@ private fun AndroidMainScreenContent(
+             routingSettings = routingSettings,
+             onRoutingSettingsChanged = viewModel::updateRoutingSettings,
++            awgRouting = awgRouting,
++            routesReady = routesReady,
++            routingFailure = routingFailure,
++            onAwgRoutingChanged = viewModel::updateAwgRouting,
+             providerRoutingCard = selectedServerProviderRoutingCard(
+                 selected = homeState.selectedLocation,
+                 routing = routingSettings,
+                 settings = subscriptionSettings,
+-                offered = listOf(RoutingMode.Global, RoutingMode.BypassRussia)
++                offered = androidRouteModes
+             ),
+             onProviderRoutingChanged = { on ->
+@@ -1050,6 +1057,7 @@ private fun AndroidMainScreenContent(
+                 // change of the user's own routing: the start reads what is stored.
+                 homeState.selectedLocation?.subscriptionUrl?.let { url ->
++                    val restart = vpnManager.captureSettingsRestart(RouteTransport.Rtc)
+                     viewModel.updateSubscriptionSettings(subscriptionSettings.withProviderRouting(url, on)) {
+-                        viewModel.restartVpnIfRunning()
++                        restart?.invoke()
+                     }
+                 }
+@@ -1179,5 +1187,4 @@ private fun ObhodusSettingsServers(
+     val selectedId = locationViewModel.selectedLocationId
+     val scheme = MaterialTheme.colorScheme
+-    val importedText = stringResource(Res.string.imported_from_clipboard)
+     var deletingId by remember { mutableStateOf<String?>(null) }
+     var importing by remember { mutableStateOf(false) }
+@@ -1206,5 +1213,5 @@ private fun ObhodusSettingsServers(
+         }
+     }
+-    val selected = locations.firstOrNull { it.storageId == selectedId } ?: locations.firstOrNull()
++    val selected = locations.firstOrNull { it.storageId == selectedId }
+     val awgState365 by org.olcbox.app.vpn.service.engine.AwgControlLab.state.collectAsStateWithLifecycle()
+     val rtcState365 by org.olcbox.app.vpn.service.engine.AwgControlLab.rtcState.collectAsStateWithLifecycle()
+@@ -1216,11 +1223,15 @@ private fun ObhodusSettingsServers(
+         }
+     }
+-    var wifiConfigured365 by remember { mutableStateOf(false) }
+-    LaunchedEffect(accountOpen342) {
+-        wifiConfigured365 = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
++    var wifiProfile by remember { mutableStateOf<Boolean?>(null) }
++    val profileRevision by profileRevision37.collectAsStateWithLifecycle()
++    LaunchedEffect(profileRevision) {
++        wifiProfile = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+             org.olcbox.app.vpn.service.engine.AwgLabBackendAccess.backend?.hasProfile(context)==true
+         }
+     }
+-    val rtcChoice365 = selected?.config?.takeIf { it.kind == org.olcbox.app.net.LocationKind.Olcrtc }
++    val wifiConfigured365 = wifiProfile == true
++    val rtcChoice365 = selected?.config?.takeIf { it.kind == org.olcbox.app.net.LocationKind.Olcrtc && it.isComplete() }
++    var pasteDialog by remember { mutableStateOf(false) }
++    var wifiBusy by remember { mutableStateOf(false) }
+     val selectedMode365 = rtcChoice365?.let { org.olcbox.app.vpn.ReserveModeLabel344(it) }
+     val wifiAvailable365 = remember(wifiConfigured365,awgState365,rtcState365) { org.olcbox.app.vpn.service.engine.AwgControlLab.correctPhysicalNetwork(context,true) }
+@@ -1255,5 +1266,5 @@ private fun ObhodusSettingsServers(
+     if (accountOpen342) {
+         androidx.compose.ui.window.Dialog(
+-            onDismissRequest = { if (!importing) accountOpen342 = false },
++            onDismissRequest = { if (!importing && !wifiBusy) accountOpen342 = false },
+             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+         ) {
+@@ -1264,50 +1275,12 @@ private fun ObhodusSettingsServers(
+                     org.olcbox.app.ui.components.FlowSettingsDetailHeader(
+                         title = "Подключения",
+-                        onBack = { if (!importing) accountOpen342 = false }
++                        onBack = { if (!importing && !wifiBusy) accountOpen342 = false }
+                     )
+-                    Spacer(Modifier.height(24.dp))
+-                    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+-                        .background(scheme.surfaceContainerLow)) {
+-                    Row(
+-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+-                        verticalAlignment = Alignment.CenterVertically
++                    Spacer(Modifier.height(20.dp))
++                    ConnectionCard(
++                        wifi = false, configured = rtcChoice365 != null, busy = importing,
++                        enabled = enabled && !wifiBusy, onClick = { pasteDialog = true }
+                     ) {
+-                        Text("Ключ подключения LTE", modifier = Modifier.weight(1f),
+-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+-                            color = scheme.onSurface)
+-                        androidx.compose.material3.TextButton(
+-                            onClick = {
+-                                importing = true
+-                                if (selected == null) {
+-                                    viewModel.onPasteFromClipboard(
+-                                        onComplete = {
+-                                            importing = false
+-                                            onImported()
+-                                            Toast.makeText(context, importedText, Toast.LENGTH_SHORT).show()
+-                                        },
+-                                        onError = { message ->
+-                                            importing = false
+-                                            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+-                                        })
+-                                } else {
+-                                    viewModel.onReplaceActiveFromClipboard(
+-                                        expectedId = selected.storageId,
+-                                        onComplete = {
+-                                            importing = false
+-                                            onImported()
+-                                            Toast.makeText(context, "Ключ LTE заменён", Toast.LENGTH_SHORT).show()
+-                                        },
+-                                        onError = { message ->
+-                                            importing = false
+-                                            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+-                                        })
+-                                }
+-                            }, enabled = enabled && !importing,
+-                            modifier = Modifier.heightIn(min = 48.dp),
+-                            colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+-                                contentColor = scheme.onSurfaceVariant)
+-                        ) { Text(if (selected == null) "Добавить" else "Заменить", fontWeight = FontWeight.Medium) }
+-                    }
+-                    val bundleProfile343 = selected?.config?.normalized()
++                    val bundleProfile343 = rtcChoice365?.normalized()
+                     val bundleEligible366 = bundleProfile343?.let(org.olcbox.app.vpn.ReservePlan338::eligible) == true
+                     if (bundleProfile343?.bundleKtalkRoom != null) {
+@@ -1324,6 +1297,31 @@ private fun ObhodusSettingsServers(
+                     }
+                     }
+-                    Spacer(Modifier.height(20.dp))
+-                    AwgSettingsCardLab()
++                    Spacer(Modifier.height(12.dp))
++                    AwgSettingsCardLab(wifiProfile, enabled && !importing, wifiBusy) { wifiBusy = it }
++                    Spacer(Modifier.height(24.dp))
++                    AwgUpdateSectionRc()
++                    if (pasteDialog) {
++                        val replacing = rtcChoice365 != null
++                        AlertDialog(
++                            onDismissRequest = { pasteDialog = false },
++                            title = { Text(if (replacing) "Изменить ключ LTE?" else "Добавить ключ LTE") },
++                            text = { Text(if (replacing)
++                                "Новый ключ из буфера обмена заменит текущий после проверки. Активное LTE-подключение перезапустится."
++                                else "Скопируйте ключ olcRTC и нажмите «Вставить».") },
++                            confirmButton = { TextButton(enabled = enabled && !importing, onClick = {
++                                pasteDialog = false
++                                importing = true
++                                viewModel.onReplaceActiveFromClipboard(selected?.storageId, onComplete = {
++                                    importing = false
++                                    onImported()
++                                    Toast.makeText(context, "Ключ LTE сохранён", Toast.LENGTH_SHORT).show()
++                                }, onError = { message ->
++                                    importing = false
++                                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
++                                })
++                            }) { Text(if (replacing) "Заменить" else "Вставить") } },
++                            dismissButton = { TextButton(onClick = { pasteDialog = false }) { Text("Отмена") } }
++                        )
++                    }
+                 }
+             }
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AwgSettingsCardLab.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AwgSettingsCardLab.kt
+index d848998..4d86178 100644
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AwgSettingsCardLab.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AwgSettingsCardLab.kt
+@@ -1,7 +1,8 @@
+ package org.olcbox.app.ui.activities
+ 
+-import android.app.Activity
+-import android.net.VpnService
+-import android.widget.Toast
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.semantics.semantics
++import androidx.compose.ui.semantics.contentDescription
++import org.olcbox.app.ui.icons.ObhodusPdfIcons
+ import androidx.activity.compose.rememberLauncherForActivityResult
+ import androidx.activity.result.contract.ActivityResultContracts
+@@ -17,5 +18,4 @@ import androidx.compose.ui.text.font.FontWeight
+ import androidx.compose.ui.unit.dp
+ import org.olcbox.app.ui.theme.ObhodusLime
+-import org.olcbox.app.ui.theme.ObhodusInk
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.launch
+@@ -23,10 +23,8 @@ import kotlinx.coroutines.withContext
+ import org.olcbox.app.vpn.service.engine.AwgControlLab
+ import org.olcbox.app.vpn.service.engine.AwgLabBackendAccess
+-import org.olcbox.app.vpn.service.OlcboxVpnActions
+ import org.olcbox.app.vpn.service.OlcboxVpnState
+ import org.olcbox.app.vpn.VpnStatus
+ import java.io.ByteArrayOutputStream
+ 
+-private const val AWG_PIN=org.olcbox.app.awgupdate.AwgEnginePinRc.TAG
+ 
+ private fun java.io.InputStream.readBoundedLab(limit:Int):ByteArray {
+@@ -36,5 +34,47 @@ private fun java.io.InputStream.readBoundedLab(limit:Int):ByteArray {
+ }
+ @Composable
+-internal fun AwgSettingsCardLab(){
++internal fun ConnectionCard(
++    wifi: Boolean, configured: Boolean?, busy: Boolean, enabled: Boolean, onClick: () -> Unit,
++    details: @Composable ColumnScope.() -> Unit = {}
++) {
++    val scheme = MaterialTheme.colorScheme
++    val text = MaterialTheme.typography
++    val label = if (wifi) "Wi-Fi · AmneziaWG" else "LTE · olcRTC"
++    val state = when {
++        busy -> "Сохраняем…"
++        configured == null -> "Проверяем…"
++        configured -> "Настроено"
++        else -> "Не настроено"
++    }
++    val action = if (configured == true) "Изменить" else "Добавить"
++    val compact = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.25f
++    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(scheme.surfaceContainerLow)) {
++        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 14.dp),
++            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
++            Box(Modifier.size(40.dp).clip(RoundedCornerShape(14.dp))
++                .background(if (configured == true) ObhodusLime else scheme.surfaceContainerHighest),
++                contentAlignment = androidx.compose.ui.Alignment.Center) {
++                Icon(if (wifi) ObhodusPdfIcons.Wireless else ObhodusPdfIcons.MobileSignal,
++                    contentDescription = null, tint = if (configured == true) Color(0xFF35451E) else scheme.onSurfaceVariant)
++            }
++            Spacer(Modifier.width(12.dp))
++            Column(Modifier.weight(1f)) {
++                Text(label, style = text.titleMedium, fontWeight = FontWeight.SemiBold, color = scheme.onSurface)
++                Text(state, style = text.bodyMedium, color = scheme.onSurfaceVariant)
++                if (compact) TextButton(onClick = onClick, enabled = enabled && !busy && configured != null,
++                    modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "$action · $label" }) {
++                    Text(action)
++                }
++            }
++            if (!compact) TextButton(onClick = onClick, enabled = enabled && !busy && configured != null,
++                modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "$action · $label" },
++                contentPadding = PaddingValues(horizontal = 8.dp)) { Text(action, fontWeight = FontWeight.SemiBold) }
++        }
++        details()
++    }
++}
++
++@Composable
++internal fun AwgSettingsCardLab(profile: Boolean?, enabled: Boolean, busy: Boolean, setBusy: (Boolean) -> Unit) {
+  val ctx=LocalContext.current
+  val scope=rememberCoroutineScope()
+@@ -42,12 +82,9 @@ internal fun AwgSettingsCardLab(){
+  val state by AwgControlLab.state.collectAsState()
+  val vpnStatus by OlcboxVpnState.status.collectAsState()
+- var profile by remember{mutableStateOf<Boolean?>(null)}
+- var busy by remember{mutableStateOf(false)}
+  var message by remember{mutableStateOf("")}
+  val canEdit=state==AwgControlLab.State.Off && vpnStatus !is VpnStatus.Connecting&&vpnStatus !is VpnStatus.Reconnecting
+- LaunchedEffect(Unit){profile=withContext(Dispatchers.IO){AwgLabBackendAccess.backend?.hasProfile(ctx)==true}}
+  val import=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
+    if(uri!=null&&canEdit&&!busy){
+-    busy=true;scope.launch{
++    setBusy(true);scope.launch{
+      try {
+       val ok=withContext(Dispatchers.IO){runCatching{
+@@ -59,37 +96,17 @@ internal fun AwgSettingsCardLab(){
+        true
+       }.getOrDefault(false)}
+-      profile=withContext(Dispatchers.IO){AwgLabBackendAccess.backend?.hasProfile(ctx)==true}
+-      message=if(ok)"Ключ Wi-Fi сохранён" else "Профиль не подходит. Нужен файл .conf AmneziaWG с одним сервером."
+-     } finally {busy=false}
++      message=if(ok)"Ключ Wi-Fi сохранён" else "Не удалось сохранить ключ. Проверьте файл AmneziaWG с одним сервером."
++     } finally {setBusy(false)}
+     }
+    }
+  }
+- Column(verticalArrangement=Arrangement.spacedBy(12.dp)){
+-  Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(scheme.surfaceContainerLow)){
+-   Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=6.dp),
+-       verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+-    Text("Ключ подключения Wi-Fi",modifier=Modifier.weight(1f),
+-         style=MaterialTheme.typography.titleMedium.copy(fontWeight=FontWeight.SemiBold),color=scheme.onSurface)
+-    TextButton(onClick={import.launch(arrayOf("application/octet-stream","text/plain","application/x-wireguard-profile","*/*"))},
+-        enabled=canEdit&&!busy&&profile!=null,modifier=Modifier.heightIn(min=48.dp),
+-        colors=ButtonDefaults.textButtonColors(contentColor=scheme.onSurfaceVariant)){
+-     Text(if(profile==true)"Заменить" else "Добавить",fontWeight=FontWeight.Medium)
+-    }
+-   }
+-   if(profile==false&&!busy)Text("Файл .conf AmneziaWG с одним сервером",
+-      modifier=Modifier.padding(start=16.dp,end=16.dp,bottom=12.dp),
+-      style=MaterialTheme.typography.bodySmall,color=scheme.onSurfaceVariant)
+-   if(!canEdit)Text("Отключите VPN, чтобы заменить ключ.",
+-      modifier=Modifier.padding(start=16.dp,end=16.dp,bottom=12.dp),
+-      style=MaterialTheme.typography.bodySmall,color=scheme.onSurfaceVariant)
+-   if(message.isNotEmpty())Text(message,modifier=Modifier.padding(start=16.dp,end=16.dp,bottom=12.dp),
+-      style=MaterialTheme.typography.bodySmall,color=scheme.onSurfaceVariant)
+-  }
+-  Column(Modifier.fillMaxWidth().padding(horizontal=4.dp,vertical=8.dp),
+-      verticalArrangement=Arrangement.spacedBy(10.dp)){
+-   Text("Обновления приложения",style=MaterialTheme.typography.titleMedium.copy(fontWeight=FontWeight.SemiBold),
+-       color=scheme.onSurface)
+-   AwgUpdateSectionRc()
+-  }
++ ConnectionCard(wifi = true, configured = profile, busy = busy, enabled = enabled && canEdit,
++    onClick = {
++        runCatching { import.launch(arrayOf("*/*")) }
++            .onFailure { message = "Не удалось открыть выбор файла" }
++    }) {
++    val detail = if (!canEdit) "Отключите VPN, чтобы изменить ключ Wi-Fi." else message
++    if (detail.isNotEmpty()) Text(detail, modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
++        style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
+  }
+ }
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AwgUpdateSectionRc.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AwgUpdateSectionRc.kt
+index 37a85be..c9aeb5f 100644
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AwgUpdateSectionRc.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AwgUpdateSectionRc.kt
+@@ -1,4 +1,11 @@
+ package org.olcbox.app.ui.activities
+ 
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.ui.window.DialogProperties
++import androidx.compose.ui.window.SecureFlagPolicy
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.text.font.FontWeight
++import org.olcbox.app.ui.icons.ObhodusPdfIcons
+ import android.content.Intent
+ import android.net.Uri
+@@ -98,13 +105,14 @@ internal fun AwgUpdateSectionRc(){
+  }
+  if(editing)AlertDialog(
+-  onDismissRequest={tokenDraft="";editing=false},
++  properties=DialogProperties(securePolicy=SecureFlagPolicy.SecureOn),
++  onDismissRequest={if(!busy){tokenDraft="";editing=false}},
+   title={Text("Доступ к обновлениям")},
+   text={
+-   Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
++   Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+     Text("Подключите один раз токен GitHub только для чтения обновлений. Выберите репозиторий obhodus-updates, разрешение Contents: Read-only.",style=MaterialTheme.typography.bodySmall)
+     TextButton(onClick={
+      runCatching{ctx.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/settings/personal-access-tokens/new?name=Obhodus+Updates&target_name=semenovidentify-dev&expires_in=365&contents=read")))}
+     },modifier=Modifier.fillMaxWidth()){Text("Создать токен GitHub")}
+-    OutlinedTextField(value=tokenDraft,onValueChange={tokenDraft=it},label={Text("Токен только для чтения")},singleLine=true,
++    OutlinedTextField(enabled=!busy,value=tokenDraft,onValueChange={tokenDraft=it.take(300)},label={Text("Токен только для чтения")},singleLine=true,
+      visualTransformation=androidx.compose.ui.text.input.PasswordVisualTransformation(),
+      keyboardOptions=androidx.compose.foundation.text.KeyboardOptions(keyboardType=androidx.compose.ui.text.input.KeyboardType.Password))
+@@ -117,6 +125,5 @@ internal fun AwgUpdateSectionRc(){
+     try{
+      client.savePrivateReadToken(value)
+-     sourceReady=client.privateSourceConfigured()
+-     require(sourceReady==true)
++     sourceReady=true
+      tokenDraft="";editing=false
+      performCheck()
+@@ -124,15 +131,22 @@ internal fun AwgUpdateSectionRc(){
+    }
+   }){Text("Продолжить")}},
+-  dismissButton={TextButton(onClick={tokenDraft="";editing=false}){Text("Отмена")}}
++  dismissButton={TextButton(enabled=!busy,onClick={tokenDraft="";editing=false}){Text("Отмена")}}
+  )
+- OutlinedButton(onClick={
+-  if(sourceReady!=true){setup()}
+-  else{busy=true;scope.launch{performCheck()}}
+- },enabled=!busy&&sourceReady!=null,
+- modifier=Modifier.fillMaxWidth().heightIn(min=52.dp),shape=RoundedCornerShape(16.dp),
+- colors=ButtonDefaults.outlinedButtonColors(contentColor=scheme.onSurface),
+- contentPadding=PaddingValues(horizontal=16.dp,vertical=12.dp)){
+-  Text(if(busy)"Проверяем…"else"Проверить обновления",style=MaterialTheme.typography.labelLarge)
+- }
++ Surface(modifier=Modifier.fillMaxWidth(),color=scheme.surfaceContainerLow,shape=RoundedCornerShape(20.dp)){
++  Column(Modifier.padding(horizontal=16.dp,vertical=10.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
++   Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.fillMaxWidth()){
++    Icon(ObhodusPdfIcons.Download,null,tint=scheme.onSurfaceVariant,modifier=Modifier.size(24.dp))
++    Spacer(Modifier.width(12.dp))
++    Column(Modifier.weight(1f)){
++     Text("Обновления",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
++     Text(rememberInstalledVersions372().appLabel,style=MaterialTheme.typography.bodyMedium,color=scheme.onSurfaceVariant)
++    }
++    TextButton(onClick={
++     if(sourceReady!=true)setup() else{busy=true;scope.launch{performCheck()}}
++    },enabled=!busy&&sourceReady!=null,modifier=Modifier.heightIn(min=48.dp),
++      contentPadding=PaddingValues(horizontal=6.dp)){
++     Text(when{busy->"Проверяем…";sourceReady==false->"Настроить";else->"Проверить"})
++    }
++   }
+  progress?.let{LinearProgressIndicator(progress={it.coerceIn(0f,1f)},modifier=Modifier.fillMaxWidth())}
+  staged?.let{apk->
+@@ -148,3 +162,5 @@ internal fun AwgUpdateSectionRc(){
+  if(status.isNotEmpty())Text(status,modifier=Modifier.fillMaxWidth().padding(horizontal=2.dp),
+   style=MaterialTheme.typography.bodyMedium,color=scheme.onSurfaceVariant)
++  }
++ }
+ }
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/TransportRoutes.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/TransportRoutes.kt
+new file mode 100644
+index 0000000..d44c45f
+--- /dev/null
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/TransportRoutes.kt
+@@ -0,0 +1,81 @@
++package org.olcbox.app.ui.activities
++
++import androidx.compose.foundation.background
++import androidx.compose.foundation.layout.*
++import androidx.compose.foundation.selection.selectable
++import androidx.compose.foundation.selection.selectableGroup
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.material3.MaterialTheme
++import androidx.compose.material3.Text
++import androidx.compose.runtime.Composable
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.semantics.Role
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.text.style.TextAlign
++import androidx.compose.ui.unit.dp
++import org.olcbox.app.data.model.RouteTransport
++import org.olcbox.app.data.model.RoutingMode
++import org.olcbox.app.ui.theme.ObhodusLime
++import org.olcbox.app.vpn.AppliedRoute
++import org.olcbox.app.vpn.service.androidRouteModes
++
++internal fun RoutingMode.shortRoute(): String = when (this) {
++    RoutingMode.Global -> "Интернет через VPN"
++    RoutingMode.BypassRussia -> "Россия напрямую"
++    RoutingMode.BlockedOnly -> "Только заблокированное"
++    RoutingMode.BypassIran -> "Иран напрямую"
++    RoutingMode.BypassChina -> "Китай напрямую"
++}
++
++internal fun AppliedRoute.routeSummary(): String {
++    val label = if (transport == RouteTransport.Awg) "Wi-Fi" else "LTE"
++    val policy = if (room && mode == RoutingMode.BlockedOnly)
++        "VPN с прямыми исключениями" else mode.shortRoute()
++    return "Сейчас · $label · $policy"
++}
++
++@Composable
++internal fun RouteChooser(target: RouteTransport, live: AppliedRoute?, failed: Boolean,
++                          mode: RoutingMode, select: (RouteTransport) -> Unit) {
++    val colors = MaterialTheme.colorScheme
++    val style = MaterialTheme.typography
++    Column(Modifier.fillMaxWidth().padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
++        if (live != null) {
++            Text(live.routeSummary(), style = style.titleSmall, color = colors.onSurface)
++            val details = listOfNotNull(
++                "Правил · ${live.directRules + live.tunnelRules}".takeIf { live.directRules + live.tunnelRules > 0 },
++                "С учётом подписки".takeIf { live.provider },
++                "Выбор приложений".takeIf { live.appSelection },
++                "Отдельный маршрут YouTube".takeIf { live.localVideo }
++            )
++            if (details.isNotEmpty()) Text(details.joinToString(" · "), style = style.bodySmall,
++                color = colors.onSurfaceVariant)
++        }
++        Row(Modifier.fillMaxWidth().selectableGroup().clip(RoundedCornerShape(18.dp))
++            .background(colors.surfaceContainerLow).padding(4.dp)) {
++            RouteTransport.entries.forEach { item ->
++                val selected = target == item
++                Box(Modifier.weight(1f).clip(RoundedCornerShape(14.dp))
++                    .background(if (selected) ObhodusLime else Color.Transparent)
++                    .selectable(selected, role = Role.Tab, onClick = { select(item) })
++                    .heightIn(min = 48.dp).padding(horizontal = 4.dp, vertical = 8.dp),
++                    contentAlignment = Alignment.Center) {
++                    Text(if (item == RouteTransport.Awg) "Wi-Fi · AmneziaWG" else "LTE · olcRTC",
++                        color = if (selected) Color(0xFF35451E) else colors.onSurface,
++                        style = style.labelLarge, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
++                }
++            }
++        }
++        Text(if (target == RouteTransport.Awg)
++            "С версии 1.0 Wi-Fi работает по своим правилам. По умолчанию интернет идёт через VPN. Исключения приложений сохранены."
++            else "Правила LTE действуют в МТС Линк и Контур.Толке.",
++            style = style.bodyMedium, color = colors.onSurfaceVariant)
++        if (mode !in androidRouteModes) Text("Сохранено «${mode.shortRoute()}». Для подключения выберите доступный режим.",
++            style = style.bodySmall, color = colors.error)
++        if (failed) Text("Не удалось сохранить маршрут. Повторите изменение.",
++            style = style.bodySmall, color = colors.error)
++    }
++}
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/AndroidVpnManager.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/AndroidVpnManager.kt
+index d30c822..965570c 100644
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/AndroidVpnManager.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/AndroidVpnManager.kt
+@@ -1,3 +1,5 @@
+ package org.olcbox.app.vpn
++import org.olcbox.app.vpn.service.LiveRoutes
++import org.olcbox.app.data.model.RouteTransport
+ import org.olcbox.app.vpn.data.readWithFreshSplitDefaults
+ 
+@@ -248,4 +250,11 @@ class AndroidVpnManager(context: Context) : VpnManager {
+     }
+ 
++    override fun captureSettingsRestart(target: RouteTransport): (() -> Unit)? =
++        LiveRoutes.capture(target)
++
++    internal fun applyAppSelectionToLiveTunnel() {
++        if (settingsHydrated) LiveRoutes.capture(null, _splitTunnelSettings.value)?.invoke()
++    }
++
+     override fun startVpn() {
+         val intent = Intent().apply {
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt
+index 3a92a51..9d07f86 100644
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt
+@@ -1,3 +1,7 @@
+ package org.olcbox.app.vpn.service
++import org.olcbox.app.vpn.AppliedRoute
++import org.olcbox.app.vpn.RouteSessions
++import org.olcbox.app.vpn.AndroidSplitTunnelSettings
++import org.olcbox.app.data.model.RouteTransport
+ import org.olcbox.app.vpn.SmartConnectionControl334
+ import org.olcbox.app.vpn.YoutubeExperimentPrefs353
+@@ -944,4 +948,29 @@ class OlcboxVpnService : VpnService() {
+     }
+ 
++    private fun routeTarget() = if (awgRequestedLab) RouteTransport.Awg else RouteTransport.Rtc
++
++    // No new service intent, no implicit network pick, no RTC id for AWG.
++    // Recheck ownership under the very same monitor used by START and STOP.
++    @Synchronized
++    private fun restartForEdit(epoch: Long, target: RouteTransport, apps: AndroidSplitTunnelSettings?) {
++        if (generation != epoch || routeTarget() != target || !LiveRoutes.owns(this, epoch, target) ||
++            startOptionsJob?.isActive == true || processCleanup372.pending() != null ||
++            cleanupJob?.isActive == true || youtubeLocalOnly || youtubeOnlyRequested) return
++        when (OlcboxVpnState.status.value) {
++            VpnStatus.Connected, VpnStatus.Connecting, VpnStatus.Reconnecting -> Unit
++            else -> return
++        }
++        if (runCatching { android.net.VpnService.prepare(this) != null }.getOrDefault(true)) return
++        if (apps != null) {
++            val next = baselineStartOptions366?.copy(splitTunnelMode = apps.mode,
++                splitTunnelProxyApps = apps.proxyPackages.toSet(), splitTunnelBypassApps = apps.bypassPackages.toSet())
++                ?: return
++            baselineStartOptions366 = next
++            applyStartOptions(next)
++        }
++        setStatus(VpnStatus.Reconnecting)
++        startTunnel(isMigration = false, isRestart = true)
++    }
++
+     @Synchronized
+     private fun startTunnel(
+@@ -970,4 +999,8 @@ class OlcboxVpnService : VpnService() {
+         }
+         val requestedGeneration = ++generation
++        val target = routeTarget()
++        LiveRoutes.bind(this, requestedGeneration, target) { apps ->
++            restartForEdit(requestedGeneration, target, apps)
++        }
+         retireThreadCpuBaseline367()
+         networkLossFence.advance(requestedGeneration)?.cancel()
+@@ -1091,4 +1124,6 @@ class OlcboxVpnService : VpnService() {
+                     )
+                     val stored = storedBundle()
++                    coroutineContext.ensureActive()
++                    if (requestedGeneration != generation || awgRequestedLab) return@withLock
+                     val active = stored.locations.firstOrNull { it.storageId == stored.activeLocationId }
+                     val location = active?.location?.normalized()
+@@ -1119,6 +1154,14 @@ class OlcboxVpnService : VpnService() {
+                     // list laid under it. What is built is this; what the
+                     // screens show and save stays the user's own.
+-                    val routingSettings = stored.tunnelRouting(active, offered = listOf(RoutingMode.Global, RoutingMode.BypassRussia, RoutingMode.BlockedOnly)).let {
+-                        if (it.mode in listOf(RoutingMode.Global, RoutingMode.BypassRussia, RoutingMode.BlockedOnly)) it else it.copy(mode = RoutingMode.Global)
++                    val routingSettings = stored.tunnelRouting(active, offered = androidRouteModes)
++                    if (routingSettings.mode !in androidRouteModes) {
++                        stopBridgeForHold()
++                        stopMobileAndWait()
++                        coroutineContext.ensureActive()
++                        if (generation == requestedGeneration) {
++                            setStatus(VpnStatus.Error("Выберите поддерживаемый маршрут LTE"))
++                            updateNotification("Проверьте маршрут LTE")
++                        }
++                        return@withLock
+                     }
+                     providerRoutingLog = stored.providerRoutingLogLine(active, routingSettings)
+@@ -1156,5 +1199,5 @@ class OlcboxVpnService : VpnService() {
+                 // Nothing a start throws may end the process: the interface
+                 // would go with it, and the hold with the interface.
+-                addLog("Start failed unexpectedly: ${e.message ?: e}")
++                addLog("Start failed unexpectedly: ${e.javaClass.simpleName}")
+                 if (requestedGeneration == generation) afterUnexpectedFailure(requestedGeneration, e)
+             } finally {
+@@ -1398,4 +1441,7 @@ class OlcboxVpnService : VpnService() {
+             if (requestedGeneration != generation) return false
+             val candidate = step.entry.location.normalized()
++            if (rtcLteRequestedLab && candidate.kind != org.olcbox.app.net.LocationKind.Olcrtc) continue
++            val candidateRoute = stored.tunnelRouting(step.entry, offered = androidRouteModes)
++            if (candidateRoute.mode !in androidRouteModes) continue
+             if (step is SmartConnect.Step.Probe &&
+                 !TransportProbe.passes(candidate, resolver, engine.probeStarter)
+@@ -1410,4 +1456,10 @@ class OlcboxVpnService : VpnService() {
+             // has just been given up. ensureBridge starts it for the candidate.
+             stopBridgeForHold()
++            coroutineContext.ensureActive()
++            if (requestedGeneration != generation) return false
++            routingSettings = candidateRoute
++            routingMode = candidateRoute.mode
++            verboseDebugLogs = candidateRoute.verboseDebugLogs
++            providerRoutingLog = stored.providerRoutingLogLine(step.entry, candidateRoute)
+             val admission = startTransport(candidate, upstream, requestedGeneration, setErrorOnFailure = false)
+             val exit = if (admission != null && ensureBridge()) {
+@@ -1505,4 +1557,6 @@ class OlcboxVpnService : VpnService() {
+             setStatus(VpnStatus.Reconnecting);control.publish(org.olcbox.app.vpn.service.engine.AwgControlLab.State.Held)
+             updateNotification("Ожидание остановки предыдущего подключения")
++            scheduleTransportRetry(requestedGeneration, "previous AWG bridge pending",
++                retry = RetryStart361(true, true, true))
+             return
+         }
+@@ -1514,4 +1568,6 @@ class OlcboxVpnService : VpnService() {
+             connectivityManager.getNetworkCapabilities(upstream)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)!=true){
+             val bundle=storedBundle()
++            coroutineContext.ensureActive()
++            if (requestedGeneration != generation || !awgRequestedLab) return
+             val rtcProfile=bundle.locations.firstOrNull{it.storageId==bundle.activeLocationId}?.location?.kind==org.olcbox.app.net.LocationKind.Olcrtc
+             val cellular=upstream?.transportOrNull()==UpstreamTransport.Cellular
+@@ -1524,4 +1580,7 @@ class OlcboxVpnService : VpnService() {
+                 // user-selected LTE automation permission, not an AWG failure,
+                 // owns this switch. Never reclaim permission from another VPN.
++                synchronized(this@OlcboxVpnService) {
++                if (requestedGeneration != generation || !awgRequestedLab || findActiveUpstreamNetwork() != upstream ||
++                    processCleanup372.pending() != null || OlcboxVpnState.status.value is VpnStatus.Stopping) return
+                 awgRequestedLab=false;rtcLteRequestedLab=true
+                 youtubeRequested=YoutubeExperimentPrefs353.enabled(this)
+@@ -1530,4 +1589,5 @@ class OlcboxVpnService : VpnService() {
+                 addLog("Explicit LTE-only automation: AWG Wi-Fi retired; switching to RTC")
+                 startTunnel(isMigration=true,forceFullRestart=true,isRestart=true)
++                }
+                 return
+             }
+@@ -1539,6 +1599,8 @@ class OlcboxVpnService : VpnService() {
+         // Shared user app lists are applied by the original TUN builder.
+         // Server-subscription overrides are not silently applied to a different VPN.
+-        val configured=storedBundle().routing
+-        if(configured.mode !in listOf(RoutingMode.Global,RoutingMode.BypassRussia,RoutingMode.BlockedOnly)){
++        val configured=storedBundle().awgRouting
++        coroutineContext.ensureActive()
++        if (requestedGeneration != generation || !awgRequestedLab) return
++        if(configured.mode !in androidRouteModes){
+             control.publish(org.olcbox.app.vpn.service.engine.AwgControlLab.State.Held)
+             setStatus(VpnStatus.Error("Режим маршрутизации не поддержан"));return
+@@ -1565,7 +1627,12 @@ class OlcboxVpnService : VpnService() {
+             updateNotification("AmneziaWG: подключение не подтверждено")
+         }
++        val videoAllowed = when (splitTunnelMode) {
++            AndroidSplitTunnelMode.AllApps -> true
++            AndroidSplitTunnelMode.ProxySelected -> YoutubeLocalPolicy.YOUTUBE_PACKAGE in splitTunnelProxyApps
++            AndroidSplitTunnelMode.BypassSelected -> YoutubeLocalPolicy.YOUTUBE_PACKAGE !in splitTunnelBypassApps
++        }
+         val policyReason367=org.olcbox.app.vpn.service.engine.AwgDirectPolicy366.reason(
+             Build.VERSION.SDK_INT,configured.mode==RoutingMode.Global,configured.needsRules,
+-            YoutubeExperimentPrefs353.enabled(this),configured.killSwitch)
++            videoAllowed && YoutubeExperimentPrefs353.enabled(this),configured.killSwitch)
+         if(policyReason367!=null){
+             addLog("AWG native direct declined: $policyReason367")
+@@ -1609,5 +1676,5 @@ class OlcboxVpnService : VpnService() {
+         // engine on validated Wi-Fi only, and reuse the authenticated AWG
+         // endpoint for every forced/unknown flow.
+-        youtubeRequested=YoutubeExperimentPrefs353.enabled(this)
++        youtubeRequested=videoAllowed && YoutubeExperimentPrefs353.enabled(this)
+         youtubeOnlyRequested=false
+         if(youtubeRequested){
+@@ -2965,4 +3032,8 @@ class OlcboxVpnService : VpnService() {
+         if(youtubeAppOnly)
+             return TunSpec(AndroidSplitTunnelMode.ProxySelected.value,setOf(yt),emptySet())
++        // The separate Wi-Fi profile must not recapture an explicitly excluded
++        // app or extend an allowlist just because the video feature is enabled.
++        if (awgRequestedLab) return TunSpec(splitTunnelMode.value, splitTunnelProxyApps.toSet(),
++            splitTunnelBypassApps.toSet())
+         // Keep the user's other app selections. The opted-in official YouTube
+         // app must be captured on cellular even if previously excluded.
+@@ -3188,4 +3259,5 @@ class OlcboxVpnService : VpnService() {
+     @Synchronized
+     private fun cleanup(stopService: Boolean = true, stopStartId: Int? = null) {
++        LiveRoutes.retire(this)
+         // A destroyed older service may still own process-global native cleanup.
+         // A not-yet-started replacement only cancels its own pending start, never
+@@ -4000,4 +4072,10 @@ class OlcboxVpnService : VpnService() {
+         }
+         if (status is VpnStatus.Connected && !awgOwnerLab) engine.connected()
++        LiveRoutes.publish(this, generation, if (status is VpnStatus.Connected && !youtubeLocalOnly)
++            AppliedRoute(routeTarget(), routingMode,
++                !awgOwnerLab && OlcboxVpnState.activeLocation?.kind == org.olcbox.app.net.LocationKind.Olcrtc,
++                routingSettings.directRules.size, routingSettings.tunnelRules.size, providerRoutingLog != null,
++                splitTunnelMode != AndroidSplitTunnelMode.AllApps, youtubeRuntime != null)
++            else null)
+         if(status !is VpnStatus.Connected)OlcboxVpnState.awgRuntimeReader367=null
+         val r=org.olcbox.app.vpn.service.engine.AwgControlLab
+@@ -4007,5 +4085,6 @@ class OlcboxVpnService : VpnService() {
+             when(status){
+                 is VpnStatus.Connecting -> r.publish(org.olcbox.app.vpn.service.engine.AwgControlLab.State.Starting)
+-                is VpnStatus.Reconnecting, is VpnStatus.Error -> r.publish(org.olcbox.app.vpn.service.engine.AwgControlLab.State.Held)
++                is VpnStatus.Reconnecting -> r.publish(org.olcbox.app.vpn.service.engine.AwgControlLab.State.Starting)
++                is VpnStatus.Error -> r.publish(org.olcbox.app.vpn.service.engine.AwgControlLab.State.Held)
+                 else -> Unit
+             }
+@@ -4405,2 +4484,5 @@ private suspend fun recoveryReady332(
+     return current()
+ }
++
++internal val LiveRoutes = RouteSessions<AndroidSplitTunnelSettings>()
++internal val androidRouteModes = listOf(RoutingMode.Global, RoutingMode.BypassRussia, RoutingMode.BlockedOnly)
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/AdaptiveTile369.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/AdaptiveTile369.kt
+index 218388a..5733ada 100644
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/AdaptiveTile369.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/AdaptiveTile369.kt
+@@ -15,7 +15,31 @@ abstract class AdaptiveTile369:TileService(){
+  private var lastChoice:Triple<AdaptiveChoice369,Boolean,ObhodusPhase>?=null
+  private var monitor:AdaptiveNetworkObserver369?=null
++ private var profiles:Pair<Boolean,Boolean>?=null
++ private var refreshJob:Job?=null
++ private fun tileChoice():AdaptiveChoice369 {
++  val choice=AdaptiveRouteControl369.snapshot(this)
++  if(choice.action!=AdaptiveAction369.Start)return choice
++  val keys=profiles?:return choice.copy(action=AdaptiveAction369.Wait)
++  val configured=if(choice.route==AdaptiveRoute369.Wifi)keys.first else keys.second
++  return if(configured)choice else choice.copy(action=AdaptiveAction369.Configure)
++ }
+  override fun onStartListening(){
+   super.onStartListening();release()
+   val observer=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate);listening=observer
++  // One profile read per listening period, never on a capabilities callback
++  // or on the main looper. The service validates again at admission.
++  observer.launch {
++   val result=withContext(Dispatchers.IO){
++    val app=applicationContext
++    val wifi=runCatching{AwgLabBackendAccess.backend?.hasProfile(app)==true}.getOrDefault(false)
++    val rtc=runCatching{
++     val bundle=org.olcbox.app.data.datasource.AndroidLocations.repository(app).getBundle()
++     bundle.locations.any{it.storageId==bundle.activeLocationId &&
++       it.location.kind==org.olcbox.app.net.LocationKind.Olcrtc && it.location.isComplete()}
++    }.getOrDefault(false)
++    wifi to rtc
++   }
++   if(listening===observer){profiles=result;refresh()}
++  }
+   observer.launch{AwgControlLab.state.collect{refresh()}}
+   observer.launch{AwgControlLab.rtcState.collect{refresh()}}
+@@ -26,13 +50,14 @@ abstract class AdaptiveTile369:TileService(){
+  }
+  private fun release(){listening?.cancel();listening=null;lastChoice=null
+-  monitor?.stop();monitor=null}
++  profiles=null;refreshJob=null;monitor?.stop();monitor=null}
+  override fun onStopListening(){release();super.onStopListening()}
+  override fun onDestroy(){release();super.onDestroy()}
+  private fun refresh(){
+   val l=listening?:return
+-  l.launch{
++  if(refreshJob?.isActive==true)return
++  refreshJob=l.launch(Dispatchers.Main){
+    if(listening!==l)return@launch
+    val tile=qsTile?:return@launch
+-   val s=AdaptiveRouteControl369.snapshot(this@AdaptiveTile369)
++   val s=tileChoice()
+    val managed=AdaptiveRouteControl369.systemManaged()
+    val phase=AdaptiveRouteControl369.globalPhase(OlcboxVpnState.status.value)
+@@ -52,4 +77,5 @@ abstract class AdaptiveTile369:TileService(){
+      s.active->"Подключено"
+      s.action==AdaptiveAction369.Cancel->"Подключаем…"
++     s.action==AdaptiveAction369.Configure->"Добавьте ключ"
+      s.action==AdaptiveAction369.NoNetwork->"Нет сети"
+      s.action==AdaptiveAction369.Wait->"Ожидание"
+@@ -65,5 +91,5 @@ abstract class AdaptiveTile369:TileService(){
+   super.onClick()
+   // Recompute physical route and both owners at the moment of interaction.
+-  val now=AdaptiveRouteControl369.snapshot(this)
++  val now=tileChoice()
+   val shown=lastChoice
+   if(shown==null || shown.second || AdaptiveRouteControl369.systemManaged() ||
+@@ -71,4 +97,8 @@ abstract class AdaptiveTile369:TileService(){
+     refresh();Toast.makeText(this,"Состояние изменилось — нажмите ещё раз",Toast.LENGTH_SHORT).show();return
+   }
++  if(now.action==AdaptiveAction369.Configure){
++    Toast.makeText(this,"Откройте «Подключения» и добавьте ключ",Toast.LENGTH_SHORT).show()
++    return
++  }
+   val ok=when(now.action){
+     AdaptiveAction369.Stop,AdaptiveAction369.Cancel->AdaptiveRouteControl369.stop(this)
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/RustEngineSession.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/RustEngineSession.kt
+index 082a9fb..c4b95ef 100644
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/RustEngineSession.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/RustEngineSession.kt
+@@ -83,5 +83,11 @@ internal class RustEngineSession(
+     override fun underlyingNetworkChanged(network: Network) = Unit
+ 
+-    override fun trimMemory(level: Int) = relieveRustCore(level)
++    // Only the immutable bundled RU list is reusable. Never cache provider or
++    // user rules, DNS, a Network, room data or an active session.
++    @Volatile private var commonRussianRules: String? = null
++    override fun trimMemory(level: Int) {
++        commonRussianRules = null
++        relieveRustCore(level)
++    }
+ 
+     /**
+@@ -292,8 +298,19 @@ internal class RustEngineSession(
+         bindProcessToNetwork(upstream, "Bound to ${getNetName(upstream)}")
+         val rulesAt = SystemClock.elapsedRealtime()
+-        val directRules = OlcrtcDirectRules.forRouting(routingFor(upstream))
++        val route = routingFor(upstream)
++        val reusable = route is Routing.RuleBased && route.policy == Routing.Policy.Bypass("ru") && route.custom.isEmpty
++        val cached = if (reusable) commonRussianRules else null
++        val directRules = cached ?: OlcrtcDirectRules.forRouting(route).also {
++            if (reusable) commonRussianRules = it
++        }
++        coroutineContext.ensureActive()
++        if (requestedGeneration != generation) throw CancellationException("Retired RTC start")
+         val rulesMs = SystemClock.elapsedRealtime() - rulesAt
+         addLog("Starting olcRTC (Rust core) provider=${config.bypassProvider}, transport=${config.transport}")
+         val keeper = startRustRoomKeeper(backend, config)
++        val device = deviceHwid().orEmpty()
++        val dns = upstreamDnsList(upstream)
++        coroutineContext.ensureActive()
++        if (requestedGeneration != generation || rustRoomKeeper !== keeper) throw CancellationException("Retired RTC start")
+         val engineAt = SystemClock.elapsedRealtime()
+         backend.startOlc(
+@@ -304,10 +321,10 @@ internal class RustEngineSession(
+                 failoverRooms = keeper.rooms.extras,
+                 keyHex = config.key,
+-                deviceId = deviceHwid().orEmpty(),
++                deviceId = device,
+                 socksHost = socksListenHost,
+                 socksPort = port,
+                 socksUser = socksUsername,
+                 socksPass = socksPassword,
+-                dns = upstreamDnsList(upstream),
++                dns = dns,
+                 directRules = directRules,
+                 vp8Fps = config.vp8Fps.toLong(),
+@@ -322,8 +339,15 @@ internal class RustEngineSession(
+                 if (requestedGeneration != generation || rustRoomKeeper !== keeper) return@phaseLog
+                 val line = msg.trimEnd()
+-                if (line.startsWith("vpnflow_phase ", 20)) {
+-                    val timing = nativePhase.matchEntire(line.substring(20))
++                val phaseOffset = when {
++                    line.startsWith("vpnflow_phase ") -> 0
++                    line.startsWith("vpnflow_phase ", 20) -> 20
++                    else -> -1
++                }
++                if (phaseOffset >= 0) {
++                    val timing = nativePhase.matchEntire(line.substring(phaseOffset))
+                     if (timing != null) {
+-                        android.util.Log.i("VPNFlowTiming", "${timing.groupValues[1]}_ms=${timing.groupValues[2]}")
++                        val metric = "${timing.groupValues[1]}_ms=${timing.groupValues[2]}"
++                        android.util.Log.i("VPNFlowTiming", metric)
++                        addLog("RTC timing $metric")
+                         return@phaseLog
+                     }
+@@ -337,5 +361,5 @@ internal class RustEngineSession(
+         if (requestedGeneration != generation) error("olcRTC start superseded")
+         val finishedAt = SystemClock.elapsedRealtime()
+-        addLog("olcRTC startup ms: preparation=${engineAt - startupAt} rules=$rulesMs engine=${finishedAt - engineAt} total=${finishedAt - startupAt}")
++        addLog("olcRTC startup ms: preparation=${engineAt - startupAt} rules=$rulesMs cached=${cached != null} engine=${finishedAt - engineAt} total=${finishedAt - startupAt}")
+         addLog("olcRTC (Rust core) ready on $socksListenHost:$port")
+         markRtcConnected()
+diff --git a/sharedUI/src/commonMain/kotlin/org/olcbox/app/data/datasource/LocationsDatasource.kt b/sharedUI/src/commonMain/kotlin/org/olcbox/app/data/datasource/LocationsDatasource.kt
+index a1be904..a2d1c0e 100644
+--- a/sharedUI/src/commonMain/kotlin/org/olcbox/app/data/datasource/LocationsDatasource.kt
++++ b/sharedUI/src/commonMain/kotlin/org/olcbox/app/data/datasource/LocationsDatasource.kt
+@@ -1,4 +1,7 @@
+ package org.olcbox.app.data.datasource
+ 
++import org.olcbox.app.data.model.routingForTransport
++import org.olcbox.app.data.model.withRouting
++import org.olcbox.app.data.model.RouteTransport
+ import kotlin.coroutines.cancellation.CancellationException
+ import io.ktor.client.HttpClient
+@@ -329,14 +332,16 @@ class LocationsRepositoryImpl(
+     }
+ 
+-    override suspend fun replaceActiveFromImport(text: String, expectedId: String,
+-        subscriptionProxy: SubscriptionFetchProxy?): Boolean {
++    override suspend fun replaceActiveFromImport(text: String, expectedId: String?,
++        subscriptionProxy: SubscriptionFetchProxy?, rtcOnly: Boolean): Boolean {
+         val resolved = resolveParsedImport(text = text, subscriptionProxy = subscriptionProxy)
+             as? Resolution.Parsed ?: return false
+         val candidate = resolved.parsed.bundle.normalized().locations.singleOrNull() ?: return false
+-        if (!candidate.location.isComplete()) return false
++        if (!candidate.location.isComplete() || (rtcOnly && candidate.location.kind != LocationKind.Olcrtc)) return false
+         return mutationMutex.withLock {
+             val current = getBundleUnlocked()
+-            if (current.activeLocationId != expectedId ||
+-                current.locations.none { it.storageId == expectedId }) return@withLock false
++            if (current.activeLocationId != expectedId) return@withLock false
++            val old = current.locations.firstOrNull { it.storageId == expectedId }
++            val adding = rtcOnly && old?.location?.kind != LocationKind.Olcrtc
++            if (!adding && old == null) return@withLock false
+             // Never remove the old server before validation. Preserve unrelated locations and preferences.
+             val occupied = current.locations.mapTo(mutableSetOf()) { it.storageId }
+@@ -345,5 +350,6 @@ class LocationsRepositoryImpl(
+                 activeLocationId = replacement.storageId,
+                 selectionWithdrawn = false,
+-                locations = current.locations.map { if (it.storageId == expectedId) replacement else it }
++                locations = if (adding) current.locations + replacement else
++                    current.locations.map { if (it.storageId == expectedId) replacement else it }
+             ))
+             true
+@@ -910,10 +916,10 @@ class LocationsRepositoryImpl(
+     }
+ 
+-    override suspend fun getRoutingSettings(): RoutingSettings = getBundle().routing
++    override suspend fun getRoutingSettings(transport: RouteTransport): RoutingSettings = getBundle().routingForTransport(transport)
+ 
+-    override suspend fun saveRoutingSettings(settings: RoutingSettings) {
++    override suspend fun saveRoutingSettings(settings: RoutingSettings, transport: RouteTransport) {
+         mutationMutex.withLock {
+             val bundle = getBundleUnlocked()
+-            saveBundleUnlocked(bundle.copy(routing = settings))
++            saveBundleUnlocked(bundle.withRouting(transport, settings))
+         }
+     }
+diff --git a/sharedUI/src/commonMain/kotlin/org/olcbox/app/data/model/LocationConfig.kt b/sharedUI/src/commonMain/kotlin/org/olcbox/app/data/model/LocationConfig.kt
+index 9765588..1f7e9ff 100644
+--- a/sharedUI/src/commonMain/kotlin/org/olcbox/app/data/model/LocationConfig.kt
++++ b/sharedUI/src/commonMain/kotlin/org/olcbox/app/data/model/LocationConfig.kt
+@@ -817,5 +817,9 @@ data class LocationBundleV4(
+      */
+     @SerialName("selection_withdrawn")
+-    val selectionWithdrawn: Boolean = false
++    val selectionWithdrawn: Boolean = false,
++    // RC8 and older bundles have only "routing". Keep that field byte-compatible
++    // for RTC. A missing AWG field never inherits a provider or direct rules.
++    @SerialName("awg_routing")
++    val awgRouting: RoutingSettings = RoutingSettings()
+ ) {
+     fun normalized(): LocationBundleV4 {
+diff --git a/sharedUI/src/commonMain/kotlin/org/olcbox/app/data/model/RoutingSettings.kt b/sharedUI/src/commonMain/kotlin/org/olcbox/app/data/model/RoutingSettings.kt
+index c3ed4b5..5ae6556 100644
+--- a/sharedUI/src/commonMain/kotlin/org/olcbox/app/data/model/RoutingSettings.kt
++++ b/sharedUI/src/commonMain/kotlin/org/olcbox/app/data/model/RoutingSettings.kt
+@@ -5,4 +5,18 @@ import kotlinx.serialization.Serializable
+ import org.olcbox.app.net.RoutingRule
+ 
++enum class RouteTransport { Rtc, Awg }
++
++fun LocationBundleV4.routingForTransport(transport: RouteTransport): RoutingSettings =
++    when (transport) {
++        RouteTransport.Rtc -> routing
++        RouteTransport.Awg -> awgRouting
++    }
++
++fun LocationBundleV4.withRouting(transport: RouteTransport, value: RoutingSettings): LocationBundleV4 =
++    when (transport) {
++        RouteTransport.Rtc -> copy(routing = value)
++        RouteTransport.Awg -> copy(awgRouting = value)
++    }
++
+ /** What leaves through the tunnel. */
+ @Serializable
+diff --git a/sharedUI/src/commonMain/kotlin/org/olcbox/app/data/repository/LocationsRepository.kt b/sharedUI/src/commonMain/kotlin/org/olcbox/app/data/repository/LocationsRepository.kt
+index c532d0b..3dae7c1 100644
+--- a/sharedUI/src/commonMain/kotlin/org/olcbox/app/data/repository/LocationsRepository.kt
++++ b/sharedUI/src/commonMain/kotlin/org/olcbox/app/data/repository/LocationsRepository.kt
+@@ -1,4 +1,5 @@
+ package org.olcbox.app.data.repository
+ 
++import org.olcbox.app.data.model.RouteTransport
+ import kotlinx.coroutines.flow.StateFlow
+ import org.olcbox.app.data.model.LocationBundleV4
+@@ -38,6 +39,6 @@ interface LocationsRepository {
+ 
+     // Only a single valid location can replace the selected server.
+-    suspend fun replaceActiveFromImport(text: String, expectedId: String,
+-        subscriptionProxy: SubscriptionFetchProxy? = null): Boolean = false
++    suspend fun replaceActiveFromImport(text: String, expectedId: String?,
++        subscriptionProxy: SubscriptionFetchProxy? = null, rtcOnly: Boolean = false): Boolean = false
+ 
+     /**
+@@ -141,6 +142,6 @@ interface LocationsRepository {
+ 
+     /** What leaves through the tunnel. Persisted with the bundle, so one copy per device. */
+-    suspend fun getRoutingSettings(): RoutingSettings
+-    suspend fun saveRoutingSettings(settings: RoutingSettings)
++    suspend fun getRoutingSettings(transport: RouteTransport = RouteTransport.Rtc): RoutingSettings
++    suspend fun saveRoutingSettings(settings: RoutingSettings, transport: RouteTransport = RouteTransport.Rtc)
+ 
+     /**
+diff --git a/sharedUI/src/commonMain/kotlin/org/olcbox/app/log/LogScrubber.kt b/sharedUI/src/commonMain/kotlin/org/olcbox/app/log/LogScrubber.kt
+index d198d31..409b52d 100644
+--- a/sharedUI/src/commonMain/kotlin/org/olcbox/app/log/LogScrubber.kt
++++ b/sharedUI/src/commonMain/kotlin/org/olcbox/app/log/LogScrubber.kt
+@@ -24,5 +24,10 @@ class LogScrubber(private val salt: Long) {
+ 
+     fun scrub(line: String): String {
++        // Scrub before the URI/IP pass. Raw parser errors and headers may
++        // contain bare secrets, even when no hostname is present.
+         var out = line
++        if ("github_pat_" in out || "ghp_" in out) out = GITHUB_TOKEN.replace(out, "<token>")
++        if (out.contains("key", ignoreCase = true) || out.contains("bearer", ignoreCase = true))
++            out = CREDENTIAL_FIELD.replace(out) { it.groupValues[1] + "<secret>" }
+         // Links first: a crypt blob is base64 and could otherwise be picked apart by
+         // the narrower rules below.
+@@ -200,4 +205,6 @@ class LogScrubber(private val salt: Long) {
+         private const val FNV_PRIME = 1099511628211L           // 0x100000001b3
+ 
++        private val GITHUB_TOKEN = Regex("""(?:github_pat_|ghp_)[A-Za-z0-9_]{8,}""")
++        private val CREDENTIAL_FIELD = Regex("""(?i)(\b(?:(?:private|preshared)[_ -]?key["']?\s*[:=]\s*["']?|bearer\s+))[^\s,;"']+""")
+         private val CRYPT_LINK = Regex("""(?i)\b(?:olcrtc|happ|proofkit|ghostlane|vless|hysteria2|hy2|trojan|ss|vmess)://\S+""")
+ 
+diff --git a/sharedUI/src/commonMain/kotlin/org/olcbox/app/net/OlcrtcDirectRules.kt b/sharedUI/src/commonMain/kotlin/org/olcbox/app/net/OlcrtcDirectRules.kt
+index 34ae98b..c8d29e3 100644
+--- a/sharedUI/src/commonMain/kotlin/org/olcbox/app/net/OlcrtcDirectRules.kt
++++ b/sharedUI/src/commonMain/kotlin/org/olcbox/app/net/OlcrtcDirectRules.kt
+@@ -41,5 +41,5 @@ object OlcrtcDirectRules {
+     /** The user's direct rules alone, or [NONE] when there are none. */
+     fun customOnly(custom: CustomRules): String =
+-        engineLines(custom.direct).takeIf { it.isNotEmpty() }?.joinToString("\n", postfix = "\n") ?: NONE
++        engineLines(custom.direct, Ipv4Exclusions(custom.tunnel)).takeIf { it.isNotEmpty() }?.joinToString("\n", postfix = "\n") ?: NONE
+ 
+     /**
+@@ -50,4 +50,5 @@ object OlcrtcDirectRules {
+      */
+     fun text(lists: XrayGeodata.Lists, custom: CustomRules): String {
++        val excluded = Ipv4Exclusions(custom.tunnel)
+         val tunnel = custom.tunnel.domains
+         fun carved(rule: String): Boolean {
+@@ -56,16 +57,67 @@ object OlcrtcDirectRules {
+         }
+         return buildString {
+-            XrayConfig.PRIVATE_RANGES.forEach { append(it).append('\n') }
+-            engineLines(custom.direct).forEach { append(it).append('\n') }
++            XrayConfig.PRIVATE_RANGES.forEach { rule -> excluded.emit(rule) { append(it).append('\n') } }
++            engineLines(custom.direct, excluded).forEach { append(it).append('\n') }
+             lists.domains.forEach { rule ->
+                 if (engineTakes(rule) && (tunnel.isEmpty() || !carved(rule))) append(rule).append('\n')
+             }
+-            lists.cidrs.forEach { append(it).append('\n') }
++            lists.cidrs.forEach { rule -> excluded.emit(rule) { append(it).append('\n') } }
+         }
+     }
+ 
+     /** The user's rules in the engine's syntax: `domain:` for a name, the prefix for an address. */
+-    private fun engineLines(rules: List<RoutingRule>): List<String> =
+-        rules.domains.map { "domain:$it" } + rules.cidrs
++    private fun engineLines(rules: List<RoutingRule>, excluded: Ipv4Exclusions): List<String> =
++        rules.domains.map { "domain:$it" } + buildList {
++            rules.cidrs.forEach { prefix -> excluded.emit(prefix) { add(it) } }
++        }
++
++    /** The RTC engine accepts a union of direct ranges only. Subtract explicit
++     * tunnel subnets before encoding it, preserving neighbours and list order.
++     * Android HEV never accepts IPv6 packets. The common no-override case
++     * passes the original strings through without parsing the regional list. */
++    private class Ipv4Exclusions(rules: List<RoutingRule>) {
++        private fun interval(text: String): LongRange {
++            val octets = requireNotNull(RoutingRule.ipv4(text.substringBefore('/')))
++            val bits = text.substringAfter('/', "32").toInt()
++            require(bits in 0..32)
++            val size = 1L shl (32 - bits)
++            val start = octets.fold(0L) { acc, part -> (acc shl 8) or part.toLong() } and -size
++            return start until start + size
++        }
++
++        private val ranges = buildList<LongRange> {
++            rules.filterIsInstance<RoutingRule.Cidr>().filterNot { it.isIpv6 }
++                .map { interval(it.prefix) }.sortedBy { it.first }.forEach { range ->
++                    val prior = lastOrNull()
++                    if (prior == null || range.first > prior.last + 1) add(range)
++                    else set(lastIndex, prior.first..maxOf(range.last, prior.last))
++                }
++        }
++
++        fun emit(prefix: String, output: (String) -> Unit) {
++            if (ranges.isEmpty() || ':' in prefix) return output(prefix)
++            val block = interval(prefix)
++            val position = ranges.binarySearch { it.last.compareTo(block.first) }
++            var index = if (position < 0) -position - 1 else position
++            if (index >= ranges.size || ranges[index].first > block.last) return output(prefix)
++            var remaining = block.first
++            while (index < ranges.size && ranges[index].first <= block.last) {
++                val hole = ranges[index++]
++                emitRange(remaining, hole.first - 1, output)
++                remaining = hole.last + 1
++            }
++            emitRange(remaining, block.last, output)
++        }
++
++        private fun emitRange(first: Long, last: Long, output: (String) -> Unit) {
++            var n = first
++            while (n <= last) {
++                val free = minOf(n.countTrailingZeroBits(), 63 - (last - n + 1).countLeadingZeroBits())
++                val ip = (3 downTo 0).joinToString(".") { ((n shr (8 * it)) and 255L).toString() }
++                output("$ip/${32 - free}")
++                n += 1L shl free
++            }
++        }
++    }
+ 
+     /**
+diff --git a/sharedUI/src/commonMain/kotlin/org/olcbox/app/net/core/AwgFrontLab.kt b/sharedUI/src/commonMain/kotlin/org/olcbox/app/net/core/AwgFrontLab.kt
+index f3edbd1..4d29e14 100644
+--- a/sharedUI/src/commonMain/kotlin/org/olcbox/app/net/core/AwgFrontLab.kt
++++ b/sharedUI/src/commonMain/kotlin/org/olcbox/app/net/core/AwgFrontLab.kt
+@@ -15,9 +15,9 @@ import org.olcbox.app.net.XrayGeodata
+ 
+ /**
+- * Experimental adapter for a verified authenticated AWG netstack SOCKS port.
++ * Adapter for the authenticated AWG netstack SOCKS port.
+  * Reuses the exact same common routing, geo and DNS writers as the room front,
+  * preserving custom rule priority and the default tunneled outbound.
+  * No packet is classified independently by the AWG bridge.
+- * No Android wiring yet; this is a source-level architectural proof.
++ * The Android service supplies only the AWG transport settings here.
+  */
+ internal object AwgFrontLab {
+diff --git a/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/RoutingSettingsScreen.kt b/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/RoutingSettingsScreen.kt
+index 0f57ca9..d30c88e 100644
+--- a/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/RoutingSettingsScreen.kt
++++ b/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/components/RoutingSettingsScreen.kt
+@@ -1,3 +1,4 @@
+ package org.olcbox.app.ui.components
++import org.olcbox.app.data.model.RouteTransport
+ import org.olcbox.app.ui.theme.ObhodusInk
+ import org.olcbox.app.ui.theme.ObhodusLime
+@@ -164,5 +165,7 @@ fun RoutingSettingsScreen(
+      */
+     providerCard: ProviderRoutingCard? = null,
+-    onProviderRoutingChanged: (Boolean) -> Unit = {}
++    onProviderRoutingChanged: (Boolean) -> Unit = {},
++    transport: RouteTransport? = null,
++    transportHeader: (@Composable () -> Unit)? = null
+ ) {
+     Column(
+@@ -180,4 +183,5 @@ fun RoutingSettingsScreen(
+             Spacer(Modifier.height(20.dp))
+         }
++        transportHeader?.invoke()
+         Surface(
+             modifier = Modifier.fillMaxWidth(),
+@@ -195,6 +199,15 @@ fun RoutingSettingsScreen(
+                             else -> ObhodusPdfIcons.Route
+                         },
+-                        title = mode.localizedTitle(),
+-                        subtitle = mode.localizedSummary(),
++                        title = if (transport != null && mode == RoutingMode.Global)
++                            "Интернет через VPN" else mode.localizedTitle(),
++                        subtitle = when {
++                            transport == null -> mode.localizedSummary()
++                            mode == RoutingMode.Global -> "Для выбранных приложений с учётом исключений"
++                            mode == RoutingMode.BlockedOnly && transport == RouteTransport.Awg ->
++                                "Только сайты из списка через VPN, остальное напрямую"
++                            mode == RoutingMode.BlockedOnly ->
++                                "В olcRTC через VPN идёт всё, кроме прямых правил"
++                            else -> mode.localizedSummary()
++                        },
+                         enabled = enabled,
+                         onClick = {
+@@ -205,5 +218,6 @@ fun RoutingSettingsScreen(
+             }
+         }
+-        Text(stringResource(Res.string.obhodus_pdf_reconnect),
++        Text(if (transport == null) stringResource(Res.string.obhodus_pdf_reconnect)
++             else "При изменении переподключится только выбранный транспорт, если он активен.",
+             modifier = Modifier.padding(start = 8.dp, top = 8.dp, end = 8.dp),
+             style = MaterialTheme.typography.bodySmall,
+@@ -223,4 +237,9 @@ fun RoutingSettingsScreen(
+         Spacer(Modifier.height(16.dp))
+         CustomRulesCard(settings = settings, enabled = enabled, onChanged = onChanged)
++        if (transport == RouteTransport.Rtc && settings.mode == RoutingMode.BypassRussia) {
++            Text("В olcRTC правило для отдельного сайта не отменяет прямой маршрут всей доменной зоны или сети.",
++                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
++                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
++        }
+         Spacer(Modifier.height(16.dp))
+         if (unavailableReason == null && note != null) {
+@@ -232,5 +251,5 @@ fun RoutingSettingsScreen(
+             Spacer(Modifier.height(8.dp))
+         }
+-        Text(
++        if (transport == null) Text(
+             text = unavailableReason
+                 ?: stringResource(
+diff --git a/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/FullPortal37.kt b/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/FullPortal37.kt
+index ae08be6..975a4c7 100644
+--- a/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/FullPortal37.kt
++++ b/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/FullPortal37.kt
+@@ -140,6 +140,9 @@ private fun DrawScope.registeredFull37(width:Float,height:Float,offset:Offset=Of
+     translate(x,y){scale(factor,factor,pivot=Offset.Zero){block()}}
+ }
+-private fun portalPlan378(portal:FullPortal37)=portalDraw378(portal.actual,portal.session.observation,
+-    portal.session.finishProgress378,portal.session.activityPhase378,portal.visible)
++private fun portalPlan378(portal:FullPortal37, frost:Boolean = false)=portalDraw378(
++    portal.actual,portal.session.observation,portal.session.finishProgress378,
++    // Frost consumes only warmMix and onMix. Do not subscribe the static
++    // low-resolution layer to the moving ring highlight during a long hold.
++    if (frost) 0f else portal.session.activityPhase378,portal.visible)
+ 
+ private fun DrawScope.fullBase37(plan:PortalDraw378,off:ImageBitmap,warm:ImageBitmap,on:ImageBitmap){
+@@ -208,5 +211,5 @@ internal fun PortalFrost37(portal:FullPortal37,root:State<Rect?>,card:State<Rect
+             // 210x467 frost uses exact normalized full registration; only the
+             // clipped card pixels are visible. State blends with the base image.
+-            scale(FullArtWidth37/off.width,FullArtHeight37/off.height,pivot=Offset.Zero){fullBase37(portalPlan378(portal),off,warm,on)}
++            scale(FullArtWidth37/off.width,FullArtHeight37/off.height,pivot=Offset.Zero){fullBase37(portalPlan378(portal, frost=true),off,warm,on)}
+         }
+     }
+diff --git a/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenContent.kt b/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenContent.kt
+index 2bf74af..2647939 100644
+--- a/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenContent.kt
++++ b/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenContent.kt
+@@ -679,5 +679,5 @@ private fun FlowHome(
+                             // inside its available width without shrinking the tap
+                             // target or moving the low primary action off-screen.
+-                            Row(Modifier.fillMaxWidth().heightIn(min=statusHeight372),verticalAlignment=Alignment.CenterVertically,
++                            Row(Modifier.fillMaxWidth().height(statusHeight372),verticalAlignment=Alignment.CenterVertically,
+                                 horizontalArrangement=Arrangement.spacedBy(PearlHomeTokens372.SmallGapDp.dp,Alignment.CenterHorizontally)) {
+                                 Box(Modifier.size(PearlHomeTokens372.DotDp.dp).clip(CircleShape)
+@@ -687,5 +687,6 @@ private fun FlowHome(
+                                         onClickLabel=detailsLabel378,role=Role.Button,onClick={details=true}) else Modifier)
+                                     .wrapContentHeight(Alignment.CenterVertically),
+-                                    style=statusStyle372,color=panelInk,textAlign=TextAlign.Center)
++                                    style=statusStyle372,color=panelInk,textAlign=TextAlign.Center,
++                                    maxLines=2,overflow=TextOverflow.Ellipsis)
+                                 if(!connected&&detailsAvailable371) TextButton(onClick={details=true},
+                                     contentPadding=androidx.compose.foundation.layout.PaddingValues(horizontal=4.dp),
+diff --git a/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenModel.kt b/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenModel.kt
+index 91b68fc..d8451b1 100644
+--- a/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenModel.kt
++++ b/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenModel.kt
+@@ -1,4 +1,5 @@
+ package org.olcbox.app.ui.features.home
+ 
++import org.olcbox.app.data.model.RouteTransport
+ import multiplatform_app.sharedui.generated.resources.Res
+ import multiplatform_app.sharedui.generated.resources.blocked_incomplete
+@@ -408,15 +409,33 @@ class HomeScreenViewModel(
+     val routingSettings = _routingSettings.asStateFlow()
+ 
+-    /**
+-     * Saves and, if a tunnel is up, restarts it: a routing choice that takes
+-     * effect at some unannounced later connect is the kind of setting people
+-     * toggle twice and stop trusting. Same gesture as a connection-mode change.
+-     */
+-    fun updateRoutingSettings(settings: RoutingSettings) {
+-        if (_routingSettings.value == settings) return
+-        _routingSettings.value = settings
++    private val _awgRouting = MutableStateFlow(RoutingSettings())
++    val awgRouting = _awgRouting.asStateFlow()
++    private val _routesReady = MutableStateFlow(false)
++    val routesReady = _routesReady.asStateFlow()
++    private val _routingFailure = MutableStateFlow(false)
++    val routingFailure = _routingFailure.asStateFlow()
++
++    fun updateRoutingSettings(settings: RoutingSettings) = saveRoute(RouteTransport.Rtc, settings)
++    fun updateAwgRouting(settings: RoutingSettings) = saveRoute(RouteTransport.Awg, settings)
++
++    private fun saveRoute(target: RouteTransport, settings: RoutingSettings) {
++        val flow = if (target == RouteTransport.Awg) _awgRouting else _routingSettings
++        if (!_routesReady.value || flow.value == settings) return
++        val restart = vpnManager.captureSettingsRestart(target)
++        _routesReady.value = false
++        _routingFailure.value = false
+         viewModelScope.launch {
+-            locationsRepository.saveRoutingSettings(settings)
+-            restartVpnIfRunning()
++            try {
++                locationsRepository.saveRoutingSettings(settings, target)
++                flow.value = settings
++            } catch (cancel: kotlinx.coroutines.CancellationException) {
++                throw cancel
++            } catch (_: Exception) {
++                _routingFailure.value = true
++                return@launch
++            } finally {
++                _routesReady.value = true
++            }
++            if (restart != null) restartIfCurrent(target, restart)
+         }
+     }
+@@ -468,5 +487,9 @@ class HomeScreenViewModel(
+         }
+         viewModelScope.launch {
+-            _routingSettings.value = locationsRepository.getRoutingSettings()
++            // One consistent read, including the platform's fresh-store default.
++            val saved = locationsRepository.getBundle()
++            _routingSettings.value = saved.routing
++            _awgRouting.value = saved.awgRouting
++            _routesReady.value = true
+         }
+         viewModelScope.launch {
+@@ -709,20 +732,17 @@ class HomeScreenViewModel(
+      */
+     fun restartVpnIfRunning() {
+-        cancelAutomaticSelection()
+-        when (vpnManager.status.value) {
+-            VpnStatus.Connected,
+-            VpnStatus.Connecting,
+-            VpnStatus.Reconnecting -> viewModelScope.launch {
+-                if (locationsRepository.peekActiveLocationId() == null) return@launch
+-                if (!vpnManager.status.value.isRunning()) return@launch
+-                _state.update { it.copy(isVpnLoading = true, failure = null) }
+-                vpnManager.startVpn()
+-            }
++        val restart = vpnManager.captureSettingsRestart(RouteTransport.Rtc) ?: return
++        viewModelScope.launch { restartIfCurrent(RouteTransport.Rtc, restart) }
++    }
+ 
+-            VpnStatus.Disconnected,
+-            VpnStatus.Stopping,
+-            is VpnStatus.Error -> Unit
++    private suspend fun restartIfCurrent(target: RouteTransport, restart: () -> Unit) {
++        if (!vpnManager.status.value.isRunning()) return
++        if (target == RouteTransport.Rtc) {
++            cancelAutomaticSelection()
++            if (locationsRepository.peekActiveLocationId() == null) return
+         }
++        if (vpnManager.status.value.isRunning()) restart()
+     }
++
+     private fun updateLocationConfig(block: (LocationConfig) -> LocationConfig) {
+         _state.update { it.copy(configData = block(it.configData)) }
+@@ -807,5 +827,5 @@ class HomeScreenViewModel(
+     private var obhodusReplacing = false
+ 
+-    fun onReplaceActiveFromClipboard(expectedId: String, onComplete: () -> Unit,
++    fun onReplaceActiveFromClipboard(expectedId: String?, onComplete: () -> Unit,
+         onError: (String) -> Unit) {
+         if (obhodusReplacing) {
+@@ -814,4 +834,5 @@ class HomeScreenViewModel(
+         }
+         obhodusReplacing = true
++        val restart = vpnManager.captureSettingsRestart(RouteTransport.Rtc)
+         viewModelScope.launch {
+             try {
+@@ -825,17 +846,17 @@ class HomeScreenViewModel(
+                 val replaced = withContext(Dispatchers.IO) {
+                     locationsRepository.replaceActiveFromImport(payload, expectedId,
+-                        vpnManager.subscriptionFetchProxy())
++                        vpnManager.subscriptionFetchProxy(), rtcOnly = true)
+                 }
+                 if (!replaced) {
+-                    onError("Не удалось заменить сервер. Скопируйте одну действующую ключ-ссылку.")
++                    onError("Скопируйте один действующий ключ olcRTC и повторите.")
+                     return@launch
+                 }
+                 loadCurrentConfigNow()
+-                restartVpnIfRunning()
++                if (restart != null) restartIfCurrent(RouteTransport.Rtc, restart)
+                 onComplete()
+             } catch (e: kotlinx.coroutines.CancellationException) {
+                 throw e
+             } catch (_: Exception) {
+-                onError("Не удалось заменить сервер. Проверьте ключ и попробуйте ещё раз.")
++                onError("Не удалось сохранить ключ LTE. Проверьте его и повторите.")
+             } finally {
+                 obhodusReplacing = false
+diff --git a/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/icons/ObhodusPdfIcons.kt b/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/icons/ObhodusPdfIcons.kt
+index 89ce6fc..ba30f30 100644
+--- a/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/icons/ObhodusPdfIcons.kt
++++ b/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/icons/ObhodusPdfIcons.kt
+@@ -40,4 +40,7 @@ internal object ObhodusPdfIcons {
+     val Back by lazy { glyph("PDFBack", listOf("M15 5l-7 7 7 7"), mirror = true) }
+     val Close by lazy { glyph("PDFClose", listOf("M6 6l12 12M18 6L6 18")) }
++    val MobileSignal by lazy { glyph("MobileSignal", listOf("M4 19v-2", "M9 19v-6", "M14 19V9", "M19 19V5")) }
++    val Wireless by lazy { glyph("Wireless", listOf("M2 9a15 15 0 0 1 20 0", "M5.5 12.5a10 10 0 0 1 13 0",
++        "M9 16a5 5 0 0 1 6 0", "M11.8 19.5h.4")) }
+     val Refresh by lazy { glyph("PDFRefresh", listOf("M20 4v6h-6", "M4 20v-6h6", "M4.5 9a8 8 0 0 1 13.3-3.3L20 10", "M19.5 15a8 8 0 0 1-13.3 3.3L4 14")) }
+     val Chevron by lazy { glyph("PDFChevron", listOf("M9 6l6 6-6 6"), mirror = true) }
+diff --git a/sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/RouteSessions.kt b/sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/RouteSessions.kt
+new file mode 100644
+index 0000000..e8e4901
+--- /dev/null
++++ b/sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/RouteSessions.kt
+@@ -0,0 +1,54 @@
++package org.olcbox.app.vpn
++
++import kotlinx.coroutines.flow.MutableStateFlow
++import kotlinx.coroutines.flow.asStateFlow
++import kotlinx.coroutines.flow.update
++import org.olcbox.app.data.model.RouteTransport
++import org.olcbox.app.data.model.RoutingMode
++
++/** Public-to-UI facts only. No configuration strings, addresses or credentials. */
++internal data class AppliedRoute(
++    val transport: RouteTransport,
++    val mode: RoutingMode,
++    val room: Boolean,
++    val directRules: Int,
++    val tunnelRules: Int,
++    val provider: Boolean,
++    val appSelection: Boolean,
++    val localVideo: Boolean
++)
++
++/** A captured edit cannot launch a service. A new generation, even on the
++ * same transport and with the same settings, invalidates the old callback. */
++internal class RouteSessions<T> {
++    internal class Lease<T>(val owner: Any, val epoch: Long, val transport: RouteTransport,
++                            val restart: (T?) -> Unit)
++    internal data class Snapshot<T>(val lease: Lease<T>, val verified: AppliedRoute?)
++    private val current = MutableStateFlow<Snapshot<T>?>(null)
++    val state = current.asStateFlow()
++
++    fun bind(owner: Any, epoch: Long, transport: RouteTransport, restart: (T?) -> Unit) {
++        current.value = Snapshot(Lease(owner, epoch, transport, restart), null)
++    }
++
++    fun owns(owner: Any, epoch: Long, transport: RouteTransport): Boolean =
++        current.value?.lease?.let { it.owner === owner && it.epoch == epoch && it.transport == transport } == true
++
++    fun capture(target: RouteTransport?, apps: T? = null): (() -> Unit)? {
++        val lease = current.value?.lease ?: return null
++        if (target != null && lease.transport != target) return null
++        return { if (current.value?.lease === lease) lease.restart(apps) }
++    }
++
++    fun publish(owner: Any, epoch: Long, route: AppliedRoute?) {
++        current.update { old ->
++            if (old == null || old.lease.owner !== owner || old.lease.epoch != epoch ||
++                (route != null && old.lease.transport != route.transport)) old
++            else old.copy(verified = route)
++        }
++    }
++
++    fun retire(owner: Any) {
++        current.update { if (it?.lease?.owner === owner) null else it }
++    }
++}
+diff --git a/sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/VpnManager.kt b/sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/VpnManager.kt
+index 15eff27..6b62f6c 100644
+--- a/sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/VpnManager.kt
++++ b/sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/VpnManager.kt
+@@ -1,4 +1,5 @@
+ package org.olcbox.app.vpn
+ 
++import org.olcbox.app.data.model.RouteTransport
+ import kotlinx.coroutines.flow.MutableSharedFlow
+ import kotlinx.coroutines.flow.MutableStateFlow
+@@ -92,4 +93,8 @@ interface VpnManager {
+      */
+     fun canPing(locationConfig: LocationConfig): Boolean = locationConfig.isPingable()
++    /** Capture before asynchronous persistence. Platforms with a service override
++     * this with a restart bound to the existing owner, never a new start intent. */
++    fun captureSettingsRestart(target: RouteTransport): (() -> Unit)? =
++        if (target == RouteTransport.Rtc) ({ startVpn() }) else null
+     fun startVpn()
+     fun stopVpn()

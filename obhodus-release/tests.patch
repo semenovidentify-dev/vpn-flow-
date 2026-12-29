@@ -1,0 +1,263 @@
+diff --git a/sharedUI/src/commonTest/kotlin/org/olcbox/app/data/datasource/LocationsRepositoryImplTest.kt b/sharedUI/src/commonTest/kotlin/org/olcbox/app/data/datasource/LocationsRepositoryImplTest.kt
+index 012dd01..d45e9f0 100644
+--- a/sharedUI/src/commonTest/kotlin/org/olcbox/app/data/datasource/LocationsRepositoryImplTest.kt
++++ b/sharedUI/src/commonTest/kotlin/org/olcbox/app/data/datasource/LocationsRepositoryImplTest.kt
+@@ -111,4 +111,17 @@ class LocationsRepositoryImplTest {
+     }
+ 
++    @Test fun rtcCardValidatesInitialKeyAndRetainsWifiRules() = runTest {
++        val repo = LocationsRepositoryImpl(FakeLocationsDataSource())
++        val wifi = org.olcbox.app.data.model.RoutingSettings(directRules = listOf("wifi.example"))
++        repo.saveRoutingSettings(wifi, org.olcbox.app.data.model.RouteTransport.Awg)
++        assertFalse(repo.replaceActiveFromImport("invalid", null, rtcOnly = true))
++        assertTrue(repo.replaceActiveFromImport(combined343(), null, rtcOnly = true))
++        val after = repo.getBundle()
++        assertEquals(wifi, after.awgRouting)
++        assertTrue(after.locations.size == 1)
++        assertFalse(repo.replaceActiveFromImport(combined343(), null, rtcOnly = true))
++        assertEquals(after, repo.getBundle())
++    }
++
+     @Test fun combined343ReplaceIsAtomicAndNoOldRoomSurvives() = runTest {
+         val source = FakeLocationsDataSource()
+diff --git a/sharedUI/src/commonTest/kotlin/org/olcbox/app/data/datasource/RoutingSettingsTest.kt b/sharedUI/src/commonTest/kotlin/org/olcbox/app/data/datasource/RoutingSettingsTest.kt
+index 0e82a0c..3375b56 100644
+--- a/sharedUI/src/commonTest/kotlin/org/olcbox/app/data/datasource/RoutingSettingsTest.kt
++++ b/sharedUI/src/commonTest/kotlin/org/olcbox/app/data/datasource/RoutingSettingsTest.kt
+@@ -1,4 +1,9 @@
+ package org.olcbox.app.data.datasource
+ 
++import org.olcbox.app.data.model.RouteTransport
++import org.olcbox.app.data.model.ProviderRoutingPlan
++import org.olcbox.app.data.model.withProviderPlan
++import kotlinx.coroutines.launch
++import kotlinx.serialization.encodeToString
+ import kotlinx.coroutines.test.runTest
+ import kotlinx.serialization.json.Json
+@@ -14,4 +19,50 @@ import kotlin.test.assertTrue
+ 
+ class RoutingSettingsTest {
++    @Test fun androidCleanStoreAndAwgOnlyPersistAcrossRestart() = runTest {
++        val fresh = RoutingSettings(mode = RoutingMode.BypassRussia)
++        val store = MemoryLocationsDataSource(freshRouting = fresh)
++        val first = LocationsRepositoryImpl(store)
++        assertEquals(fresh, first.getRoutingSettings())
++        assertEquals(RoutingSettings(), first.getRoutingSettings(RouteTransport.Awg))
++        val wifi = RoutingSettings(directRules = listOf("wifi.example"), tunnelRules = listOf("10.2.0.0/16"))
++        first.saveRoutingSettings(wifi, RouteTransport.Awg)
++        val after = LocationsRepositoryImpl(store).getBundle()
++        assertTrue(after.locations.isEmpty() && after.activeLocationId == null)
++        assertEquals(fresh, after.routing)
++        assertEquals(wifi, after.awgRouting)
++    }
++
++    @Test fun rc8MigrationPreservesExplicitModesRulesConsentAndNoProviderBleed() = runTest {
++        val json = Json { encodeDefaults = true }
++        for (oldMode in RoutingMode.entries) {
++            val legacy = """{"version":5,"routing":{"mode":${json.encodeToString(oldMode)},
++                "direct_rules":["old.example"],"tunnel_rules":["192.0.2.1/32"],
++                "olcrtc_chrome_dtls":true},"vpn_disclosure_accepted_at":27,"onboarding_seen_at":34}"""
++            val old = json.decodeFromString<LocationBundleV4>(legacy)
++            val store = MemoryLocationsDataSource(old)
++            val repo = LocationsRepositoryImpl(store)
++            val current = repo.getBundle()
++            assertEquals(0L, repo.changes.value)
++            assertEquals(oldMode, current.routing.mode)
++            assertEquals(listOf("old.example"), current.routing.directRules)
++            assertTrue(current.routing.olcrtcChromeDtls)
++            assertEquals(RoutingSettings(), current.awgRouting)
++            val effective = current.routing.withProviderPlan(ProviderRoutingPlan(direct = listOf("provider.example")), true)
++            assertTrue("provider.example" in effective.directRules)
++            assertTrue(!current.awgRouting.needsRules)
++            val wifi = RoutingSettings(mode = RoutingMode.BypassRussia, tunnelRules = listOf("wifi.example"))
++            val rtc = current.routing.copy(directRules = listOf("rtc.example"))
++            val a = launch { repo.saveRoutingSettings(wifi, RouteTransport.Awg) }
++            val b = launch { repo.saveRoutingSettings(rtc, RouteTransport.Rtc) }
++            a.join()
++            b.join()
++            val roundtrip = json.decodeFromString<LocationBundleV4>(repo.exportBundle())
++            assertEquals(wifi, roundtrip.awgRouting)
++            assertEquals(rtc, roundtrip.routing)
++            assertEquals(27L, roundtrip.vpnDisclosureAcceptedAt)
++            assertEquals(34L, roundtrip.onboardingSeenAt)
++        }
++    }
++
+     @Test fun defaultIsEverythingThroughTheTunnel() = runTest {
+         val settings = LocationsRepositoryImpl(MemoryLocationsDataSource()).getRoutingSettings()
+diff --git a/sharedUI/src/commonTest/kotlin/org/olcbox/app/log/LogScrubberTest.kt b/sharedUI/src/commonTest/kotlin/org/olcbox/app/log/LogScrubberTest.kt
+index e8030f1..24fdf8f 100644
+--- a/sharedUI/src/commonTest/kotlin/org/olcbox/app/log/LogScrubberTest.kt
++++ b/sharedUI/src/commonTest/kotlin/org/olcbox/app/log/LogScrubberTest.kt
+@@ -9,4 +9,14 @@ class LogScrubberTest {
+     private val s = LogScrubber(salt = 12345L)
+ 
++    @Test fun masksAuthorizationAndWireguardSecretsBeforeFormatting() {
++        val secret = "FixtureValue".repeat(4)
++        for (field in listOf("private_key=", "PrivateKey = ", "PresharedKey = ", "Authorization: Bearer ",
++                "github_pat_", "ghp_")) {
++            val result = s.scrub("transport $field$secret timeout")
++            assertFalse(secret in result)
++            assertTrue("timeout" in result)
++        }
++    }
++
+     @Test fun aPublicAddressBecomesATag() {
+         val out = s.scrub("engine: dial tcp 95.179.246.109:443: i/o timeout")
+diff --git a/sharedUI/src/commonTest/kotlin/org/olcbox/app/net/OlcrtcDirectRulesTest.kt b/sharedUI/src/commonTest/kotlin/org/olcbox/app/net/OlcrtcDirectRulesTest.kt
+index ed6a101..44dfd57 100644
+--- a/sharedUI/src/commonTest/kotlin/org/olcbox/app/net/OlcrtcDirectRulesTest.kt
++++ b/sharedUI/src/commonTest/kotlin/org/olcbox/app/net/OlcrtcDirectRulesTest.kt
+@@ -73,8 +73,24 @@ class OlcrtcDirectRulesTest {
+         assertTrue(!resolvesDirect("child.force.example", rules))
+         assertTrue(resolvesDirect("exact.example", rules))
+-        // Current direct-only room protocol cannot express these overrides.
+-        // This is a characterization, NOT an assertion that the policy is desirable.
++        // An open DNS suffix cannot express a negative subdomain. IPv4
++        // prefixes can be split exactly, including single-host exclusions.
+         assertTrue(resolvesDirect("inside.ru", rules))
+-        assertTrue("203.0.113.0/24" in rules)
++        assertTrue("203.0.113.0/24" !in rules)
++        val ranges = RoutingRule.parseAll(rules).filterIsInstance<RoutingRule.Cidr>()
++        for (i in 0..255) {
++            val address = RoutingRule.Cidr("203.0.113.$i/32")
++            assertEquals(i != 7, ranges.any { address.isWithin(it) })
++        }
++    }
++
++    @Test fun subtractsOverlappingIpRulesAndPrefixEdgesWithoutChangingNeighbours() {
++        val rules = CustomRules.of(listOf("0.0.0.0/0"),
++            listOf("0.0.0.0", "0.0.0.1", "192.0.2.0/24", "192.0.2.5/32", "255.255.255.255"))
++        val ranges = RoutingRule.parseAll(OlcrtcDirectRules.customOnly(rules).lines()).filterIsInstance<RoutingRule.Cidr>()
++        for (address in listOf("0.0.0.0", "0.0.0.1", "192.0.2.0", "192.0.2.253", "255.255.255.255"))
++            assertTrue(ranges.none { RoutingRule.Cidr("$address/32").isWithin(it) })
++        for (address in listOf("0.0.0.2", "192.0.1.255", "192.0.3.0", "255.255.255.254"))
++            assertTrue(ranges.count { RoutingRule.Cidr("$address/32").isWithin(it) } == 1)
++        assertEquals((1L shl 32) - 259L, ranges.sumOf { 1L shl (32 - it.prefixLength) })
+     }
+ 
+diff --git a/sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/AwgFrontLabTest.kt b/sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/AwgFrontLabTest.kt
+index 055e395..a345f27 100644
+--- a/sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/AwgFrontLabTest.kt
++++ b/sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/AwgFrontLabTest.kt
+@@ -19,4 +19,14 @@ class AwgFrontLabTest {
+  private val resolver=DirectDns.Servers(listOf("192.0.2.53"))
+  private val lists=XrayGeodata.Lists(listOf("domain:ru","domain:shop.example"),listOf("198.51.100.0/24"))
++ @Test fun globalWifiNeverGetsRtcDirectResolverOrGeoLists() {
++  val config = Json.parseToJsonElement(AwgFrontLab.build(plan,auth,30101,Routing.Global)).jsonObject
++  val dns = config.getValue("dns").jsonObject
++  assertTrue("servers" !in dns)
++  assertEquals(JsonPrimitive("UseIPv4"), dns["queryStrategy"])
++  assertTrue("dns-direct" !in config.toString() && "domain:ru" !in config.toString())
++  val blocked = Routing.Rules("/data",resolver,Routing.Policy.BlockedOnly)
++  assertFailsWith<IllegalArgumentException>{AwgFrontLab.build(plan,auth,30101,blocked)}
++  assertTrue("refilter" in AwgFrontLab.build(plan,auth,30101,blocked,refilterDat=true).lowercase())
++ }
+  @Test fun exactExistingRoutingAndDNSReused() {
+   val rules=Routing.Rules("/unused",resolver,Routing.Policy.Bypass("ru"),CustomRules.of(
+diff --git a/sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/HomeScreenModelImportLinkTest.kt b/sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/HomeScreenModelImportLinkTest.kt
+index 341add3..25ad833 100644
+--- a/sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/HomeScreenModelImportLinkTest.kt
++++ b/sharedUI/src/commonTest/kotlin/org/olcbox/app/ui/features/home/HomeScreenModelImportLinkTest.kt
+@@ -1,4 +1,8 @@
+ package org.olcbox.app.ui.features.home
+ 
++import org.olcbox.app.data.model.RouteTransport
++import org.olcbox.app.data.model.RoutingMode
++import org.olcbox.app.vpn.RouteSessions
++import org.olcbox.app.vpn.AppliedRoute
+ import multiplatform_app.sharedui.generated.resources.Res
+ import multiplatform_app.sharedui.generated.resources.mismatch_explanation
+@@ -467,4 +471,67 @@ class HomeScreenModelImportLinkTest {
+     // The same change with a server selected starts the tunnel again on it, as
+     // it always has.
++    @Test fun awgOnlyEditsWithoutRtcIdNeverActivateTheOtherTransport() = runTest {
++        val store = MemoryLocationsDataSource(LocationBundleV4())
++        val repo = LocationsRepositoryImpl(store)
++        val sessions = RouteSessions<Unit>()
++        val vpn = IdleVpnManager()
++        val manager = object : VpnManager by vpn {
++            override fun captureSettingsRestart(target: RouteTransport) = sessions.capture(target)
++        }
++        val model = HomeScreenViewModel(vpnManager = manager, locationsRepository = repo,
++            configImporter = NoConfigImporter, logExporter = NoLogExporter, personalClient = true)
++        try {
++            withContext(Dispatchers.Default) { withTimeout(10_000) { model.routesReady.first { it } } }
++            val restarts = MutableStateFlow(0)
++            sessions.bind(this, 7L, RouteTransport.Awg) { restarts.value++ }
++            vpn.status.value = VpnStatus.Connected
++            val lte = RoutingSettings(RoutingMode.BypassRussia)
++            model.updateRoutingSettings(lte)
++            withContext(Dispatchers.Default) { withTimeout(10_000) { model.routingSettings.first { it == lte } } }
++            assertEquals(0, restarts.value)
++            model.restartVpnIfRunning()
++            withContext(Dispatchers.Default) { withTimeout(10_000) { model.routesReady.first { it } } }
++            assertEquals(0, restarts.value)
++            val wifi = RoutingSettings(tunnelRules = listOf("test.example"))
++            model.updateAwgRouting(wifi)
++            withContext(Dispatchers.Default) { withTimeout(10_000) { model.awgRouting.first { it == wifi } } }
++            withContext(Dispatchers.Default) { withTimeout(10_000) { restarts.first { it > 0 } } }
++            assertEquals(1, restarts.value)
++            assertEquals(0, vpn.starts)
++            assertEquals(wifi, repo.getBundle().awgRouting)
++            assertNull(repo.getBundle().activeLocationId)
++        } finally { model.viewModelScope.cancel() }
++    }
++
++    @Test fun lateProofOldOwnerAndStopCannotReviveAnEditedSession() {
++        val sessions = RouteSessions<Int>()
++        val a = Any()
++        val b = Any()
++        var applied = 0
++        val route = AppliedRoute(RouteTransport.Awg, RoutingMode.Global, false, 0, 0, false, false, false)
++        sessions.bind(a, 1, RouteTransport.Awg) { applied++ }
++        assertNull(sessions.capture(RouteTransport.Rtc))
++        val late = requireNotNull(sessions.capture(RouteTransport.Awg))
++        assertNull(sessions.state.value?.verified)
++        sessions.publish(a, 1, route)
++        assertEquals(route, sessions.state.value?.verified)
++        sessions.bind(a, 2, RouteTransport.Awg) { applied++ }
++        late()
++        sessions.publish(a, 1, route)
++        assertNull(sessions.state.value?.verified)
++        val previous = requireNotNull(sessions.capture(RouteTransport.Awg))
++        sessions.bind(b, 2, RouteTransport.Rtc) { applied += it ?: 100 }
++        previous()
++        sessions.retire(a)
++        assertEquals(0, applied)
++        sessions.capture(null, 3)?.invoke()
++        assertEquals(3, applied)
++        val waiting = requireNotNull(sessions.capture(RouteTransport.Rtc))
++        sessions.retire(b)
++        waiting()
++        assertEquals(3, applied)
++        assertNull(sessions.state.value)
++    }
++
+     @Test fun aSettingChangedWithAServerSelectedStartsTheTunnelAgain() = runTest {
+         val store = MemoryLocationsDataSource(
+diff --git a/sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/ProviderRoutingAtStartTest.kt b/sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/ProviderRoutingAtStartTest.kt
+index 92829d7..c8af17b 100644
+--- a/sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/ProviderRoutingAtStartTest.kt
++++ b/sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/ProviderRoutingAtStartTest.kt
+@@ -53,11 +53,17 @@ class ProviderRoutingAtStartTest {
+         val offered = "listOf(RoutingMode.Global, RoutingMode.BypassRussia, RoutingMode.BlockedOnly)"
+         assertTrue(
+-            "stored.tunnelRouting(active, offered = $offered)" in android,
++            "androidRouteModes = $offered" in android &&
++                "stored.tunnelRouting(active, offered = androidRouteModes)" in android,
+             "the Android start must still apply the list plan, restricted to supported modes"
+         )
+         assertTrue(
+-            "if (it.mode in $offered) it else it.copy(mode = RoutingMode.Global)" in android,
+-            "legacy unsupported routing modes must fall back to Global without discarding custom rules"
++            "if (routingSettings.mode !in androidRouteModes)" in android &&
++                "it.copy(mode = RoutingMode.Global)" !in android,
++            "an unsupported saved mode must require a deliberate choice instead of silently switching to Global"
+         )
++        val awg = android.substringAfter("private suspend fun startAwgLab(").substringBefore("private suspend fun startAwgDirect366(")
++        assertTrue("storedBundle().awgRouting" in awg)
++        assertFalse("storedBundle().routing" in awg || ".tunnelRouting(" in awg)
++        assertTrue("providerRoutingLog=null" in awg)
+         assertTrue("providerRoutingLog = stored.providerRoutingLogLine(active, routingSettings)" in android)
+         assertTrue("this@OlcboxVpnService.routingSettings = routingSettings" in android)
