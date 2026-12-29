@@ -76,15 +76,22 @@ def main():
                             dock=page.locator('nav.manager-nav a')
                             assert dock.count()==5
                             for slot in dock.all(): assert slot.bounding_box()['width']>=44
-                            page.locator('nav a[href="#access"]').click()
+                            if width==320:
+                                page.route('**/?view=paired-status',lambda route:route.abort('failed'))
+                                page.locator('nav a[href="#access"]').click()
+                                expect(page.locator('#pair-retry-list')).to_be_visible()
+                                page.screenshot(path=str(out/'load-error-320.png'),full_page=False)
+                                page.unroute('**/?view=paired-status')
+                                page.locator('#pair-retry-list').click()
+                            else:page.locator('nav a[href="#access"]').click()
                             expect(page.locator('#pair-open')).to_be_visible()
-                            expect(page.locator('#pair-list')).not_to_be_empty()
+                            expect(page.locator('#pair-list')).not_to_be_empty();expect(page.locator('#pair-old-lte .legacy-access')).to_be_hidden()
                             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),width
                             assert NEW_PRIV not in page.content()
                             if width==320:
                                 # Preflight refuses incomplete initial setup without changing LTE or Wi-Fi.
                                 page.locator('#pair-open').click();page.locator('#pair-form input[name=name]').fill('Мой Pixel')
-                                page.locator('#pair-form input[name=owner]').check();page.locator('#pair-form button[type=submit]').click()
+                                page.locator('#pair-form input[name=owner]').check();expect(page.locator('#pair-form input[value=lte]')).to_be_disabled();expect(page.locator('#pair-form input[value=wifi]')).to_be_disabled();page.screenshot(path=str(out/'owner-form-320.png'),full_page=False);page.locator('#pair-form button[type=submit]').click()
                                 expect(page.locator('#pair-template-host')).to_be_visible();expect(page.locator('#awg-template')).to_be_visible();expect(page.locator('#pair-form input[name=name]')).to_have_value('Мой Pixel')
                                 assert len(m.load()['users'])==2 and not fake.writes
                                 submit=page.locator('#awg-template-form button[type=submit]')
@@ -145,7 +152,7 @@ def main():
                                 expect(page.locator('#pair-setup')).to_be_hidden();expect(page.locator('#pair-form input[name=name]')).to_have_value('Мой Pixel')
                                 page.locator('#pair-form button[type=submit]').click()
                                 expect(page.locator('#pair-list')).to_contain_text('Мой Pixel · Владелец')
-                                expect(page.locator('#pair-result')).to_be_visible();expect(page.locator('#pair-result-actions').get_by_role('button',name='Копировать LTE')).to_be_hidden();expect(page.locator('#pair-result-actions').get_by_role('button',name='Конфиг Wi-Fi')).to_be_hidden()
+                                assert page.locator('#pair-result').count()==0;assert page.locator('#pair-list .pair-card').count()==1;assert page.locator('#pair-list .pair-card .pair-key-actions button').count()==2;expect(page.locator('#pair-list .pair-card').get_by_role('button',name='Копировать LTE')).to_be_hidden();expect(page.locator('#pair-list .pair-card').get_by_role('button',name='Конфиг',exact=True)).to_be_hidden()
                                 expect(page.locator('#pair-list')).to_contain_text('LTE · МТС и Толк');expect(page.locator('#pair-list')).to_contain_text('Wi-Fi')
                                 assert len(m.load()['users'])==3 and len(fake.writes)==1
                                 assert page.locator('#pair-list').get_by_role('button',name='Удалить',exact=True).count()==0
@@ -153,12 +160,12 @@ def main():
                                 page.screenshot(path=str(out/'paired-owner-320.png'),full_page=False)
                                 reserve['sync']=True
                                 page.evaluate("()=>{Object.defineProperty(navigator,'clipboard',{value:{writeText:async t=>{window.__validKey=t.startsWith('obhodus://import/v1/')}},configurable:true})}")
-                                page.locator('#pair-result-actions').get_by_role('button',name='Копировать ключ',exact=True).click()
+                                page.locator('#pair-list .pair-card').get_by_role('button',name='Копировать',exact=True).click()
                                 expect(page.locator('#pair-feedback')).to_contain_text('Ключ скопирован')
                                 assert page.evaluate('window.__validKey===true')
                                 for clipboard in ("{writeText:async()=>{throw Error('denied')}}","undefined"):
                                     page.evaluate("v=>{Object.defineProperty(navigator,'clipboard',{value:eval('('+v+')'),configurable:true});document.execCommand=()=>false}",clipboard)
-                                    page.locator('#pair-result-actions').get_by_role('button',name='Копировать ключ',exact=True).click()
+                                    page.locator('#pair-list .pair-card').get_by_role('button',name='Копировать',exact=True).click()
                                     expect(page.locator('#pair-secret')).to_be_visible()
                                     assert page.locator('#pair-secret').input_value().startswith('obhodus://import/v1/')
                                     expect(page.locator('#pair-local-feedback')).to_contain_text('Автокопирование недоступно')
@@ -170,12 +177,12 @@ def main():
                                 response=page.evaluate("""async id=>{let r=await fetch('/',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({csrf:'bad',action:'pair_export',id})});return [r.status,r.headers.get('Cache-Control')]}""",next(iter(m.paired_access.records(state))))
                                 assert response==[403,'no-store']
 
-                                page.locator('#pair-result-actions').get_by_role('button',name='QR-код ключа',exact=True).click()
+                                page.locator('#pair-list .pair-card .pair-key-actions').get_by_role('button',name='QR-код',exact=True).click()
                                 expect(page.locator('#pair-qr-image')).to_be_visible()
                                 assert page.locator('#pair-qr-image').evaluate('async e=>{await e.decode();return e.naturalWidth>1}')
                                 page.locator('#pair-close').click()
                                 reserve['sync']=None
-                                page.locator('#pair-result-actions').get_by_role('button',name='Копировать ключ',exact=True).click()
+                                page.locator('#pair-list .pair-card').get_by_role('button',name='Копировать',exact=True).click()
                                 expect(page.locator('#pair-feedback')).to_contain_text('Доступ не подтверждён')
                                 page.locator('#pair-list .pair-more summary').click();page.locator('#pair-list').get_by_role('button',name='Копировать LTE',exact=True).click()
                                 expect(page.locator('#pair-export')).to_be_visible();uri=page.locator('#pair-secret').input_value();assert uri.startswith('olcrtc-bundle://v1?')
@@ -191,21 +198,22 @@ def main():
                                 def direct(op,id):return page.evaluate("async ([op,id])=>{let r=await fetch('/',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({csrf:'test',action:op,id})});return r.status}",[op,id])
                                 assert direct('awg_delete',uid)==400 and direct('delete',uid)==400 and direct('delete',guest['id'])==400
                                 page.once('dialog',lambda dialog:dialog.accept());page.get_by_role('button',name='Я проверил LTE и Wi-Fi').click()
-                                expect(page.locator('#pair-list')).to_contain_text('Новые профили проверены')
+                                expect(page.locator('#pair-list')).to_contain_text('Профили проверены владельцем')
                                 # Independent LTE-only user still works through the single form.
                                 page.locator('#pair-open').click();page.locator('#pair-form input[name=name]').fill('Гость LTE');page.locator('#pair-form input[value=lte]').check();page.locator('#pair-form button[type=submit]').click()
                                 expect(page.locator('#pair-list')).to_contain_text('Гость LTE');assert len(m.load()['users'])==4 and len(fake.writes)==1
                                 card=page.locator('#pair-list .pair-card').filter(has_text='Гость LTE')
-                                card.locator('.pair-more summary').click();page.once('dialog',lambda dialog:dialog.accept());card.get_by_role('button',name='Блокировать',exact=True).click();expect(card).to_contain_text('Заблокирован');expect(card.get_by_role('button',name='Копировать ключ',exact=True)).to_have_count(0);card.locator('.pair-more summary').click()
+                                card.locator('.pair-more summary').click();page.once('dialog',lambda dialog:dialog.accept());card.get_by_role('button',name='Блокировать',exact=True).click();expect(card).to_contain_text('Заблокирован');expect(card.get_by_role('button',name='Копировать',exact=True)).to_have_count(0);assert card.locator('.pair-more').get_attribute('open') is not None;page.screenshot(path=str(out/'blocked-320.png'),full_page=False)
                                 card.get_by_role('button',name='Разблокировать',exact=True).click();expect(card).to_contain_text('МТС подтверждён')
                                 fake.new_private=key(11);fake.new_public=key(12)
                                 page.locator('#pair-open').click();page.locator('#pair-form input[name=name]').fill('Гость Wi-Fi');page.locator('#pair-form input[value=wifi]').check();page.locator('#pair-form button[type=submit]').click()
                                 wifi=page.locator('#pair-list .pair-card').filter(has_text='Гость Wi-Fi')
                                 expect(wifi).to_contain_text('Wi-Fi');expect(wifi).not_to_contain_text('LTE · МТС и Толк')
-                                expect(page.locator('#pair-result-actions').get_by_role('button',name='Конфиг Wi-Fi')).to_be_hidden()
+                                expect(wifi.get_by_role('button',name='Конфиг',exact=True)).to_be_hidden()
                                 assert len(m.load()['users'])==4 and len(fake.writes)==2
 
                             expect(page.locator('#pair-list')).to_contain_text('Мой Pixel · Владелец')
+                            assert page.locator('#pair-list .pair-card .pair-key-actions button').count()==6
                             page.wait_for_timeout(450)
                             selection=page.locator('#dock .nav-selection').bounding_box();active_slot=page.locator('nav a[href="#access"]').bounding_box()
                             assert abs(selection['x']-active_slot['x'])<3,(selection,active_slot)
