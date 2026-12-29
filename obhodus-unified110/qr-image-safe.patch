@@ -1,0 +1,29 @@
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AccessUi110.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AccessUi110.kt
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AccessUi110.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AccessUi110.kt
+@@ -58,8 +58,7 @@
+         if(!image)return data.decodeToString(throwOnInvalidSequence=true)
+         val opt=BitmapFactory.Options().apply{inJustDecodeBounds=true}
+         BitmapFactory.decodeByteArray(data,0,data.size,opt)
+-        require(opt.outWidth in 1..16000 && opt.outHeight in 1..16000)
+-        while(maxOf(opt.outWidth,opt.outHeight)/opt.inSampleSize>1800)opt.inSampleSize*=2
++        opt.inSampleSize=qrImageSample110(opt.outWidth,opt.outHeight)
+         opt.inJustDecodeBounds=false
+         val b=requireNotNull(BitmapFactory.decodeByteArray(data,0,data.size,opt))
+         try{
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/QrImageSample110.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/QrImageSample110.kt
+new file mode 100644
+--- /dev/null
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/QrImageSample110.kt
+@@ -0,0 +1,11 @@
++package org.olcbox.app.ui.activities
++
++/** BitmapFactory.Options.inSampleSize is zero by default; calculate explicitly
++ * before decoding a bounded image rather than dividing by that field. */
++internal fun qrImageSample110(width:Int,height:Int):Int{
++    require(width in 1..16000 && height in 1..16000)
++    val longest=maxOf(width,height)
++    var sample=1
++    while((longest+sample-1)/sample>1800)sample*=2
++    return sample
++}

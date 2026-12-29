@@ -280,7 +280,12 @@ jobs:
             git apply ../obhodus-unified110/access.patch
             git apply ../obhodus-unified110/ui.patch
             sha256sum --quiet -c ../obhodus-unified110/final.sha256
+            git apply --check ../obhodus-unified110/qr-image-safe.patch
+            git apply ../obhodus-unified110/qr-image-safe.patch
+            sha256sum --quiet -c ../obhodus-unified110/qr-image-safe.sha256
           )
+          kotlinc upstream/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/QrImageSample110.kt obhodus-unified110/QrImageSample110Test.kt -include-runtime -d "$RUNNER_TEMP/qr-image.jar"
+          java -jar "$RUNNER_TEMP/qr-image.jar" | grep -Fx OBHODUS110_QR_IMAGE_SAMPLE_ZERO_SAFE_BOUNDED_64006_PASS
           echo "cd0d8b609fe7630681447ab4086cb8cfcb0eb47e6a0fc917ee4ed3ef9d8518f7  obhodus-unified110/fresh.tgz" | sha256sum -c
           tar xzf obhodus-unified110/fresh.tgz -C obhodus-unified110
           python3 obhodus-unified110/launcher.py
@@ -417,6 +422,7 @@ jobs:
           target="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["qs_entry"])' "$RUNNER_TEMP/hd105-proof.json")"
           "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump xmltree "$apk" --file "$target" > "$RUNNER_TEMP/hd102-qs-tree.txt"
           cp "$RUNNER_TEMP/hd105-proof.json" dist-awgrc/hd107-proof.json
+          python3 obhodus-unified110/work110_receipt.py "$apk" dist-awgrc/work110-proof.json
           cp "$RUNNER_TEMP/ui105-proof.json" dist-awgrc/ui105-proof.json
           cp "$RUNNER_TEMP/ui104-proof.json" dist-awgrc/ui104-proof.json
           cp "$RUNNER_TEMP/ui103-proof.json" dist-awgrc/ui103-proof.json
@@ -512,11 +518,11 @@ jobs:
         if: matrix.abi == 'arm64-v8a'
         run: |
           set -euo pipefail
-          cp dist-awgrc/{verified-pins.json,tests.txt,build-revisions.txt,portal371-receipt.json,source.sha256,go-tests.txt,rc2-proof.json,rc3-proof.json,rc4-proof.json,rc5-proof.json,rc6-proof.json,rc7-proof.json,rc8-proof.json,rc8-portal-proof.json,ripple101-proof.json,ui102-proof.json,ui103-proof.json,ui104-proof.json,ui105-proof.json,hd107-proof.json,launcher106-proof.json,qs107-proof.json} private-sign-input/
+          cp dist-awgrc/{verified-pins.json,tests.txt,build-revisions.txt,portal371-receipt.json,source.sha256,go-tests.txt,rc2-proof.json,rc3-proof.json,rc4-proof.json,rc5-proof.json,rc6-proof.json,rc7-proof.json,rc8-proof.json,rc8-portal-proof.json,ripple101-proof.json,ui102-proof.json,ui103-proof.json,ui104-proof.json,ui105-proof.json,hd107-proof.json,launcher106-proof.json,qs107-proof.json,work110-proof.json} private-sign-input/
           printf '%s\n' "$GITHUB_SHA" > private-sign-input/source-commit.txt
           printf '%s\n' "$RC_VERSION_NAME" > private-sign-input/version-name.txt
           printf '%s\n' "$RC_VERSION_CODE" > private-sign-input/version-code.txt
-          (cd private-sign-input && sha256sum VPNFlow-unsigned.apk verified-pins.json tests.txt build-revisions.txt source-commit.txt version-name.txt version-code.txt portal371-receipt.json source.sha256 go-tests.txt rc2-proof.json rc3-proof.json rc4-proof.json rc5-proof.json rc6-proof.json rc7-proof.json rc8-proof.json rc8-portal-proof.json ripple101-proof.json ui102-proof.json ui103-proof.json ui104-proof.json ui105-proof.json hd107-proof.json launcher106-proof.json qs107-proof.json > SHA256SUMS.txt)
+          (cd private-sign-input && sha256sum VPNFlow-unsigned.apk verified-pins.json tests.txt build-revisions.txt source-commit.txt version-name.txt version-code.txt portal371-receipt.json source.sha256 go-tests.txt rc2-proof.json rc3-proof.json rc4-proof.json rc5-proof.json rc6-proof.json rc7-proof.json rc8-proof.json rc8-portal-proof.json ripple101-proof.json ui102-proof.json ui103-proof.json ui104-proof.json ui105-proof.json hd107-proof.json launcher106-proof.json qs107-proof.json work110-proof.json > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         if: matrix.abi == 'arm64-v8a'
         with:
