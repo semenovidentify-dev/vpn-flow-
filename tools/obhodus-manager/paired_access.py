@@ -85,6 +85,26 @@ class Registry:
         with self.lock():
             data=records(self.state);row=self._checked_id(data,uid)
             return self._run(data,uid,row)
+    def unified(self,uid):
+        # No writes or credential creation. Every request revalidates the live sides.
+        import base64
+        with self.lock():
+            row=self._checked_id(records(self.state),uid)
+            chosen=MODES[row['mode']]
+            if any(row[t]!='ready' for t in chosen):
+                raise PairError('Завершите выпуск всех выбранных подключений.')
+            data={'v':1}
+            try:
+                if 'lte' in chosen:data['lte']=self.lte.live_export(uid)
+                if 'wifi' in chosen:data['wifi']=self.wifi.export(uid)
+                if 'lte' in chosen and 'wifi' in chosen and self.lte.live_export(uid)!=data['lte']:
+                    raise ValueError()
+                if any(not isinstance(data[t],str) or not data[t] for t in chosen):raise ValueError()
+                raw=json.dumps(data,ensure_ascii=False,separators=(',',':')).encode('utf-8')
+                if len(raw)>12288:raise ValueError()
+                return 'obhodus://import/v1/'+base64.urlsafe_b64encode(raw).decode('ascii').rstrip('=')
+            except (ValueError,OSError,KeyError,TypeError,subprocess.SubprocessError):
+                raise PairError('Доступ не подтверждён. Проверьте Wi-Fi и синхронизацию выбранных комнат LTE.') from None
     def attest(self,uid):
         with self.lock():
             data=records(self.state);row=self._checked_id(data,uid)

@@ -20,6 +20,31 @@ class PairTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.state=Path(self.tmp.name)
         self.fake=Fake();self.wifi=awg.Manager(self.state,self.fake);self.lte=LTE();self.reg=p.Registry(self.state,self.lte,self.wifi)
+    def test_unified_live_nonmutating(self):
+        import base64
+        self.wifi.template(PROFILE)
+        self.lte.live_export=self.lte.export
+        for mode in ('both','lte','wifi'):
+            if mode=='wifi':
+                self.fake.new_private=__import__('test_awg_manager').key(73)
+                self.fake.new_public=__import__('test_awg_manager').key(74)
+            uid=self.reg.issue({'both':'a','lte':'b','wifi':'c'}[mode]*32,'Test '+mode,mode,False)['id']
+            before=(self.lte.calls,len(self.fake.writes))
+            link=self.reg.unified(uid)
+            self.assertTrue(link.startswith('obhodus://import/v1/'))
+            self.assertTrue(self.reg.unified(uid)==link)
+            obj=json.loads(base64.urlsafe_b64decode(link.split('/')[-1]+'==='))
+            self.assertEqual(list(obj),['v',*p.MODES[mode]])
+            self.assertEqual(obj['v'],1)
+            self.assertEqual(before,(self.lte.calls,len(self.fake.writes)))
+            if 'lte' in obj:
+                del self.lte.users[uid]
+                with self.assertRaises(p.PairError):self.reg.unified(uid)
+    def test_pending_never_exported(self):
+        self.wifi.template(PROFILE)
+        self.fake.fail=True
+        uid=self.reg.issue('b'*32,'Test','both',False)['id']
+        with self.assertRaises(p.PairError):self.reg.unified(uid)
     def test_preflight_both_before_side_effect(self):
         with self.assertRaises(awg.AwgError):self.reg.issue('a'*32,'Pixel','both',False)
         self.assertEqual(self.lte.calls,0);self.assertEqual(p.records(self.state),{})

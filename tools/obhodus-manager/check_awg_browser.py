@@ -146,6 +146,12 @@ def main():
                                 assert page.locator('#pair-list').get_by_role('button',name='Удалить',exact=True).count()==0
                                 assert page.locator('#pair-list').get_by_role('button',name='Блокировать',exact=True).count()==0
                                 page.screenshot(path=str(out/'paired-owner-320.png'),full_page=False)
+                                reserve['sync']=True
+                                page.locator('#pair-result-actions').get_by_role('button',name='QR-код ключа',exact=True).click()
+                                expect(page.locator('#pair-qr-image')).to_be_visible()
+                                page.wait_for_function('document.getElementById("pair-qr-image").naturalWidth>1')
+                                page.locator('#pair-close').click()
+                                reserve['sync']=None
                                 page.locator('#pair-list').get_by_role('button',name='Копировать LTE',exact=True).click()
                                 expect(page.locator('#pair-export')).to_be_visible();uri=page.locator('#pair-secret').input_value();assert uri.startswith('olcrtc-bundle://v1?')
                                 page.locator('#pair-close').click();page.locator('#pair-list').get_by_role('button',name='Конфиг',exact=True).click()

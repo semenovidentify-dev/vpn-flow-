@@ -507,7 +507,10 @@ class Manager:
             v=doc['clients'][uid]; exact_managed(raw,v,live,pub)
             return self._confirmed(v,live)
     def qr(self,uid):
-        config=self.export(uid)
+        return qr_payload(self.export(uid))
+    @staticmethod
+    def make_qr(config):
+        if len(config.encode())>2300:fail("Ключ слишком длинный для QR. Скопируйте текст.")
         try:
             import qrcode
             from qrcode.image.pure import PyPNGImage
@@ -593,3 +596,6 @@ if __name__=='__main__':
         print('WI-FI TEMPLATE NOT SAVED: '+str(e),file=sys.stderr);sys.exit(1)
     except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):
         print('WI-FI TEMPLATE NOT SAVED: Проверка не завершена.',file=sys.stderr);sys.exit(1)
+
+def qr_payload(config):
+    return Manager.make_qr(config)

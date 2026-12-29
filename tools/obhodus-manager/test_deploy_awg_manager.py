@@ -62,9 +62,9 @@ exec "$REAL_PYTHON" "$@"
         env=dict(os.environ,PATH=str(self.fake)+':'+os.environ['PATH'],TEST_LOG=str(self.root/'calls'),HEALTH_FAILURE=str(fail),REAL_PYTHON=sys.executable)
         return subprocess.run(['bash',str(self.source/'deploy_awg_manager.sh')],env=env,capture_output=True,text=True,timeout=25)
     def test_success_and_unchanged_core(self):
-        r=self.deploy();self.assertEqual(r.returncode,0,r.stderr);self.assertIn('MANAGER 1.3.26 READY',r.stdout)
+        r=self.deploy();self.assertEqual(r.returncode,0,r.stderr);self.assertIn('MANAGER 1.3.27 READY',r.stdout)
         self.assertIn('import awg_manager', (self.app/'manager.py').read_text())
-        self.assertIn('Выпустить ключ',(self.app/'paired_panel.py').read_text());self.assertEqual((self.app/'vendor'/'keep.txt').read_text(),'vendor preserved');self.assertIn('def resume_create', (self.app/'awg_manager.py').read_text());self.assertTrue((self.app/'paired_access.py').exists());self.assertTrue((self.app/'paired_panel.py').exists());self.assertEqual((self.state/'state-fixture').read_text(),'state preserved');self.assertEqual((self.state/'awg-manager'/'clients.json').read_text(),'private fixture')
+        self.assertIn('Добавить пользователя',(self.app/'paired_panel.py').read_text());self.assertEqual((self.app/'vendor'/'keep.txt').read_text(),'vendor preserved');self.assertIn('def resume_create', (self.app/'awg_manager.py').read_text());self.assertTrue((self.app/'paired_access.py').exists());self.assertTrue((self.app/'paired_panel.py').exists());self.assertEqual((self.state/'state-fixture').read_text(),'state preserved');self.assertEqual((self.state/'awg-manager'/'clients.json').read_text(),'private fixture')
         self.assertEqual((self.state/'keys.txt').read_text(),'untouched')
         logs=(self.root/'calls').read_text()
         self.assertNotIn('systemctl restart ghostlane',logs);self.assertNotIn('docker restart',logs)
@@ -90,10 +90,10 @@ exec "$REAL_PYTHON" "$@"
         for name,value in [('manager.py','old manager 25'),('awg_panel.py','old panel 25'),('awg_manager.py','old backend 25'),('paired_access.py','old pairs access 25'),('paired_panel.py','old pairs panel 25')]:
             (self.app/name).write_text(value)
         (self.state/'paired-users.json').write_text('existing paired state')
-        r=self.deploy();self.assertEqual(r.returncode,0,r.stderr);self.assertIn('MANAGER 1.3.26 READY',r.stdout)
+        r=self.deploy();self.assertEqual(r.returncode,0,r.stderr);self.assertIn('MANAGER 1.3.27 READY',r.stdout)
         self.assertEqual((self.state/'paired-users.json').read_text(),'existing paired state');self.assertEqual((self.state/'awg-manager'/'clients.json').read_text(),'private fixture')
     def test_exact_24_upgrade_preserves_paired_and_template_state(self):
-        self.prepare24();r=self.deploy();self.assertEqual(r.returncode,0,r.stderr);self.assertIn('MANAGER 1.3.26 READY',r.stdout)
+        self.prepare24();r=self.deploy();self.assertEqual(r.returncode,0,r.stderr);self.assertIn('MANAGER 1.3.27 READY',r.stdout)
         self.assertEqual((self.state/'paired-users.json').read_text(),'existing paired state');self.assertEqual((self.state/'awg-manager'/'clients.json').read_text(),'private fixture')
     def test_exact_24_rollback_restores_all_five_files(self):
         self.prepare24();r=self.deploy(1);self.assertNotEqual(r.returncode,0)
