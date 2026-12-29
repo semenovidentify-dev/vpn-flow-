@@ -98,6 +98,39 @@ exec "$REAL_PYTHON" "$@"
         (self.state/'paired-users.json').write_text('existing paired state')
         r=self.deploy();self.assertEqual(r.returncode,0,r.stderr);self.assertIn('MANAGER 1.3.29 READY',r.stdout)
         self.assertIn('1.3.27',r.stdout);self.assertEqual((self.state/'paired-users.json').read_text(),'existing paired state')
+    def test_exact_27_failed_health_rollback(self):
+        old={'manager.py':'old base 27','awg_panel.py':'old panel 27','awg_manager.py':'old backend 27','paired_access.py':'old pairaccess 27','paired_panel.py':'old pairpanel 27'}
+        for name,value in old.items():(self.app/name).write_text(value)
+        (self.state/'paired-users.json').write_text('existing paired state')
+        r=self.deploy(1);self.assertNotEqual(r.returncode,0)
+        self.assertEqual({name:(self.app/name).read_text() for name in old},old)
+        self.assertEqual((self.state/'keys.txt').read_text(),'untouched')
+        self.assertEqual((self.state/'paired-users.json').read_text(),'existing paired state')
+    def test_actual_27_archive_install_and_idempotent_rerun(self):
+        import tarfile,re
+        root=pathlib.Path(__file__).resolve().parent
+        archive=root.parent.parent/'release-bundles'/'Obhodus-Manager-1.3.27.tar.gz'
+        if not archive.is_file():self.skipTest('Original archive available in full repository CI')
+        constants={'BASE':'manager.py','PANEL':'awg_panel.py','BACKEND':'awg_manager.py','PAIRACCESS':'paired_access.py','PAIRPANEL':'paired_panel.py'}
+        original=(root/'deploy_awg_manager.sh').read_text()
+        fixture=(self.source/'deploy_awg_manager.sh').read_text()
+        with tarfile.open(archive,'r:gz') as bundle:
+            for tag,name in constants.items():
+                data=bundle.extractfile(name).read()
+                sha=hashlib.sha256(data).hexdigest()
+                self.assertIn("EXPECTED_"+tag+"27='"+sha+"'",original)
+                fixture=re.sub(r"EXPECTED_"+tag+r"27='[0-9a-f]+'","EXPECTED_"+tag+"27='"+sha+"'",fixture)
+                (self.app/name).write_bytes(data)
+        (self.source/'deploy_awg_manager.sh').write_text(fixture)
+        (self.state/'paired-users.json').write_text('existing paired state')
+        r=self.deploy();self.assertEqual(r.returncode,0,r.stderr);self.assertIn('1.3.27 → 1.3.29',r.stdout)
+        for name in constants.values():self.assertEqual((self.app/name).read_bytes(),(self.source/name).read_bytes())
+        calls=(self.root/'calls').read_text();backups=sorted(self.root.glob('backup.*'))
+        r=self.deploy();self.assertEqual(r.returncode,0,r.stderr);self.assertIn('уже установлен',r.stdout)
+        self.assertEqual(sorted(self.root.glob('backup.*')),backups)
+        self.assertEqual((self.root/'calls').read_text()[len(calls):],'systemctl is-active --quiet obhodus-manager.service\n')
+        self.assertEqual((self.state/'keys.txt').read_text(),'untouched')
+        self.assertEqual((self.state/'paired-users.json').read_text(),'existing paired state')
     def test_exact_25_upgrade_preserves_paired_and_template_state(self):
         for name,value in [('manager.py','old manager 25'),('awg_panel.py','old panel 25'),('awg_manager.py','old backend 25'),('paired_access.py','old pairs access 25'),('paired_panel.py','old pairs panel 25')]:
             (self.app/name).write_text(value)

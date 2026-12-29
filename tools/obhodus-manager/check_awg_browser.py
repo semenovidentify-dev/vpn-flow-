@@ -85,7 +85,7 @@ def main():
                                 page.locator('#pair-retry-list').click()
                             else:page.locator('nav a[href="#access"]').click()
                             expect(page.locator('#pair-open')).to_be_visible()
-                            expect(page.locator('#pair-list')).not_to_be_empty();expect(page.locator('#pair-old-lte .legacy-access')).to_be_hidden()
+                            expect(page.locator('#pair-list')).not_to_be_empty();expect(page.locator('#pair-feedback')).to_have_text("");assert page.locator('#pair-old-lte .legacy-access').count()==1;expect(page.locator('#pair-old-lte .legacy-access')).to_be_hidden()
                             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),width
                             assert NEW_PRIV not in page.content()
                             if width==320:
