@@ -31,5 +31,17 @@ fun main(){
     check(!SettingsMotionPolicy.shouldCommit(.08f,12f,100f,false))
     check(SettingsMotionPolicy.shouldCommit(.2f,60f,100f,false))
     check(!SettingsMotionPolicy.shouldCommit(.7f,200f,500f,true))
+    val initial=p.fraction(-80.75f,21f,1080f)
+    val partial=p.fraction(-125.75f,21f,1080f)
+    val released=p.fraction(-570f,21f,1080f)
+    // Exact failed emulator gesture was classified OPEN but saw only ~125px
+    // before coalesced release. The deliberate physical displacement is enough,
+    // and absolute release movement captures its full endpoint when delivered.
+    check(initial>partial&&partial>released&&released<.52f)
+    check(p.shouldCommitOpening(1f-partial,125.75f/2.625f,0f,false))
+    check(p.shouldCommitOpening(1f-released,570f/2.625f,0f,false))
+    check(!p.shouldCommitOpening(1f-p.fraction(-30f,21f,1080f),30f/2.625f,0f,false))
+    check(!p.shouldCommitOpening(.6f,180f,0f,true))
+    check(!p.shouldCommitOpening(.6f,180f,-800f,false))
     println("SETTINGS_369_HORIZONTAL_OPEN_POLICY_PASS")
 }

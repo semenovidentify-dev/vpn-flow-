@@ -57,8 +57,20 @@ s=s[:a]+'''    // Keep the proven screen-root drag recognizer. The passive art r
                     val event=awaitPointerEvent(PointerEventPass.Initial)
                     val change=event.changes.firstOrNull{it.id==down.id}
                     if(change==null||event.changes.size!=1){cancelled=true;break}
+                    // Absolute displacement includes any final UP movement;
+                    // incremental pressed deltas can be coalesced while the
+                    // first settings frame is being composed.
+                    dx=change.position.x-down.position.x
+                    dy=change.position.y-down.position.y
                     if(!change.pressed){
+                        if(!dragging&&!change.isConsumed&&canOpenSettings&&
+                            SettingsOpenGesture369.intention(dx,dy,slop)==SettingsOpenGesture369.Intent.Open){
+                            dragging=true;beginPull(true)
+                        }
                         if(dragging){
+                            fraction=SettingsOpenGesture369.fraction(dx,slop,viewport)
+                            val progress=1f-fraction
+                            settingsFraction.floatValue=1f-progress*(0.78f+0.22f*progress)
                             change.consume();tracker.addPosition(change.uptimeMillis,change.position)
                             velocityX=tracker.calculateVelocity().x
                         }
@@ -66,8 +78,6 @@ s=s[:a]+'''    // Keep the proven screen-root drag recognizer. The passive art r
                     }
                     if(change.isConsumed){cancelled=true;break}
                     tracker.addPosition(change.uptimeMillis,change.position)
-                    val delta=change.position-change.previousPosition
-                    dx+=delta.x;dy+=delta.y
                     if(!dragging){
                         when(SettingsOpenGesture369.intention(dx,dy,slop)){
                             SettingsOpenGesture369.Intent.Reject->break
@@ -76,19 +86,19 @@ s=s[:a]+'''    // Keep the proven screen-root drag recognizer. The passive art r
                         }
                         if(!canOpenSettings)break
                         dragging=true;beginPull(true)
-                        fraction=(fraction+(dx+slop)/viewport).coerceIn(0f,1f)
-                    }else fraction=(fraction+delta.x/viewport).coerceIn(0f,1f)
+                    }
+                    fraction=SettingsOpenGesture369.fraction(dx,slop,viewport)
                     change.consume()
                     val progress=1f-fraction
                     settingsFraction.floatValue=1f-progress*(0.78f+0.22f*progress)
-                    if(!hapticSent&&SettingsMotionPolicy.shouldCommit(progress,-dx/1.dp.toPx(),0f,false)){
+                    if(!hapticSent&&SettingsOpenGesture369.shouldCommitOpening(progress,-dx/1.dp.toPx(),0f,false)){
                         hapticSent=true;settingsHapticView.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
                     }
                 }
             }catch(e:CancellationException){cancelled=true;throw e}
             finally{
                 if(dragging){
-                    val commit=SettingsMotionPolicy.shouldCommit(1f-fraction,-dx/1.dp.toPx(),-velocityX/1.dp.toPx(),cancelled)
+                    val commit=SettingsOpenGesture369.shouldCommitOpening(1f-fraction,-dx/1.dp.toPx(),-velocityX/1.dp.toPx(),cancelled)
                     finishPull(commit,if(cancelled)0f else velocityX/viewport,commit&&!hapticSent)
                 }
             }

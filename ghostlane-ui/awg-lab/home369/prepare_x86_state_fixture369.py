@@ -72,7 +72,7 @@ replace('''                    if(change.isConsumed){cancelled=true;break}''',''
 replace('''                        when(SettingsOpenGesture369.intention(dx,dy,slop)){''','''                        val intended369=SettingsOpenGesture369.intention(dx,dy,slop)
                         if(intended369!=SettingsOpenGesture369.Intent.Wait)android.util.Log.d("UIProof369","intent=$intended369 dx=$dx dy=$dy slop=$slop")
                         when(intended369){''')
-replace('''                    finishPull(commit,if(cancelled)0f else velocityX/viewport,commit&&!hapticSent)''','''                    android.util.Log.d("UIProof369","settle commit=$commit cancelled=$cancelled fraction=$fraction velocity=$velocityX")
+replace('''                    finishPull(commit,if(cancelled)0f else velocityX/viewport,commit&&!hapticSent)''','''                    android.util.Log.d("UIProof369","settle commit=$commit cancelled=$cancelled fraction=$fraction dx=$dx dy=$dy velocity=$velocityX")
                     finishPull(commit,if(cancelled)0f else velocityX/viewport,commit&&!hapticSent)''')
 main.write_text(text)
 print('AWG_X86_DEBUG_ONLY_UI_STATE_FIXTURE_PREPARED')
