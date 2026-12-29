@@ -7,6 +7,40 @@ fun main(){
         if (ok) accepted++
     }
     check(accepted==1)
+    // Stop wins while the verified worker is parked immediately before commit.
+    val lock = Any()
+    val ready = java.util.concurrent.CountDownLatch(1)
+    val resume = java.util.concurrent.CountDownLatch(1)
+    var generation = 11L
+    var status = "Connecting"
+    var activated = 0
+    var published = true
+    val old = kotlin.concurrent.thread {
+        val epoch = generation
+        ready.countDown()
+        resume.await()
+        published = SessionPolicy37.commit(lock,epoch,{generation},{false}) {
+            status = "Connected"
+            activated++
+        }
+    }
+    check(ready.await(3,java.util.concurrent.TimeUnit.SECONDS))
+    synchronized(lock) {
+        generation++
+        status = "Stopping"
+    }
+    resume.countDown()
+    old.join(3000)
+    check(!old.isAlive && !published && activated==0 && status=="Stopping")
+    check(!SessionPolicy37.commit(lock,generation,{generation},{true}){ activated++ })
+    generation++
+    check(SessionPolicy37.commit(lock,generation,{generation},{false}) {
+        check(Thread.holdsLock(lock))
+        status = "Connected"
+        activated++
+    })
+    check(activated==1 && status=="Connected")
+    println("RC37_STOP_AFTER_PROOF_BEFORE_PUBLICATION_PASS")
     val c = SessionClock37()
     check(c.elapsed(900)==null)
     c.update(false,true,910)

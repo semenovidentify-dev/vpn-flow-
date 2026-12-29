@@ -115,7 +115,170 @@
              // A Wi-Fi callback cannot retarget an explicitly requested LTE session.
              // The existing physical selector still decides what the selected network is;
              // this guard is deliberately not a global Cellular preference.
-@@ -3187,12 +3195,13 @@
+@@ -1278,16 +1286,18 @@
+                 scheduleTransportRetry(requestedGeneration, "tunnel carried no traffic")
+                 return
+             }
+-            setStatus(VpnStatus.Connected)
+-            resetRecoveryState()
+-            if (listsNotApplied != null) {
+-                updateNotification(LISTS_NOT_APPLIED_TEXT)
+-                addLog("The new app lists were not applied, the VPN keeps the previous ones: $listsNotApplied")
+-            } else {
+-                updateNotification(connectedNotificationText())
+-            }
+-            addLog("${activeModeLabel()} transport reconnected — exit ${exit.label()}")
+-            startWatchdog()
++            if (!publishVerified37(requestedGeneration) {
++                setStatus(VpnStatus.Connected)
++                resetRecoveryState()
++                if (listsNotApplied != null) {
++                    updateNotification(LISTS_NOT_APPLIED_TEXT)
++                    addLog("The new app lists were not applied, the VPN keeps the previous ones: $listsNotApplied")
++                } else {
++                    updateNotification(connectedNotificationText())
++                }
++                addLog("${activeModeLabel()} transport reconnected — exit ${exit.label()}")
++            }) return
++            startWatchdog(requestedGeneration)
+         } else {
+             if (requestedGeneration != generation) return
+             // Before the look at other lines, which can take minutes: nothing
+@@ -1438,13 +1448,15 @@
+             // connects what the store names.
+             OlcboxVpnState.announce(notice)
+             if (requestedGeneration != generation) return false
+-            setStatus(VpnStatus.Connected)
+-            resetRecoveryState()
+-            // Named where it is seen without opening the app: the session is on
+-            // another server than the one the user chose.
+-            updateNotification(notice)
+-            addLog("Moved to another line of the same country — exit ${exit.label()}")
+-            startWatchdog()
++            if (!publishVerified37(requestedGeneration) {
++                setStatus(VpnStatus.Connected)
++                resetRecoveryState()
++                // Named where it is seen without opening the app: the session is on
++                // another server than the one the user chose.
++                updateNotification(notice)
++                addLog("Moved to another line of the same country — exit ${exit.label()}")
++            }) return false
++            startWatchdog(requestedGeneration)
+             return true
+         }
+         // None carried, or the user chose another location meanwhile. Whatever
+@@ -1610,10 +1622,12 @@
+         // verify the shared routing front and current bridge as well.
+         if(exit==null||awgLab.receivedBytes()<=0L||!isAdmissionIdentityCurrent(identity)){failure();return}
+         if(!current())return
+-        control.publish(org.olcbox.app.vpn.service.engine.AwgControlLab.State.Active)
+-        setStatus(VpnStatus.Connected)
+-        resetRecoveryState()
+-        updateNotification("AmneziaWG подключена")
++        if (!publishVerified37(requestedGeneration) {
++            control.publish(org.olcbox.app.vpn.service.engine.AwgControlLab.State.Active)
++            setStatus(VpnStatus.Connected)
++            resetRecoveryState()
++            updateNotification("AmneziaWG подключена")
++        }) return
+         addLog("AWG routed path: HEV and authenticated routing front verified")
+         val localRuntime=youtubeRuntime
+         val localTicket=youtubeTicket
+@@ -1624,7 +1638,7 @@
+             if(ready)refreshYoutube369(requestedGeneration,localRuntime,upstream)
+             addLog("AWG YouTube classifier: local ready=$ready; unknown traffic forced through authenticated AWG")
+         }
+-        startWatchdog()
++        startWatchdog(requestedGeneration)
+     }
+ 
+     /** One native direct device, raw duplicated Android FD. Internal control UID
+@@ -1698,13 +1712,15 @@
+         if(awgLab.handshakeMillis()<=0L)return reject("peer_handshake_unconfirmed")
+         if(awgLab.receivedBytes()<=before)return reject("decrypted_payload_unconfirmed")
+         if(!awgLab.isRunning())return reject("native_device_stopped")
+-        directVpnNetwork366=vpn
+-        org.olcbox.app.vpn.service.engine.AwgControlLab.publish(org.olcbox.app.vpn.service.engine.AwgControlLab.State.Active)
+-        setStatus(VpnStatus.Connected)
+-        resetRecoveryState()
+-        updateNotification("AmneziaWG подключена")
++        if (!publishVerified37(expectedGeneration) {
++            directVpnNetwork366=vpn
++            org.olcbox.app.vpn.service.engine.AwgControlLab.publish(org.olcbox.app.vpn.service.engine.AwgControlLab.State.Active)
++            setStatus(VpnStatus.Connected)
++            resetRecoveryState()
++            updateNotification("AmneziaWG подключена")
++        }) return false
+         addLog("AWG native direct TUN: authenticated peer and owned-network traffic verified; routed fallback disabled for this policy")
+-        startWatchdog()
++        startWatchdog(expectedGeneration)
+         return true
+     }
+ 
+@@ -1795,14 +1811,16 @@
+                 failUnverifiedTunnel("Proxy mode", retries, requestedGeneration)
+                 return
+             }
+-            setStatus(VpnStatus.Connected)
+-            resetRecoveryState()
+-            updateNotification(connectedNotificationText())
+-            addLog(
+-                "Proxy mode connected on SOCKS $socksListenHost:" +
+-                    "${activeCorePort ?: socksListenPort} — exit ${proxyExit.label()}"
+-            )
+-            startWatchdog()
++            if (!publishVerified37(requestedGeneration) {
++                setStatus(VpnStatus.Connected)
++                resetRecoveryState()
++                updateNotification(connectedNotificationText())
++                addLog(
++                    "Proxy mode connected on SOCKS $socksListenHost:" +
++                        "${activeCorePort ?: socksListenPort} — exit ${proxyExit.label()}"
++                )
++            }) return
++            startWatchdog(requestedGeneration)
+             return
+         }
+ 
+@@ -1872,11 +1890,13 @@
+             return
+         }
+ 
+-        setStatus(VpnStatus.Connected)
+-        resetRecoveryState()
+-        updateNotification(connectedNotificationText())
+-        addLog("VPN tunnel established — exit ${exit.label()}")
+-        startWatchdog()
++        if (!publishVerified37(requestedGeneration) {
++            setStatus(VpnStatus.Connected)
++            resetRecoveryState()
++            updateNotification(connectedNotificationText())
++            addLog("VPN tunnel established — exit ${exit.label()}")
++        }) return
++        startWatchdog(requestedGeneration)
+     }
+ 
+     /**
+@@ -2951,11 +2971,16 @@
+     private fun reconnectingText(): String =
+         if (connectionMode == AndroidConnectionMode.Tun && vpnInterface != null) HOLDING_TEXT else "Reconnecting..."
+ 
+-    private fun startWatchdog() {
++    private inline fun publishVerified37(epoch: Long, publish: () -> Unit): Boolean =
++        SessionPolicy37.commit(this, epoch, { generation }, {
++            processCleanup372.pending() != null || OlcboxVpnState.status.value is VpnStatus.Stopping
++        }, publish)
++
++    private fun startWatchdog(watchdogGeneration: Long) {
++        if (watchdogGeneration != generation || OlcboxVpnState.status.value !is VpnStatus.Connected) return
+         OlcboxVpnState.awgRuntimeReader367=null
+         watchdogJob?.cancel()
+         val mode = connectionMode
+-        val watchdogGeneration = generation
+         // Capture the baseline at connection, not after the first watchdog delay.
+         // This is a local native counter read, not a network request.
+         val stallTracker = TunStallTracker(WATCHDOG_STALLED_TX_PACKET_DELTA, WATCHDOG_STALLED_SAMPLE_LIMIT)
+@@ -3187,12 +3212,13 @@
  
          val status = OlcboxVpnState.status.value
          if (!reuseCleanup && status is VpnStatus.Disconnected &&
@@ -131,7 +294,7 @@
              !cleanupRtcLive372() && !cleanupAwgLive372() &&
              cleanupJob?.isActive != true && processCleanup372.pending() == null
          ) {
-@@ -3227,7 +3236,9 @@
+@@ -3227,7 +3253,9 @@
          if (reuseCleanup) return
          val listenerPorts = mutableSetOf<Int>()
          if (socksProxy != null) listenerPorts.add(socksListenPort)
@@ -142,7 +305,7 @@
          stopAuthenticatedSocksProxy()
          updateUnderlyingNetwork(null)
          unbindProcessFromNetwork()
-@@ -3248,6 +3259,8 @@
+@@ -3248,6 +3276,8 @@
                          } ?: false
                          if (barriersEnded) {
                              if (!initialStopDone) {
@@ -151,7 +314,7 @@
                                  stopCleanupYoutube372()
                                  stopVisibleVpnProcesses()
                                  stopMobileAndWait()
-@@ -3263,9 +3276,12 @@
+@@ -3263,9 +3293,12 @@
                                  if (vpnInterface != null || tun2socksThread != null || tun2socksToStop || socksProxy != null)
                                      stopVisibleVpnProcesses()
                                  if (youtubeRuntime != null) stopCleanupYoutube372()
@@ -167,7 +330,7 @@
                                  val listenerLive = listenerPorts.any(::isLocalSocksPortOpen)
                                  val residualHev = tun2socksThread != null
                                  val rtcLive = cleanupRtcLive372()
-@@ -3408,8 +3424,9 @@
+@@ -3408,8 +3441,9 @@
  
      private suspend fun stopMobileAndWait() {
          val socksPort = activeCorePort ?: socksListenPort
@@ -202,10 +365,20 @@
          _isConnected.value = status is VpnStatus.Connected
 --- /dev/null
 +++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/SessionPolicy37.kt
-@@ -0,0 +1,15 @@
+@@ -0,0 +1,25 @@
 +package org.olcbox.app.vpn.service
 +
 +internal object SessionPolicy37 {
++    // Use the same monitor as service START and STOP. Verification itself
++    // stays outside the lock. A completed STOP invalidates every old proof.
++    inline fun commit(lock:Any, expected:Long, generation:()->Long,
++                      stopping:()->Boolean, publish:()->Unit):Boolean = synchronized(lock) {
++        if (generation() != expected || stopping()) false else {
++            publish()
++            true
++        }
++    }
++
 +    fun accept(epoch:Long, generation:Long, registered:Boolean, cleaning:Boolean, lost:Boolean) =
 +        registered && epoch == generation && !cleaning && !lost
 +}
