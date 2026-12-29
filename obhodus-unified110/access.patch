@@ -1,0 +1,449 @@
+diff --git a/androidApp/src/main/AndroidManifest.xml b/androidApp/src/main/AndroidManifest.xml
+index 86d305a..77d2472 100644
+--- a/androidApp/src/main/AndroidManifest.xml
++++ b/androidApp/src/main/AndroidManifest.xml
+@@ -84,4 +84,10 @@
+                 <data android:scheme="olcrtc-bundle" android:host="v1" />
+             </intent-filter>
++            <intent-filter>
++                <action android:name="android.intent.action.VIEW" />
++                <category android:name="android.intent.category.DEFAULT" />
++                <category android:name="android.intent.category.BROWSABLE" />
++                <data android:scheme="obhodus" android:host="import" android:pathPrefix="/v1/" />
++            </intent-filter>
+             <intent-filter android:autoVerify="true">
+                 <action android:name="android.intent.action.VIEW" />
+diff --git a/androidApp/src/main/java/org/olcbox/app/awglab/AwgAndroidBackendLab.kt b/androidApp/src/main/java/org/olcbox/app/awglab/AwgAndroidBackendLab.kt
+index a8e2a79..b38db04 100644
+--- a/androidApp/src/main/java/org/olcbox/app/awglab/AwgAndroidBackendLab.kt
++++ b/androidApp/src/main/java/org/olcbox/app/awglab/AwgAndroidBackendLab.kt
+@@ -12,4 +12,9 @@ import org.olcbox.app.vpn.service.engine.AwgLabHandle
+ 
+ object AwgAndroidBackendLab:AwgLabBackend {
++ override fun validate110(bytes:ByteArray)=OfficialAwgProfileLab.validate(bytes)
++ override fun seal110(context:Context,bytes:ByteArray):String{
++  validate110(bytes)
++  return AwgProfileStoreLab(context).prepare110(bytes)
++ }
+  override fun hasProfile(context:Context)=try { val bytes=AwgProfileStoreLab(context).read(); bytes?.fill(0);bytes!=null }catch(_:Exception){false}
+  override fun importProfile(context:Context,input:ByteArray){
+diff --git a/androidApp/src/main/java/org/olcbox/app/awglab/AwgProfileStoreLab.kt b/androidApp/src/main/java/org/olcbox/app/awglab/AwgProfileStoreLab.kt
+index a5aee0c..ef1c8a7 100644
+--- a/androidApp/src/main/java/org/olcbox/app/awglab/AwgProfileStoreLab.kt
++++ b/androidApp/src/main/java/org/olcbox/app/awglab/AwgProfileStoreLab.kt
+@@ -56,9 +56,26 @@ internal class AwgProfileStoreLab(context:Context){
+  }
+  /** Caller must clear returned bytes when done. Never display raw keys. */
+- fun read():ByteArray?=synchronized(lock){readCiphertext()?.let(::decrypt)}
++ private fun currentCipher():ByteArray? {
++  val wrapped=org.olcbox.app.data.datasource.LocationsDataSourceImpl.encryptedProfile110(app)
++  return if(wrapped==null) readCiphertext() else android.util.Base64.decode(wrapped,android.util.Base64.NO_WRAP)
++ }
++ fun read():ByteArray?=synchronized(lock){currentCipher()?.let(::decrypt)}
++ fun prepare110(bytes:ByteArray):String=synchronized(lock){
++  require(bytes.size in 1..MAX)
++  val old=currentCipher()
++  old?.let{decrypt(it).fill(0)}
++  val c=Cipher.getInstance("AES/GCM/NoPadding")
++  c.init(Cipher.ENCRYPT_MODE,key(old==null));c.updateAAD(aad)
++  require(c.iv.size==12)
++  val blob=MAGIC+c.iv+c.doFinal(bytes)
++  val roundtrip=decrypt(blob)
++  try{check(roundtrip.contentEquals(bytes))}finally{roundtrip.fill(0)}
++  android.util.Base64.encodeToString(blob,android.util.Base64.NO_WRAP)
++ }
+  /** Official parser validates before this explicit local write. Caller clears input. */
+  fun replaceValidated(bytes:ByteArray){
+   require(bytes.size in 1..MAX)
+   synchronized(lock){
++   check(org.olcbox.app.data.datasource.LocationsDataSourceImpl.encryptedProfile110(app)==null)
+    val previous=readCiphertext()
+    // Do not create a replacement key transparently for an unreadable old profile.
+diff --git a/androidApp/src/main/kotlin/org/olcbox/app/AppActivity.kt b/androidApp/src/main/kotlin/org/olcbox/app/AppActivity.kt
+index c18baad..743f846 100644
+--- a/androidApp/src/main/kotlin/org/olcbox/app/AppActivity.kt
++++ b/androidApp/src/main/kotlin/org/olcbox/app/AppActivity.kt
+@@ -109,5 +109,8 @@ class AppActivity : ComponentActivity() {
+             }
+         }
+-        intent?.dataString?.let { pendingImportLink.value = it }
++        intent?.dataString?.let {
++            if(it.length<=65536 && intent?.action==android.content.Intent.ACTION_VIEW)pendingImportLink.value=it
++            intent?.data=null
++        }
+     }
+ 
+@@ -115,5 +118,8 @@ class AppActivity : ComponentActivity() {
+         super.onNewIntent(intent)
+         setIntent(intent)
+-        intent.dataString?.let { pendingImportLink.value = it }
++        intent.dataString?.let {
++            if(it.length<=65536 && intent?.action==android.content.Intent.ACTION_VIEW)pendingImportLink.value=it
++            intent?.data=null
++        }
+     }
+ }
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/data/datasource/LocationsDataSourceImpl.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/data/datasource/LocationsDataSourceImpl.kt
+index 2506153..0170f79 100644
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/data/datasource/LocationsDataSourceImpl.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/data/datasource/LocationsDataSourceImpl.kt
+@@ -1,4 +1,8 @@
+ package org.olcbox.app.data.datasource
+ 
++import kotlinx.serialization.json.JsonObject
++import kotlinx.serialization.json.JsonPrimitive
++import kotlinx.serialization.json.jsonObject
++import kotlinx.serialization.json.jsonPrimitive
+ import android.content.Context
+ import androidx.datastore.preferences.core.edit
+@@ -44,13 +48,28 @@ class LocationsDataSourceImpl(
+     }
+ 
+-    override suspend fun saveLocationBundle(bundle: LocationBundleV4): Unit = withContext(Dispatchers.IO) {
+-        val normalized = bundle.normalized()
+-        // In one step: the VPN service reads this file without waiting for the
+-        // app's lock, and must never find half of it (see AtomicText).
+-        AtomicText.write(
+-            File(context.filesDir, LOCATIONS_BUNDLE_FILE_NAME),
+-            json.encodeToString(LocationBundleV4.serializer(), normalized)
+-        )
+-        updateActiveLocationConfig(normalized)
++    companion object {
++        // Device-only ciphertext is deliberately outside the portable V4 model.
++        private const val SLOT="device_awg_110"
++        fun encryptedProfile110(context:Context):String? {
++            val file=File(context.filesDir,LOCATIONS_BUNDLE_FILE_NAME)
++            if(!file.exists())return null
++            return Json.parseToJsonElement(file.readText()).jsonObject[SLOT]?.jsonPrimitive?.content
++        }
++    }
++    override suspend fun saveLocationBundle(bundle: LocationBundleV4) = saveAccess110(bundle,null)
++    override suspend fun saveAccess110(bundle:LocationBundleV4,encrypted:String?):Unit = withContext(Dispatchers.IO){
++        val normalized=bundle.normalized()
++        val file=File(context.filesDir,LOCATIONS_BUNDLE_FILE_NAME)
++        val old=encryptedProfile110(context)
++        if(file.exists())checkNotNull(loadLocationBundle())
++        val cipherSlot=encrypted?:old
++        val tree=json.encodeToJsonElement(LocationBundleV4.serializer(),normalized).jsonObject
++        val doc=if(cipherSlot==null)tree else JsonObject(tree+(SLOT to JsonPrimitive(cipherSlot)))
++        // One fsynced rename commits BOTH profiles. The active-config projection
++        // is only a legacy cache, never a second source of tunnel credentials.
++        AtomicText.write(file,json.encodeToString(JsonObject.serializer(),doc))
++        try{updateActiveLocationConfig(normalized)}
++        catch(e:kotlinx.coroutines.CancellationException){throw e}
++        catch(_:Exception){ android.util.Log.w("Obhodus","Active projection deferred") }
+     }
+ 
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AccessFlow110.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AccessFlow110.kt
+new file mode 100644
+index 0000000..8da0cf1
+--- /dev/null
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AccessFlow110.kt
+@@ -0,0 +1,53 @@
++package org.olcbox.app.ui.activities
++
++import android.content.Context
++import org.olcbox.app.net.Unified110
++import org.olcbox.app.data.model.LocationConfig
++import org.olcbox.app.ui.features.home.HomeScreenViewModel
++import org.olcbox.app.vpn.service.engine.AwgLabBackendAccess
++import org.olcbox.app.vpn.service.ImportGuard110
++import org.olcbox.app.vpn.ReserveSettings338
++import kotlinx.coroutines.*
++
++internal class Pending110(val room:LocationConfig?, val wifi:String?, val revision:Long, val replacing:Boolean) {
++    override fun toString()="Private profile"
++    val label get()=when{room==null->"Wi-Fi";wifi==null->"LTE";else->"LTE и Wi-Fi"}
++}
++
++internal suspend fun inspect110(ctx:Context,vm:HomeScreenViewModel,raw:String):Pending110=withContext(Dispatchers.IO){
++    val access=Unified110.parse(raw)
++    val repo=vm.accessRepository110()
++    val rev=repo.accessRevision110()
++    val room=access.lte?.let{repo.offlineRoom110(it)}
++    val backend=AwgLabBackendAccess.backend
++    access.wifi?.let{
++        val b=it.encodeToByteArray(throwOnInvalidSequence=true)
++        try{requireNotNull(backend).validate110(b)}finally{b.fill(0)}
++    }
++    val replacing=(room!=null && repo.getBundle().activeLocationId!=null) ||
++        (access.wifi!=null && backend?.hasProfile(ctx)==true)
++    Pending110(room,access.wifi,rev,replacing)
++}
++internal suspend fun persist110(ctx:Context,vm:HomeScreenViewModel,p:Pending110){
++    check(ImportGuard110.writing.compareAndSet(false,true))
++    try{
++        check(ImportGuard110.idle())
++        withContext(Dispatchers.IO+NonCancellable){
++            val repo=vm.accessRepository110()
++            val cipher=p.wifi?.let{
++                val bytes=it.encodeToByteArray(throwOnInvalidSequence=true)
++                try{requireNotNull(AwgLabBackendAccess.backend).seal110(ctx,bytes)}
++                finally{bytes.fill(0)}
++            }
++            if(p.room?.bundleKtalkRoom!=null){
++                val data=repo.getBundle()
++                val old=data.locations.firstOrNull{it.storageId==data.activeLocationId}?.location
++                if(old!=null && old!=p.room)
++                    ReserveSettings338(ctx,p.room).inherit110(ReserveSettings338(ctx,old).mode)
++            }
++            check(ImportGuard110.idle())
++            repo.saveAccess110(p.room,cipher,p.revision)
++            profileRevision37.value+=1L
++        }
++    }finally{ImportGuard110.writing.set(false)}
++}
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/ReserveSettings338.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/ReserveSettings338.kt
+index 28d24f5..a4660f0 100644
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/ReserveSettings338.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/ReserveSettings338.kt
+@@ -53,4 +53,7 @@ internal class ReserveSettings338(context: Context, private val base: LocationCo
+         prefs.getString(provider, null)?.takeIf { ReservePlan338.provider(it) == provider }?.let { provider to it }
+     }.toMap()
++    fun inherit110(value:String){
++        if(!prefs.contains("mode"))check(prefs.edit().putString("mode",ReservePlan338.availableMode(value,rooms())).commit())
++    }
+     fun choose(value: String) = prefs.edit().putString("mode", ReservePlan338.availableMode(value, rooms())).apply()
+     fun save(provider: String, room: String) {
+@@ -241,7 +244,7 @@ internal fun BundleChoices343(base: LocationConfig, enabled: Boolean, grouped: B
+         Column(Modifier.fillMaxWidth().selectableGroup()) {
+             for ((key, title) in listOf(
++                ReservePlan338.AUTO to "Автоматически",
+                 ReservePlan338.MTS to "МТС Линк",
+                 ReservePlan338.TALK to "Контур.Толк",
+-                ReservePlan338.AUTO to "Автоматически",
+             )) {
+                 val selected = key == mode
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/ImportGuard110.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/ImportGuard110.kt
+new file mode 100644
+index 0000000..6cebabd
+--- /dev/null
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/ImportGuard110.kt
+@@ -0,0 +1,8 @@
++package org.olcbox.app.vpn.service
++import org.olcbox.app.vpn.VpnStatus
++import org.olcbox.app.vpn.service.engine.AdaptiveRouteControl369
++internal object ImportGuard110 {
++    val writing=java.util.concurrent.atomic.AtomicBoolean()
++    fun idle()=LiveRoutes.state.value==null && AdaptiveRouteControl369.startDispatch107.value==null &&
++        OlcboxVpnState.status.value==VpnStatus.Disconnected
++}
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt
+index 0435405..f6ba449 100644
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt
+@@ -786,4 +786,9 @@ class OlcboxVpnService : VpnService() {
+         val rtcLteCommand=startIntent.action==org.olcbox.app.vpn.service.engine.AwgControlLab.START_RTC_LTE
+         val adaptiveToken369=startIntent.getLongExtra(org.olcbox.app.vpn.service.engine.AwgControlLab.ADAPTIVE_HOME_369,0L)
++        if(ImportGuard110.writing.get() && startIntent.action!=OlcboxVpnActions.ACTION_STOP_VPN){
++            org.olcbox.app.vpn.service.engine.AdaptiveRouteControl369.release(adaptiveToken369)
++            if(!shouldRestartForStartCommand())stopSelf(startId)
++            return START_NOT_STICKY
++        }
+         if(awgCommand||rtcLteCommand){
+             // Revalidate the adaptive click on the main service lifecycle. The
+@@ -905,4 +910,5 @@ class OlcboxVpnService : VpnService() {
+             }
+             coroutineContext.ensureActive()
++            if(ImportGuard110.writing.get()){cleanup(stopStartId=startId);return@launch}
+             if(result==null) {
+                 addLog("VPN start options not ready; connection not changed")
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/AwgLabBackend.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/AwgLabBackend.kt
+index 12984c2..81bd192 100644
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/AwgLabBackend.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/AwgLabBackend.kt
+@@ -26,4 +26,6 @@ data class AwgDirectPreparation367(val profile:AwgDirectPrepared366?,val reason:
+ interface AwgLabBackend {
+     fun hasProfile(context:Context):Boolean
++    fun validate110(bytes:ByteArray) { error("Unavailable") }
++    fun seal110(context:Context,bytes:ByteArray):String=error("Unavailable")
+     fun importProfile(context:Context, input:ByteArray)
+     fun start(service:VpnService, network:Network, user:String, pass:String, isOwner:()->Boolean):AwgLabHandle?
+diff --git a/sharedUI/src/commonMain/kotlin/org/olcbox/app/data/datasource/LocationsDatasource.kt b/sharedUI/src/commonMain/kotlin/org/olcbox/app/data/datasource/LocationsDatasource.kt
+index a2d1c0e..3d63c88 100644
+--- a/sharedUI/src/commonMain/kotlin/org/olcbox/app/data/datasource/LocationsDatasource.kt
++++ b/sharedUI/src/commonMain/kotlin/org/olcbox/app/data/datasource/LocationsDatasource.kt
+@@ -70,4 +70,5 @@ interface LocationsDataSource {
+     suspend fun loadLocationBundle(): LocationBundleV4?
+     suspend fun saveLocationBundle(bundle: LocationBundleV4)
++    suspend fun saveAccess110(bundle: LocationBundleV4, encrypted:String?) { error("Unavailable") }
+     suspend fun loadLegacyLocations(): List<Pair<String, String>>
+     suspend fun loadLegacyActiveLocationId(): String?
+@@ -281,4 +282,32 @@ class LocationsRepositoryImpl(
+     }
+ 
++    internal fun offlineRoom110(value:String): LocationConfig {
++        if(value.startsWith(BundleUri343.PREFIX))return requireNotNull(BundleUri343.parse(value))
++        require(value.startsWith("olcrtc://") && !value.startsWith("olcrtc://crypt1/"))
++        return requireNotNull(parseOlcRtcText(value)?.locations?.singleOrNull()?.location?.takeIf {
++            it.kind==LocationKind.Olcrtc && it.isComplete()
++        })
++    }
++
++    internal suspend fun saveAccess110(room:LocationConfig?,encrypted:String?,expected:Long){
++        require(room!=null || encrypted!=null)
++        mutationMutex.withLock {
++            check(_changes.value.toLong()==expected)
++            val current=getBundleUnlocked()
++            val next=if(room==null)current else {
++                check(room.kind==LocationKind.Olcrtc && room.isComplete())
++                val old=current.locations.firstOrNull{it.storageId==current.activeLocationId &&
++                    it.location.kind==LocationKind.Olcrtc && it.subscriptionUrl==null}
++                val id=old?.storageId ?: uniqueStorageId("room110",current.locations.mapTo(mutableSetOf()){it.storageId})
++                val entry=LocationEntry.from(id,room)
++                current.copy(activeLocationId=id,selectionWithdrawn=false,
++                    locations=current.locations.filterNot{it.storageId==id}+entry)
++            }
++            dataSource.saveAccess110(next.normalized(),encrypted)
++            _changes.value=_changes.value+1
++        }
++    }
++    internal fun accessRevision110()=_changes.value.toLong()
++
+     override suspend fun exportBundle(): String {
+         return json.encodeToString(LocationBundleV4.serializer(), getBundle())
+diff --git a/sharedUI/src/commonMain/kotlin/org/olcbox/app/log/LogScrubber.kt b/sharedUI/src/commonMain/kotlin/org/olcbox/app/log/LogScrubber.kt
+index 409b52d..ac55b5e 100644
+--- a/sharedUI/src/commonMain/kotlin/org/olcbox/app/log/LogScrubber.kt
++++ b/sharedUI/src/commonMain/kotlin/org/olcbox/app/log/LogScrubber.kt
+@@ -24,4 +24,5 @@ class LogScrubber(private val salt: Long) {
+ 
+     fun scrub(line: String): String {
++        if (line.contains("obhodus://import",true)) return "<private import>"
+         // Scrub before the URI/IP pass. Raw parser errors and headers may
+         // contain bare secrets, even when no hostname is present.
+diff --git a/sharedUI/src/commonMain/kotlin/org/olcbox/app/net/Unified110.kt b/sharedUI/src/commonMain/kotlin/org/olcbox/app/net/Unified110.kt
+new file mode 100644
+index 0000000..5f920ba
+--- /dev/null
++++ b/sharedUI/src/commonMain/kotlin/org/olcbox/app/net/Unified110.kt
+@@ -0,0 +1,54 @@
++package org.olcbox.app.net
++
++import kotlinx.serialization.Serializable
++import kotlinx.serialization.json.Json
++import org.olcbox.app.crypt.Base64Url
++
++/** v1 is a secret, never a URL to fetch. Exact canonical bytes reject
++ * duplicate fields, alternate escapes, padded input and version confusion. */
++@Serializable
++internal class Unified110(val v:Int, val lte:String?=null, val wifi:String?=null) {
++    override fun toString()="Access [private]"
++    companion object {
++        const val PREFIX="obhodus://import/v1/"
++        fun parse(source:String):Unified110 {
++            require(source.length in 1..65536)
++            val s=source.trim()
++            require(s.none{it=='\u0000'})
++            if(!s.startsWith(PREFIX)){
++                if(s.startsWith(BundleUri343.PREFIX)){
++                    require(BundleUri343.parse(s)!=null)
++                    return Unified110(1,lte=s)
++                }
++                if(s.startsWith("olcrtc://") && '\n' !in s && '\r' !in s && s.length<=4096)
++                    return Unified110(1,lte=s)
++                require(s.lineSequence().firstOrNull{!it.isBlank()&&!it.trimStart().startsWith("#")}?.trim()?.equals("[Interface]",true)==true)
++                return Unified110(1,wifi=s)
++            }
++            val encoded=s.removePrefix(PREFIX)
++            require(encoded.length in 1..16384 && encoded.all{it in 'A'..'Z'||it in 'a'..'z'||it in '0'..'9'||it=='-'||it=='_'})
++            val bytes=requireNotNull(Base64Url.decode(encoded))
++            try {
++                require(Base64Url.encode(bytes).trimEnd('=')==encoded)
++                val raw=bytes.decodeToString(throwOnInvalidSequence=true)
++                require(raw.startsWith("{\"v\":1,") && raw.endsWith("}"))
++                // Flat objects only. Reject nested structures before the JSON parser.
++                var quote=false
++                var escaped=false
++                for(i in 1 until raw.lastIndex){
++                    val c=raw[i]
++                    if(escaped){escaped=false;continue}
++                    if(c=='\\'&&quote)escaped=true
++                    else if(c=='"')quote=!quote
++                    else if(!quote)require(c !in "[]{}")
++                }
++                require(!quote && !escaped)
++                val r=Json.decodeFromString(Unified110.serializer(),raw)
++                require(r.v==1 && (r.lte!=null||r.wifi!=null) && Json.encodeToString(Unified110.serializer(),r)==raw)
++                r.lte?.let{require(it==it.trim() && BundleUri343.parse(it)!=null)}
++                r.wifi?.let{require(it.isNotBlank() && '\u0000' !in it && !it.contains("://") && it.trimStart().startsWith("[Interface]",true))}
++                return r
++            }finally{bytes.fill(0)}
++        }
++    }
++}
+diff --git a/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenModel.kt b/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenModel.kt
+index d8451b1..820c181 100644
+--- a/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenModel.kt
++++ b/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenModel.kt
+@@ -827,4 +827,6 @@ class HomeScreenViewModel(
+     private var obhodusReplacing = false
+ 
++    internal fun accessRepository110()=locationsRepository as org.olcbox.app.data.datasource.LocationsRepositoryImpl
++
+     fun onReplaceActiveFromClipboard(expectedId: String?, onComplete: () -> Unit,
+         onError: (String) -> Unit) {
+diff --git a/sharedUI/src/commonTest/kotlin/org/olcbox/app/net/Unified110Test.kt b/sharedUI/src/commonTest/kotlin/org/olcbox/app/net/Unified110Test.kt
+new file mode 100644
+index 0000000..6732372
+--- /dev/null
++++ b/sharedUI/src/commonTest/kotlin/org/olcbox/app/net/Unified110Test.kt
+@@ -0,0 +1,57 @@
++package org.olcbox.app.net
++import kotlin.test.*
++import org.olcbox.app.crypt.Base64Url
++import org.olcbox.app.log.LogScrubber
++
++class Unified110Test {
++ private fun link(json:String)=Unified110.PREFIX+Base64Url.encode(json.encodeToByteArray()).trimEnd('=')
++ private val wifi="[Interface]\\nAddress = 10.1.2.3/32\\n"
++ private val lte="olcrtc-bundle://v1?mts=https%3A%2F%2Fmy.mts-link.ru%2Fj%2F11%2F22&ktalk=https%3A%2F%2Ftest.ktalk.ru%2Froom&key="+"a".repeat(64)+"&name=Pixel"
++ @Test fun togetherOrUnchanged()=kotlinx.coroutines.test.runTest{
++    val store=object:org.olcbox.app.data.datasource.LocationsDataSource {
++        var record=org.olcbox.app.data.model.LocationBundleV4() to "original"
++        var diskFail=true
++        override suspend fun loadLocationBundle()=record.first
++        override suspend fun saveLocationBundle(bundle:org.olcbox.app.data.model.LocationBundleV4){error("single side write")}
++        override suspend fun loadLegacyLocations()=emptyList<Pair<String,String>>()
++        override suspend fun loadLegacyActiveLocationId():String?=null
++        override suspend fun saveAccess110(bundle:org.olcbox.app.data.model.LocationBundleV4,encrypted:String?){
++            check(!diskFail)
++            record=bundle to (encrypted?:record.second)
++        }
++    }
++    val repo=org.olcbox.app.data.datasource.LocationsRepositoryImpl(store)
++    val room=repo.offlineRoom110(lte)
++    val before=store.record
++    assertFails{repo.saveAccess110(room,"new",0)}
++    assertTrue(before==store.record)
++    store.diskFail=false
++    repo.saveAccess110(room,"new",0)
++    val pair=store.record
++    assertTrue(pair.first.locations.size==1 && pair.second=="new")
++    assertFails{repo.saveAccess110(null,"obsolete",0)}
++    assertTrue(store.record==pair)
++    repo.saveAccess110(null,"wifi",1)
++    assertTrue(store.record.first==pair.first && store.record.second=="wifi")
++    repo.saveAccess110(room,null,2)
++    assertTrue(store.record.second=="wifi" && store.record.first.locations.size==1)
++ }
++ @Test fun canonical(){
++    val pair=link("""{"v":1,"lte":"$lte","wifi":"$wifi"}""")
++    assertTrue(Unified110.parse(pair).lte==lte)
++    assertTrue(Unified110.parse(lte).wifi==null)
++    assertTrue(Unified110.parse(link("""{"v":1,"wifi":"$wifi"}""")).lte==null)
++    assertTrue(Unified110.parse(link("""{"v":1,"lte":"$lte"}""")).wifi==null)
++    assertFalse(LogScrubber(42L).scrub(pair).contains(pair.takeLast(24)))
++ }
++ @Test fun rejectAmbiguity(){
++    for(s in listOf("""{"v":1,"v":1,"wifi":"$wifi"}""","""{"v":1,"wifi":"$wifi","wifi":"$wifi"}""",
++         """{"v":2,"wifi":"$wifi"}""","""{"v":1,"wifi":"$wifi","a":0}""","""{"v":1,"lte":"https://example.invalid/"}""",
++         """{"v":1,"wifi":null}""","""{"v":1}""","""{"v":1,"lte":"$lte","wifi":""}""",
++         """{"v":1,"wifi":"$wifi","lte":"$lte"}""","""{"v":1,"wifi":"""+ "[".repeat(8000)+"}")){
++       assertFails { Unified110.parse(link(s)) }
++    }
++    for(s in listOf("https://example.invalid/","obhodus://import/v2/ABC",Unified110.PREFIX+"_w", Unified110.PREFIX+"A".repeat(16385),
++        link("""{"v":1,"wifi":"$wifi"}""")+"=",lte+"&key=duplicate"))assertFails { Unified110.parse(s) }
++ }
++}
+\ No newline at end of file
