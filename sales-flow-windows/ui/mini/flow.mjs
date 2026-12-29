@@ -182,7 +182,7 @@ export function flow(provider,modal,layers,sync,endSession){
       }
       if(act==='arm'){
         await api({action:'save',profile:confirm,confirm:confirm.mode==='draft'?'allow-draft':''});
-        ruleEdits=false;return done();
+        ruleEdits=false;confirm=ruleDraft=null;return done();
       }
       if(act==='item')return queue(await api({action:'info',id:Number(id)}),'all',true);
       if(['list','events','all'].includes(act)){
