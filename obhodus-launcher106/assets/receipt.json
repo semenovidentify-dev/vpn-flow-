@@ -1,0 +1,42 @@
+{
+  "approved": "04-double",
+  "adaptive_px": [
+    432,
+    432
+  ],
+  "visible_px": [
+    288,
+    288
+  ],
+  "foreground_bounds": [
+    132,
+    137,
+    299,
+    297
+  ],
+  "hashes": {
+    "legacy-round.png": "2692f52f17b4f7b6f1ae87262948b2740b7965dd6f170f63d9d9ac3884ccc03b",
+    "adaptive-monochrome.xml": "ed27f7d2ef3f2aec6d3fdde272a70ca443fb8ddde8204968ed794f52956d2050",
+    "adaptive-foreground.png": "2e404166614d720528ab55d532931dfa38bb50a0cc1107a8997a6fd49b21208c",
+    "adaptive-foreground.svg": "50ffbe3fba12249a16bd80c9a27728a8ba9931fbf92946c09decae1cb5903694",
+    "adaptive-monochrome.png": "79ed7a0b4ed1ad36308f4c660f1fc3a6fc0f12e50e341c52431b74755dff623b",
+    "adaptive-background.svg": "3d4eaa404bee69d91e023977635e014f709e1e921cbbfe8aa641830a8d324977",
+    "approved-04-double.svg": "758a92664214cc849ac4d9dbaa7b4696665da7774654dc67d2a57c955fb33a64",
+    "legacy-square.png": "41208310db8d1a49c7068aeae0b697f6ce3e7508242398fa8cfc589e4c72b70a",
+    "Pixel-round-preview.png": "4be55e6651325b4bf7b612572639f2a582a044dc0e645ef5364be910e4c926d7",
+    "adaptive-monochrome.svg": "da54c5def9357ffd91b6749e761212ccd73e1f7af9068f66ab2759407ae2e5a6",
+    "legacy-square.svg": "e03a85aadc427566e6e3251bd8e6ad6d861548d12198f02c63871e335a2d018d",
+    "legacy-round.svg": "5ec4642890a7994c7e16d5f18a65117dec39c90ae392a8c913370607eed7a110",
+    "adaptive-background.png": "990227712cad9df18b4e2ef57b67a342883aa82aba0039d5ee911bd2f21492bd",
+    "legacy-density/xxxhdpi/legacy-round.png": "6000f4645383dc284730c9f7bbf5d9e878f093f49c3656d7261680dcc782f33e",
+    "legacy-density/xxxhdpi/legacy-square.png": "8eb0a7d756dcfd93c62d12a8612b1bdcdb7124021d371627d3eb06f3f8bbc37d",
+    "legacy-density/mdpi/legacy-round.png": "8e0fa9d06b0a86f2e0445b3d47cab566f9cc98afc0a9e1bd5e72e83215aa22a7",
+    "legacy-density/mdpi/legacy-square.png": "b594c40f370f4bfd10e440271217d434f8a499a6fb43e11ac564faaf2329d155",
+    "legacy-density/xxhdpi/legacy-round.png": "69adde9b5d84618bc8c57ed8775b2af672e86956494582791f570c08491afcc4",
+    "legacy-density/xxhdpi/legacy-square.png": "db37786590d9c3376f5dbd90b065e401c7dc449ba2654fdf20ae03da4387262a",
+    "legacy-density/xhdpi/legacy-round.png": "143d96cc76b37dd019fba27bee4a673f9a935d74b82e2bb29d3bee975cfe4b0d",
+    "legacy-density/xhdpi/legacy-square.png": "161d1ea220a0874125bc5583baf68b791d64e90d3a83751522a229d06b874a64",
+    "legacy-density/hdpi/legacy-round.png": "b2ba52492b00be50c4c838faf5d26642e40dbb3b2b9ee878dabfde26160f59b3",
+    "legacy-density/hdpi/legacy-square.png": "a3b8f2f14380314ccd64c3f2597e722ec0bb9793d99633d7e34b01d629a26a94"
+  }
+}

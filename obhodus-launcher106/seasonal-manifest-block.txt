@@ -1,0 +1,38 @@
+        <!-- Both launcher components lead to a disposable bridge task, never
+             disable the always-enabled AppActivity which owns the UI. -->
+        <activity
+            android:name="org.olcbox.app.SeasonalLauncherEntry347"
+            android:theme="@android:style/Theme.NoDisplay"
+            android:taskAffinity="${applicationId}.seasonal_entry"
+            android:noHistory="true"
+            android:excludeFromRecents="true"
+            android:exported="false" />
+        <activity-alias
+            android:name="org.olcbox.app.SeasonalLauncherNormal347"
+            android:targetActivity="org.olcbox.app.SeasonalLauncherEntry347"
+            android:icon="@drawable/vpnflow_launcher"
+            android:enabled="@bool/seasonal_normal_enabled_347"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="org.olcbox.app.SeasonalLauncherHoliday347"
+            android:targetActivity="org.olcbox.app.SeasonalLauncherEntry347"
+            android:icon="@drawable/seasonal_launcher_347"
+            android:enabled="@bool/seasonal_holiday_enabled_347"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+        <service
+            android:name="org.olcbox.app.SeasonalLauncherCutoffJob347"
+            android:enabled="@bool/seasonal_supported_347"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="true" />
+
+
