@@ -1,0 +1,453 @@
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt
+@@ -163,6 +163,7 @@
+     private var watchdogJob: Job? = null
+     @Volatile private var cleanupJob: Job? = null
+     private val cleanupOwner361 = CleanupOwner361()
++    private val processCleanupOwner372 = Any()
+     private val networkLossFence = NetworkLossFence359<Network, Job>()
+     private val networkLossJob: Job? get() = networkLossFence.job(generation)
+     private var recoveryJob: Job? = null
+@@ -471,6 +472,16 @@
+         }
+ 
+         private fun applySelectedUpstream(upstream: Network, reason: String) {
++            // A Wi-Fi callback cannot retarget an explicitly requested LTE session.
++            // The existing physical selector still decides what the selected network is;
++            // this guard is deliberately not a global Cellular preference.
++            if (!ExplicitLteRecovery372.mayUse(rtcLteRequestedLab, upstream.transportOrNull())) {
++                if (OlcboxVpnState.status.value is VpnStatus.Connected) {
++                    requestTransportRecovery("Upstream network changed", fullRestart = false,
++                        delayMs = NETWORK_STABILITY_GRACE_MS)
++                }
++                return
++            }
+             val experimental=youtubeRuntime
+             if(youtubeRequested && experimental!=null &&
+                 (currentNetwork!=upstream || (youtubeTicket!=null &&
+@@ -937,7 +948,7 @@
+         watchdogJob?.cancel()
+         recoveryJob?.cancel()
+         recoveryJob = null
+-        val abortBarrier = startupAbortGate.queue(hadPendingStartup && cleanupJob?.isActive != true) {
++        val abortBarrier = startupAbortGate.queue(hadPendingStartup && cleanupJob?.isActive != true && processCleanup372.pending() == null) {
+             addLog("Canceling pending olcRTC start")
+             stopMobile()
+             stopTun2socks()
+@@ -971,7 +982,7 @@
+                 }
+                 coroutineContext.ensureActive()
+                 if(requestedGeneration!=generation)return@launch
+-                cleanupJob?.takeIf { it.isActive }?.let {
++                (processCleanup372.pending() ?: cleanupJob?.takeIf { it.isActive })?.let {
+                     addLog("Waiting for previous olcRTC cleanup")
+                     val completed = withTimeoutOrNull(PREVIOUS_STOP_WAIT_MS) {
+                         it.join()
+@@ -1023,9 +1034,29 @@
+                             setStatus(VpnStatus.Reconnecting);return@withLock
+                         }
+                     }
+-                    if(rtcLteRequestedLab&&findActiveUpstreamNetwork()?.transportOrNull()!=UpstreamTransport.Cellular){
++                    val lteRecovery = ExplicitLteRecovery372.decide(rtcLteRequestedLab,
++                        if (rtcLteRequestedLab) findActiveUpstreamNetwork()?.transportOrNull() else null,
++                        interfaceHeld = vpnInterface != null && sessionVerified,
++                        restarting = isMigration || isRestart)
++                    if (lteRecovery != ExplicitLteRecovery372.Action.Proceed) {
+                         stopBridgeForHold();stopMobileAndWait()
+-                        setStatus(VpnStatus.Error("Подключите LTE"));updateNotification("Подключите LTE")
++                        coroutineContext.ensureActive()
++                        synchronized(this@OlcboxVpnService) {
++                            if (requestedGeneration != generation || !rtcLteRequestedLab) return@synchronized
++                            if (lteRecovery == ExplicitLteRecovery372.Action.Wait) {
++                                // The original TUN stays held; only the transport is stopped.
++                                // Keep one bounded retry with the original start intent.
++                                updateUnderlyingNetwork(null)
++                                unbindProcessFromNetwork()
++                                setStatus(VpnStatus.Reconnecting)
++                                addLog("Waiting for selected LTE; keeping tunnel alive")
++                                updateNotification("Ожидание LTE")
++                                scheduleTransportRetry(requestedGeneration, "waiting for selected LTE",
++                                    NETWORK_RETRY_BASE_DELAY_MS, RetryStart361(isMigration, forceFullRestart, isRestart))
++                            } else {
++                                setStatus(VpnStatus.Error("Подключите LTE"));updateNotification("Подключите LTE")
++                            }
++                        }
+                         return@withLock
+                     }
+                     if(prepareYoutubeSession(requestedGeneration))return@withLock
+@@ -1179,7 +1210,9 @@
+     ) {
+         setStatus(VpnStatus.Reconnecting)
+         updateNotification(reconnectingText())
+-        val upstream = findActiveUpstreamNetwork()
++        val upstream = findActiveUpstreamNetwork()?.takeIf {
++            !rtcLteRequestedLab || ExplicitLteRecovery372.mayUse(true, it.transportOrNull())
++        }
+         if (upstream == null) {
+             // Time without a network is not time the line was down: a phone in a
+             // lift is not a dead server. The count starts again with the network.
+@@ -1694,7 +1727,9 @@
+         coroutineContext.ensureActive()
+         if (requestedGeneration != generation) return
+ 
+-        val upstream = findActiveUpstreamNetwork()
++        val upstream = findActiveUpstreamNetwork()?.takeIf {
++            !rtcLteRequestedLab || ExplicitLteRecovery372.mayUse(true, it.transportOrNull())
++        }
+         if (upstream == null) {
+             outage = null
+             updateUnderlyingNetwork(null)
+@@ -1915,6 +1950,22 @@
+             return false
+         }
+         val upstream=currentNetwork
++        if (rtcLteRequestedLab && !ExplicitLteRecovery372.mayUse(true, upstream?.transportOrNull())) {
++            coroutineContext.ensureActive()
++            synchronized(this@OlcboxVpnService) {
++                if (requestedGeneration != generation || !rtcLteRequestedLab) return@synchronized
++                YoutubeExperimentControl353.mode(true,YoutubeExperimentControl353.Mode.Held)
++                if (sessionVerified && vpnInterface != null) {
++                    updateUnderlyingNetwork(null)
++                    unbindProcessFromNetwork()
++                    waitAndRetry361(requestedGeneration,"Ожидание LTE","waiting for selected LTE",
++                        RetryStart361(true,true,true))
++                } else {
++                    setStatus(VpnStatus.Error("Подключите LTE"));updateNotification("Подключите LTE")
++                }
++            }
++            return true
++        }
+         val physical=runtime.physicalNetwork(upstream)
+         val managed=startedBySystem || (Build.VERSION.SDK_INT>=29 &&
+             runCatching { isAlwaysOn || isLockdownEnabled }.getOrDefault(true))
+@@ -2418,7 +2469,8 @@
+ 
+     private fun requireAdmissionUpstream(upstream: Network, expectedGeneration: Long) {
+         if (generation != expectedGeneration) throw CancellationException("Superseded start")
+-        check(currentNetwork == upstream && networkLossFence.snapshot(expectedGeneration)?.network != upstream) {
++        check(currentNetwork == upstream && networkLossFence.snapshot(expectedGeneration)?.network != upstream &&
++            (!rtcLteRequestedLab || ExplicitLteRecovery372.mayUse(true, upstream.transportOrNull()))) {
+             "Upstream network changed during transport start"
+         }
+     }
+@@ -2433,7 +2485,8 @@
+ 
+     private fun isAdmissionIdentityCurrent(identity: org.olcbox.app.vpn.AdmissionIdentity359<Network>): Boolean =
+         identity.matches(currentNetwork, generation, socksListenHost, activeCorePort ?: socksListenPort, upstreamLogin()) &&
+-            networkLossFence.snapshot(identity.generation)?.network != identity.network
++            networkLossFence.snapshot(identity.generation)?.network != identity.network &&
++            (!rtcLteRequestedLab || ExplicitLteRecovery372.mayUse(true, identity.network.transportOrNull()))
+ 
+     // A cached AUTO proof skips a repeat probe only on the exact same live path.
+     // A new network/port/login or a retired bridge cannot claim the old exit.
+@@ -3045,7 +3098,24 @@
+ 
+     @Synchronized
+     private fun cleanup(stopService: Boolean = true, stopStartId: Int? = null) {
+-        startOptionsJob?.cancel()
++        // A destroyed older service may still own process-global native cleanup.
++        // A not-yet-started replacement only cancels its own pending start, never
++        // stops or publishes a state on behalf of that older owner.
++        val existingProcessCleanup = processCleanup372.pending()
++        if (existingProcessCleanup != null && !processCleanup372.owns(processCleanupOwner372, existingProcessCleanup)) {
++            startOptionsJob?.cancel(); startOptionsJob=null
++            startupJob?.cancel(); watchdogJob?.cancel(); recoveryJob?.cancel(); recoveryJob=null
++            networkLossFence.advance(++generation)?.cancel()
++            releaseWakeLock()
++            if (isCallbackRegistered) {
++                runCatching { connectivityManager.unregisterNetworkCallback(networkCallback) }
++                isCallbackRegistered=false
++            }
++            if (stopService) { if (stopStartId != null) stopSelfResult(stopStartId) else stopSelf() }
++            return
++        }
++        val cancelledOptions = startOptionsJob
++        cancelledOptions?.cancel()
+         startOptionsJob=null
+         awgRequestedLab=false
+         rtcLteRequestedLab=false
+@@ -3061,15 +3131,22 @@
+             startupAbortGate.pending()?.isActive != true &&
+             youtubeRuntime == null &&
+             vpnInterface == null &&
+-            !tun2socksToStop &&
++            !tun2socksToStop && tun2socksThread == null &&
+             socksProxy == null &&
+-            cleanupJob?.isActive != true
++            !cleanupRtcLive372() && !cleanupAwgLive372() &&
++            cleanupJob?.isActive != true && processCleanup372.pending() == null
+         ) {
+             if (stopService) {
+                 if (stopStartId != null) stopSelfResult(stopStartId) else stopSelf()
+             }
+             return
+         }
++        val processBarrier = existingProcessCleanup ?: CompletableDeferred<Unit>()
++        if (!reuseCleanup && !processCleanup372.claim(processCleanupOwner372,processBarrier)) {
++            // Lifecycle callbacks are serialized on Main; a racing worker can
++            // only lose to an already published process barrier. Do not start a second cleanup.
++            return
++        }
+         val cleanupGeneration = ++generation
+         cleanupOwner361.claim(cleanupGeneration, stopService, stopStartId)
+         startedBySystem = false
+@@ -3087,61 +3164,111 @@
+             isCallbackRegistered = false
+         }
+         if (reuseCleanup) return
++        val listenerPorts = mutableSetOf<Int>()
++        if (socksProxy != null) listenerPorts.add(socksListenPort)
++        if (cleanupRtcLive372() || cleanupAwgLive372()) listenerPorts.add(activeCorePort ?: socksListenPort)
+         stopAuthenticatedSocksProxy()
+         updateUnderlyingNetwork(null)
+         unbindProcessFromNetwork()
+ 
+         val abortBarrier = startupAbortGate.pending()
+         cleanupJob = scope.launch(start = CoroutineStart.LAZY) {
+-            try {
+-                // A later start waits for this cleanup; it cannot overtake the abort.
+-                abortBarrier?.join()
+-                youtubeDisableStop366?.join()
+-                youtubeRuntime?.stop()
+-                if(youtubeRuntime!=null)YoutubeExperimentControl353.mode(YoutubeExperimentPrefs353.enabled(this@OlcboxVpnService),
+-                    YoutubeExperimentControl353.Mode.Held)
+-                youtubeRuntime=null;youtubeTicket=null;youtubeLocalOnly=false;youtubeAppOnly=false
+-                stopVisibleVpnProcesses()
+-                synchronized(this@OlcboxVpnService) {
+-                    if (cleanupOwner361.owns(generation)) {
+-                        setStatus(VpnStatus.Disconnected)
+-                        addLog("${activeModeLabel()} stopped")
+-                    }
+-                }
+-
+-                stopMobileAndWait()
+-                synchronized(this@OlcboxVpnService) {
+-                    if (cleanupOwner361.owns(generation)) resetRecoveryState()
+-                }
+-                // The start this stop cancelled runs on until its next
+-                // suspension. It may have put up an interface or a tun2socks
+-                // after the pass above looked for them, or written a status
+-                // after the one above. Once it has ended, what it left is taken
+-                // down and the status is said again.
+-                withTimeoutOrNull(CANCELLED_START_WAIT_MS) { cancelledStart?.join() }
+-                val finishOwnedCleanup = synchronized(this@OlcboxVpnService) {
+-                    cleanupOwner361.owns(generation)
+-                }
+-                if (finishOwnedCleanup && (vpnInterface != null || tun2socksToStop)) stopVisibleVpnProcesses()
+-                synchronized(this@OlcboxVpnService) {
+-                    if (cleanupOwner361.owns(generation) && OlcboxVpnState.status.value !is VpnStatus.Disconnected)
+-                        setStatus(VpnStatus.Disconnected)
+-                }
+-            } finally {
+-                synchronized(this@OlcboxVpnService) {
+-                    // Native cleanup is finished before releasing the slot.
+-                    if (cleanupJob === coroutineContext[Job]) cleanupJob = null
+-                    if (cleanupOwner361.stops(generation)) {
+-                        val stopId = cleanupOwner361.stopId(generation)
+-                        if (stopId != null) stopSelfResult(stopId)
+-                        else if (startOptionsJob?.isActive != true) stopSelf()
++            val thisCleanup = coroutineContext[Job]
++            // Native stop is not safely cancellable. Revoke the interface first,
++            // but never lift the process barrier while an old start/run remains.
++            withContext(kotlinx.coroutines.NonCancellable) {
++                var initialStopDone = false
++                var tries = 0
++                while (true) {
++                    coroutineContext.ensureActive()
++                    try {
++                        val barriersEnded = withTimeoutOrNull(CANCELLED_START_WAIT_MS) {
++                            abortBarrier?.join(); youtubeDisableStop366?.join(); true
++                        } ?: false
++                        if (barriersEnded) {
++                            if (!initialStopDone) {
++                                stopCleanupYoutube372()
++                                stopVisibleVpnProcesses()
++                                stopMobileAndWait()
++                                initialStopDone = true
++                            }
++                            val startEnded = withTimeoutOrNull(CANCELLED_START_WAIT_MS) {
++                                cancelledOptions?.join(); cancelledStart?.join(); true
++                            } ?: false
++                            if (startEnded) {
++                                // An uncooperative old startup could have created resources after
++                                // the first pass. Do the final drain only once that startup ended.
++                                if (socksProxy != null) listenerPorts.add(socksListenPort)
++                                if (vpnInterface != null || tun2socksThread != null || tun2socksToStop || socksProxy != null)
++                                    stopVisibleVpnProcesses()
++                                if (youtubeRuntime != null) stopCleanupYoutube372()
++                                if (cleanupAwgLive372() || cleanupRtcLive372()) listenerPorts.add(activeCorePort ?: socksListenPort)
++                                if (cleanupAwgLive372()) awgLab.stop()
++                                if (cleanupRtcLive372()) engine.stop()
++                                val listenerLive = listenerPorts.any(::isLocalSocksPortOpen)
++                                val residualHev = tun2socksThread != null
++                                val rtcLive = cleanupRtcLive372()
++                                val awgLive = cleanupAwgLive372()
++                                val done = synchronized(this@OlcboxVpnService) {
++                                    val stillOwns = cleanupOwner361.owns(generation)
++                                    val pendingOwnStart = stillOwns && (startupJob?.isActive == true || startOptionsJob?.isActive == true || startupAbortGate.pending()?.isActive == true)
++                                    if (cleanupJob !== thisCleanup || !CleanupDrain372.ready(startEnded,pendingOwnStart,
++                                            vpnInterface!=null,residualHev,tun2socksToStop,socksProxy!=null,
++                                            rtcLive,awgLive,youtubeRuntime!=null,listenerLive)) false
++                                    else processCleanup372.finish(processCleanupOwner372,processBarrier) {
++                                        // Release both slots BEFORE observing Disconnected. The
++                                        // process gate serializes a later owner reading its barrier.
++                                        cleanupJob=null
++                                        try {
++                                            if (stillOwns) {
++                                                resetRecoveryState()
++                                                // No residual transport; even an unexpected observer
++                                                // publication exception must not strand the barrier.
++                                                runCatching { setStatus(VpnStatus.Disconnected) }
++                                                    .onFailure { runCatching { OlcboxVpnState.setStatus(VpnStatus.Disconnected,null) } }
++                                                runCatching { addLog("${activeModeLabel()} stopped") }
++                                            }
++                                        } finally {
++                                            processBarrier.complete(Unit)
++                                            if (stillOwns && cleanupOwner361.stops(generation)) {
++                                                runCatching {
++                                                    val stopId=cleanupOwner361.stopId(generation)
++                                                    if (stopId!=null) stopSelfResult(stopId)
++                                                    else if (startOptionsJob?.isActive!=true) stopSelf()
++                                                }
++                                            }
++                                        }
++                                    }
++                                }
++                                if (done) break
++                            }
++                        }
++                    } catch (e: Exception) {
++                        // A failed/timeout stop is not a successful disconnect.
++                        if (tries % 8 == 0) addLog("VPN cleanup still pending (${e::class.simpleName})")
+                     }
++                    if (tries++ % 8 == 0) addLog("VPN cleanup still pending; waiting before next start")
++                    delay(CLEANUP_RECHECK_MS372)
+                 }
+             }
+         }
+         cleanupJob?.start()
+     }
+ 
++    private fun cleanupRtcLive372():Boolean = runCatching {
++        // Unlike the health watchdog, cleanup needs native ownership, not a
++        // SOCKS greeting; silence is not proof that the old native engine died.
++        RustCore.backend?.let { it.isCoreRunning() || it.isOlcRunning() } ?: false
++    }.getOrDefault(true)
++    private fun cleanupAwgLive372():Boolean = runCatching { awgLab.isRunning() }.getOrDefault(true)
++
++    private suspend fun stopCleanupYoutube372() {
++        youtubeRuntime?.stop()
++        if(youtubeRuntime!=null)YoutubeExperimentControl353.mode(YoutubeExperimentPrefs353.enabled(this),
++            YoutubeExperimentControl353.Mode.Held)
++        youtubeRuntime=null;youtubeTicket=null;youtubeLocalOnly=false;youtubeAppOnly=false
++    }
++
+     private suspend fun stopVisibleVpnProcesses() {
+         val tunThread = tun2socksThread
+         stopAuthenticatedSocksProxy()
+@@ -3380,7 +3507,8 @@
+ 
+         recoveryJob = scope.launch(start = CoroutineStart.LAZY) {
+             val ready = recoveryReady332(
+-                delayMs, { networkLossJob }, { isActive && generation == recoveryGeneration }, NETWORK_LOSS_GRACE_MS
++                delayMs, { networkLossJob }, { isActive && generation == recoveryGeneration }, NETWORK_LOSS_GRACE_MS,
++                waitForOverlappingLoss = rtcLteRequestedLab && (reason == "RTC failed" || reason == "RTC closed")
+             )
+             if (!ready) return@launch
+             synchronized(this@OlcboxVpnService) {
+@@ -3545,6 +3673,7 @@
+         } ||
+             startupJob?.isActive == true ||
+             cleanupJob?.isActive == true ||
++            processCleanup372.pending() != null ||
+             vpnInterface != null ||
+             tun2socksThread != null ||
+             socksProxy != null ||
+@@ -3999,6 +4128,8 @@
+          * beside it.
+          */
+         private val tun2socksRun = NativeTunnelRun()
++        private val processCleanup372 = ProcessCleanupGate372<CompletableDeferred<Unit>>()
++        private const val CLEANUP_RECHECK_MS372=1_000L
+ 
+         @Volatile
+         private var nativeLibrariesLoaded = false
+@@ -4141,7 +4272,8 @@
+ 
+ // Only an overlapping onLost owns this grace. Its completion, cancellation by
+ // onAvailable, or one bounded timeout permits a fresh decision. Never cancel it
+-// from this waiter. An immediate RTC/bridge fault does not use this path.
++// from this waiter. Only an explicit LTE RTC failure/close may use this path
++// without a delay, and only when a selected physical-loss job is already active.
+ private suspend fun awaitLoss332(loss: Job?, maxMs: Long): Boolean {
+     if (loss?.isActive != true) return false
+     withTimeoutOrNull(maxMs) { loss.join() }
+@@ -4163,12 +4295,11 @@
+     delayMs: Long,
+     pending: () -> Job?,
+     current: () -> Boolean,
+-    maxMs: Long
++    maxMs: Long,
++    waitForOverlappingLoss: Boolean = false
+ ): Boolean {
+-    if (delayMs > 0L) {
+-        delay(delayMs)
+-        if (!current()) return false
+-        awaitLoss332(pending(), maxMs)
+-    }
++    if (delayMs > 0L) delay(delayMs)
++    if (!current()) return false
++    if (delayMs > 0L || waitForOverlappingLoss) awaitLoss332(pending(), maxMs)
+     return current()
+ }
+--- /dev/null
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/ExplicitLteRecovery372.kt
+@@ -0,0 +1,18 @@
++package org.olcbox.app.vpn.service
++
++import org.olcbox.app.vpn.UpstreamTransport
++
++/** Scope: explicit RTC LTE intent, not the general physical network policy. */
++internal object ExplicitLteRecovery372 {
++    enum class Action { Proceed, Wait, RejectFirstStart }
++
++    fun mayUse(requested: Boolean, transport: UpstreamTransport?): Boolean =
++        !requested || transport == UpstreamTransport.Cellular
++
++    fun decide(requested: Boolean, transport: UpstreamTransport?, interfaceHeld: Boolean,
++               restarting: Boolean): Action = when {
++        mayUse(requested, transport) -> Action.Proceed
++        interfaceHeld && restarting -> Action.Wait
++        else -> Action.RejectFirstStart
++    }
++}
+--- /dev/null
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/CleanupDrain372.kt
+@@ -0,0 +1,27 @@
++package org.olcbox.app.vpn.service
++
++/** One process-wide cleanup barrier: HEV and the Rust engine outlive Service instances. */
++internal class ProcessCleanupGate372<J:Any> {
++    private var owner:Any?=null
++    private var signal:J?=null
++    @Synchronized fun pending():J?=signal
++    @Synchronized fun claim(candidate:Any, barrier:J):Boolean {
++        if(signal!=null)return false
++        owner=candidate;signal=barrier;return true
++    }
++    @Synchronized fun owns(candidate:Any, barrier:J):Boolean=owner===candidate&&signal===barrier
++    /** Keep publication and barrier retirement serialized against a new pending() reader. */
++    @Synchronized fun finish(candidate:Any, barrier:J, publish:()->Unit):Boolean {
++        if(!owns(candidate,barrier))return false
++        owner=null;signal=null;publish();return true
++    }
++}
++
++internal object CleanupDrain372 {
++    fun ready(startEnded:Boolean, pendingOwnStart:Boolean, interfaceUp:Boolean,
++              hevLive:Boolean, nativeStopStillOwed:Boolean, proxyUp:Boolean,
++              rtcLive:Boolean, awgLive:Boolean, localWorker:Boolean,
++              listenerLive:Boolean):Boolean =
++        startEnded && !pendingOwnStart && !interfaceUp && !hevLive && !nativeStopStillOwed &&
++            !proxyUp && !rtcLive && !awgLive && !localWorker && !listenerLive
++}

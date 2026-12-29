@@ -1,0 +1,21 @@
+{
+  "version_name": "36.0.12",
+  "version_code": 100612,
+  "rc_patch": 12,
+  "base_last_committed_371": "36012761320b167d7c8a86a7b8ab3b6937bfe9f3",
+  "base_service_sha256": "7d788b8835752a436ef34cfb7feedc487ac4f9e045b3c53087a252cef8938079",
+  "patch_sha256": "f1216d5ab0398a551fe33a1899f713d4751588ab298acab82f1398a4d581f0b7",
+  "expected_changed_source_sha256": {
+    "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/ExplicitLteRecovery372.kt": "53cfaa5963514384a03b5c65d34c852f10b804a5ed20eb250a6a8c5e26d6e800",
+    "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/CleanupDrain372.kt": "53881fd72117811225d31bd277d740f595baa3a483ecef39b80fe82bb4b0c5d0",
+    "sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt": "b647ac4646cb1bebafab8a7c3c47121468cc3ce9ec69915e2cdb1b0088d1944b"
+  },
+  "compile_authorization": "HOLD_UNTIL_USER_FEEDBACK_ON_36.0.11",
+  "apk_generated": false,
+  "ci_dispatched": false,
+  "base_final_371_pending": true,
+  "network_source_proof_base_371": "04fe8cfbbe1574e0cb5018dd8e8cbb4fab4cafb4",
+  "remote_equivalent_intended_371": "55c8e6aa5423748c39834491b0a506cd4feb5a88",
+  "remote_equivalent_final_release_workflow_371": "c00cb3cf20422d559093bcbb877b6660c6b46a56",
+  "base_final_371_pending_reason": "final exact UI proof succeeded; ARM release run 52504341239 still in progress at checkpoint; full .11 effective production reapplication and user feedback still pending"
+}

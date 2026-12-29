@@ -1,0 +1,47 @@
+PASS source contract: single truthful Disconnected publish only after ready
+PASS source contract: cancelledOptions/startup join result checked
+PASS source contract: bounded retry after timeout
+PASS source contract: release process and local slots before status
+PASS source contract: process gate blocks adaptive and automatic start
+PASS source contract: no native abort while cleanup pending
+PASS source contract: foreign destroyed service does not publish on owner
+PASS source contract: raw native state not SOCKS health
+PASS source contract: cleanup survives cancellation
+PASS source contract: actual residual resource flags checked
+PASS source contract: current-generation stop id preserved
+PASS source contract: existing explicit LTE and AWG policies remain
+PASS all visible resources drained + old startup ended
+PASS residual / startup incomplete 0 blocks Disconnected
+PASS residual / startup incomplete 1 blocks Disconnected
+PASS residual / startup incomplete 2 blocks Disconnected
+PASS residual / startup incomplete 3 blocks Disconnected
+PASS residual / startup incomplete 4 blocks Disconnected
+PASS residual / startup incomplete 5 blocks Disconnected
+PASS residual / startup incomplete 6 blocks Disconnected
+PASS residual / startup incomplete 7 blocks Disconnected
+PASS residual / startup incomplete 8 blocks Disconnected
+PASS residual / startup incomplete 9 blocks Disconnected
+PASS old owner claims process cleanup before stop
+PASS start awaits exact session cleanup barrier
+PASS other Service instance cannot replace live process cleanup
+PASS foreign onDestroy cannot release old barrier
+PASS LTE loss plus selected Wi-Fi still cancels old LTE owner
+PASS Stop requested: Wi-Fi CTA disabled while cleanup pending
+PASS portal observes Stopping not Started
+PASS bounded startup wait timeout is not completion
+PASS timeout does not release admission or enable CTA
+PASS cancelled waiter cannot cancel process cleanup
+PASS timed-out HEV remains owned, new HEV denied
+PASS HEV still alive delays publication
+PASS actual HEV termination releases native run
+PASS matching STOP startId authorized
+PASS onDestroy reclaim invalidates stale stopSelfResult
+PASS same cleanup can still finish newer stop generation
+PASS publish Disconnected only after exact gate release and drain
+PASS one AWG start accepted after drain, not before
+PASS second tap cannot start another owner
+PASS old cleanup cannot publish twice
+PASS new generation can claim next process cleanup
+PASS old service cannot clear or publish across new barrier
+PASS new gate remains active
+PASS 34 cleanup assertions

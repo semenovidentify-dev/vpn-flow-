@@ -1,0 +1,17 @@
+{
+  "reference": "07-white-raised-card.jpg (mock, not APK)",
+  "target_primary_center_relative_visible_height": 0.79,
+  "input_partial_ui_fixture": "obhodus371-final-batched-fixture",
+  "input_sha256": {
+    "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenContent.kt": "07a0df23d33b3fd93b7317ffc0dcf01e519d12117ec8bf64bb77b62644b63b65"
+  },
+  "output_sha256": {
+    "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/RaisedHomeGeometry372.kt": "317d9b15a466e38831c79e679661efef2e94e0ebb008add5833ef2ced372e679",
+    "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenContent.kt": "e37deb834dfabe4a13bdb9e90cc16c1ca654b6dec6d7f27da3eeb9c769ea701d"
+  },
+  "layout_math_normal_center": 0.7900943396226415,
+  "layout_math_font1_3_center": 0.7900943396226415,
+  "compact_layout_scrolls": true,
+  "compile": false,
+  "ui_render_proof_pending": true
+}

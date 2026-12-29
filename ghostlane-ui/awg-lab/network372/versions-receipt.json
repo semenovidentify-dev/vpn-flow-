@@ -1,0 +1,15 @@
+{
+  "network_proof_base_371": "04fe8cfbbe1574e0cb5018dd8e8cbb4fab4cafb4",
+  "local_rebased_intended_371": "ebb01002eb744889443eeb9bea6db23ec1ff082b",
+  "remote_equivalent_intended_371": "55c8e6aa5423748c39834491b0a506cd4feb5a88",
+  "app_version_source": "installed PackageManager versionName/longVersionCode",
+  "awg_version_source": "packaged verified-awg-pins.json Go module tag matching generated pins and packaged native entry",
+  "changed_ui_source_sha256": {
+    "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt": "cf4928828515f894a42bc83bae58f2aff1bb46b20c91b055116b4dd20fc51cb1",
+    "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/InstalledVersions372.kt": "5c8aff04d50e922863df38f76cdd517c19a31921f47e0e27282eeba019e235cd",
+    "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/VersionDisplay372.kt": "62e0202fd6f1e4340f176a4ef16e067640f5d1cd54b69b7a96f1f6658597598d"
+  },
+  "compile": false,
+  "ui_anchor_proof": "partial and synthesized actual production wrapper-tag anchor produce identical output",
+  "final_exact_371_pending": true
+}

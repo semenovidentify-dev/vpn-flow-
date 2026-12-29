@@ -1,0 +1,13 @@
+{
+  "staged_371_updater_source_fixture": "obhodus371-final-batched-fixture",
+  "note": "card body-only source proof; full Android source integration reapply after final .11 commit",
+  "actual_client_logic_unchanged": true,
+  "inputs": {
+    "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AwgUpdateSectionRc.kt": "95a5ee08f0da14d472e305553e18a982ecf4580f71a1e48d33610c07766fd0ef",
+    "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AwgSettingsCardLab.kt": "d8b84780b843db05826e4380ab366d7d02ea0455135376fecf490817a180e5ba"
+  },
+  "outputs": {
+    "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AwgUpdateSectionRc.kt": "39d6dcd7bb53f09bfe33d1f3524315b2b6f16cfc57eeb179d95236e40e63afc7",
+    "sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AwgSettingsCardLab.kt": "11e0bab94ccb75663a405e34ebab4d175cff89942a625981ca74d9e5ddf6da4d"
+  }
+}

@@ -1,0 +1,46 @@
+PASS source contract: guard present
+PASS source contract: hold generation check after suspend
+PASS source contract: retry retains flags
+PASS source contract: physical callback rejects wrong explicit path
+PASS source contract: admission and receipt verify physical class
+PASS source contract: existing explicit automation remains
+PASS source contract: existing stop fencing remains
+PASS source contract: new grace scoped to immediate RTC failed/closed
+PASS Auto and AWG remain independent: Cellular
+PASS Established LTE recovery: Cellular
+PASS No verified TUN: Cellular
+PASS First connect not converted to endless hold: Cellular
+PASS Auto and AWG remain independent: Wifi
+PASS Established LTE recovery: Wifi
+PASS No verified TUN: Wifi
+PASS First connect not converted to endless hold: Wifi
+PASS Auto and AWG remain independent: Other
+PASS Established LTE recovery: Other
+PASS No verified TUN: Other
+PASS First connect not converted to endless hold: Other
+PASS Auto and AWG remain independent: null
+PASS Established LTE recovery: null
+PASS No verified TUN: null
+PASS First connect not converted to endless hold: null
+PASS Selected physical Wi-Fi precedence unchanged
+PASS No silent Wi-Fi substitution for explicit LTE
+PASS Existing verified TUN remains held
+PASS Failed first unverified TUN not held
+PASS loss owner installed
+PASS immediate explicit RTC failure waits pending selected loss
+PASS waiter does not consume loss fence
+PASS recovery allowed after bounded physical loss completion
+PASS normal immediate RTC/bridge fault does not wait
+PASS explicit RTC fail without physical loss remains immediate
+PASS bounded wait leaves pending owner intact
+PASS STOP during grace prevents recovery
+PASS old generation cannot restart
+PASS old timer cannot restart after replacement
+PASS stopped status cannot restart
+PASS current owner alone may restart
+PASS new loss owner installed
+PASS stale loss cannot resolve newer token
+PASS same handle not reselected prematurely
+PASS same handle true return recognized
+PASS Wi-Fi doesn't masquerade as returned LTE
+PASS 37 host assertions

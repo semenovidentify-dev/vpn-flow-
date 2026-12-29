@@ -1,0 +1,33 @@
+{
+  "reference": "user-confirmed libfile_203b923ee14c8191a4498925b04c04ca (860x1920); single pearl glass card, not split",
+  "geometry_reference": {
+    "card": [
+      48,
+      1410,
+      812,
+      1682
+    ],
+    "cta": [
+      80,
+      1440,
+      780,
+      1568
+    ]
+  },
+  "target_primary_center_relative_visible_height": 0.785,
+  "cta_dark_olive": "#35451E",
+  "gear_light": "#263C4A",
+  "gear_dark": "#E5EEE9",
+  "input_partial_ui_fixture": "obhodus371-final-batched-fixture",
+  "input_sha256": {
+    "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenContent.kt": "07a0df23d33b3fd93b7317ffc0dcf01e519d12117ec8bf64bb77b62644b63b65"
+  },
+  "output_sha256": {
+    "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/RaisedHomeGeometry372.kt": "e96a00a3acc4d2a73bccb239692af07451cf173bd072861819bf8f9f4bde93f4",
+    "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/PearlHomeTokens372.kt": "5d3c9f1b10def0a142d348618d74c625b8c7c0e77b1d2c11dc759ac02056d2d1",
+    "sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenContent.kt": "0eb1070e064fd783f41d49d3529ce8ae0f6ef383a7751232c1aa2f4ab18409f4"
+  },
+  "compile": false,
+  "ui_render_proof_pending": true,
+  "token_notes": "inner 16dp, inner action radius 16dp + inset = outer radius32dp, 16/20/24 dp gutters, 48dp touch/64dp primary, 40dp painted gear, 8dp gap, same baseline/tnum"
+}
