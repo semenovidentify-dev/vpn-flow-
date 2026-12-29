@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 from playwright.sync_api import sync_playwright, expect
 import manager as m
-from test_awg_manager import Fake,PROFILE,NEW_PRIV
+from test_awg_manager import Fake,PROFILE,NEW_PRIV,key
 import awg_manager as awg
 from urllib.request import Request,urlopen
 from urllib.parse import urlencode
@@ -77,16 +77,11 @@ def main():
                             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),width
                             assert NEW_PRIV not in page.content()
                             if width==320:
-                                expect(page.locator('#pair-setup')).to_be_visible()
                                 # Preflight refuses incomplete initial setup without changing LTE or Wi-Fi.
                                 page.locator('#pair-open').click();page.locator('#pair-form input[name=name]').fill('Мой Pixel')
                                 page.locator('#pair-form input[name=owner]').check();page.locator('#pair-form button[type=submit]').click()
-                                expect(page.locator('#pair-feedback')).to_contain_text('рабочий профиль Wi-Fi')
+                                expect(page.locator('#pair-template-host')).to_be_visible();expect(page.locator('#awg-template')).to_be_visible();expect(page.locator('#pair-form input[name=name]')).to_have_value('Мой Pixel')
                                 assert len(m.load()['users'])==2 and not fake.writes
-                                page.locator('#pair-cancel').click();page.locator('nav a[href="#awg"]').click()
-                                expect(page.locator('#awg-status')).to_have_text('Интерфейс работает')
-                                assert page.locator('#pair-open').is_hidden()
-                                page.locator('#awg-configure').click();expect(page.locator('#awg-template')).to_be_visible()
                                 submit=page.locator('#awg-template-form button[type=submit]')
                                 expect(submit).to_be_disabled();expect(submit).to_have_text('Проверить и сохранить')
                                 blank=page.evaluate("async ()=>{let r=await fetch('/',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({csrf:'test',action:'awg_template',config:''})});return [r.status,(await r.json()).error]}")
@@ -142,10 +137,10 @@ def main():
                                 expect(page.locator('#awg-template')).to_be_hidden();expect(submit).to_have_text('Проверить и сохранить')
                                 assert not fake.writes;page.unroute('http://127.0.0.1:8790/',lose_reply)
                                 print('Browser template blank / file fallback / network timeout / cancel / exact receipt PASS',flush=True)
-                                page.locator('nav a[href="#access"]').click();expect(page.locator('#pair-setup')).to_be_hidden()
-                                page.locator('#pair-open').click();page.locator('#pair-form input[name=name]').fill('Мой Pixel')
-                                page.locator('#pair-form input[name=owner]').check();page.locator('#pair-form button[type=submit]').click()
+                                expect(page.locator('#pair-setup')).to_be_hidden();expect(page.locator('#pair-form input[name=name]')).to_have_value('Мой Pixel')
+                                page.locator('#pair-form button[type=submit]').click()
                                 expect(page.locator('#pair-list')).to_contain_text('Мой Pixel · Владелец')
+                                expect(page.locator('#pair-result')).to_be_visible();expect(page.locator('#pair-result-actions').get_by_role('button',name='Копировать LTE')).to_be_visible();expect(page.locator('#pair-result-actions').get_by_role('button',name='Конфиг Wi-Fi')).to_be_visible()
                                 expect(page.locator('#pair-list')).to_contain_text('LTE · МТС и Толк');expect(page.locator('#pair-list')).to_contain_text('Wi-Fi')
                                 assert len(m.load()['users'])==3 and len(fake.writes)==1
                                 assert page.locator('#pair-list').get_by_role('button',name='Удалить',exact=True).count()==0
@@ -172,6 +167,13 @@ def main():
                                 card=page.locator('#pair-list .pair-card').filter(has_text='Гость LTE')
                                 page.once('dialog',lambda dialog:dialog.accept());card.get_by_role('button',name='Блокировать',exact=True).click();expect(card).to_contain_text('Заблокирован')
                                 card.get_by_role('button',name='Разблокировать',exact=True).click();expect(card).to_contain_text('МТС подтверждён')
+                                fake.new_private=key(11);fake.new_public=key(12)
+                                page.locator('#pair-open').click();page.locator('#pair-form input[name=name]').fill('Гость Wi-Fi');page.locator('#pair-form input[value=wifi]').check();page.locator('#pair-form button[type=submit]').click()
+                                wifi=page.locator('#pair-list .pair-card').filter(has_text='Гость Wi-Fi')
+                                expect(wifi).to_contain_text('Wi-Fi');expect(wifi).not_to_contain_text('LTE · МТС и Толк')
+                                expect(page.locator('#pair-result-actions').get_by_role('button',name='Конфиг Wi-Fi')).to_be_visible()
+                                assert len(m.load()['users'])==4 and len(fake.writes)==2
+
                             expect(page.locator('#pair-list')).to_contain_text('Мой Pixel · Владелец')
                             page.wait_for_timeout(450)
                             selection=page.locator('#dock .nav-selection').bounding_box();active_slot=page.locator('nav a[href="#access"]').bounding_box()

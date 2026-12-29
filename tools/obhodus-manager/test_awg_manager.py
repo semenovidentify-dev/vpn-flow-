@@ -71,6 +71,25 @@ class Fake:
 class TestManager(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.path=Path(self.tmp.name);self.fake=Fake();self.m=a.Manager(self.path,self.fake)
+    def seed(self):
+        return {'server':SERVER_PUB,'source_public':OLD_PUB,'address':'10.8.1.2/32','psk_sha256':hashlib.sha256(OLD_PSK.encode()).hexdigest(),'hpk_sha256':hashlib.sha256(key(10).encode()).hexdigest(),'options':{'dns':'1.1.1.1','jc':'4','h1':'1-10','randomtrailers':'on','disablecookies':'on','rekeyaftertime':'100-200','rekeytimeout':'1-2','rejectaftertime':'120-220','keepalivetimeout':'10-20','maxhandshakeattempts':'2-4'},'endpoint':'example.invalid:51820','allowedips':'0.0.0.0/0, ::/0','keepalive':'20-30','client_advanced':'true'}
+    def test_seed_exact_live_source_no_peer_mutation(self):
+        before=self.fake.raw;seed=self.seed();self.assertTrue(self.m.seed_template(seed));self.assertFalse(self.m.seed_template(seed))
+        self.assertEqual(self.fake.raw,before);self.assertEqual(self.fake.writes,[])
+        data=(self.path/'awg-manager'/'clients.json').read_text()
+        self.assertNotIn(OLD_PRIV,data);self.assertNotIn(OLD_PSK,data);self.assertNotIn(SERVER_PRIV,data)
+        self.assertEqual((self.path/'awg-manager'/'clients.json').stat().st_mode&0o777,0o600)
+        cfg=self.m.create('Pixel','a'*32);self.assertIn('PersistentKeepalive = 20-30',cfg);self.assertIn('AllowedIPs = 0.0.0.0/0, ::/0',cfg);self.assertIn('HeaderProtectionKey = '+key(10),cfg);self.assertIn('RandomTrailers = on',cfg)
+    def test_seed_mismatch_no_state_or_peer_change(self):
+        for k,v in [('server',OTHER_PUB),('source_public',NEW_PUB),('address','10.8.1.3/32'),('psk_sha256','0'*64),('hpk_sha256','0'*64),('options',{'privatekey':OLD_PRIV}),('options',{'dns':'1.1.1.1\nPrivateKey = '+OLD_PRIV})]:
+            seed=self.seed();seed[k]=v
+            with self.assertRaises(a.AwgError):self.m.seed_template(seed)
+            self.assertFalse((self.path/'awg-manager'/'clients.json').exists())
+            self.assertEqual(self.fake.writes,[])
+    def test_seed_cannot_replace_existing_template(self):
+        self.m.template(PROFILE);file=self.path/'awg-manager'/'clients.json';before=file.read_bytes()
+        with self.assertRaises(a.AwgError):self.m.seed_template(self.seed())
+        self.assertEqual(file.read_bytes(),before);self.assertEqual(self.fake.writes,[])
     def test_create_revoke_preserves_old_peers(self):
         self.m.template(PROFILE);config=self.m.create('Pixel 10','a'*32)
         self.assertIn('Address = 10.8.1.3/32',config);self.assertIn('DNS = 1.1.1.1',config);self.assertIn('HeaderProtectionKey = ',config);self.assertIn('ContentPaddingAddition = 3-9',config);self.assertIn('AdvancedSecurity = true',config)

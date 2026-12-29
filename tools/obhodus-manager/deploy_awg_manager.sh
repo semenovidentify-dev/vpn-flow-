@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Execute from a checksum-verified reviewed 1.3.25 source package.
+# Execute from a checksum-verified reviewed 1.3.26 source package.
 # Only replaces Manager code; never restarts AWG or the RTC services.
 set -Eeuo pipefail
 umask 077
@@ -16,6 +16,11 @@ EXPECTED_PANEL24='a02965a376252c7300f51efa108863bfef3f9756ef571858a305debb0a13c0
 EXPECTED_BACKEND24='8fe850af6552c4470b71049599774ebcee3687e27f2f3949c836f23913990145'
 EXPECTED_PAIRACCESS24='3fb6d681160c5947c8fef802d8be88785a6522f9175e183d7d3a1a82a46d8f05'
 EXPECTED_PAIRPANEL24='6ea410c3690bb53dc9d714e37ad0316bb84e9ebe682f10b68551dce53350e549'
+EXPECTED_BASE25='8bd369bfa50800d5221f2c7e49b942ff493d9042ffa8bb0474ac779176699f17'
+EXPECTED_PANEL25='f548e6ad67698bbd274af32fba8d43bbe8358ea01d1254804cd67c7399f55e9f'
+EXPECTED_BACKEND25='05b1d8a74068344663b34f37d83100c31b37786abf6eff4d8e94cca8c16d8dd0'
+EXPECTED_PAIRACCESS25='3fb6d681160c5947c8fef802d8be88785a6522f9175e183d7d3a1a82a46d8f05'
+EXPECTED_PAIRPANEL25='93290f46da8947f9124091841c6a224c0ac86cb14d109c50048d78d8bba48dab'
 [[ $EUID -eq 0 ]] || { echo 'Run as root'; exit 1; }
 [[ -d "$APP" && ! -L "$APP" && -d "$STATE" && ! -L "$STATE" ]] || { echo 'Existing Manager not found'; exit 1; }
 [[ -f "$APP/manager.py" && ! -L "$APP/manager.py" && -f "$STATE/password" && ! -L "$STATE/password" ]] || exit 1
@@ -26,10 +31,11 @@ base_version() {
     m=$(file_sha "$APP/manager.py") && p=$(file_sha "$APP/awg_panel.py") && b=$(file_sha "$APP/awg_manager.py") && pa=$(file_sha "$APP/paired_access.py") && pp=$(file_sha "$APP/paired_panel.py") && pairs=$(file_sha "$STATE/paired-users.json") || return 1
     if [[ "$m" == "$EXPECTED_BASE23" && "$p" == "$EXPECTED_PANEL23" && "$b" == "$EXPECTED_BACKEND23" && "$pa" == absent && "$pp" == absent && "$pairs" == absent ]]; then echo 1.3.23
     elif [[ "$m" == "$EXPECTED_BASE24" && "$p" == "$EXPECTED_PANEL24" && "$b" == "$EXPECTED_BACKEND24" && "$pa" == "$EXPECTED_PAIRACCESS24" && "$pp" == "$EXPECTED_PAIRPANEL24" ]]; then echo 1.3.24
+    elif [[ "$m" == "$EXPECTED_BASE25" && "$p" == "$EXPECTED_PANEL25" && "$b" == "$EXPECTED_BACKEND25" && "$pa" == "$EXPECTED_PAIRACCESS25" && "$pp" == "$EXPECTED_PAIRPANEL25" ]]; then echo 1.3.25
     else return 1; fi
 }
-BASE_VERSION=$(base_version) || { echo 'STOP: установленная версия не совпадает с проверенной 1.3.23 или 1.3.24; изменений нет'; exit 1; }
-echo "Обновление Manager $BASE_VERSION → 1.3.25"
+BASE_VERSION=$(base_version) || { echo 'STOP: установленная версия не совпадает с проверенной 1.3.23, 1.3.24 или 1.3.25; изменений нет'; exit 1; }
+echo "Обновление Manager $BASE_VERSION → 1.3.26"
 # Only this offline package's reviewed source files may be replaced.
 sha256sum -c SHA256SUMS.txt
 # Read-only live compatibility: no private keys or peer configuration are printed.
@@ -130,7 +136,7 @@ def fetch(path):
     with opener.open(req,timeout=12) as r: return r.read()
 for attempt in range(10):
     try:
-        assert 'Manager 1.3.25 · МТС / Толк / AmneziaWG'.encode() in fetch('')
+        assert 'Manager 1.3.26 · МТС / Толк / AmneziaWG'.encode() in fetch('')
         assert json.loads(fetch('?view=manifest'))['display']=='standalone'
         snapshot=json.loads(fetch('?view=snapshot'))
         assert 'transports' in snapshot['live'] and 'widths' in snapshot['history']
@@ -158,5 +164,5 @@ trap - EXIT HUP INT TERM
 flock -u 11
 exec 11>&-
 rm -rf "$STAGE"
-echo "MANAGER 1.3.25 READY; backup: $BACKUP"
+echo "MANAGER 1.3.26 READY; backup: $BACKUP"
 echo 'AWG, RTC, existing configuration and access keys were not changed.'

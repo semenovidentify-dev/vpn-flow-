@@ -315,7 +315,7 @@ class Manager:
         installed=self.call('awg','--version').strip()
         match=re.search(r'v(\d+\.\d+\.\d+)',installed)
         try:
-            req=Request('https://api.github.com/repos/amnezia-vpn/amneziawg-tools/releases/latest',headers={'User-Agent':'Obhodus-Manager/1.3.25','Accept':'application/vnd.github+json'})
+            req=Request('https://api.github.com/repos/amnezia-vpn/amneziawg-tools/releases/latest',headers={'User-Agent':'Obhodus-Manager/1.3.26','Accept':'application/vnd.github+json'})
             with urlopen(req,timeout=6) as response:
                 raw=response.read(1024*1024+1)
             if len(raw)>1024*1024: fail('Ответ GitHub слишком большой.')
@@ -371,6 +371,72 @@ class Manager:
                 if doc['template']!=candidate:fail('Запрос уже использован для другой конфигурации.')
                 return
             doc['template']=candidate;self.save(p,doc)
+    def seed_template(self,seed):
+        """Root-only local provisioning, with no imported client private key or PSK."""
+        fields={'server','source_public','address','psk_sha256','hpk_sha256','options','endpoint','allowedips','keepalive','client_advanced'}
+        if not isinstance(seed,dict) or set(seed)!=fields: fail('Неверные данные настройки профиля.')
+        server=key(seed['server']); source=key(seed['source_public'])
+        address=seed['address']
+        try:
+            if not isinstance(address,str) or ipaddress.ip_network(address,strict=True).version!=4 or not address.endswith('/32'): raise ValueError()
+        except ValueError: fail('Нужен IPv4-адрес действующего клиента /32.')
+        for name in ('psk_sha256','hpk_sha256'):
+            value=seed[name]
+            if value is not None and (not isinstance(value,str) or not re.fullmatch(r'[0-9a-f]{64}',value)):fail('Неверное подтверждение настроек профиля.')
+        options=seed['options']
+        if not isinstance(options,dict) or not set(options)<=set(CANONICAL)-{'headerprotectionkey'}: fail('Неподдерживаемые параметры клиента.')
+        def field(value):
+            if not isinstance(value,str) or not value or len(value)>2048 or any(ord(c)<32 or ord(c)==127 or c=='#' for c in value) or value!=value.strip():fail('Некорректный параметр клиента.')
+            return value
+        options={k:field(v) for k,v in options.items()}
+        def checked_range(value,maximum,allow_range=True):
+            if not re.fullmatch(r'[0-9]+(?:-[0-9]+)?' if allow_range else r'[0-9]+',value):fail('Некорректный диапазон AmneziaWG.')
+            parts=[int(v) for v in value.split('-')]
+            if any(v>maximum for v in parts) or parts[0]>parts[-1]:fail('Некорректный диапазон AmneziaWG.')
+        for name,value in options.items():
+            if name in ('jc','jmin','jmax','s1','s2','s3','s4'):checked_range(value,65535,False)
+            elif name in ('h1','h2','h3','h4'):checked_range(value,2**32-1)
+            elif name in ('contentpaddingaddition','rekeyaftertime','rekeytimeout','rejectaftertime','keepalivetimeout','maxhandshakeattempts'):checked_range(value,65535)
+            elif name in ('randomtrailers','disablecookies') and value.lower() not in ('on','off','0','1'):fail('Некорректный флаг AmneziaWG.')
+            elif name=='mtu':checked_range(value,65535,False)
+        allowed=field(seed['allowedips']); norm_ips(allowed)
+        target=endpoint(field(seed['endpoint']))
+        keepalive=field(seed['keepalive'])
+        checked_range(keepalive,65535)
+        mode=seed['client_advanced']
+        if mode not in ('absent','true','false'):fail('Неподдерживаемый режим защиты.')
+        if not any(k in PARAMS for k in options) and seed['hpk_sha256'] is None:fail('Нет настроек AmneziaWG.')
+        with self.lock(mutate=True,wait_seconds=4) as p:
+            deadline=time.monotonic()+16
+            def call(*args,data=None):
+                remaining=deadline-time.monotonic()
+                if remaining<=0:fail('Проверка сервера заняла слишком много времени.')
+                if self.call is run:return run(*args,data=data,timeout=min(4,remaining))
+                return self.call(*args,data=data)
+            call('test','!','-d','/opt/amnezia/awg/.obhodus-manager-lock')
+            raw,iface,live,pub,port=read_server(call)
+            if server!=pub:fail('Рабочий профиль относится к другому интерфейсу или серверу.')
+            if source not in live:fail('Исходный клиент не найден среди действующих ключей сервера.')
+            if live[source]!=(address,):fail('Адрес исходного клиента не совпадает с AllowedIPs сервера.')
+            row=next((v for v in section_config(raw)[1] if v.get('publickey')==source),None)
+            if row is None:fail('Исходный клиент отсутствует в конфигурации сервера.')
+            if set(row)-{'publickey','allowedips','presharedkey','advancedsecurity'}:fail('Исходный клиент использует нестандартные серверные настройки.')
+            def match_digest(value,digest,label):
+                actual=hashlib.sha256(key(value).encode('utf-8')).hexdigest() if value else None
+                if actual!=digest:fail(label+' исходного клиента не совпадает с сервером.')
+            match_digest(row.get('presharedkey'),seed['psk_sha256'],'PSK')
+            match_digest(iface.get('headerprotectionkey'),seed['hpk_sha256'],'Защита заголовков')
+            if seed['hpk_sha256'] is not None:options['headerprotectionkey']=key(iface['headerprotectionkey'])
+            server_mode=row.get('advancedsecurity','absent').lower()
+            if server_mode not in ('absent','true','false'):fail('Неподдерживаемый режим защиты сервера.')
+            candidate={'server':pub,'source_public':source,'options':options,'endpoint':target,'allowedips':allowed,'keepalive':keepalive,'psk':seed['psk_sha256'] is not None,'server_advanced':server_mode,'client_advanced':mode}
+            doc=self.load(p)
+            prior=doc['template']
+            if prior:
+                if {k:v for k,v in prior.items() if k!='revision'}==candidate:return False
+                fail('Рабочий шаблон уже существует; автоматическая замена запрещена.')
+            # All validation is read-only. Only the atomic Manager metadata is written.
+            doc['template']=candidate;self.save(p,doc);return True
     def template_receipt(self,request_id):
         if not isinstance(request_id,str) or not ID.fullmatch(request_id):fail('Неверный идентификатор проверки.')
         p=self.state/'awg-manager'
@@ -386,7 +452,7 @@ class Manager:
         with self.lock() as p:
             doc=self.load(p); _,_,live,pub,_=read_server(self.call)
             self.call('test','!','-d','/opt/amnezia/awg/.obhodus-manager-lock')
-            if not doc['template'] or doc['template']['server']!=pub: fail('Сначала подтвердите рабочий профиль Wi-Fi в разделе AmneziaWG.')
+            if not doc['template'] or doc['template']['server']!=pub: fail('Сначала один раз подтвердите рабочий профиль Wi-Fi в разделе Пользователи.')
             if len(doc['clients'])>=LIMIT:fail('Достигнут лимит Wi-Fi подключений.')
     def resume_create(self,name,uid): return self.create(name,uid)
     def create(self,name,uid):
@@ -508,3 +574,22 @@ class Manager:
                 after=apply(raw,remove_peer(raw,v['public']),v['public'],v['address'],'remove',v.get('advanced','absent'),self.call)
                 if v['public'] in after: fail('Отзыв не подтверждён.')
             del doc['clients'][uid]; self.save(p,doc)
+
+if __name__=='__main__':
+    if sys.argv[1:]!=['seed-template'] or os.geteuid()!=0:
+        print('Допустима только локальная настройка root: seed-template.',file=sys.stderr);sys.exit(2)
+    try:
+        raw=sys.stdin.buffer.read(20001)
+        if len(raw)>20000:fail('Данные настройки слишком большие.')
+        def unique(pairs):
+            obj={}
+            for k,v in pairs:
+                if k in obj:fail('Повторяющийся параметр настройки.')
+                obj[k]=v
+            return obj
+        changed=Manager(Path('/var/lib/obhodus-manager')).seed_template(json.loads(raw,object_pairs_hook=unique))
+        print('WI-FI TEMPLATE READY' if changed else 'WI-FI TEMPLATE ALREADY READY')
+    except AwgError as e:
+        print('WI-FI TEMPLATE NOT SAVED: '+str(e),file=sys.stderr);sys.exit(1)
+    except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):
+        print('WI-FI TEMPLATE NOT SAVED: Проверка не завершена.',file=sys.stderr);sys.exit(1)

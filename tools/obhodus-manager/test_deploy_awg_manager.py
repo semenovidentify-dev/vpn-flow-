@@ -18,7 +18,7 @@ class DeployTests(unittest.TestCase):
         shutil.copytree(source/'vendor',self.app/'vendor',dirs_exist_ok=True)
         script=(source/'deploy_awg_manager.sh').read_text().replace('APP=/opt/obhodus-manager','APP='+str(self.app)).replace('STATE=/var/lib/obhodus-manager','STATE='+str(self.state)).replace('/root/obhodus-manager-backup.',str(root/'backup.')).replace('[[ $EUID -eq 0 ]]','true')
         import re
-        fixture24={'BASE24':'old manager 24','PANEL24':'old panel 24','BACKEND24':'old backend 24','PAIRACCESS24':'old pairs access','PAIRPANEL24':'old pairs panel'}
+        fixture24={'BASE25':'old manager 25','PANEL25':'old panel 25','BACKEND25':'old backend 25','PAIRACCESS25':'old pairs access 25','PAIRPANEL25':'old pairs panel 25','BASE24':'old manager 24','PANEL24':'old panel 24','BACKEND24':'old backend 24','PAIRACCESS24':'old pairs access','PAIRPANEL24':'old pairs panel'}
         for var,file in [('BASE23','manager.py'),('PANEL23','awg_panel.py'),('BACKEND23','awg_manager.py')]:
             script=re.sub(r"EXPECTED_"+var+r"='[0-9a-f]+'","EXPECTED_"+var+"='"+hashlib.sha256((self.app/file).read_bytes()).hexdigest()+"'",script)
         for var,value in fixture24.items():
@@ -62,7 +62,7 @@ exec "$REAL_PYTHON" "$@"
         env=dict(os.environ,PATH=str(self.fake)+':'+os.environ['PATH'],TEST_LOG=str(self.root/'calls'),HEALTH_FAILURE=str(fail),REAL_PYTHON=sys.executable)
         return subprocess.run(['bash',str(self.source/'deploy_awg_manager.sh')],env=env,capture_output=True,text=True,timeout=25)
     def test_success_and_unchanged_core(self):
-        r=self.deploy();self.assertEqual(r.returncode,0,r.stderr);self.assertIn('MANAGER 1.3.25 READY',r.stdout)
+        r=self.deploy();self.assertEqual(r.returncode,0,r.stderr);self.assertIn('MANAGER 1.3.26 READY',r.stdout)
         self.assertIn('import awg_manager', (self.app/'manager.py').read_text())
         self.assertIn('Выпустить ключ',(self.app/'paired_panel.py').read_text());self.assertEqual((self.app/'vendor'/'keep.txt').read_text(),'vendor preserved');self.assertIn('def resume_create', (self.app/'awg_manager.py').read_text());self.assertTrue((self.app/'paired_access.py').exists());self.assertTrue((self.app/'paired_panel.py').exists());self.assertEqual((self.state/'state-fixture').read_text(),'state preserved');self.assertEqual((self.state/'awg-manager'/'clients.json').read_text(),'private fixture')
         self.assertEqual((self.state/'keys.txt').read_text(),'untouched')
@@ -86,8 +86,14 @@ exec "$REAL_PYTHON" "$@"
         for name,value in [('manager.py','old manager 24'),('awg_panel.py','old panel 24'),('awg_manager.py','old backend 24'),('paired_access.py','old pairs access'),('paired_panel.py','old pairs panel')]:
             (self.app/name).write_text(value)
         (self.state/'paired-users.json').write_text('existing paired state')
+    def test_exact_25_upgrade_preserves_paired_and_template_state(self):
+        for name,value in [('manager.py','old manager 25'),('awg_panel.py','old panel 25'),('awg_manager.py','old backend 25'),('paired_access.py','old pairs access 25'),('paired_panel.py','old pairs panel 25')]:
+            (self.app/name).write_text(value)
+        (self.state/'paired-users.json').write_text('existing paired state')
+        r=self.deploy();self.assertEqual(r.returncode,0,r.stderr);self.assertIn('MANAGER 1.3.26 READY',r.stdout)
+        self.assertEqual((self.state/'paired-users.json').read_text(),'existing paired state');self.assertEqual((self.state/'awg-manager'/'clients.json').read_text(),'private fixture')
     def test_exact_24_upgrade_preserves_paired_and_template_state(self):
-        self.prepare24();r=self.deploy();self.assertEqual(r.returncode,0,r.stderr);self.assertIn('MANAGER 1.3.25 READY',r.stdout)
+        self.prepare24();r=self.deploy();self.assertEqual(r.returncode,0,r.stderr);self.assertIn('MANAGER 1.3.26 READY',r.stdout)
         self.assertEqual((self.state/'paired-users.json').read_text(),'existing paired state');self.assertEqual((self.state/'awg-manager'/'clients.json').read_text(),'private fixture')
     def test_exact_24_rollback_restores_all_five_files(self):
         self.prepare24();r=self.deploy(1);self.assertNotEqual(r.returncode,0)
