@@ -14,7 +14,7 @@ class DeployTests(unittest.TestCase):
         (self.state/'awg-manager').mkdir();(self.state/'awg-manager'/'lock').touch()
         (self.state/'awg-manager'/'clients.json').write_text('private fixture')
         source=pathlib.Path(__file__).parent
-        for f in ('manager.py','awg_panel.py','awg_manager.py','SHA256SUMS.txt'): shutil.copyfile(source/f,self.source/f)
+        for f in ('manager.py','awg_panel.py','awg_manager.py','paired_access.py','paired_panel.py','SHA256SUMS.txt'): shutil.copyfile(source/f,self.source/f)
         shutil.copytree(source/'vendor',self.app/'vendor',dirs_exist_ok=True)
         script=(source/'deploy_awg_manager.sh').read_text().replace('APP=/opt/obhodus-manager','APP='+str(self.app)).replace('STATE=/var/lib/obhodus-manager','STATE='+str(self.state)).replace('/root/obhodus-manager-backup.',str(root/'backup.')).replace('[[ $EUID -eq 0 ]]','true')
         import re
@@ -59,15 +59,15 @@ exec "$REAL_PYTHON" "$@"
         env=dict(os.environ,PATH=str(self.fake)+':'+os.environ['PATH'],TEST_LOG=str(self.root/'calls'),HEALTH_FAILURE=str(fail),REAL_PYTHON=sys.executable)
         return subprocess.run(['bash',str(self.source/'deploy_awg_manager.sh')],env=env,capture_output=True,text=True,timeout=25)
     def test_success_and_unchanged_core(self):
-        r=self.deploy();self.assertEqual(r.returncode,0,r.stderr);self.assertIn('MANAGER 1.3.23 READY',r.stdout)
+        r=self.deploy();self.assertEqual(r.returncode,0,r.stderr);self.assertIn('MANAGER 1.3.24 READY',r.stdout)
         self.assertIn('import awg_manager', (self.app/'manager.py').read_text())
-        self.assertIn('Выпустить ключ',(self.app/'awg_panel.py').read_text());self.assertEqual((self.app/'vendor'/'keep.txt').read_text(),'vendor preserved');self.assertIn('def set_access', (self.app/'awg_manager.py').read_text());self.assertEqual((self.state/'state-fixture').read_text(),'state preserved');self.assertEqual((self.state/'awg-manager'/'clients.json').read_text(),'private fixture')
+        self.assertIn('Выпустить ключ',(self.app/'paired_panel.py').read_text());self.assertEqual((self.app/'vendor'/'keep.txt').read_text(),'vendor preserved');self.assertIn('def resume_create', (self.app/'awg_manager.py').read_text());self.assertTrue((self.app/'paired_access.py').exists());self.assertTrue((self.app/'paired_panel.py').exists());self.assertEqual((self.state/'state-fixture').read_text(),'state preserved');self.assertEqual((self.state/'awg-manager'/'clients.json').read_text(),'private fixture')
         self.assertEqual((self.state/'keys.txt').read_text(),'untouched')
         logs=(self.root/'calls').read_text()
         self.assertNotIn('systemctl restart ghostlane',logs);self.assertNotIn('docker restart',logs)
     def test_failed_health_rollback(self):
         r=self.deploy(1);self.assertNotEqual(r.returncode,0);self.assertEqual((self.app/'manager.py').read_text(),'old manager')
-        self.assertEqual((self.app/'awg_panel.py').read_text(),'old panel');self.assertEqual((self.app/'vendor'/'keep.txt').read_text(),'vendor preserved');self.assertEqual((self.app/'awg_manager.py').read_text(),'unchanged backend')
+        self.assertEqual((self.app/'awg_panel.py').read_text(),'old panel');self.assertEqual((self.app/'vendor'/'keep.txt').read_text(),'vendor preserved');self.assertEqual((self.app/'awg_manager.py').read_text(),'unchanged backend');self.assertFalse((self.app/'paired_access.py').exists());self.assertFalse((self.app/'paired_panel.py').exists())
         self.assertEqual((self.state/'keys.txt').read_text(),'untouched')
     def test_wrong_base_no_writes(self):
         (self.app/'manager.py').write_text('unrecognized build');r=self.deploy()

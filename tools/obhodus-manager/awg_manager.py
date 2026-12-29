@@ -307,7 +307,7 @@ class Manager:
         installed=self.call('awg','--version').strip()
         match=re.search(r'v(\d+\.\d+\.\d+)',installed)
         try:
-            req=Request('https://api.github.com/repos/amnezia-vpn/amneziawg-tools/releases/latest',headers={'User-Agent':'Obhodus-Manager/1.3.23','Accept':'application/vnd.github+json'})
+            req=Request('https://api.github.com/repos/amnezia-vpn/amneziawg-tools/releases/latest',headers={'User-Agent':'Obhodus-Manager/1.3.24','Accept':'application/vnd.github+json'})
             with urlopen(req,timeout=6) as response:
                 raw=response.read(1024*1024+1)
             if len(raw)>1024*1024: fail('Ответ GitHub слишком большой.')
@@ -346,6 +346,15 @@ class Manager:
             # For existing 3.1 installations, preserve keepalive range and header protection.
             options={k:v for k,v in iface.items() if k not in ('privatekey','address','listenport')}
             doc=self.load(p); doc['template']={'server':pub,'source_public':existing,'options':options,'endpoint':endpoint(peer['endpoint']),'allowedips':peer['allowedips'],'keepalive':peer.get('persistentkeepalive','25'),'psk':bool(peer.get('presharedkey')),'server_advanced':modes[0],'client_advanced':modes[1]}; self.save(p,doc)
+    def has_client(self,uid):
+        with self.lock() as p:return uid in self.load(p)['clients']
+    def issue_preflight(self):
+        with self.lock() as p:
+            doc=self.load(p); _,_,live,pub,_=read_server(self.call)
+            self.call('test','!','-d','/opt/amnezia/awg/.obhodus-manager-lock')
+            if not doc['template'] or doc['template']['server']!=pub: fail('Сначала подтвердите рабочий профиль Wi-Fi в разделе AmneziaWG.')
+            if len(doc['clients'])>=LIMIT:fail('Достигнут лимит Wi-Fi подключений.')
+    def resume_create(self,name,uid): return self.create(name,uid)
     def create(self,name,uid):
         if not isinstance(name,str) or not 1<=len(name.strip())<=80 or any(ord(x)<32 for x in name) or not ID.fullmatch(uid): fail('Укажите имя устройства.')
         with self.lock(mutate=True) as p:
@@ -354,8 +363,20 @@ class Manager:
             if uid in doc['clients']:
                 v=doc['clients'][uid]
                 if v['name']!=name.strip(): fail('Идентификатор уже используется.')
-                exact_managed(raw,v,live,pub)
-                return self._confirmed(v,live)
+                present=exact_managed(raw,v,live,pub)
+                if v.get('pending') and not present and not v.get('blocked') and not v.get('access_op'):
+                    # A failed/ambiguous first creation may have saved a private key
+                    # but no live peer. Explicit retry reuses that exact key/address.
+                    network=ipaddress.ip_network(v['address'])
+                    if any(network.overlaps(ipaddress.ip_network(a)) for k,ips in live.items() if k!=v['public'] for a in ips if ':' not in a): fail('Адрес уже занят; выпуск остановлен.')
+                    if any(other!=uid and row['address']==v['address'] for other,row in doc['clients'].items()): fail('Адрес зарезервирован другим пользователем.')
+                    row=expected_peer(v,pub)
+                    names={'publickey':'PublicKey','presharedkey':'PresharedKey','advancedsecurity':'AdvancedSecurity','allowedips':'AllowedIPs'}
+                    extra='\n[Peer]\n'+''.join(names[k]+' = '+value+'\n' for k,value in row.items())
+                    live=apply(raw,raw+('\n' if not raw.endswith('\n') else '')+extra,v['public'],v['address'],'add',v.get('advanced','absent'),self.call)
+                config=self._confirmed(v,live)
+                if v.get('pending'):v['pending']=False;self.save(p,doc)
+                return config
             t=doc['template']
             if not t or t['server']!=pub: fail('Сначала импортируйте рабочую конфигурацию.')
             if len(doc['clients'])>=LIMIT: fail('Достигнут лимит подключений.')
