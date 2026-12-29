@@ -147,18 +147,24 @@ def main():
                                 assert page.locator('#pair-list').get_by_role('button',name='Блокировать',exact=True).count()==0
                                 page.screenshot(path=str(out/'paired-owner-320.png'),full_page=False)
                                 reserve['sync']=True
+                                page.evaluate("()=>{Object.defineProperty(navigator,'clipboard',{value:{writeText:async t=>{window.__validKey=t.startsWith('obhodus://import/v1/')}}})}")
+                                page.locator('#pair-result-actions').get_by_role('button',name='Копировать ключ',exact=True).click()
+                                expect(page.locator('#pair-feedback')).to_contain_text('Ключ скопирован')
+                                assert page.evaluate('window.__validKey===true')
                                 page.locator('#pair-result-actions').get_by_role('button',name='QR-код ключа',exact=True).click()
                                 expect(page.locator('#pair-qr-image')).to_be_visible()
-                                page.wait_for_function('document.getElementById("pair-qr-image").naturalWidth>1')
+                                assert page.locator('#pair-qr-image').evaluate('async e=>{await e.decode();return e.naturalWidth>1}')
                                 page.locator('#pair-close').click()
                                 reserve['sync']=None
+                                page.locator('#pair-result-actions').get_by_role('button',name='Копировать ключ',exact=True).click()
+                                expect(page.locator('#pair-feedback')).to_contain_text('Доступ не подтверждён')
                                 page.locator('#pair-list').get_by_role('button',name='Копировать LTE',exact=True).click()
                                 expect(page.locator('#pair-export')).to_be_visible();uri=page.locator('#pair-secret').input_value();assert uri.startswith('olcrtc-bundle://v1?')
                                 page.locator('#pair-close').click();page.locator('#pair-list').get_by_role('button',name='Конфиг',exact=True).click()
                                 expect(page.locator('#pair-export')).to_be_visible();assert NEW_PRIV in page.locator('#pair-secret').input_value()
                                 with page.expect_download() as downloaded:page.locator('#pair-save').click()
                                 assert NEW_PRIV in Path(downloaded.value.path()).read_text()
-                                page.locator('#pair-qr').click();expect(page.locator('#pair-qr-image')).to_be_visible();page.wait_for_function('document.getElementById("pair-qr-image").naturalWidth>0')
+                                page.locator('#pair-qr').click();expect(page.locator('#pair-qr-image')).to_be_visible();assert page.locator('#pair-qr-image').evaluate('async e=>{await e.decode();return e.naturalWidth>1}')
                                 page.locator('nav a[href="#home"]').click();expect(page.locator('#pair-export')).to_be_hidden();assert page.locator('#pair-secret').input_value()==''
                                 page.locator('nav a[href="#access"]').click();expect(page.locator('#pair-list')).to_contain_text('Мой Pixel')
                                 # Direct HTTP owner guard and pre-test legacy retirement guard.
