@@ -48,6 +48,20 @@ for row in receipt['frames']:
  src=here/row['asset']
  assert hashlib.sha256(src.read_bytes()).hexdigest()==row['sha256']
  (assets/src.name).write_bytes(src.read_bytes())
+# The portal session must survive the existing Android Home composition being
+# removed while full-screen settings are shown. No network object is modified.
+main=Path(sys.argv[1])/'sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidMainScreen.kt'
+ms=main.read_text()
+a='    var isAppSettingsOpen by remember { mutableStateOf(false) }'
+assert ms.count(a)==1
+ms=ms.replace(a,a+"""
+    val portalSession371=remember { org.olcbox.app.ui.features.home.PortalSession371() }
+    LaunchedEffect(isAppSettingsOpen) { if(isAppSettingsOpen)portalSession371.hide() }
+""".rstrip())
+a='        LocalFlowHomeVisible provides !isAppSettingsOpen,'
+assert ms.count(a)==1
+ms=ms.replace(a,a+'\n        org.olcbox.app.ui.features.home.LocalPortalSession371 provides portalSession371,')
+main.write_text(ms)
 settings=Path(sys.argv[1])/'sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt'
 ss=settings.read_text();line='import multiplatform_app.sharedui.generated.resources.obhodus_settings_frost_369\n'
 assert ss.count(line)==1 and ss.count('obhodus_settings_frost_369')==1

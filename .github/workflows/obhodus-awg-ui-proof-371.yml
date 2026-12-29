@@ -241,6 +241,7 @@ jobs:
           java -jar "$RUNNER_TEMP/portal371.jar" | tee "$RUNNER_TEMP/portal371-tests.txt"
           grep -Fx 'AWG371_PORTAL_TRUTHFUL_BOUNDED_PHASE_MATRIX_PASS 1224' "$RUNNER_TEMP/portal371-tests.txt"
           grep -Fx 'AWG371_PRIMARY_DRAG_GUARD_MATRIX_PASS' "$RUNNER_TEMP/portal371-tests.txt"
+          grep -Fx 'AWG371_PERSISTENT_OBSERVATION_AND_NO_RESTART_MATRIX_PASS' "$RUNNER_TEMP/portal371-tests.txt"
           python3 ghostlane-ui/awg-lab/home371/prepare_x86_portal_fixture371.py upstream
           git ls-files -z ghostlane-ui/awg-lab | sort -z | xargs -0 sha256sum > "$RUNNER_TEMP/awg369-source.sha256"
       - name: Stage UI-only local patch receipt, no native build

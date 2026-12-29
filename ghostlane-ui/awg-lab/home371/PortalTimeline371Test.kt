@@ -23,4 +23,15 @@ fun main() {
     }
     check(primaryDragReject371(0f,0f,8f,2))
     println("AWG371_PRIMARY_DRAG_GUARD_MATRIX_PASS")
+    val off=portalObservation371(PortalObservation371(),ObhodusPhase.Disconnected,false,true)
+    val first=portalObservation371(off,ObhodusPhase.Connecting,false,true)
+    check(first.beat==-1)
+    val observed=first.copy(beat=1)
+    check(portalObservation371(observed,ObhodusPhase.Connecting,false,true).beat==1)
+    val hidden=portalObservation371(observed,ObhodusPhase.Connecting,false,false)
+    check(hidden.beat==2&&portalObservation371(hidden,ObhodusPhase.Connecting,false,true).beat==2)
+    check(portalObservation371(hidden,ObhodusPhase.Connected,false,true).beat==-1)
+    check(portalObservation371(hidden,ObhodusPhase.Reconnecting,false,true).beat==-1)
+    check(portalObservation371(PortalObservation371(),ObhodusPhase.Connecting,false,true).beat==-1)
+    println("AWG371_PERSISTENT_OBSERVATION_AND_NO_RESTART_MATRIX_PASS")
 }

@@ -15,31 +15,45 @@ import kotlin.coroutines.coroutineContext
 import multiplatform_app.sharedui.generated.resources.*
 import org.jetbrains.compose.resources.painterResource
 
-/** Finite visual-only vignette; each effect instance performs at most 3 delays.
- * Reopening the foreground during a pending connection shows Hold, not a fake
- * restart. Stop, failure and cancellation synchronously map to Off. */
+/** Session lives above the Android Home subtree: opening settings destroys
+ * Home but cannot repeat or advance a pending vignette behind the sheet. */
+internal class PortalSession371 {
+    var observation by mutableStateOf(PortalObservation371())
+        private set
+    fun record(next:PortalObservation371){ if(observation!=next)observation=next }
+    fun hide() {
+        val current=observation
+        val phase=current.phase?:return
+        if(portalPending371(phase,current.blocked))record(current.copy(beat=2))
+    }
+}
+internal val LocalPortalSession371=compositionLocalOf<PortalSession371?>{null}
+
+/** Finite visual-only vignette. Each frame has its own effect, launched only
+ * after Compose observes that target, so CPU load cannot coalesce two timer
+ * writes and silently skip a still. Reopening while pending holds. */
 @Composable
 internal fun rememberPortalFrame371(phase:ObhodusPhase,blocked:Boolean):PortalFrame371 {
     val lifecycle=LocalLifecycleOwner.current.lifecycle
     val lifecycleState by lifecycle.currentStateFlow.collectAsState()
     val visible=LocalFlowHomeVisible.current&&lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+    val fallback=remember{PortalSession371()}
+    val session=LocalPortalSession371.current?:fallback
+    val current=portalObservation371(session.observation,phase,blocked,visible)
     val pending=portalPending371(phase,blocked)
-    // If composition is recreated while already pending (settings/back or
-    // process foreground), begin at Hold. Only an observed new pending phase
-    // while this home is present triggers the three-step vignette.
-    var lastPhase by remember { mutableStateOf(phase) }
-    var beat by remember(pending,phase) { mutableIntStateOf(if(pending&&lastPhase==phase)2 else -1) }
-    SideEffect { lastPhase=phase }
-    LaunchedEffect(pending,phase,visible){
-        if(!pending)return@LaunchedEffect
-        if(!visible || (coroutineContext[MotionDurationScale]?.scaleFactor?:1f)<=0f){
-            beat=2;return@LaunchedEffect
+    LaunchedEffect(session,current,visible){
+        session.record(current)
+        if(!pending||!visible||current.beat>=2)return@LaunchedEffect
+        if((coroutineContext[MotionDurationScale]?.scaleFactor?:1f)<=0f){
+            session.record(current.copy(beat=2));return@LaunchedEffect
         }
-        if(beat<0){delay(140L);beat=0}
-        if(beat<1){delay(PortalBeatMillis371);beat=1}
-        if(beat<2){delay(PortalBeatMillis371);beat=2}
+        // Wait for this frame's own composition/frame clock before starting
+        // its dwell. No looping task, and a phase/visibility change cancels it.
+        withFrameNanos { }
+        delay(if(current.beat<0)140L else PortalBeatMillis371)
+        if(session.observation==current)session.record(current.copy(beat=current.beat+1))
     }
-    return portalFrame371(phase,blocked,if(visible)beat else 2)
+    return portalFrame371(phase,blocked,current.beat)
 }
 
 @Composable

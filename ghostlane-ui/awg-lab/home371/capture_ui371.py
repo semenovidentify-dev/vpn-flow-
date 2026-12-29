@@ -199,13 +199,22 @@ def simulated(name,wifi,lte,global_status,label,route=None,active=False,managed=
  return r
 # Observe the real Compose visual target while using the same DEBUG synthetic
 # global/owner state injector. A finite sequence must hold forever until proof.
+# The standard-animation proof must not silently run on a reduced-motion AVD.
+# Record actual settings before and after the disposable emulator adjustment.
+animation_keys=("window_animation_scale","transition_animation_scale","animator_duration_scale")
+before={k:shell("settings","get","global",k).decode().strip() for k in animation_keys}
+for k in animation_keys:shell("settings","put","global",k,"1")
+time.sleep(2)
+after={k:shell("settings","get","global",k).decode().strip() for k in animation_keys}
+(out/"portal-animation-scales.txt").write_text(str((before,after)))
+assert all(float(v)==1.0 for v in after.values()),after
 adb("logcat","-c",check=False)
-inject("Active","Off","Connecting",wait=0)
+inject("Starting","Off","Connecting",wait=0)
 start=time.monotonic()
 for i in range(10):
  data=adb("exec-out","screencap","-p")
  (out/f"portal-sequence-{i:02d}-{round((time.monotonic()-start)*1000):04d}ms.png").write_bytes(data)
- if time.monotonic()-start>3:break
+ if time.monotonic()-start>5:break
  time.sleep(.16)
 r=scan("portal-pending-hold");check_primary(r,"Отмена",low=False)
 assert "Подключено" not in labels(r),labels(r)
@@ -213,8 +222,8 @@ def portal_logs():
  return adb("logcat","-d","-s","System.out",check=False).decode(errors="replace")
 def portal_frames(log,phase):
  return re.findall(r"UIProof371 frame=(\w+) phase="+phase+r" visible=true blocked=false",log)
-log=portal_logs();frames=portal_frames(log,"Connecting")
-assert "First" in frames and "Second" in frames and "Hold" in frames and "On" not in frames,frames
+log=portal_logs();(out/"portal-frame-logcat.txt").write_text(log);frames=portal_frames(log,"Connecting")
+assert "First" in frames and "Second" in frames and "Hold" in frames and "On" not in frames,(frames,log[-6000:])
 assert frames.index("First")<frames.index("Second")<frames.index("Hold"),frames
 time.sleep(3)
 r=scan("portal-pending-hold-later");check_primary(r,"Отмена",low=False)
@@ -239,6 +248,21 @@ inject("Off","Off","Disconnected")
 log=portal_logs();(out/"portal-frame-logcat.txt").write_text(log)
 assert "Off" in portal_frames(log,"Disconnected") and "Off" in portal_frames(log,"Failed") and "Off" in portal_frames(log,"Stopping"),log[-4000:]
 assert "On" in portal_frames(log,"Connected") and "On" not in portal_frames(log,"Reconnecting"),log[-4000:]
+# Separate actual reduced-motion setting; a real pending phase may go
+# straight to Hold, never On. A fresh activity reads the system scale.
+shell("settings","put","global","animator_duration_scale","0")
+shell("am","force-stop",pkg);shell("am","start","-n",pkg+"/"+launch);time.sleep(3)
+adb("logcat","-c",check=False)
+inject("Starting","Off","Connecting")
+r=scan("portal-reduced-motion-hold");check_primary(r,"Отмена",low=False)
+reduced=portal_logs();(out/"portal-reduced-motion-logcat.txt").write_text(reduced)
+reduced_frames=portal_frames(reduced,"Connecting")
+assert "Hold" in reduced_frames and "On" not in reduced_frames and "First" not in reduced_frames and "Second" not in reduced_frames,(reduced_frames,reduced[-5000:])
+inject("Off","Off","Disconnected")
+print("AWG371_ACTUAL_REDUCED_MOTION_HOLD_WITHOUT_ON_PASS")
+for k,v in before.items():
+ if v=="null":shell("settings","delete","global",k,check=False)
+ else:shell("settings","put","global",k,v,check=False)
 print("AWG371_ACTUAL_PORTAL_BOUNDED_HOLD_CANCEL_FAILURE_AND_CONFIRMED_ON_PASS")
 simulated("12c-wifi-owner-before-global-proof","Active","Off","Connecting","Отмена","Wi-Fi")
 simulated("12d-wifi-global-proof","Active","Off","Connected","Отключить","Wi-Fi",True)
