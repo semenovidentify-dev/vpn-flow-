@@ -7,12 +7,17 @@ class DeployTests(unittest.TestCase):
         for p in (self.app,self.state,self.source,self.fake):p.mkdir()
         (self.state/'password').write_text('fixture');(self.state/'keys.txt').write_text('untouched')
         (self.app/'manager.py').write_text('old manager')
+        (self.app/'awg_panel.py').write_text('old panel')
+        (self.app/'awg_manager.py').write_text('unchanged backend')
+        (self.app/'vendor').mkdir();(self.app/'vendor'/'keep.txt').write_text('vendor preserved')
+        (self.state/'state-fixture').write_text('state preserved')
         source=pathlib.Path(__file__).parent
-        for f in ('manager.py','awg_manager.py','awg_panel.py'): shutil.copyfile(source/f,self.source/f)
-        shutil.copytree(source/'qr-wheels',self.source/'qr-wheels')
+        for f in ('manager.py','awg_panel.py','SHA256SUMS.txt'): shutil.copyfile(source/f,self.source/f)
+        shutil.copytree(source/'vendor',self.app/'vendor',dirs_exist_ok=True)
         script=(source/'deploy_awg_manager.sh').read_text().replace('APP=/opt/obhodus-manager','APP='+str(self.app)).replace('STATE=/var/lib/obhodus-manager','STATE='+str(self.state)).replace('/root/obhodus-manager-backup.',str(root/'backup.')).replace('[[ $EUID -eq 0 ]]','true')
         import re
-        script=re.sub(r"EXPECTED_BASE='[0-9a-f]+'","EXPECTED_BASE='"+hashlib.sha256((self.app/'manager.py').read_bytes()).hexdigest()+"'",script)
+        for var,file in [('BASE','manager.py'),('PANEL','awg_panel.py'),('BACKEND','awg_manager.py')]:
+            script=re.sub(r"EXPECTED_"+var+r"='[0-9a-f]+'","EXPECTED_"+var+"='"+hashlib.sha256((self.app/file).read_bytes()).hexdigest()+"'",script)
         (self.source/'deploy_awg_manager.sh').write_text(script)
         sy='''#!/bin/sh
 echo "systemctl $*" >> "$TEST_LOG"
@@ -52,17 +57,24 @@ exec "$REAL_PYTHON" "$@"
         env=dict(os.environ,PATH=str(self.fake)+':'+os.environ['PATH'],TEST_LOG=str(self.root/'calls'),HEALTH_FAILURE=str(fail),REAL_PYTHON=sys.executable)
         return subprocess.run(['bash',str(self.source/'deploy_awg_manager.sh')],env=env,capture_output=True,text=True,timeout=25)
     def test_success_and_unchanged_core(self):
-        r=self.deploy();self.assertEqual(r.returncode,0,r.stderr);self.assertIn('MANAGER 1.3.21 READY',r.stdout)
+        r=self.deploy();self.assertEqual(r.returncode,0,r.stderr);self.assertIn('MANAGER 1.3.22 READY',r.stdout)
         self.assertIn('import awg_manager', (self.app/'manager.py').read_text())
+        self.assertIn('Выпустить ключ',(self.app/'awg_panel.py').read_text());self.assertEqual((self.app/'vendor'/'keep.txt').read_text(),'vendor preserved');self.assertEqual((self.app/'awg_manager.py').read_text(),'unchanged backend');self.assertEqual((self.state/'state-fixture').read_text(),'state preserved')
         self.assertEqual((self.state/'keys.txt').read_text(),'untouched')
         logs=(self.root/'calls').read_text()
         self.assertNotIn('systemctl restart ghostlane',logs);self.assertNotIn('docker restart',logs)
     def test_failed_health_rollback(self):
         r=self.deploy(1);self.assertNotEqual(r.returncode,0);self.assertEqual((self.app/'manager.py').read_text(),'old manager')
-        self.assertFalse((self.app/'vendor').exists());self.assertFalse((self.app/'awg_manager.py').exists())
+        self.assertEqual((self.app/'awg_panel.py').read_text(),'old panel');self.assertEqual((self.app/'vendor'/'keep.txt').read_text(),'vendor preserved');self.assertEqual((self.app/'awg_manager.py').read_text(),'unchanged backend')
         self.assertEqual((self.state/'keys.txt').read_text(),'untouched')
     def test_wrong_base_no_writes(self):
         (self.app/'manager.py').write_text('unrecognized build');r=self.deploy()
         self.assertNotEqual(r.returncode,0);self.assertEqual((self.app/'manager.py').read_text(),'unrecognized build')
         self.assertFalse((self.root/'calls').exists())
+    def test_wrong_panel_no_writes(self):
+        (self.app/'awg_panel.py').write_text('unrecognized panel');r=self.deploy()
+        self.assertNotEqual(r.returncode,0);self.assertEqual((self.app/'manager.py').read_text(),'old manager');self.assertFalse((self.root/'calls').exists())
+    def test_tampered_package_no_writes(self):
+        (self.source/'manager.py').write_text('tampered');r=self.deploy()
+        self.assertNotEqual(r.returncode,0);self.assertEqual((self.app/'manager.py').read_text(),'old manager');self.assertFalse((self.root/'calls').exists())
 if __name__=='__main__':unittest.main()

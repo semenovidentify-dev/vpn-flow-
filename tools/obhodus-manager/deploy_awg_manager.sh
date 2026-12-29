@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Execute from a checksum-verified reviewed 1.3.21 source package.
+# Execute from a checksum-verified reviewed 1.3.22 source package.
 # Only replaces Manager code; never restarts AWG or the RTC services.
 set -Eeuo pipefail
 umask 077
@@ -7,12 +7,18 @@ cd -- "$(dirname -- "$0")"
 APP=/opt/obhodus-manager
 STATE=/var/lib/obhodus-manager
 UNIT=obhodus-manager.service
-FILES=(manager.py awg_manager.py awg_panel.py)
-EXPECTED_BASE='18ef085574c1a92095dbfd0a8bc90f8da78280dd2a2bcb14e65b7dab0937284e'
+FILES=(manager.py awg_panel.py)
+EXPECTED_BASE='dacd8067bc169b2c634831c24c7373d64fb0861be67c412da27ca2587b8a2e1b'
+EXPECTED_PANEL='4d26f02d5be36f765998bc7d95d07d4a3f871f460c2a75317247bafc8b4bfcb4'
+EXPECTED_BACKEND='8145eb97653a663dc8526f8d59a53a9eab25815f047ab01fe5162809423f8103'
 [[ $EUID -eq 0 ]] || { echo 'Run as root'; exit 1; }
 [[ -d "$APP" && ! -L "$APP" && -d "$STATE" && ! -L "$STATE" ]] || { echo 'Existing Manager not found'; exit 1; }
 [[ -f "$APP/manager.py" && ! -L "$APP/manager.py" && -f "$STATE/password" && ! -L "$STATE/password" ]] || exit 1
-[[ "$(sha256sum "$APP/manager.py"|cut -d' ' -f1)" == "$EXPECTED_BASE" ]] || { echo 'STOP: installed Manager differs from reviewed 1.3.20; no changes'; sha256sum "$APP/manager.py"; exit 1; }
+[[ "$(sha256sum "$APP/manager.py"|cut -d' ' -f1)" == "$EXPECTED_BASE" ]] || { echo 'STOP: installed Manager differs from reviewed 1.3.21; no changes'; sha256sum "$APP/manager.py"; exit 1; }
+[[ -f "$APP/awg_panel.py" && ! -L "$APP/awg_panel.py" && -f "$APP/awg_manager.py" && ! -L "$APP/awg_manager.py" && -d "$APP/vendor" && ! -L "$APP/vendor" ]] || { echo 'STOP: expected 1.3.21 dependencies missing'; exit 1; }
+[[ "$(sha256sum "$APP/awg_panel.py" | cut -d' ' -f1)" == "$EXPECTED_PANEL" && "$(sha256sum "$APP/awg_manager.py" | cut -d' ' -f1)" == "$EXPECTED_BACKEND" ]] || { echo 'STOP: installed AWG code differs from reviewed 1.3.21; no changes'; exit 1; }
+# Only this offline package's two reviewed source files may be replaced.
+sha256sum -c SHA256SUMS.txt
 # Read-only live compatibility: no private keys or peer configuration are printed.
 [[ "$(docker inspect --format '{{.State.Running}}' amnezia-awg2)" == true ]] || { echo 'STOP: expected AWG container unavailable'; exit 1; }
 docker exec amnezia-awg2 test -f /opt/amnezia/awg/awg0.conf
@@ -32,44 +38,22 @@ AWG_SHA=$(docker exec amnezia-awg2 sha256sum /opt/amnezia/awg/awg0.conf | cut -d
 [[ "$CORE_ID" =~ ^[0-9a-f]{32}$ && "$CORE_ID" != 00000000000000000000000000000000 ]]
 [[ "$AWG_SHA" =~ ^[0-9a-f]{64}$ ]]
 RING_SHA=$(sha256sum "$STATE/keys.txt" | cut -d ' ' -f 1)
-# Verify complete offline QR wheels. No pip or APT dependency installs on VPS.
-(
- cd qr-wheels
- printf '%s\n' '4a43e969b8f5aaafb2a415536c1a8ec7e341cd6a3f957fd5b5f32a4cfeed902c  pypng-0.20220715.0-py3-none-any.whl' '16e64e0716c14960108e85d853062c9e8bba5ca8252c0b4d0231b9df4060ff4f  qrcode-8.2-py3-none-any.whl' | sha256sum -c -
-)
+# Existing QR dependencies are used in-place; never install/download packages.
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
-mkdir "$STAGE/vendor"
 cp -- "${FILES[@]}" "$STAGE/"
-python3 - "$STAGE/vendor" <<'PY'
-from pathlib import Path
-import sys,zipfile
-dst=Path(sys.argv[1])
-for whl in Path('qr-wheels').glob('*.whl'):
-    with zipfile.ZipFile(whl) as z:
-        for i in z.infolist():
-            p=Path(i.filename)
-            if p.is_absolute() or '..' in p.parts or '.data' in p.parts: raise SystemExit('Unsafe wheel layout')
-            if i.is_dir(): continue
-            target=dst/p
-            if target.exists(): raise SystemExit('Overlapping wheel file')
-            target.parent.mkdir(parents=True,exist_ok=True)
-            target.write_bytes(z.read(i))
-PY
 python3 -m py_compile "$STAGE/"*.py
-(cd "$STAGE"; python3 - <<'PY'
-import awg_manager
+(cd "$APP"; PYTHONPATH="$APP/vendor" python3 - <<'PYQR'
 from qrcode.image.pure import PyPNGImage
 import qrcode,io
 q=qrcode.QRCode();q.add_data('fixture');q.make(fit=True);b=io.BytesIO();q.make_image(image_factory=PyPNGImage).save(b)
 assert b.getvalue().startswith(b'\x89PNG')
-PY
+PYQR
 )
 [[ ! -L "$STATE/core-operation.lock" ]] || exit 1
 exec 9>>"$STATE/core-operation.lock"
 flock -w 15 -x 9
 [[ ! -e "$STATE/core-trial.json" ]] || { echo 'STOP: core trial pending'; exit 1; }
-[[ ! -e "$APP/vendor" ]] || { echo 'STOP: existing vendor directory; no changes'; exit 1; }
 BACKUP=$(mktemp -d /root/obhodus-manager-backup.XXXXXX)
 for f in "${FILES[@]}"; do
     if [[ -e "$APP/$f" ]]; then
@@ -86,7 +70,6 @@ rollback() {
             if [[ -f "$BACKUP/$f" ]]; then cp -a -- "$BACKUP/$f" "$APP/$f" || rc=1
             else rm -f -- "$APP/$f" || rc=1; fi
         done
-        rm -rf -- "$APP/vendor"
         systemctl restart "$UNIT" || echo 'Manager restart failed; restore backup via SSH' >&2
         echo "Previous Manager restored: $BACKUP" >&2
     fi
@@ -105,10 +88,6 @@ for f in "${FILES[@]}"; do
     install -m 0644 "$STAGE/$f" "$tmp"
     mv -T -- "$tmp" "$APP/$f"
 done
-cp -R "$STAGE/vendor" "$APP/vendor"
-# Private runtime, no writable third-party modules for unprivileged users.
-find "$APP/vendor" -type d -exec chmod 0755 {} +
-find "$APP/vendor" -type f -exec chmod 0644 {} +
 systemctl restart "$UNIT"
 python3 - <<'PY'
 import base64,json,time,urllib.request
@@ -120,7 +99,7 @@ def fetch(path):
     with opener.open(req,timeout=12) as r: return r.read()
 for attempt in range(10):
     try:
-        assert 'Manager 1.3.21 · МТС / Толк / AmneziaWG'.encode() in fetch('')
+        assert 'Manager 1.3.22 · МТС / Толк / AmneziaWG'.encode() in fetch('')
         assert json.loads(fetch('?view=manifest'))['display']=='standalone'
         snapshot=json.loads(fetch('?view=snapshot'))
         assert 'transports' in snapshot['live'] and 'widths' in snapshot['history']
@@ -140,7 +119,8 @@ if [[ -n "$KTALK_ID" ]]; then
 fi
 [[ "$(docker inspect --format '{{.Id}} {{.State.StartedAt}}' amnezia-awg2)" == "$AWG_ID" ]]
 [[ "$(docker exec amnezia-awg2 sha256sum /opt/amnezia/awg/awg0.conf | cut -d' ' -f1)" == "$AWG_SHA" ]]
+[[ "$(sha256sum "$APP/awg_manager.py" | cut -d' ' -f1)" == "$EXPECTED_BACKEND" ]]
 trap - EXIT HUP INT TERM
 rm -rf "$STAGE"
-echo "MANAGER 1.3.21 READY; backup: $BACKUP"
+echo "MANAGER 1.3.22 READY; backup: $BACKUP"
 echo 'AWG, RTC, existing configuration and access keys were not changed.'
