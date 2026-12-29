@@ -1,0 +1,231 @@
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/Handoff108.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/Handoff108.kt
+new file mode 100644
+index 0000000..3409236
+--- /dev/null
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/Handoff108.kt
+@@ -0,0 +1,12 @@
++package org.olcbox.app.vpn.service
++
++/** Only a user-started adaptive session can move to another transport. */
++internal enum class Move108 { Keep, Stop, Switch }
++internal fun handoff108(owner:Boolean, wifi:Boolean, nextWifi:Boolean?, autoLte:Boolean,
++                        validated:Boolean, eligible:Boolean, profile:Boolean):Move108 = when {
++    !owner -> Move108.Keep
++    nextWifi==null || !eligible -> Move108.Stop
++    wifi==nextWifi -> Move108.Keep
++    !validated || !profile || (nextWifi && autoLte) -> Move108.Stop
++    else -> Move108.Switch
++}
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt
+index 9d07f86..0435405 100644
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt
+@@ -1,3 +1,5 @@
+ package org.olcbox.app.vpn.service
++import org.olcbox.app.vpn.service.engine.AwgControlLab as Route108
++import org.olcbox.app.vpn.service.engine.AwgLabBackendAccess as Profiles108
+ import org.olcbox.app.vpn.AppliedRoute
+ import org.olcbox.app.vpn.RouteSessions
+@@ -367,4 +369,80 @@ class OlcboxVpnService : VpnService() {
+     )
+ 
++    @Volatile private var adaptive108=false
++    private var deadline108:Job?=null
++    private var moving108:Network?=null
++
++    @Synchronized private fun cancelDeadline108(){
++        deadline108?.cancel()
++        deadline108=null
++    }
++    // A single deadline spans all retry generations of an adaptive attempt.
++    @Synchronized private fun deadline108(){
++        if(!adaptive108 || deadline108!=null)return
++        deadline108=scope.launch {
++            delay(65_000L)
++            val timer=coroutineContext[Job]
++            synchronized(this@OlcboxVpnService){
++                if(adaptive108 && deadline108===timer && OlcboxVpnState.status.value !is VpnStatus.Connected){
++                    addLog("Adaptive connection deadline reached")
++                    cleanup()
++                }
++            }
++        }
++    }
++
++    private suspend fun select108(epoch:Long):Boolean{
++        if(!adaptive108)return true
++        val net=findActiveUpstreamNetwork()
++        val target=when(net?.transportOrNull()){
++            UpstreamTransport.Wifi->true
++            UpstreamTransport.Cellular->false
++            else->null
++        }
++        val hasProfile=if(target==null || target==awgRequestedLab)true else try {
++            withTimeoutOrNull(5_000L){
++                withContext(Dispatchers.IO){
++                    if(target) Profiles108.backend?.hasProfile(this@OlcboxVpnService)==true
++                    else storedBundle().let{ b-> b.locations.any{ it.storageId==b.activeLocationId &&
++                        it.location.kind==org.olcbox.app.net.LocationKind.Olcrtc } }
++                }
++            }==true
++        }catch(e:CancellationException){throw e}catch(_:Exception){false}
++        coroutineContext.ensureActive()
++        synchronized(this){
++            if(epoch!=generation || !adaptive108 || processCleanup372.pending()!=null ||
++                !LiveRoutes.owns(this,epoch,routeTarget()))return false
++            if(net!=findActiveUpstreamNetwork()){
++                startTunnel(true,true,true)
++                return false
++            }
++            val allowed=runCatching { android.net.VpnService.prepare(this)==null && !startedBySystem &&
++                (Build.VERSION.SDK_INT<29 || (!isAlwaysOn && !isLockdownEnabled)) }.getOrDefault(false)
++            val caps=net?.let{connectivityManager.getNetworkCapabilities(it)}
++            val move=handoff108(true,awgRequestedLab,target,SmartConnectionControl334.enabled.value,
++                caps?.isValidatedUpstream()==true,allowed && caps?.isUsableUpstream()==true,hasProfile)
++            moving108=null
++            when(move){
++                Move108.Stop->{addLog("Adaptive transition unavailable, stopping");cleanup();return false}
++                Move108.Switch->{
++                    awgRequestedLab=target==true
++                    rtcLteRequestedLab=!awgRequestedLab
++                    youtubeOnlyRequested=false
++                    youtubeRequested=YoutubeExperimentPrefs353.enabled(this)
++                    baselineStartOptions366?.let{applyStartOptions(it)}
++                    LiveRoutes.bind(this,epoch,routeTarget()){apps->restartForEdit(epoch,if(target==true)RouteTransport.Awg else RouteTransport.Rtc,apps)}
++                    Route108.publish(if(awgRequestedLab) Route108.State.Starting else Route108.State.Off)
++                    setStatus(VpnStatus.Reconnecting)
++                    val label=if(awgRequestedLab)"Wi-Fi" else "LTE"
++                    addLog("Adaptive transition to $label")
++                    updateNotification("Переключаем на $label")
++                }
++                Move108.Keep->Unit
++            }
++            if(net!=currentNetwork)updateUnderlyingNetwork(net)
++            return true
++        }
++    }
++
+     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+         override fun onAvailable(network: Network) {
+@@ -374,4 +452,11 @@ class OlcboxVpnService : VpnService() {
+         override fun onLost(network: Network) {
+             val lossGeneration = generation
++            if(adaptive108 && network==currentNetwork) synchronized(this@OlcboxVpnService){
++                if(lossGeneration==generation && adaptive108 && network==currentNetwork &&
++                    OlcboxVpnState.status.value is VpnStatus.Connected){
++                    setStatus(VpnStatus.Reconnecting)
++                    deadline108()
++                }
++            }
+             addLog("Network lost selected=${network == currentNetwork} t_ms=${android.os.SystemClock.elapsedRealtime()}")
+             if (network != currentNetwork) return
+@@ -414,4 +499,11 @@ class OlcboxVpnService : VpnService() {
+                 }
+ 
++                synchronized(this@OlcboxVpnService){
++                    if(adaptive108 && generation==lossGeneration && networkLossFence.owns(loss)){
++                        addLog("Physical network lost; stopped after grace")
++                        cleanup()
++                        return@launch
++                    }
++                }
+                 if (OlcboxVpnState.status.value is VpnStatus.Connected ||
+                     OlcboxVpnState.status.value is VpnStatus.Reconnecting
+@@ -451,4 +543,8 @@ class OlcboxVpnService : VpnService() {
+                 }
+             }
++            if(adaptive108 && network==currentNetwork && !caps.isUsableUpstream()){
++                if(networkLossFence.snapshot(generation)==null)onLost(network)
++                return
++            }
+             if (network == currentNetwork || caps.isUsableUpstream()) {
+                 handleNetworkChange(network, "Capabilities")
+@@ -489,4 +585,16 @@ class OlcboxVpnService : VpnService() {
+ 
+         private fun applyCurrentUpstream37(upstream: Network, reason: String) {
++            if(adaptive108){
++                val phase=OlcboxVpnState.status.value
++                if(phase is VpnStatus.Stopping || phase is VpnStatus.Disconnected || phase is VpnStatus.Error)return
++                if(moving108==upstream)return
++                if(currentNetwork!=upstream || moving108!=null || reason=="Restored" ||
++                    upstream.transportOrNull()!=(if(awgRequestedLab)UpstreamTransport.Wifi else UpstreamTransport.Cellular)){
++                    moving108=upstream
++                    setStatus(VpnStatus.Reconnecting)
++                    startTunnel(isMigration=true,forceFullRestart=true,isRestart=true)
++                    return
++                }
++            }
+             // A Wi-Fi callback cannot retarget an explicitly requested LTE session.
+             // The existing physical selector still decides what the selected network is;
+@@ -834,4 +942,7 @@ class OlcboxVpnService : VpnService() {
+             }
+             if(bySystem){awgRequestedLab=false;rtcLteRequestedLab=false}
++            adaptive108=adaptiveToken369!=0L && (awgCommand || rtcLteCommand) && !bySystem
++            moving108=null
++            cancelDeadline108()
+             baselineStartOptions366=baseline
+             applyStartOptions(baseline)
+@@ -998,4 +1109,5 @@ class OlcboxVpnService : VpnService() {
+             resetRecoveryState()
+         }
++        deadline108()
+         val requestedGeneration = ++generation
+         val target = routeTarget()
+@@ -1065,4 +1177,5 @@ class OlcboxVpnService : VpnService() {
+                     if (requestedGeneration != generation) return@withLock
+ 
++                    if(!select108(requestedGeneration))return@withLock
+                     if(awgRequestedLab){
+                         startAwgLab(requestedGeneration)
+@@ -2269,4 +2382,17 @@ class OlcboxVpnService : VpnService() {
+                 runtime===youtubeRuntime&&!youtubeRequested&&!YoutubeExperimentPrefs353.enabled(this)
+             if(!current())return@withLock
++            val settings=routingSettings
++            if(!directTunInterface366 && baselineStartOptions366!=null &&
++                org.olcbox.app.vpn.service.engine.AwgDirectPolicy366.eligible(Build.VERSION.SDK_INT,
++                    settings.mode==RoutingMode.Global,settings.needsRules,false,settings.killSwitch)){
++                synchronized(this@OlcboxVpnService){
++                    if(current() && OlcboxVpnState.status.value is VpnStatus.Connected){
++                        applyStartOptions(requireNotNull(baselineStartOptions366))
++                        setStatus(VpnStatus.Reconnecting)
++                        startTunnel(isMigration=false,forceFullRestart=true,isRestart=true)
++                        return@withLock
++                    }
++                }
++            }
+             if(!stopBridge()){
+                 if(current())startTunnel(isMigration=false,forceFullRestart=true,isRestart=true)
+@@ -3259,4 +3385,7 @@ class OlcboxVpnService : VpnService() {
+     @Synchronized
+     private fun cleanup(stopService: Boolean = true, stopStartId: Int? = null) {
++        adaptive108=false
++        moving108=null
++        cancelDeadline108()
+         LiveRoutes.retire(this)
+         // A destroyed older service may still own process-global native cleanup.
+@@ -3883,4 +4012,6 @@ class OlcboxVpnService : VpnService() {
+     private fun NetworkCapabilities.isUsableUpstream(): Boolean {
+         return !hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
++            !hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) &&
++            (!hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) &&
+             hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+     }
+@@ -4066,4 +4197,6 @@ class OlcboxVpnService : VpnService() {
+     /** [hold]: why a [VpnStatus.Reconnecting] holds with nothing behind it, see OlcboxVpnState.setStatus. */
+     private fun setStatus(status: VpnStatus, hold: TunnelHold? = null) {
++        if(status is VpnStatus.Connected || status is VpnStatus.Error)cancelDeadline108()
++        if(status is VpnStatus.Reconnecting)deadline108()
+         // The first verified connection is where a tun session begins: from
+         // here its interface is held (TunnelSession.holdsInterface).
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/AwgControlLab.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/AwgControlLab.kt
+index b4382a2..f12164f 100644
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/AwgControlLab.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/AwgControlLab.kt
+@@ -25,4 +25,7 @@ internal object AwgControlLab {
+    if(caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)||
+       !caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET))return@selectBest -1
++   if(caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) ||
++      (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)&&
++       !caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)))return@selectBest -1
+    val t=when{
+     caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)->org.olcbox.app.vpn.UpstreamTransport.Wifi
