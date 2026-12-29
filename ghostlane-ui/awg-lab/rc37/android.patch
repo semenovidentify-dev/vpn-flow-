@@ -1,0 +1,350 @@
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AwgSettingsCardLab.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AwgSettingsCardLab.kt
+@@ -52,7 +52,10 @@
+      try {
+       val ok=withContext(Dispatchers.IO){runCatching{
+        val data=checkNotNull(ctx.contentResolver.openInputStream(uri)).use{it.readBoundedLab(64*1024)}
+-       try{checkNotNull(AwgLabBackendAccess.backend).importProfile(ctx,data)}finally{data.fill(0)}
++       try{
++           checkNotNull(AwgLabBackendAccess.backend).importProfile(ctx,data)
++           profileRevision37.value += 1L
++       }finally{data.fill(0)}
+        true
+       }.getOrDefault(false)}
+       profile=withContext(Dispatchers.IO){AwgLabBackendAccess.backend?.hasProfile(ctx)==true}
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/HomeRoutesAndroid362.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/HomeRoutesAndroid362.kt
+@@ -31,6 +31,8 @@
+ import org.olcbox.app.vpn.service.engine.AwgControlLab
+ import org.olcbox.app.vpn.service.engine.AwgLabBackendAccess
+ 
++internal val profileRevision37 = kotlinx.coroutines.flow.MutableStateFlow(0L)
++
+ @Composable
+ internal fun rememberHomeRoutes362(onConfigureWifi:()->Unit):HomeRoutesState362 {
+     val context=LocalContext.current
+@@ -41,7 +43,8 @@
+     var profile by remember { mutableStateOf<Boolean?>(null) }
+     var networks by remember { mutableStateOf(false to false) }
+     var pending by rememberSaveable { mutableStateOf<Boolean?>(null) }
+-    LaunchedEffect(Unit){
++    val profileRevision by profileRevision37.collectAsStateWithLifecycle()
++    LaunchedEffect(profileRevision){
+         profile=withContext(Dispatchers.IO){
+             runCatching { AwgLabBackendAccess.backend?.hasProfile(context)==true }.getOrDefault(false)
+         }
+@@ -81,8 +84,16 @@
+             return
+         }
+         if(wifi&&profile!=true){onConfigureWifi();return}
+-        val ask=VpnService.prepare(context)
+-        if(ask!=null){pending=wifi;consent.launch(ask)}else start(wifi)
++        try {
++            val ask=VpnService.prepare(context)
++            if(ask!=null){pending=wifi;consent.launch(ask)}else start(wifi)
++        } catch (_:android.content.ActivityNotFoundException) {
++            pending=null
++            message("Не удалось открыть запрос разрешения VPN")
++        } catch (_:SecurityException) {
++            pending=null
++            message("Система запретила запуск VPN")
++        }
+     }
+     fun phase(state:AwgControlLab.State):ObhodusPhase=when(state){
+         AwgControlLab.State.Active->ObhodusPhase.Connected
+@@ -93,6 +104,6 @@
+     return HomeRoutesState362(
+         HomeRoute362(phase(lteState),networks.first,{action(false)}),
+         HomeRoute362(phase(wifiState),networks.second,{action(true)}),
+-        profile,onConfigureWifi,{AdaptiveRouteControl369.stop(context)},AdaptiveRouteControl369.globalPhase(global),systemMode?.let{it.alwaysOn||it.lockdown}==true
++        profile,onConfigureWifi,{AdaptiveRouteControl369.stop(context)},AdaptiveRouteControl369.globalPhase(global),systemMode?.let{it.alwaysOn||it.lockdown}==true,OlcboxVpnState::elapsed37
+     )
+ }
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/InstalledVersions372.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/InstalledVersions372.kt
+@@ -3,7 +3,6 @@
+ import android.content.Context
+ import android.os.Build
+ import androidx.compose.runtime.Composable
+-import androidx.compose.runtime.remember
+ import androidx.compose.ui.platform.LocalContext
+ import org.json.JSONObject
+ import org.olcbox.app.awgupdate.AwgEnginePinRc
+@@ -45,5 +44,9 @@
+ @Composable
+ internal fun rememberInstalledVersions372():InstalledVersionDisplay372 {
+     val app=LocalContext.current.applicationContext
+-    return remember(app){readInstalledVersions372(app)}
++    return androidx.compose.runtime.produceState(InstalledVersionDisplay372(null,null,null),app) {
++        value=kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
++            readInstalledVersions372(app)
++        }
++    }.value
+ }
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt
+@@ -401,7 +401,7 @@
+                     if (!networkLossFence.resolve(lossGeneration, loss).accepted ||
+                         generation != lossGeneration || network != currentNetwork ||
+                         networkLossFence.snapshot(lossGeneration) != null) return@launch
+-                    applySelectedUpstream(upstream, "Fallback")
++                    applySelectedUpstream(upstream, "Fallback", lossGeneration)
+                     return@launch
+                 }
+ 
+@@ -468,10 +468,18 @@
+             resolved.previous?.cancel()
+             if (generation != eventGeneration || networkLossFence.snapshot(eventGeneration) != null) return
+             val restored = loss != null && upstream == loss.network
+-            applySelectedUpstream(upstream, if (restored) "Restored" else reason)
+-        }
+-
+-        private fun applySelectedUpstream(upstream: Network, reason: String) {
++            applySelectedUpstream(upstream, if (restored) "Restored" else reason, eventGeneration)
++        }
++
++        private fun applySelectedUpstream(upstream: Network, reason: String, epoch: Long) {
++            synchronized(this@OlcboxVpnService) {
++                if (!SessionPolicy37.accept(epoch, generation, isCallbackRegistered,
++                        processCleanup372.pending() != null, networkLossFence.snapshot(epoch) != null)) return
++                applyCurrentUpstream37(upstream, reason)
++            }
++        }
++
++        private fun applyCurrentUpstream37(upstream: Network, reason: String) {
+             // A Wi-Fi callback cannot retarget an explicitly requested LTE session.
+             // The existing physical selector still decides what the selected network is;
+             // this guard is deliberately not a global Cellular preference.
+@@ -3187,12 +3195,13 @@
+ 
+         val status = OlcboxVpnState.status.value
+         if (!reuseCleanup && status is VpnStatus.Disconnected &&
+-            startupJob?.isActive != true &&
+-            startupAbortGate.pending()?.isActive != true &&
++            startupJob?.isCompleted != false && cancelledOptions?.isCompleted != false &&
++            startupAbortGate.pending()?.isCompleted != false &&
+             youtubeRuntime == null &&
+             vpnInterface == null &&
+             !tun2socksToStop && tun2socksThread == null &&
+             socksProxy == null &&
++            !awgOwnerLab && !directTunInterface366 && activeCorePort == null &&
+             !cleanupRtcLive372() && !cleanupAwgLive372() &&
+             cleanupJob?.isActive != true && processCleanup372.pending() == null
+         ) {
+@@ -3227,7 +3236,9 @@
+         if (reuseCleanup) return
+         val listenerPorts = mutableSetOf<Int>()
+         if (socksProxy != null) listenerPorts.add(socksListenPort)
+-        if (cleanupRtcLive372() || cleanupAwgLive372()) listenerPorts.add(activeCorePort ?: socksListenPort)
++        // Direct AWG has no local SOCKS endpoint. Never gate its retirement
++        // on an unrelated listener, or wait on its native start lock here.
++        val routedPort37 = if (directTunInterface366) null else activeCorePort ?: socksListenPort
+         stopAuthenticatedSocksProxy()
+         updateUnderlyingNetwork(null)
+         unbindProcessFromNetwork()
+@@ -3248,6 +3259,8 @@
+                         } ?: false
+                         if (barriersEnded) {
+                             if (!initialStopDone) {
++                                if (routedPort37 != null && (cleanupRtcLive372() || cleanupAwgLive372()))
++                                    listenerPorts.add(routedPort37)
+                                 stopCleanupYoutube372()
+                                 stopVisibleVpnProcesses()
+                                 stopMobileAndWait()
+@@ -3263,9 +3276,12 @@
+                                 if (vpnInterface != null || tun2socksThread != null || tun2socksToStop || socksProxy != null)
+                                     stopVisibleVpnProcesses()
+                                 if (youtubeRuntime != null) stopCleanupYoutube372()
+-                                if (cleanupAwgLive372() || cleanupRtcLive372()) listenerPorts.add(activeCorePort ?: socksListenPort)
+-                                if (cleanupAwgLive372()) awgLab.stop()
+-                                if (cleanupRtcLive372()) engine.stop()
++                                val awgResidual = cleanupAwgLive372()
++                                val rtcResidual = cleanupRtcLive372()
++                                if (rtcResidual || (awgResidual && !awgLab.isDirect()))
++                                    listenerPorts.add(activeCorePort ?: socksListenPort)
++                                if (awgResidual) awgLab.stop()
++                                if (rtcResidual) engine.stop()
+                                 val listenerLive = listenerPorts.any(::isLocalSocksPortOpen)
+                                 val residualHev = tun2socksThread != null
+                                 val rtcLive = cleanupRtcLive372()
+@@ -3408,8 +3424,9 @@
+ 
+     private suspend fun stopMobileAndWait() {
+         val socksPort = activeCorePort ?: socksListenPort
++        val directOnly = awgOwnerLab && awgLab.isDirect()
+         stopMobile()
+-        waitForSocksPortReleased(socksPort)
++        if (!directOnly) waitForSocksPortReleased(socksPort)
+     }
+ 
+     private suspend fun waitForSocksPortReleased(
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnState.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnState.kt
+@@ -62,6 +62,8 @@
+     private val _isConnected = MutableStateFlow(false)
+     val isConnected = _isConnected.asStateFlow()
+ 
++    private val clock37 = SessionClock37()
++    fun elapsed37() = clock37.elapsed(android.os.SystemClock.elapsedRealtime())
+     private val _connectedSince = MutableStateFlow<Long?>(null)
+     val connectedSince = _connectedSince.asStateFlow()
+ 
+@@ -110,7 +112,10 @@
+      * before the status, so that a reader of both never sees the hold's status
+      * without its reason.
+      */
++    @Synchronized
+     fun setStatus(status: VpnStatus, hold: TunnelHold? = null) {
++        clock37.update(status is VpnStatus.Connected, status is VpnStatus.Reconnecting,
++            android.os.SystemClock.elapsedRealtime())
+         _hold.value = hold.takeIf { status is VpnStatus.Reconnecting }
+         _status.value = status
+         _isConnected.value = status is VpnStatus.Connected
+--- /dev/null
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/SessionPolicy37.kt
+@@ -0,0 +1,15 @@
++package org.olcbox.app.vpn.service
++
++internal object SessionPolicy37 {
++    fun accept(epoch:Long, generation:Long, registered:Boolean, cleaning:Boolean, lost:Boolean) =
++        registered && epoch == generation && !cleaning && !lost
++}
++
++internal class SessionClock37 {
++    @Volatile private var since:Long? = null
++    fun update(verified:Boolean, recovering:Boolean, now:Long) {
++        if (verified) since = since ?: now
++        else if (!recovering) since = null
++    }
++    fun elapsed(now:Long):Long? = since?.let { (now - it).coerceAtLeast(0L) }
++}
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/AdaptiveTile369.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/AdaptiveTile369.kt
+@@ -12,7 +12,7 @@
+  * No active-tile metadata, boot callbacks, timer, service or persistent observer. */
+ abstract class AdaptiveTile369:TileService(){
+  private var listening:CoroutineScope?=null
+- private var lastChoice:Pair<AdaptiveChoice369,Boolean>?=null
++ private var lastChoice:Triple<AdaptiveChoice369,Boolean,ObhodusPhase>?=null
+  private var monitor:AdaptiveNetworkObserver369?=null
+  override fun onStartListening(){
+   super.onStartListening();release()
+@@ -35,8 +35,9 @@
+    val tile=qsTile?:return@launch
+    val s=AdaptiveRouteControl369.snapshot(this@AdaptiveTile369)
+    val managed=AdaptiveRouteControl369.systemManaged()
+-   if(lastChoice==(s to managed))return@launch
+-   lastChoice=s to managed
++   val phase=AdaptiveRouteControl369.globalPhase(OlcboxVpnState.status.value)
++   val rendered=Triple(s,managed,phase)
++   if(lastChoice==rendered)return@launch
+    val route=when(s.route){AdaptiveRoute369.Wifi->"Wi-Fi";AdaptiveRoute369.Lte->"LTE";else->""}
+    tile.label="Обходус"
+    tile.state=when{ s.active->Tile.STATE_ACTIVE
+@@ -45,6 +46,8 @@
+    if(android.os.Build.VERSION.SDK_INT>=29){
+     val status=when{
+      managed->"Управляется системой"
++     phase==ObhodusPhase.Stopping->"Отключение"
++     phase==ObhodusPhase.Reconnecting->"Переподключение"
+      s.failed->"Ошибка"
+      s.active->"Подключено"
+      s.action==AdaptiveAction369.Cancel->"Подключаем…"
+@@ -55,14 +58,16 @@
+     tile.subtitle=if(route.isEmpty())status else "$route · $status"
+    }
+    tile.updateTile()
++   lastChoice=rendered
+   }
+  }
+  override fun onClick(){
+   super.onClick()
+   // Recompute physical route and both owners at the moment of interaction.
+   val now=AdaptiveRouteControl369.snapshot(this)
+-  val shown=lastChoice?.first
+-  if(shown!=null&&!adaptiveTap369(shown,now)){
++  val shown=lastChoice
++  if(shown==null || shown.second || AdaptiveRouteControl369.systemManaged() ||
++      !adaptiveTap369(shown.first,now)){
+     refresh();Toast.makeText(this,"Состояние изменилось — нажмите ещё раз",Toast.LENGTH_SHORT).show();return
+   }
+   val ok=when(now.action){
+--- a/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenContent.kt
++++ b/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/HomeScreenContent.kt
+@@ -423,6 +423,17 @@
+ 
+ 
+ /** The personal VPN dashboard: one primary action and direct server controls. */
++@Composable
++private fun SessionTime37(tick:()->String, elapsed:()->Long?, modifier:Modifier,
++                          style:androidx.compose.ui.text.TextStyle, color:Color) {
++    // Read the existing lifecycle-aware tick only in this small composable.
++    // The fallback value is intentionally not displayed during a status race.
++    tick()
++    val duration = elapsed() ?: return
++    Text(org.olcbox.app.ui.features.home.components.formatSessionDuration(duration),
++        modifier=modifier, style=style, color=color, softWrap=false)
++}
++
+ private val PrimaryCenterAlignment372=HorizontalAlignmentLine { first,second -> minOf(first,second) }
+ 
+ @Composable
+@@ -468,7 +479,9 @@
+         else -> stringResource(Res.string.flow_connect)
+     }
+     val phase=if(routes!=null&&adaptive369!=null)
+-        adaptiveDisplayPhase369(adaptive369,routes.servicePhase,routes.wifi.phase,routes.lte.phase)
++        if(adaptive369.failed && routes.servicePhase==ObhodusPhase.Reconnecting)
++            ObhodusPhase.Reconnecting
++        else adaptiveDisplayPhase369(adaptive369,routes.servicePhase,routes.wifi.phase,routes.lte.phase)
+     else awg?.phase ?: obhodusPhase(chrome.isActive, chrome.isBusy,
+         chrome.presentationStopping, chrome.presentationFailure)
+     val status = if (empty&&(routes==null||phase==ObhodusPhase.Disconnected)) stringResource(Res.string.obhodus_setup) else when (phase) {
+@@ -651,7 +664,8 @@
+                                 onConfigureRtc=routes.onConfigureWifi,onRouteStart={},raisedGlass372=true)
+                             val routeName372=when(adaptive369?.route){AdaptiveRoute369.Wifi->"Wi-Fi";AdaptiveRoute369.Lte->"LTE";else->null}
+                             val statusLine372=when {
+-                                failed->"Не удалось подключиться"+(routeName372?.let{" · $it"}?:"")
++                                failed->"Ошибка"+(routeName372?.let{" · $it"}?:"")
++                                adaptive369?.action==AdaptiveAction369.NoNetwork->"Проверьте Wi-Fi или LTE"
+                                 connected->panelTechnical371
+                                 adaptive369?.action==AdaptiveAction369.Configure->if(adaptive369?.route==AdaptiveRoute369.Wifi)"Нужен профиль Wi-Fi" else "Нужен сервер LTE"
+                                 else->technical+(routeName372?.let{" · $it"}?:"")
+@@ -667,8 +681,8 @@
+                                         .semantics{contentDescription="Подробности"} else Modifier)
+                                     .wrapContentHeight(Alignment.CenterVertically),
+                                     style=statusStyle372,color=panelInk)
+-                                if(connected) Text(chrome.statusValue(),modifier=Modifier.alignByBaseline(),
+-                                    style=statusStyle372.copy(fontFeatureSettings="tnum"),color=statusInk372)
++                                if(connected) SessionTime37(chrome.statusValue, routes.elapsed37, Modifier.alignByBaseline(),
++                                    statusStyle372.copy(fontFeatureSettings="tnum"),statusInk372)
+                                 else if(detailsAvailable371) TextButton(onClick={details=true},
+                                     contentPadding=androidx.compose.foundation.layout.PaddingValues(horizontal=4.dp),
+                                     modifier=Modifier.heightIn(min=PearlHomeTokens372.TouchDp.dp)) {
+@@ -1295,7 +1309,7 @@
+ internal val LocalAwgHomeControlLab=compositionLocalOf<AwgHomeControlLab?>{null}
+ 
+ internal data class HomeRoute362(val phase:ObhodusPhase,val available:Boolean,val onAction:()->Unit)
+-internal data class HomeRoutesState362(val lte:HomeRoute362,val wifi:HomeRoute362,val wifiProfile:Boolean?,val onConfigureWifi:()->Unit,val onStopOwned:()->Unit,val servicePhase:ObhodusPhase,val systemManaged:Boolean)
++internal data class HomeRoutesState362(val lte:HomeRoute362,val wifi:HomeRoute362,val wifiProfile:Boolean?,val onConfigureWifi:()->Unit,val onStopOwned:()->Unit,val servicePhase:ObhodusPhase,val systemManaged:Boolean,val elapsed37:()->Long? = {null})
+ internal val LocalHomeRoutes362=compositionLocalOf<HomeRoutesState362?>{null}
+ 
+ private fun HomeRoutesState362.choice369(rtcConfigured:Boolean):AdaptiveChoice369 {
+@@ -1314,7 +1328,7 @@
+     val global=routes.servicePhase
+     val routeName=when(choice.route){AdaptiveRoute369.Wifi->"Wi-Fi";AdaptiveRoute369.Lte->"LTE";else->""}
+     val label=if(routes.systemManaged)"Управляется системой"else if(blocked)"Комната заполнена"else when(choice.action){
+-        AdaptiveAction369.Start->if(raisedGlass372&&choice.failed)"Повторить"else"Разблокировать"
++        AdaptiveAction369.Start->if(raisedGlass372&&choice.failed) "Повторить" else "Разблокировать"
+         AdaptiveAction369.Stop->"Отключить"
+         AdaptiveAction369.Cancel->"Отмена"
+         AdaptiveAction369.Configure->"Настроить $routeName"
+@@ -1338,7 +1352,7 @@
+     val shape=RoundedCornerShape(if(raisedGlass372)PearlHomeTokens372.ActionRadiusDp.dp else 22.dp)
+     Column(Modifier.fillMaxWidth().heightIn(min=if(raisedGlass372)PearlHomeTokens372.PrimaryHeightDp.dp else 64.dp).clip(shape).background(container)
+         .border(if(raisedGlass372)PearlHomeTokens372.OutlineDp.dp else 1.dp,if(accent372)ObhodusLime else scheme.outlineVariant.copy(alpha=.52f),shape)
+-        .semantics{contentDescription=label;stateDescription=subtitle}
++        .semantics{contentDescription=label;stateDescription=if(raisedGlass372) "" else subtitle}
+         .rejectPrimaryDrags371(enabled)
+         .clickable(enabled=enabled,role=Role.Button,onClickLabel=label,onClick={
+             when(choice.action){

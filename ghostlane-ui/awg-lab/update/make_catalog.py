@@ -4,7 +4,7 @@ implicitly; the CI caller checks APK identity, native tests and official pins.""
 import hashlib,json,pathlib,re,sys,time
 pins,apk,cert,package,version_name,version_code,payload=sys.argv[1:]
 p=json.loads(pathlib.Path(pins).read_text());a=pathlib.Path(apk)
-assert re.fullmatch(r"36\.0\.[0-9]{1,4}",version_name)
+assert re.fullmatch(r"36\.0\.[0-9]{1,4}",version_name) or (version_name=="37.0.0-rc.1" and version_code=="101001")
 assert a.name==f"Obhodus-{version_name}-AWG-RC-arm64.apk"
 assert 1024<=a.stat().st_size<=128*1024*1024
 assert 100600<int(version_code)<110000

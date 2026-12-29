@@ -19,6 +19,12 @@ fun main(){
  }
  fun verify(b:ByteArray)=AwgUpdateContract.verify(b,installed,now){Base64.getDecoder().decode(it)}
  fun rejects(s:String){check(runCatching{verify(sign(s))}.isFailure){s}}
+ val rc=payload.replace("36.0.2","37.0.0-rc.1").replace("100602","101001")
+ check(verify(sign(rc)).versionName=="37.0.0-rc.1")
+ for(bad in listOf("37.0.0-rc.0","37.0.0-rc.01","37.0.0-rc.1/","37.0.0-beta.1","37.0.0-rc.10000"))
+  rejects(rc.replace("37.0.0-rc.1",bad))
+ rejects(rc.replace("apkName=Obhodus-37.0.0-rc.1","apkName=Obhodus-37.0.0-rc.2"))
+ check(runCatching{verify(sign(rc,true))}.isFailure)
  val catalog=verify(sign(payload))
  check(catalog.versionCode==100602L&&catalog.apkSize==1024L)
  check(AwgUpdateContract.matchPayload(catalog,1024,"d".repeat(64)))

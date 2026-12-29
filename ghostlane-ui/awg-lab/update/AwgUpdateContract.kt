@@ -23,8 +23,9 @@ internal object AwgUpdateContract{
  private val hex=Regex("[0-9a-f]{64}")
  private val git=Regex("[0-9a-f]{40}")
  private val tag=Regex("v[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,9}")
- private val appVersion=Regex("[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}")
- private val apkFile=Regex("Obhodus-[0-9.]{3,30}-AWG-RC-arm64\\.apk")
+ private const val VERSION = """[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}(?:-rc\.[1-9][0-9]{0,3})?"""
+ private val appVersion=Regex(VERSION)
+ private val apkFile=Regex("""Obhodus-$VERSION-AWG-RC-arm64\.apk""")
  private val sum=Regex("h1:[A-Za-z0-9+/]{43}=")
  data class Installed(val packageName:String,val versionCode:Long,val awgTag:String,val signerSha256:String,val signingKey:PublicKey,
   val androidCommit:String,val goTag:String,val goCommit:String,val goSum:String)
