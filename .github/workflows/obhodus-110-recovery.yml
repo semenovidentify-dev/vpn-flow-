@@ -304,7 +304,22 @@ jobs:
           lab="$GITHUB_WORKSPACE/upstream/androidApp/src/main/java/org/olcbox/app/awglab"
           kotlinc -cp "classes:$sdk:annotation.jar:jsr305.jar" "$lab/OfficialAwgProfileLab.kt" "$GITHUB_WORKSPACE/ghostlane-ui/awg-lab/kotlin/OfficialAwgProfileLabTest.kt" -include-runtime -d profile.jar
           java -cp "profile.jar:classes:stubs:$sdk:annotation.jar:jsr305.jar" org.olcbox.app.awglab.OfficialAwgProfileLabTestKt | grep -Fx AWG_OFFICIAL_PROFILE_FIXTURE_PASS
-          kotlinc -cp "$sdk" "$lab/AwgProfileStoreLab.kt" -d store.jar
+          # The unified store now depends on the public sharedUI encrypted slot accessor.
+          # The isolated host smoke compilation supplies only its exact API signature;
+          # the real implementation is compiled in the full Gradle build below.
+          shared="$GITHUB_WORKSPACE/upstream/sharedUI/src/androidMain/kotlin/org/olcbox/app/data/datasource/LocationsDataSourceImpl.kt"
+          echo "780a1e62fd6270caf2981d67933335c40f3ce69cfca90e32b1ef414c198cdb3e  $shared" | sha256sum -c
+          test "$(grep -Fc 'fun encryptedProfile110(context:Context):String?' "$shared")" = 1
+          cat > LocationsDataSourceHost110.kt <<'KOTLIN'
+          package org.olcbox.app.data.datasource
+          import android.content.Context
+          class LocationsDataSourceImpl {
+              companion object {
+                  fun encryptedProfile110(context:Context):String? = error("Host compile-only signature; never executed")
+              }
+          }
+          KOTLIN
+          kotlinc -cp "$sdk" "$lab/AwgProfileStoreLab.kt" LocationsDataSourceHost110.kt -d store.jar
           echo AWG_ENCRYPTED_STORE_SOURCE_COMPILE_PASS
       - name: Test full-screen gestures, lifecycle, frost and signed update policy
         run: |
