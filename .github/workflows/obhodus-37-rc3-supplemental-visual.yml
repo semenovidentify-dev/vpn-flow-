@@ -1,0 +1,122 @@
+name: Obhodus 37 RC3 supplemental visual proof - reuse exact x86 APK
+on:
+  push:
+    branches: [obhodus-37-rc3-visual-proof-8479073a]
+    paths: ['.github/workflows/obhodus-37-rc3-supplemental-visual.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  capture-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools build-tools;36.0.0
+      - name: Restore immutable successful x86 package - no Gradle or rebuild
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 8479073a5539607297e225fbbe48464f5d1f68e4
+          git diff --exit-code HEAD^ HEAD -- ghostlane-ui
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52528252871" --jq '[.head_sha,.conclusion]|join(" ")' | grep -Fx '8479073a5539607297e225fbbe48464f5d1f68e4 success'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18148651619/zip" > "$RUNNER_TEMP/exact.zip"
+          echo "8f182e9a48b518a33805398d38886604ae5001717d1aa29a44addaf1c2960580  $RUNNER_TEMP/exact.zip" | sha256sum -c
+          mkdir -p ui-build evidence
+          unzip -q "$RUNNER_TEMP/exact.zip" -d ui-build
+          (cd ui-build; sha256sum -c SHA256SUMS.txt)
+          grep -Fx 8479073a5539607297e225fbbe48464f5d1f68e4 ui-build/source-commit.txt
+          echo '8f643752de60fb2ab1bcd264a92ebca409df5323ddfacaae9e1bf1f49ccde1ec  ui-build/Obhodus-RC-x86_64-UI-only-debug.apk' | sha256sum -c
+          cp ui-build/{source-commit.txt,source.sha256,SHA256SUMS.txt} evidence/
+      - name: Capture actual slow opening and closing gestures at multiple positions
+        run: |
+          set -euo pipefail
+          sdkmanager "platforms;android-35" "emulator" "system-images;android-35;google_apis;x86_64"
+          if [ -e /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
+          echo no | avdmanager create avd --name awg-ui --package "system-images;android-35;google_apis;x86_64" --force --device pixel_7
+          "$ANDROID_HOME/emulator/emulator" -avd awg-ui -no-window -no-audio -no-snapshot -wipe-data -gpu swiftshader_indirect > evidence/emulator.log 2>&1 &
+          emu=$!
+          trap 'kill "$emu" || true' EXIT
+          timeout 240 adb wait-for-device
+          for i in $(seq 1 80);do
+            boot=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
+            if [ "$boot" = 1 ];then break;fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          apk=ui-build/Obhodus-RC-x86_64-UI-only-debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > evidence/badging.txt
+          grep -F "versionCode='101003' versionName='37.0.0-rc.3'" evidence/badging.txt
+          pkg=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" evidence/badging.txt | head -1)
+          launch=$(awk -F"'" '/launchable-activity: name=/{print $2;exit}' evidence/badging.txt)
+          if [ -z "$launch" ]; then launch=org.olcbox.app.AppActivity; fi
+          adb install -g "$apk"
+          python3 -m venv "$RUNNER_TEMP/visual-env"
+          "$RUNNER_TEMP/visual-env/bin/pip" install --disable-pip-version-check Pillow==11.3.0
+          "$RUNNER_TEMP/visual-env/bin/python" -u - "$pkg" "$launch" <<'PY' | tee evidence/capture.txt
+          import subprocess,time,pathlib,sys,re,json,io
+          from PIL import Image,ImageChops,ImageStat
+          out=pathlib.Path('evidence');pkg,launch=sys.argv[1:]
+          def adb(*args,check=True):
+              return subprocess.run(['adb',*args],check=check,stdout=subprocess.PIPE,stderr=subprocess.STDOUT).stdout
+          def shell(*args):return adb('shell',*args)
+          def capture(name):
+              t=time.monotonic();data=adb('exec-out','screencap','-p');elapsed=time.monotonic()-t
+              (out/(name+'.png')).write_bytes(data)
+              return Image.open(io.BytesIO(data)).convert('RGB'),elapsed
+          def labels():
+              shell('uiautomator','dump','/sdcard/obhodus373.xml')
+              return adb('exec-out','cat','/sdcard/obhodus373.xml').decode()
+          shell('wm','size','1080x2340');shell('wm','density','420')
+          shell('cmd','locale','set-app-locales',pkg,'--user','0','--locales','ru-RU')
+          for k in ('window_animation_scale','transition_animation_scale','animator_duration_scale'):shell('settings','put','global',k,'1')
+          shell('am','force-stop',pkg);shell('am','start','-n',pkg+'/'+launch);time.sleep(6)
+          before=labels();assert 'Настроить Wi-Fi' in before,before
+          def diff(a,b):
+              a=a.resize((216,468));b=b.resize((216,468))
+              return sum(ImageStat.Stat(ImageChops.difference(a,b)).mean)/3
+          def swipe(direction,x1,x2,opening):
+              initial,_=capture(direction+'-start')
+              adb('logcat','-c',check=False)
+              start=time.monotonic()
+              proc=subprocess.Popen(['adb','shell','input','swipe',str(x1),'1000',str(x2),'1000','10000'],stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+              images=[];times=[]
+              time.sleep(.8)
+              for i in range(14):
+                  if proc.poll() is not None:break
+                  begin=time.monotonic()-start
+                  im,duration=capture(f'{direction}-{i:02d}-{round(begin*1000):05d}ms')
+                  images.append(im);times.append((begin,duration))
+                  time.sleep(.12)
+              log=proc.communicate(timeout=18)[0];assert proc.returncode==0,log
+              time.sleep(2)
+              final,_=capture(direction+'-end')
+              tree=labels();(out/(direction+'-end.xml')).write_text(tree)
+              assert ('Подключения' in tree if opening else 'Настроить Wi-Fi' in tree),tree
+              log=adb('logcat','-d','-s','UIProof371Motion',check=False).decode(errors='replace');(out/(direction+'-motion.txt')).write_text(log)
+              rows=[tuple(map(float,x)) for x in re.findall(r"sheet hidden=([0-9.]+) x=([0-9.]+) width=([0-9.]+) alpha=([0-9.]+) blur=([0-9.]+) feather=([0-9.]+)",log)]
+              assert len(rows)>=4,rows
+              assert all(0<a<1 and b>0 and abs(a-(1-h)*(.65+.35*(1-h)))<.003 and abs(b-18*2.625*h)<.1 for h,x,w,a,b,f in rows),rows
+              assert (rows[0][0]>rows[-1][0] if opening else rows[0][0]<rows[-1][0]),rows
+              if opening:assert 'sheet-rest hidden=0.0 alpha=1.0 blur=0.0 feather=0.0' in log,log
+              values=[(round(t,3),round(dt,3),round(diff(im,initial),3),round(diff(im,final),3)) for im,(t,dt) in zip(images,times)]
+              candidates=[i for i,v in enumerate(values) if min(v[2],v[3])>3]
+              distinct=[(i,j) for i in candidates for j in candidates if i<j and diff(images[i],images[j])>3]
+              (out/(direction+'-frames.txt')).write_text(json.dumps({'samples':values,'intermediate':candidates,'distinct':distinct},indent=2))
+              assert distinct,(direction,values,rows)
+              print('RC3_SUPPLEMENTAL_REAL_INTERMEDIATE_SCREENSHOTS_PASS',direction,values,'distinct',distinct)
+          swipe('opening',920,160,True)
+          swipe('closing',160,920,False)
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: RC373-Supplemental-Visual
+          retention-days: 5
+          path: evidence/
