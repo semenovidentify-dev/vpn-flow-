@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Execute from a checksum-verified reviewed 1.3.22 source package.
+# Execute from a checksum-verified reviewed 1.3.23 source package.
 # Only replaces Manager code; never restarts AWG or the RTC services.
 set -Eeuo pipefail
 umask 077
@@ -7,16 +7,16 @@ cd -- "$(dirname -- "$0")"
 APP=/opt/obhodus-manager
 STATE=/var/lib/obhodus-manager
 UNIT=obhodus-manager.service
-FILES=(manager.py awg_panel.py)
-EXPECTED_BASE='dacd8067bc169b2c634831c24c7373d64fb0861be67c412da27ca2587b8a2e1b'
-EXPECTED_PANEL='4d26f02d5be36f765998bc7d95d07d4a3f871f460c2a75317247bafc8b4bfcb4'
+FILES=(manager.py awg_panel.py awg_manager.py)
+EXPECTED_BASE='510bc57e5b2c22f106ad838484a2505c7d781d274515a35b57edfeb76d90cbcb'
+EXPECTED_PANEL='657f2136a812e6c4906a53d0c078bfaece6d6997ead4fa25303b0ef510c399be'
 EXPECTED_BACKEND='8145eb97653a663dc8526f8d59a53a9eab25815f047ab01fe5162809423f8103'
 [[ $EUID -eq 0 ]] || { echo 'Run as root'; exit 1; }
 [[ -d "$APP" && ! -L "$APP" && -d "$STATE" && ! -L "$STATE" ]] || { echo 'Existing Manager not found'; exit 1; }
 [[ -f "$APP/manager.py" && ! -L "$APP/manager.py" && -f "$STATE/password" && ! -L "$STATE/password" ]] || exit 1
-[[ "$(sha256sum "$APP/manager.py"|cut -d' ' -f1)" == "$EXPECTED_BASE" ]] || { echo 'STOP: installed Manager differs from reviewed 1.3.21; no changes'; sha256sum "$APP/manager.py"; exit 1; }
-[[ -f "$APP/awg_panel.py" && ! -L "$APP/awg_panel.py" && -f "$APP/awg_manager.py" && ! -L "$APP/awg_manager.py" && -d "$APP/vendor" && ! -L "$APP/vendor" ]] || { echo 'STOP: expected 1.3.21 dependencies missing'; exit 1; }
-[[ "$(sha256sum "$APP/awg_panel.py" | cut -d' ' -f1)" == "$EXPECTED_PANEL" && "$(sha256sum "$APP/awg_manager.py" | cut -d' ' -f1)" == "$EXPECTED_BACKEND" ]] || { echo 'STOP: installed AWG code differs from reviewed 1.3.21; no changes'; exit 1; }
+[[ "$(sha256sum "$APP/manager.py"|cut -d' ' -f1)" == "$EXPECTED_BASE" ]] || { echo 'STOP: installed Manager differs from reviewed 1.3.22; no changes'; sha256sum "$APP/manager.py"; exit 1; }
+[[ -f "$APP/awg_panel.py" && ! -L "$APP/awg_panel.py" && -f "$APP/awg_manager.py" && ! -L "$APP/awg_manager.py" && -d "$APP/vendor" && ! -L "$APP/vendor" ]] || { echo 'STOP: expected 1.3.22 dependencies missing'; exit 1; }
+[[ "$(sha256sum "$APP/awg_panel.py" | cut -d' ' -f1)" == "$EXPECTED_PANEL" && "$(sha256sum "$APP/awg_manager.py" | cut -d' ' -f1)" == "$EXPECTED_BACKEND" ]] || { echo 'STOP: installed AWG code differs from reviewed 1.3.22; no changes'; exit 1; }
 # Only this offline package's two reviewed source files may be replaced.
 sha256sum -c SHA256SUMS.txt
 # Read-only live compatibility: no private keys or peer configuration are printed.
@@ -42,6 +42,7 @@ RING_SHA=$(sha256sum "$STATE/keys.txt" | cut -d ' ' -f 1)
 STAGE=$(mktemp -d)
 trap 'rm -rf "$STAGE"' EXIT
 cp -- "${FILES[@]}" "$STAGE/"
+cp SHA256SUMS.txt "$STAGE/checksums"
 python3 -m py_compile "$STAGE/"*.py
 (cd "$APP"; PYTHONPATH="$APP/vendor" python3 - <<'PYQR'
 from qrcode.image.pure import PyPNGImage
@@ -54,6 +55,20 @@ PYQR
 exec 9>>"$STATE/core-operation.lock"
 flock -w 15 -x 9
 [[ ! -e "$STATE/core-trial.json" ]] || { echo 'STOP: core trial pending'; exit 1; }
+[[ -d "$STATE/awg-manager" && ! -L "$STATE/awg-manager" && -f "$STATE/awg-manager/lock" && ! -L "$STATE/awg-manager/lock" ]] || { echo 'STOP: AWG state lock missing'; exit 1; }
+exec 10>>"$STATE/awg-manager/lock"
+flock -w 15 -x 10
+# Prevent .23 writes during post-restart health validation, so rollback to .22
+# never sees a state created with the new blocked-peer schema.
+[[ ! -L "$STATE/awg-manager/upgrade.lock" ]] || exit 1
+exec 11>>"$STATE/awg-manager/upgrade.lock"
+flock -w 15 -x 11
+[[ "$(sha256sum "$APP/manager.py" | cut -d' ' -f1)" == "$EXPECTED_BASE" && "$(sha256sum "$APP/awg_panel.py" | cut -d' ' -f1)" == "$EXPECTED_PANEL" && "$(sha256sum "$APP/awg_manager.py" | cut -d' ' -f1)" == "$EXPECTED_BACKEND" ]] || { echo 'STOP: another deployment changed Manager'; exit 1; }
+
+# No in-flight peer transaction can now survive the service stop.
+docker exec amnezia-awg2 test ! -d /opt/amnezia/awg/.obhodus-manager-lock
+[[ "$(docker exec amnezia-awg2 sha256sum /opt/amnezia/awg/awg0.conf | cut -d' ' -f1)" == "$AWG_SHA" ]] || { echo 'STOP: AWG configuration changed before upgrade'; exit 1; }
+
 BACKUP=$(mktemp -d /root/obhodus-manager-backup.XXXXXX)
 for f in "${FILES[@]}"; do
     if [[ -e "$APP/$f" ]]; then
@@ -70,6 +85,7 @@ rollback() {
             if [[ -f "$BACKUP/$f" ]]; then cp -a -- "$BACKUP/$f" "$APP/$f" || rc=1
             else rm -f -- "$APP/$f" || rc=1; fi
         done
+        if [[ -e /proc/$$/fd/10 ]]; then flock -u 10 || true; fi
         systemctl restart "$UNIT" || echo 'Manager restart failed; restore backup via SSH' >&2
         echo "Previous Manager restored: $BACKUP" >&2
     fi
@@ -88,6 +104,8 @@ for f in "${FILES[@]}"; do
     install -m 0644 "$STAGE/$f" "$tmp"
     mv -T -- "$tmp" "$APP/$f"
 done
+flock -u 10
+exec 10>&-
 systemctl restart "$UNIT"
 python3 - <<'PY'
 import base64,json,time,urllib.request
@@ -99,7 +117,7 @@ def fetch(path):
     with opener.open(req,timeout=12) as r: return r.read()
 for attempt in range(10):
     try:
-        assert 'Manager 1.3.22 · МТС / Толк / AmneziaWG'.encode() in fetch('')
+        assert 'Manager 1.3.23 · МТС / Толк / AmneziaWG'.encode() in fetch('')
         assert json.loads(fetch('?view=manifest'))['display']=='standalone'
         snapshot=json.loads(fetch('?view=snapshot'))
         assert 'transports' in snapshot['live'] and 'widths' in snapshot['history']
@@ -119,8 +137,10 @@ if [[ -n "$KTALK_ID" ]]; then
 fi
 [[ "$(docker inspect --format '{{.Id}} {{.State.StartedAt}}' amnezia-awg2)" == "$AWG_ID" ]]
 [[ "$(docker exec amnezia-awg2 sha256sum /opt/amnezia/awg/awg0.conf | cut -d' ' -f1)" == "$AWG_SHA" ]]
-[[ "$(sha256sum "$APP/awg_manager.py" | cut -d' ' -f1)" == "$EXPECTED_BACKEND" ]]
+(cd "$APP"; sha256sum -c "$STAGE/checksums")
 trap - EXIT HUP INT TERM
+flock -u 11
+exec 11>&-
 rm -rf "$STAGE"
-echo "MANAGER 1.3.22 READY; backup: $BACKUP"
+echo "MANAGER 1.3.23 READY; backup: $BACKUP"
 echo 'AWG, RTC, existing configuration and access keys were not changed.'

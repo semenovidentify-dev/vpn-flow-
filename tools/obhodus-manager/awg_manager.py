@@ -88,9 +88,9 @@ def atomic(path,data):
         finally: os.close(d)
     finally:
         if os.path.exists(tmp): os.unlink(tmp)
-def run(*args, data=None):
+def run(*args, data=None, timeout=12):
     try:
-        r=subprocess.run(('docker','exec','-i',CONTAINER,*args),input=data,capture_output=True,text=True,timeout=12,check=False)
+        r=subprocess.run(('docker','exec','-i',CONTAINER,*args),input=data,capture_output=True,text=True,timeout=timeout,check=False)
     except (OSError,subprocess.SubprocessError): fail('AmneziaWG недоступна на сервере.')
     if r.returncode or len(r.stdout)>MAX_CONFIG: fail('AmneziaWG не подтвердила операцию.')
     return r.stdout
@@ -183,16 +183,63 @@ def remove_peer(raw,pub):
         if m and m[1]==pub: hits.append(ix)
     if len(hits)!=1: fail('Не найден единственный управляемый ключ.')
     return ''.join(b for i,b in enumerate(blocks) if i!=hits[0])
+def parse_transfer(raw):
+    """The server's kernel counters, not a history or a session clock."""
+    result={}
+    for line in raw.splitlines():
+        parts=line.split()
+        if len(parts)!=3: fail('Некорректные счётчики трафика.')
+        pub=key(parts[0])
+        if pub in result or any(not re.fullmatch(r'[0-9]{1,20}',v) or int(v)>2**64-1 for v in parts[1:]): fail('Некорректные счётчики трафика.')
+        # AWG reports RX/TX from the server perspective. UI uses client direction.
+        result[pub]={'upload':int(parts[1]),'download':int(parts[2])}
+    return result
+
+def expected_peer(v,pub):
+    """Restore only the exact managed peer from its existing private config."""
+    iface,peers=section_config(v['config'])
+    if len(peers)!=1 or key(peers[0].get('publickey'))!=pub or norm_ips(iface.get('address',''))!=(v['address'],): fail('Сохранённый ключ относится к другому серверу.')
+    source=peers[0];mode=v.get('advanced','absent')
+    if mode not in ('absent','true','false'): fail('Неизвестный режим защиты.')
+    row={'publickey':key(v['public']),'allowedips':v['address']}
+    if source.get('presharedkey'): row['presharedkey']=key(source['presharedkey'])
+    if mode!='absent': row['advancedsecurity']=mode
+    return row
+
+def exact_managed(raw,v,live,pub,server_rows=None):
+    expected=expected_peer(v,pub)
+    if v['public'] not in live: return False
+    if server_rows is None: server_rows={r['publickey']:r for r in section_config(raw)[1]}
+    if server_rows.get(v['public'])!=expected or live[v['public']]!=(v['address'],): fail('Настройки пользователя изменены вне панели.')
+    return True
+
+def access_state(v,present):
+    op=v.get('access_op')
+    if op=='block': return 'retry_block' if present else 'blocked'
+    if op=='unblock': return 'active' if present else 'retry_unblock'
+    if op is not None: return 'conflict'
+    if v.get('blocked'): return 'conflict' if present else 'blocked'
+    return 'active' if present else 'unconfirmed'
+
 class Manager:
     def __init__(self,state,call=run):
         self.state=Path(state); self.call=call
     @contextmanager
-    def lock(self):
+    def lock(self,mutate=False):
         path=self.state/'awg-manager'
         path.mkdir(mode=0o700,exist_ok=True)
         if path.is_symlink() or path.stat().st_mode&0o077: fail('Небезопасное хранилище.')
-        with (path/'lock').open('a') as f:
-            fcntl.flock(f,fcntl.LOCK_EX); yield path
+        if not mutate:
+            with (path/'lock').open('a') as f:
+                fcntl.flock(f,fcntl.LOCK_EX); yield path
+            return
+        # A deployment may briefly expose the new read-only UI for health
+        # checks while automatic rollback is still possible. Refuse mutations.
+        with (path/'upgrade.lock').open('a') as upgrade:
+            try: fcntl.flock(upgrade,fcntl.LOCK_SH|fcntl.LOCK_NB)
+            except BlockingIOError: fail('Обновление панели. Повторите после завершения.')
+            with (path/'lock').open('a') as f:
+                fcntl.flock(f,fcntl.LOCK_EX); yield path
     def load(self,p):
         if not (p/'clients.json').exists(): return {'template':None,'clients':{}}
         doc=json.loads((p/'clients.json').read_text())
@@ -215,26 +262,52 @@ class Manager:
                 match=re.search(r'v\d+\.\d+\.\d+(?:-\d+)?',v)
                 if match: version=match[0]
             except AwgError: pass
-            for uid,v in doc['clients'].items():
-                rows.append({'id':uid,'name':v['name'],'address':v['address'],'active':live.get(v['public'])==(v['address'],),'pending':v.get('pending',False),'handshake':handshake.get(v['public'],0)})
-            prior=[]
+            # Build metadata under the existing lock, but do not perform transfer I/O here.
+            traffic_rows={}
             existing_rows={r['publickey']:r for r in section_config(raw)[1]}
+            # Never attribute counters for unknown/removed peers or infer zero from failure.
+            source=(doc['template'] or {}).get('source_public')
+            for uid,v in doc['clients'].items():
+                try: present=exact_managed(raw,v,live,pub,existing_rows); status=access_state(v,present)
+                except (AwgError,ValueError,TypeError,KeyError): status='conflict';present=False
+                protected=v['public']==source
+                rows.append({'id':uid,'name':v['name'],'address':v['address'],'active':status=='active','status':status,'protected':protected,'pending':v.get('pending',False),'handshake':handshake.get(v['public'],0) if present else 0,'traffic':None})
+                if present: traffic_rows[v['public']]=rows[-1]
+            prior=[]
             source=(doc['template'] or {}).get('source_public')
             for k in sorted(set(live)-set(managed)):
                 fingerprint=hashlib.sha256(k.encode()).hexdigest()
                 row=existing_rows[k]
                 can_revoke=k!=source and bool(doc['template']) and len(live[k])==1 and live[k][0].endswith('/32') and set(row)<={'publickey','allowedips','presharedkey','advancedsecurity'}
-                prior.append({'id':fingerprint,'fingerprint':fingerprint[:10],'address':', '.join(live[k]),'handshake':handshake.get(k,0),'can_revoke':can_revoke})
+                prior.append({'id':fingerprint,'fingerprint':fingerprint[:10],'address':', '.join(live[k]),'handshake':handshake.get(k,0),'can_revoke':can_revoke,'traffic':None})
+                traffic_rows[k]=prior[-1]
             locked=False
             try: self.call('test','!','-d','/opt/amnezia/awg/.obhodus-manager-lock')
             except AwgError: locked=True
-            return {'ready':True,'template':bool(doc['template'] and doc['template']['server']==pub),'peers':len(live),'external':len(prior),'prior':prior,'rows':rows,'version':version,'port':port,'qr':bool(importlib.util.find_spec('qrcode') and importlib.util.find_spec('png')),'locked':locked}
+            result={'ready':True,'template':bool(doc['template'] and doc['template']['server']==pub),'peers':len(live),'external':len(prior),'prior':prior,'rows':rows,'version':version,'port':port,'qr':bool(importlib.util.find_spec('qrcode') and importlib.util.find_spec('png')),'locked':locked}
+            statefile=p/'clients.json'
+            def stamp():
+                try:
+                    st=statefile.stat(); return (st.st_ino,st.st_mtime_ns,st.st_size)
+                except FileNotFoundError: return None
+            snapshot=stamp()
+        # Read-only counters OUTSIDE the mutation lock, once per explicit status load.
+        # Atomic state replacement detects an intervening block/re-add and drops
+        # potentially stale readings instead of misattributing a peer epoch.
+        if traffic_rows:
+            try:
+                counters=run('awg','show',IFACE,'transfer',timeout=2) if self.call is run else self.call('awg','show',IFACE,'transfer')
+                transfer=parse_transfer(counters)
+                if stamp()==snapshot:
+                    for public,row in traffic_rows.items(): row['traffic']=transfer.get(public)
+            except (AwgError,ValueError,OSError): pass
+        return result
     def updates(self):
         # Read-only: only compare actual tools version with official stable release.
         installed=self.call('awg','--version').strip()
         match=re.search(r'v(\d+\.\d+\.\d+)',installed)
         try:
-            req=Request('https://api.github.com/repos/amnezia-vpn/amneziawg-tools/releases/latest',headers={'User-Agent':'Obhodus-Manager/1.3.21','Accept':'application/vnd.github+json'})
+            req=Request('https://api.github.com/repos/amnezia-vpn/amneziawg-tools/releases/latest',headers={'User-Agent':'Obhodus-Manager/1.3.23','Accept':'application/vnd.github+json'})
             with urlopen(req,timeout=6) as response:
                 raw=response.read(1024*1024+1)
             if len(raw)>1024*1024: fail('Ответ GitHub слишком большой.')
@@ -255,7 +328,7 @@ class Manager:
         iface,peers=section_config(raw)
         if len(peers)!=1 or not set(iface)<=CLIENT or not set(peers[0])<=PEER: fail('Неподдерживаемая конфигурация клиента.')
         peer=peers[0]
-        with self.lock() as p:
+        with self.lock(mutate=True) as p:
             server,meta,live,pub,port=read_server(self.call)
             if key(peer.get('publickey'))!=pub: fail('Конфигурация не относится к этому серверу.')
             existing=key(self.call('awg','pubkey',data=key(iface.get('privatekey'))+'\n').strip())
@@ -275,20 +348,24 @@ class Manager:
             doc=self.load(p); doc['template']={'server':pub,'source_public':existing,'options':options,'endpoint':endpoint(peer['endpoint']),'allowedips':peer['allowedips'],'keepalive':peer.get('persistentkeepalive','25'),'psk':bool(peer.get('presharedkey')),'server_advanced':modes[0],'client_advanced':modes[1]}; self.save(p,doc)
     def create(self,name,uid):
         if not isinstance(name,str) or not 1<=len(name.strip())<=80 or any(ord(x)<32 for x in name) or not ID.fullmatch(uid): fail('Укажите имя устройства.')
-        with self.lock() as p:
+        with self.lock(mutate=True) as p:
             doc=self.load(p); raw,iface,live,pub,port=read_server(self.call)
             self.call('test','!','-d','/opt/amnezia/awg/.obhodus-manager-lock')
             if uid in doc['clients']:
                 v=doc['clients'][uid]
                 if v['name']!=name.strip(): fail('Идентификатор уже используется.')
+                exact_managed(raw,v,live,pub)
                 return self._confirmed(v,live)
             t=doc['template']
             if not t or t['server']!=pub: fail('Сначала импортируйте рабочую конфигурацию.')
             if len(doc['clients'])>=LIMIT: fail('Достигнут лимит подключений.')
-            addr=allocate(iface,live)
+            # Keep blocked/pending client addresses reserved across Manager/server restarts.
+            reserved=dict(live)
+            for saved in doc['clients'].values(): reserved.setdefault(saved['public'],(saved['address'],))
+            addr=allocate(iface,reserved)
             private=key(self.call('awg','genkey').strip())
             public=key(self.call('awg','pubkey',data=private+'\n').strip())
-            if public in live: fail('Повторяющийся ключ.')
+            if public in reserved: fail('Повторяющийся ключ.')
             psk=key(self.call('awg','genpsk').strip()) if t['psk'] else ''
             client='[Interface]\nPrivateKey = '+private+'\nAddress = '+addr+'\n'
             client+=''.join(CANONICAL[k]+' = '+v+'\n' for k,v in t['options'].items())
@@ -299,14 +376,15 @@ class Manager:
             after=apply(raw,raw.rstrip()+'\n'+extra,public,addr,'add',v['advanced'],self.call)
             self._confirmed(v,after); v['pending']=False; self.save(p,doc); return client
     def _confirmed(self,v,live):
-        if live.get(v['public'])!=(v['address'],): fail('Ключ не подтверждён сервером.')
+        if access_state(v,live.get(v['public'])==(v['address'],))!='active': fail('Ключ не подтверждён сервером или заблокирован.')
         return v['config']
     def export(self,uid):
         if not ID.fullmatch(uid): fail('Неверный идентификатор.')
         with self.lock() as p:
-            doc=self.load(p); _,_,live,_,_=read_server(self.call)
+            doc=self.load(p); raw,_,live,pub,_=read_server(self.call)
             if uid not in doc['clients']: fail('Ключ не найден.')
-            return self._confirmed(doc['clients'][uid],live)
+            v=doc['clients'][uid]; exact_managed(raw,v,live,pub)
+            return self._confirmed(v,live)
     def qr(self,uid):
         config=self.export(uid)
         try:
@@ -321,7 +399,7 @@ class Manager:
         return data
     def revoke_existing(self,fingerprint):
         if not re.fullmatch(r'[0-9a-f]{64}',fingerprint): fail('Неверный идентификатор.')
-        with self.lock() as p:
+        with self.lock(mutate=True) as p:
             doc=self.load(p); raw,_,live,pub,_=read_server(self.call)
             self.call('test','!','-d','/opt/amnezia/awg/.obhodus-manager-lock')
             t=doc['template']
@@ -335,15 +413,43 @@ class Manager:
             addr=live[target][0]; mode=row.get('advancedsecurity','absent').lower()
             after=apply(raw,remove_peer(raw,target),target,addr,'remove',mode,self.call)
             if target in after: fail('Отзыв не подтверждён.')
+    def _managed_target(self,doc,uid):
+        v=doc['clients'].get(uid)
+        if not v: fail('Ключ не найден.')
+        if v['public']==(doc['template'] or {}).get('source_public'): fail('Исходное подключение защищено от изменений.')
+        return v
+    def set_access(self,uid,enabled):
+        if not ID.fullmatch(uid) or type(enabled)!=bool: fail('Неверный идентификатор.')
+        with self.lock(mutate=True) as p:
+            doc=self.load(p); raw,_,live,pub,_=read_server(self.call)
+            self.call('test','!','-d','/opt/amnezia/awg/.obhodus-manager-lock')
+            v=self._managed_target(doc,uid); present=exact_managed(raw,v,live,pub); status=access_state(v,present)
+            if status in ('conflict','unconfirmed'): fail('Состояние ключа не подтверждено; автоматические изменения запрещены.')
+            if enabled and status in ('blocked','retry_unblock'):
+                network=ipaddress.ip_network(v['address'])
+                if any(network.overlaps(ipaddress.ip_network(a)) for k,ips in live.items() if k!=v['public'] for a in ips if ':' not in a): fail('Адрес уже занят; разблокировка остановлена.')
+                if any(other!=uid and row['address']==v['address'] for other,row in doc['clients'].items()): fail('Адрес зарезервирован другим пользователем.')
+                row=expected_peer(v,pub)
+                names={'publickey':'PublicKey','presharedkey':'PresharedKey','advancedsecurity':'AdvancedSecurity','allowedips':'AllowedIPs'}
+                extra='\n[Peer]\n'+''.join(names[k]+' = '+value+'\n' for k,value in row.items())
+                v['access_op']='unblock'; self.save(p,doc)
+                after=apply(raw,raw+('\n' if not raw.endswith('\n') else '')+extra,v['public'],v['address'],'add',v.get('advanced','absent'),self.call)
+                if after.get(v['public'])!=(v['address'],): fail('Разблокировка не подтверждена.')
+            elif not enabled and status in ('active','retry_block'):
+                v['access_op']='block'; self.save(p,doc)
+                after=apply(raw,remove_peer(raw,v['public']),v['public'],v['address'],'remove',v.get('advanced','absent'),self.call)
+                if v['public'] in after: fail('Блокировка не подтверждена.')
+            elif (enabled and status=='active') or (not enabled and status=='blocked'):
+                pass # Proven replay of a completed operation after a Manager crash.
+            else: fail('Завершите предыдущую операцию с ключом.')
+            v['blocked']=not enabled; v.pop('access_op',None); v['pending']=False; self.save(p,doc)
     def revoke(self,uid):
         if not ID.fullmatch(uid): fail('Неверный идентификатор.')
-        with self.lock() as p:
-            doc=self.load(p); raw,_,live,_,_=read_server(self.call)
+        with self.lock(mutate=True) as p:
+            doc=self.load(p); raw,_,live,pub,_=read_server(self.call)
             self.call('test','!','-d','/opt/amnezia/awg/.obhodus-manager-lock')
-            v=doc['clients'].get(uid)
-            if not v: fail('Ключ не найден.')
-            if v['public'] in live:
-                self._confirmed(v,live)
+            v=self._managed_target(doc,uid)
+            if exact_managed(raw,v,live,pub):
                 after=apply(raw,remove_peer(raw,v['public']),v['public'],v['address'],'remove',v.get('advanced','absent'),self.call)
                 if v['public'] in after: fail('Отзыв не подтверждён.')
             del doc['clients'][uid]; self.save(p,doc)

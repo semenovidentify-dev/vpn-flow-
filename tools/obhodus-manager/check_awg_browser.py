@@ -129,6 +129,27 @@ def main():
                                 assert page.locator('#awg-config').input_value()==''
                                 page.locator('nav a[href="#awg"]').click()
                                 expect(page.locator('#awg-list')).to_contain_text('Pixel 10')
+                                expect(page.locator('#awg-list')).to_contain_text('↓ 2 КБ · ↑ 1 КБ')
+                                page.once('dialog',lambda dialog:dialog.accept())
+                                page.locator('#awg-list').get_by_role('button',name='Блокировать',exact=True).click()
+                                expect(page.locator('#awg-list')).to_contain_text('Заблокирован')
+                                assert page.locator('#awg-list').get_by_role('button',name='Конфиг',exact=True).count()==0
+                                page.screenshot(path=str(out/'awg-blocked-320.png'),full_page=False)
+                                page.locator('nav a[href="#home"]').click();page.locator('nav a[href="#awg"]').click()
+                                expect(page.locator('#awg-list')).to_contain_text('Заблокирован')
+                                page.locator('#awg-list').get_by_role('button',name='Разблокировать',exact=True).click()
+                                expect(page.locator('#awg-list')).to_contain_text('Доступ открыт')
+                                page.locator('#awg-list').get_by_role('button',name='Конфиг',exact=True).click()
+                                expect(page.locator('#awg-config')).to_be_visible()
+                                assert NEW_PRIV in page.locator('#awg-config').input_value()
+                                page.locator('#awg-hide').click()
+                                fake.transfer_fail=True
+                                page.locator('#awg-details summary').click();page.locator('#awg-refresh').click()
+                                expect(page.locator('#awg-list')).to_contain_text('Трафик: недоступно')
+                                expect(page.locator('#awg-status')).to_have_text('Интерфейс работает')
+                                fake.transfer_fail=False;page.locator('#awg-refresh').click()
+                                expect(page.locator('#awg-list')).to_contain_text('↓ 2 КБ · ↑ 1 КБ')
+                                page.locator('#awg-details summary').click()
                             if width!=320:
                                 page.locator('#awg-issue').click()
                                 expect(page.locator('#awg-create')).to_be_visible()
@@ -144,8 +165,8 @@ def main():
                             page.screenshot(path=str(out/f'awg-{width}.png'),full_page=False)
                             if width==1280:
                                 page.once('dialog',lambda dialog:dialog.accept())
-                                page.get_by_role('button',name='Отозвать',exact=True).click()
-                                expect(page.locator('#awg-feedback')).to_have_text('Ключ отозван.')
+                                page.get_by_role('button',name='Удалить',exact=True).click()
+                                expect(page.locator('#awg-feedback')).to_have_text('Ключ удалён.')
                                 expect(page.locator('#awg-list')).not_to_contain_text('Pixel 10')
                             assert not errors,errors
                             print('AWG browser',width,height,'PASS',flush=True)
