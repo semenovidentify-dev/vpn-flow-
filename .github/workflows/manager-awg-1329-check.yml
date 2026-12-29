@@ -19,7 +19,7 @@ jobs:
       - name: Verify the exact offline archive against reviewed source bytes
         run: |
           archive=../../release-bundles/Obhodus-Manager-1.3.29.tar.gz
-          printf '%s  %s\n' ac780f5c53660258ef72d042bb43f4aa2bd0245b774ddb6862e35d04601ed8e5 "$archive" | sha256sum -c -
+          printf '%s  %s\n' 8cda79bfdb5d66ced423bf188f3eea6722fb53a59edd4f359efa0e6122fb2676 "$archive" | sha256sum -c -
           d=$(mktemp -d)
           tar -xzf "$archive" -C "$d"
           for f in manager.py awg_panel.py awg_manager.py paired_access.py paired_panel.py deploy_awg_manager.sh SHA256SUMS.txt; do cmp "$f" "$d/$f"; done

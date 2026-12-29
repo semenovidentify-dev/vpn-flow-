@@ -91,7 +91,14 @@ def main():
                             if width==320:
                                 # Preflight refuses incomplete initial setup without changing LTE or Wi-Fi.
                                 page.locator('#pair-open').click();page.locator('#pair-form input[name=name]').fill('Мой Pixel')
-                                page.locator('#pair-form input[name=owner]').check();expect(page.locator('#pair-form input[value=lte]')).to_be_disabled();expect(page.locator('#pair-form input[value=wifi]')).to_be_disabled();page.screenshot(path=str(out/'owner-form-320.png'),full_page=False);page.locator('#pair-form button[type=submit]').click()
+                                page.locator('#pair-form input[name=owner]').check();expect(page.locator('#pair-form input[value=lte]')).to_be_disabled();expect(page.locator('#pair-form input[value=wifi]')).to_be_disabled();page.screenshot(path=str(out/'owner-form-320.png'),full_page=False);page.route('**/?view=awg-status',lambda route:route.abort('failed'));page.locator('#pair-form button[type=submit]').click()
+                                expect(page.locator('#awg-template-retry')).to_be_visible()
+                                expect(page.locator('#awg-template-status')).to_contain_text('Сервер не ответил')
+                                expect(page.locator('#awg-configure')).to_be_disabled()
+                                page.screenshot(path=str(out/'inline-server-error-320.png'),full_page=False)
+                                page.unroute('**/?view=awg-status');page.locator('#awg-template-retry').click()
+                                expect(page.locator('#awg-template-retry')).to_be_hidden()
+                                expect(page.locator('#awg-configure')).to_be_enabled()
                                 expect(page.locator('#pair-template-host')).to_be_visible();expect(page.locator('#awg-template')).to_be_visible();expect(page.locator('#pair-form input[name=name]')).to_have_value('Мой Pixel')
                                 assert len(m.load()['users'])==2 and not fake.writes
                                 submit=page.locator('#awg-template-form button[type=submit]')
