@@ -1,0 +1,652 @@
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AccessUi110.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AccessUi110.kt
+new file mode 100644
+index 0000000..11c608f
+--- /dev/null
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AccessUi110.kt
+@@ -0,0 +1,223 @@
++package org.olcbox.app.ui.activities
++
++import android.content.Context
++import android.content.Intent
++import android.graphics.BitmapFactory
++import android.net.Uri
++import android.widget.Toast
++import androidx.activity.compose.rememberLauncherForActivityResult
++import androidx.activity.result.contract.ActivityResultContracts
++import androidx.compose.foundation.background
++import androidx.compose.foundation.clickable
++import androidx.compose.foundation.layout.*
++import androidx.compose.foundation.rememberScrollState
++import androidx.compose.foundation.shape.RoundedCornerShape
++import androidx.compose.foundation.verticalScroll
++import androidx.compose.material3.*
++import androidx.compose.runtime.*
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.draw.clip
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.vector.ImageVector
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.semantics.Role
++import androidx.compose.ui.text.font.FontWeight
++import androidx.compose.ui.unit.dp
++import androidx.lifecycle.compose.collectAsStateWithLifecycle
++import com.google.zxing.BinaryBitmap
++import com.google.zxing.RGBLuminanceSource
++import com.google.zxing.common.HybridBinarizer
++import com.google.zxing.qrcode.QRCodeReader
++import kotlinx.coroutines.*
++import org.olcbox.app.ui.icons.ObhodusPdfIcons as I
++import org.olcbox.app.ui.theme.ObhodusLime
++import org.olcbox.app.ui.features.home.HomeScreenViewModel
++import org.olcbox.app.data.model.LocationConfig
++import org.olcbox.app.vpn.service.*
++import org.olcbox.app.vpn.service.engine.*
++import org.olcbox.app.vpn.VpnStatus
++import org.olcbox.app.vpn.BundleChoices343
++
++private fun file110(ctx:Context,uri:Uri):String {
++    require(uri.scheme=="content")
++    val image=ctx.contentResolver.getType(uri)?.startsWith("image/")==true
++    val bound=if(image)8*1024*1024 else 65536
++    val data=requireNotNull(ctx.contentResolver.openInputStream(uri)).use { input->
++        val out=java.io.ByteArrayOutputStream()
++        val block=ByteArray(8192)
++        while(true){
++            val n=input.read(block)
++            if(n<0)break
++            require(n>0 && out.size()+n<=bound)
++            out.write(block,0,n)
++        }
++        out.toByteArray()
++    }
++    try{
++        if(!image)return data.decodeToString(throwOnInvalidSequence=true)
++        val opt=BitmapFactory.Options().apply{inJustDecodeBounds=true}
++        BitmapFactory.decodeByteArray(data,0,data.size,opt)
++        require(opt.outWidth in 1..16000 && opt.outHeight in 1..16000)
++        while(maxOf(opt.outWidth,opt.outHeight)/opt.inSampleSize>1800)opt.inSampleSize*=2
++        opt.inJustDecodeBounds=false
++        val b=requireNotNull(BitmapFactory.decodeByteArray(data,0,data.size,opt))
++        try{
++            val w=b.width;val h=b.height
++            val pixels=IntArray(w*h)
++            b.getPixels(pixels,0,w,0,0,w,h)
++            return QRCodeReader().decode(BinaryBitmap(HybridBinarizer(RGBLuminanceSource(w,h,pixels)))).text
++        }finally{b.recycle()}
++    }finally{data.fill(0)}
++}
++
++@Composable
++internal fun rememberAccess110(vm:HomeScreenViewModel,onImported:()->Unit):(String)->Unit {
++    val context=LocalContext.current
++    val scope=rememberCoroutineScope()
++    var parsed by remember { mutableStateOf<Pending110?>(null) }
++    var busy by remember { mutableStateOf(false) }
++    val status by OlcboxVpnState.status.collectAsStateWithLifecycle()
++    fun message(s:String)=Toast.makeText(context,s,Toast.LENGTH_LONG).show()
++    parsed?.let{p->
++        val idle=status==VpnStatus.Disconnected && ImportGuard110.idle()
++        AlertDialog(onDismissRequest={if(!busy)parsed=null},
++            title={Text(if(p.replacing)"Заменить ключ?" else "Добавить VPN?")},
++            text={Text(if(!idle)"Сначала отключите VPN. Ключи не изменены." else
++                "Распознано · "+p.label+". Сохраните ключ, только если доверяете источнику. Подключение включается вручную.")},
++            confirmButton={TextButton(enabled=idle&&!busy,onClick={
++                busy=true
++                scope.launch{
++                    try{
++                        persist110(context.applicationContext,vm,p)
++                        parsed=null
++                        onImported()
++                        message("Ключ сохранён")
++                    }catch(e:CancellationException){throw e}
++                    catch(_:Exception){parsed=null;message("Не удалось сохранить ключ. Проверьте подключение и повторите.")}
++                    finally{busy=false}
++                }
++            }){Text(if(p.replacing)"Заменить" else "Добавить")}},
++            dismissButton={TextButton(enabled=!busy,onClick={parsed=null}){Text("Отмена")}})
++    }
++    return {text->
++        if(parsed==null&&!busy){
++            busy=true
++            scope.launch{
++                try{parsed=inspect110(context.applicationContext,vm,text)}
++                catch(e:CancellationException){throw e}
++                catch(_:Exception){message("Ключ не распознан. Проверьте формат и скопируйте его целиком.")}
++                finally{busy=false}
++            }
++        }
++    }
++}
++
++@Composable private fun Menu110(label:String,icon:ImageVector,action:()->Unit){
++    Row(Modifier.fillMaxWidth().clickable(role=Role.Button,onClick=action)
++        .heightIn(min=60.dp).padding(horizontal=4.dp,vertical=10.dp),
++        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)){
++        Icon(icon,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
++        Text(label,Modifier.weight(1f),fontWeight=FontWeight.Medium)
++        Icon(I.Chevron,null,tint=MaterialTheme.colorScheme.onSurfaceVariant)
++    }
++}
++
++@OptIn(ExperimentalMaterial3Api::class)
++@Composable internal fun AccessCard110(rtc:LocationConfig?,open:Boolean,consume:()->Unit,
++                                     accept:(String)->Unit,reserve:()->Unit){
++    val ctx=LocalContext.current
++    val scope=rememberCoroutineScope()
++    val scheme=MaterialTheme.colorScheme
++    val rev by profileRevision37.collectAsStateWithLifecycle()
++    val currentAccept by rememberUpdatedState(accept)
++    var wifi by remember{mutableStateOf<Boolean?>(null)}
++    var panel by remember{mutableStateOf(0)}
++    var physical by remember{mutableStateOf(AwgControlLab.effectivePhysicalNetwork369(ctx))}
++    val status by OlcboxVpnState.status.collectAsStateWithLifecycle()
++    val route by LiveRoutes.state.collectAsStateWithLifecycle()
++    val pending by AdaptiveRouteControl369.startDispatch107.collectAsStateWithLifecycle()
++    LaunchedEffect(rev){wifi=withContext(Dispatchers.IO){AwgLabBackendAccess.backend?.hasProfile(ctx)==true}}
++    LaunchedEffect(open){if(open){consume();panel=2}}
++    DisposableEffect(ctx){
++        val obs=AdaptiveNetworkObserver369(ctx){physical=AwgControlLab.effectivePhysicalNetwork369(ctx)}
++        obs.start();onDispose{obs.stop()}
++    }
++    fun info(s:String)=Toast.makeText(ctx,s,Toast.LENGTH_LONG).show()
++    val scanner=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()){ result->
++        if(result.resultCode==android.app.Activity.RESULT_OK)result.data?.getStringExtra(QrScannerActivity.EXTRA_QR_TEXT)?.let{currentAccept(it)}
++    }
++    val file=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
++        if(uri!=null)scope.launch{
++            try{currentAccept(withContext(Dispatchers.IO){file110(ctx,uri)})}
++            catch(e:CancellationException){throw e}
++            catch(_:Exception){info("Не удалось прочитать файл или QR-код.")}
++        }
++    }
++    val first=rtc==null && wifi==false
++    val useWifi=route?.lease?.transport?.let{it==org.olcbox.app.data.model.RouteTransport.Awg}
++        ?: (physical ?: (wifi==true && rtc==null))
++    val active=status==VpnStatus.Connected && route?.verified!=null
++    val transport=if(useWifi)"Wi-Fi" else "LTE"
++    val label=when{
++        status==VpnStatus.Stopping->"Отключаем VPN"
++        status is VpnStatus.Error->"Нет связи · $transport"
++        active->"Подключено $transport"
++        status==VpnStatus.Reconnecting->"Переподключаем $transport"
++        status==VpnStatus.Connecting || pending!=null->"Подключаем $transport"
++        first->"Добавить VPN"
++        wifi==null->"Проверяем настройки"
++        else->"Не подключено $transport"
++    }
++    Row(Modifier.fillMaxWidth().clickable(enabled=wifi!=null,role=Role.Button){
++        panel=if(first)2 else 1
++    }.heightIn(min=72.dp).padding(horizontal=16.dp,vertical=12.dp),
++        verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
++        Box(Modifier.size(40.dp).clip(RoundedCornerShape(14.dp))
++            .background(if(active)ObhodusLime else scheme.surfaceContainerHighest),contentAlignment=Alignment.Center){
++            Icon(if(useWifi)I.Wireless else I.MobileSignal,null,tint=if(active)Color(0xFF35451E) else scheme.onSurfaceVariant)
++        }
++        Text(label,Modifier.weight(1f),style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold)
++        Icon(I.Chevron,null,tint=scheme.onSurfaceVariant)
++    }
++    if(!first && wifi!=null && (wifi==false || rtc==null)){
++        Row(Modifier.fillMaxWidth().padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically){
++            Text(if(wifi==false)"Нет ключа Wi-Fi" else "Нет ключа LTE",Modifier.weight(1f),style=MaterialTheme.typography.bodyMedium)
++            TextButton(onClick={panel=2},modifier=Modifier.heightIn(min=48.dp)){Text("Добавить")}
++        }
++    }
++    if(status is VpnStatus.Error)Text("Проверьте сеть и повторите подключение.",Modifier.padding(16.dp))
++    if(panel!=0)ModalBottomSheet(onDismissRequest={panel=0},containerColor=scheme.surface,
++        sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)){
++        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding()
++            .padding(start=22.dp,end=22.dp,bottom=20.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
++            if(panel==1){
++                Text(if(rtc!=null)"Подключение LTE" else "Подключение Wi-Fi",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
++                val canChange=route?.lease?.transport==org.olcbox.app.data.model.RouteTransport.Awg || status==VpnStatus.Disconnected
++                if(rtc?.bundleKtalkRoom!=null){
++                    BundleChoices343(rtc,canChange,true)
++                    if(!canChange)Text("Чтобы сменить способ LTE, отключите VPN.",style=MaterialTheme.typography.bodyMedium)
++                }else if(rtc!=null)Menu110("Способ подключения",I.MobileSignal){panel=0;reserve()}
++                FilledTonalButton(onClick={panel=2},modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)){Text("Изменить ключ")}
++            }else{
++                Text("Добавить VPN",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
++                Menu110("Вставить ключ",I.Apps){
++                    panel=0
++                    val text=runCatching{ctx.getSystemService(android.content.ClipboardManager::class.java)
++                        ?.primaryClip?.getItemAt(0)?.text?.toString()}.getOrNull()
++                    if(text.isNullOrBlank())info("Сначала скопируйте ключ.") else currentAccept(text)
++                }
++                Menu110("Сканировать QR-код",I.Filter){
++                    panel=0
++                    try{scanner.launch(Intent(ctx,QrScannerActivity::class.java))}catch(_:Exception){info("Камера недоступна.")}
++                }
++                Menu110("Импортировать файл",I.Download){
++                    panel=0
++                    try{file.launch(arrayOf("*/*"))}catch(_:Exception){info("Выбор файла недоступен.")}
++                }
++                Text("Подойдут ключ, файл .conf или изображение QR-кода.",style=MaterialTheme.typography.bodySmall,color=scheme.onSurfaceVariant)
++                TextButton(onClick={panel=0},modifier=Modifier.fillMaxWidth().heightIn(min=48.dp)){Text("Отмена")}
++            }
++        }
++    }
++}
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt
+index b0e7574..183b399 100644
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidAppSettingsSheets.kt
+@@ -725,4 +725,7 @@ private fun ConnectionSettingsContent(
+                 .background(scheme.surfaceContainerLow)) {
+                 serverContent()
++            }
++            Spacer(Modifier.height(12.dp))
++            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(scheme.surfaceContainerLow)){
+                 SmartConnectionSettingsRow334()
+             }
+@@ -738,5 +741,9 @@ private fun ConnectionSettingsContent(
+                 PdfSettingsRow(stringResource(Res.string.settings_routing), routeSummary, ObhodusPdfIcons.Route, enabled, false, onRoutingClick)
+                 PdfSettingsRow(stringResource(Res.string.split_tunneling_title), splitTunnelSettings.mode.title(), ObhodusPdfIcons.Apps, enabled, onSplitTunnelingClick)
+-                PdfSettingsRow(stringResource(Res.string.flow_notifications_title), stringResource(Res.string.flow_notifications_summary), ObhodusPdfIcons.Notifications, true) {
++            }
++            Spacer(Modifier.height(14.dp))
++            Column(Modifier.fillMaxWidth().clip(shape).background(scheme.surfaceContainerLow)){
++                AwgUpdateSectionRc()
++                PdfSettingsRow(stringResource(Res.string.flow_notifications_title), "", ObhodusPdfIcons.Notifications, true) {
+                     val intent = if (android.os.Build.VERSION.SDK_INT >= 26)
+                         android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+@@ -753,7 +760,5 @@ private fun ConnectionSettingsContent(
+                     stringResource(Res.string.obhodus_error_journal_summary),
+                     PkIcons.History, true, onDiagnosticsClick)
+-                PdfSettingsRow("Панель управления",
+-                    rememberInstalledVersions372().panelInline102(),
+-                    ObhodusPdfIcons.Download, true) {
++                PdfSettingsRow("Панель управления", "", ObhodusPdfIcons.Settings, true) {
+                     try {
+                         context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidMainScreen.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidMainScreen.kt
+index 5aecda5..6a1ebbe 100644
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidMainScreen.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidMainScreen.kt
+@@ -473,4 +473,6 @@ private fun AndroidMainScreenContent(
+     // ask for explicit consent. Manual paste/file imports are unchanged.
+     // Keep the secret in composition memory only, never SavedState or a log.
++    val accept110=rememberAccess110(viewModel){reloadLocationsAfterImport()}
++    val currentAccess110 by rememberUpdatedState(accept110)
+     var externalImportRequest365 by remember { mutableStateOf<ExternalImportConsent365.Request?>(null) }
+     if (pendingImportLink != null) {
+@@ -478,5 +480,7 @@ private fun AndroidMainScreenContent(
+             pendingImportLink.collect { link ->
+                 if (link == null || !pendingImportLink.compareAndSet(link, null)) return@collect
+-                externalImportRequest365 = ExternalImportConsent365.offer(externalImportRequest365, link)
++                if(link.startsWith("obhodus:")||link.startsWith("olcrtc-bundle:")){
++                    if(externalImportRequest365==null)currentAccess110(link)
++                }else externalImportRequest365 = ExternalImportConsent365.offer(externalImportRequest365, link)
+             }
+         }
+@@ -563,4 +567,8 @@ private fun AndroidMainScreenContent(
+         if (rawText.isBlank()) return@rememberLauncherForActivityResult
+ 
++        if(rawText.startsWith("obhodus:")||rawText.startsWith("olcrtc-bundle:")||rawText.startsWith("[Interface]")){
++            currentAccess110(rawText)
++            return@rememberLauncherForActivityResult
++        }
+         viewModel.onImportFullConfig(rawText) {
+             reloadLocationsAfterImport {
+@@ -1091,10 +1099,8 @@ private fun AndroidMainScreenContent(
+             },
+             serverContent = {
+-                ObhodusSettingsServers(viewModel, locationViewModel,
+-                    enabled = !homeState.isVpnLoading,
+-                    onImported = { reloadLocationsAfterImport() },
+-                    onReserveClick = { reserveOpen341 = true },
+-                    openInitially = openConnections365,
+-                    onInitialOpenConsumed = { openConnections365 = false })
++                val items110=locationViewModel.locations.toList()
++                val room110=items110.firstOrNull{it.storageId==locationViewModel.selectedLocationId}?.config
++                    ?.takeIf{it.kind==org.olcbox.app.net.LocationKind.Olcrtc && it.isComplete()}
++                AccessCard110(room110,openConnections365,{openConnections365=false},accept110){reserveOpen341=true}
+             },
+             reserveContent = {
+@@ -1168,183 +1174,2 @@ private sealed class PendingVpnPermissionAction {
+     object YoutubeOnly : PendingVpnPermissionAction()
+ }
+-
+-
+-@Composable
+-private fun ObhodusSettingsServers(
+-    viewModel: HomeScreenViewModel,
+-    locationViewModel: LocationViewModel,
+-    enabled: Boolean,
+-    onImported: () -> Unit,
+-    onReserveClick: () -> Unit,
+-    openInitially: Boolean = false,
+-    onInitialOpenConsumed: () -> Unit = {}
+-) {
+-    val context = LocalContext.current
+-    val scope = rememberCoroutineScope()
+-    val state by viewModel.state.collectAsStateWithLifecycle()
+-    val settings by viewModel.subscriptionSettings.collectAsStateWithLifecycle()
+-    val locations = locationViewModel.locations.toList()
+-    val selectedId = locationViewModel.selectedLocationId
+-    val scheme = MaterialTheme.colorScheme
+-    var deletingId by remember { mutableStateOf<String?>(null) }
+-    var importing by remember { mutableStateOf(false) }
+-    val onLocationSelected: (String) -> Unit = { id ->
+-        // Same selection sequence as HomeScreen: disable automatic/lowest selection,
+-        // select, reload, restart only if running. No change to network configuration.
+-        viewModel.cancelAutomaticSelection()
+-        val wasConnected = state.isVpnConnected
+-        val target = locations.firstOrNull { it.storageId == id }
+-        val name = target?.let { locationDisplayParts(it).second }
+-        val knownSubscriptionUrls = locations.mapNotNull {
+-            it.subscriptionUrl?.trim()?.takeIf(String::isNotEmpty)
+-        }.toSet()
+-        val updated = settings.withLowestEnabled(target?.subscriptionUrl,
+-            enabled = false, knownSubscriptionUrls = knownSubscriptionUrls)
+-        viewModel.updateSubscriptionSettings(updated) {
+-            locationViewModel.selectLocation(id) {
+-                viewModel.loadCurrentConfig()
+-                viewModel.restartVpnIfRunning()
+-                if (wasConnected) scope.launch {
+-                    Toast.makeText(context,
+-                        name?.takeIf { it.isNotBlank() }?.let { getString(Res.string.reconnecting_through, it) }
+-                            ?: getString(Res.string.reconnecting_new_location), Toast.LENGTH_SHORT).show()
+-                }
+-            }
+-        }
+-    }
+-    val selected = locations.firstOrNull { it.storageId == selectedId }
+-    val awgState365 by org.olcbox.app.vpn.service.engine.AwgControlLab.state.collectAsStateWithLifecycle()
+-    val rtcState365 by org.olcbox.app.vpn.service.engine.AwgControlLab.rtcState.collectAsStateWithLifecycle()
+-    var accountOpen342 by rememberSaveable { mutableStateOf(openInitially) }
+-    LaunchedEffect(openInitially) {
+-        if (openInitially) {
+-            accountOpen342 = true
+-            onInitialOpenConsumed()
+-        }
+-    }
+-    var wifiProfile by remember { mutableStateOf<Boolean?>(null) }
+-    val profileRevision by profileRevision37.collectAsStateWithLifecycle()
+-    LaunchedEffect(profileRevision) {
+-        wifiProfile = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+-            org.olcbox.app.vpn.service.engine.AwgLabBackendAccess.backend?.hasProfile(context)==true
+-        }
+-    }
+-    val wifiConfigured365 = wifiProfile == true
+-    val rtcChoice365 = selected?.config?.takeIf { it.kind == org.olcbox.app.net.LocationKind.Olcrtc && it.isComplete() }
+-    var pasteDialog by remember { mutableStateOf(false) }
+-    var wifiBusy by remember { mutableStateOf(false) }
+-    val selectedMode365 = rtcChoice365?.let { org.olcbox.app.vpn.ReserveModeLabel344(it) }
+-    val wifiAvailable365 = remember(wifiConfigured365,awgState365,rtcState365) { org.olcbox.app.vpn.service.engine.AwgControlLab.correctPhysicalNetwork(context,true) }
+-    val connectionLabel365 = when {
+-        awgState365 == org.olcbox.app.vpn.service.engine.AwgControlLab.State.Active -> "Wi-Fi · AmneziaWG"
+-        rtcState365 == org.olcbox.app.vpn.service.engine.AwgControlLab.State.Active ->
+-            "LTE · " + (OlcboxVpnState.activeLocation?.providerName() ?: "RTC")
+-        awgState365 == org.olcbox.app.vpn.service.engine.AwgControlLab.State.Starting -> "Wi-Fi · Подключаем…"
+-        rtcState365 == org.olcbox.app.vpn.service.engine.AwgControlLab.State.Starting -> "LTE · Подключаем…"
+-        awgState365 == org.olcbox.app.vpn.service.engine.AwgControlLab.State.Held -> "Wi-Fi · Нет связи"
+-        rtcState365 == org.olcbox.app.vpn.service.engine.AwgControlLab.State.Held -> "LTE · Нет связи"
+-        wifiConfigured365 && wifiAvailable365 -> "Wi-Fi · AmneziaWG · не подключено"
+-        selectedMode365 != null -> "LTE · $selectedMode365 · не подключено"
+-        wifiConfigured365 -> "Wi-Fi · AmneziaWG · не подключено"
+-        else -> "Ключи LTE и Wi-Fi"
+-    }
+-    Row(Modifier.fillMaxWidth().clickable(enabled = enabled && !importing,
+-        role = Role.Button, onClick = { accountOpen342 = true }).obhodusSettingsRowPadding345(),
+-        verticalAlignment = Alignment.CenterVertically) {
+-        androidx.compose.foundation.Image(painterResource(Res.drawable.obhodus_pdf_cat_avatar),
+-            contentDescription = null, modifier = Modifier.size(40.dp))
+-        Spacer(Modifier.size(12.dp))
+-        Column(Modifier.weight(1f)) {
+-            Text("Подключения", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+-                color = scheme.onSurface)
+-            Text(connectionLabel365, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
+-        }
+-        Spacer(Modifier.size(8.dp))
+-        Text("Настроить", fontWeight = FontWeight.Medium,
+-            color = scheme.onSurfaceVariant.copy(alpha = if (enabled && !importing) 1f else .38f))
+-    }
+-    if (accountOpen342) {
+-        androidx.compose.ui.window.Dialog(
+-            onDismissRequest = { if (!importing && !wifiBusy) accountOpen342 = false },
+-            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+-        ) {
+-            org.olcbox.app.vpn.EdgeBars344()
+-            androidx.compose.material3.Surface(modifier = Modifier.fillMaxSize(), color = scheme.background) {
+-                Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+-                    .verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
+-                    org.olcbox.app.ui.components.FlowSettingsDetailHeader(
+-                        title = "Подключения",
+-                        onBack = { if (!importing && !wifiBusy) accountOpen342 = false }
+-                    )
+-                    Spacer(Modifier.height(20.dp))
+-                    ConnectionCard(
+-                        wifi = false, configured = rtcChoice365 != null, busy = importing,
+-                        enabled = enabled && !wifiBusy, onClick = { pasteDialog = true }
+-                    ) {
+-                    val bundleProfile343 = rtcChoice365?.normalized()
+-                    val bundleEligible366 = bundleProfile343?.let(org.olcbox.app.vpn.ReservePlan338::eligible) == true
+-                    if (bundleProfile343?.bundleKtalkRoom != null) {
+-                        org.olcbox.app.vpn.BundleChoices343(bundleProfile343, enabled && !importing, grouped = true)
+-                    } else if (bundleEligible366) {
+-                        androidx.compose.material3.TextButton(
+-                            onClick = { accountOpen342 = false; onReserveClick() }, enabled = enabled && !importing,
+-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+-                            colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+-                                contentColor = scheme.onSurfaceVariant,
+-                                containerColor = androidx.compose.ui.graphics.Color.Transparent
+-                            )
+-                        ) { Text("Способ подключения", fontWeight = FontWeight.Medium) }
+-                    }
+-                    }
+-                    Spacer(Modifier.height(12.dp))
+-                    AwgSettingsCardLab(wifiProfile, enabled && !importing, wifiBusy) { wifiBusy = it }
+-                    Spacer(Modifier.height(24.dp))
+-                    AwgUpdateSectionRc()
+-                    if (pasteDialog) {
+-                        val replacing = rtcChoice365 != null
+-                        AlertDialog(
+-                            onDismissRequest = { pasteDialog = false },
+-                            title = { Text(if (replacing) "Изменить ключ LTE?" else "Добавить ключ LTE") },
+-                            text = { Text(if (replacing)
+-                                "Новый ключ из буфера обмена заменит текущий после проверки. Активное LTE-подключение перезапустится."
+-                                else "Скопируйте ключ olcRTC и нажмите «Вставить».") },
+-                            confirmButton = { TextButton(enabled = enabled && !importing, onClick = {
+-                                pasteDialog = false
+-                                importing = true
+-                                viewModel.onReplaceActiveFromClipboard(selected?.storageId, onComplete = {
+-                                    importing = false
+-                                    onImported()
+-                                    Toast.makeText(context, "Ключ LTE сохранён", Toast.LENGTH_SHORT).show()
+-                                }, onError = { message ->
+-                                    importing = false
+-                                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+-                                })
+-                            }) { Text(if (replacing) "Заменить" else "Вставить") } },
+-                            dismissButton = { TextButton(onClick = { pasteDialog = false }) { Text("Отмена") } }
+-                        )
+-                    }
+-                }
+-            }
+-        }
+-    }
+-    deletingId?.let { id ->
+-        locations.firstOrNull { it.storageId == id }?.let { item ->
+-            AlertDialog(
+-                onDismissRequest = { deletingId = null },
+-                title = { Text(stringResource(Res.string.obhodus_remove_server)) },
+-                text = { Text(locationDisplayParts(item).second.ifBlank { item.fullName },
+-                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+-                    color = scheme.onSurfaceVariant) },
+-                confirmButton = {
+-                    TextButton(onClick = {
+-                        deletingId = null
+-                        locationViewModel.deleteLocation(id) { viewModel.loadCurrentConfig() }
+-                    }) { Text(stringResource(Res.string.action_remove), color = scheme.error) }
+-                },
+-                dismissButton = {
+-                    TextButton(onClick = { deletingId = null }) { Text(stringResource(Res.string.obhodus_keep_server), color = scheme.onSurfaceVariant) }
+-                }
+-            )
+-        }
+-    }
+-}
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AwgUpdateSectionRc.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AwgUpdateSectionRc.kt
+index bab4fde..d947e75 100644
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AwgUpdateSectionRc.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AwgUpdateSectionRc.kt
+@@ -1,4 +1,5 @@
+ package org.olcbox.app.ui.activities
+ 
++import androidx.compose.foundation.clickable
+ import androidx.compose.foundation.rememberScrollState
+ import androidx.compose.foundation.background
+@@ -137,5 +138,5 @@ internal fun AwgUpdateSectionRc(){
+   dismissButton={TextButton(enabled=!busy,onClick={tokenDraft="";editing=false}){Text("Отмена")}}
+  )
+- val compact=androidx.compose.ui.platform.LocalDensity.current.fontScale>1.25f
++ val compact=androidx.compose.ui.platform.LocalDensity.current.fontScale>1.35f
+  val action=when{busy->"Проверяем…";sourceReady==false->"Настроить";else->"Проверить"}
+  val onUpdateClick:()->Unit={
+@@ -144,6 +145,7 @@ internal fun AwgUpdateSectionRc(){
+  Surface(modifier=Modifier.fillMaxWidth(),color=scheme.surfaceContainerLow,shape=RoundedCornerShape(20.dp)){
+   Column(Modifier.fillMaxWidth()){
+-   // Match the exact LTE/Wi-Fi ConnectionCard grid and neutral icon badge.
++   // The entire update row triggers the same authenticated updater.
+    Row(verticalAlignment=Alignment.CenterVertically,modifier=Modifier.fillMaxWidth()
++       .clickable(enabled=!busy&&sourceReady!=null,onClick=onUpdateClick)
+        .padding(start=16.dp,end=12.dp,top=14.dp,bottom=14.dp)){
+     Box(Modifier.size(40.dp).clip(RoundedCornerShape(14.dp)).background(scheme.surfaceContainerHighest),
+@@ -154,11 +156,8 @@ internal fun AwgUpdateSectionRc(){
+     Column(Modifier.weight(1f)){
+      Text("Обновления",style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.SemiBold,color=scheme.onSurface)
+-     Text(rememberInstalledVersions372().appLabel,style=MaterialTheme.typography.bodyMedium,color=scheme.onSurfaceVariant)
+-     if(compact)TextButton(onClick=onUpdateClick,enabled=!busy&&sourceReady!=null,
+-         modifier=Modifier.heightIn(min=48.dp).semantics{contentDescription="$action · Обновления"}){Text(action)}
++     Text(rememberInstalledVersions372().panelInline102(),style=MaterialTheme.typography.bodySmall,color=scheme.onSurfaceVariant)
++     if(busy)Text(action,style=MaterialTheme.typography.bodySmall)
+     }
+-    if(!compact)TextButton(onClick=onUpdateClick,enabled=!busy&&sourceReady!=null,
+-        modifier=Modifier.heightIn(min=48.dp).semantics{contentDescription="$action · Обновления"},
+-        contentPadding=PaddingValues(horizontal=8.dp)){Text(action,fontWeight=FontWeight.SemiBold)}
++    if(!compact)Icon(ObhodusPdfIcons.Chevron,action,tint=scheme.onSurfaceVariant)
+    }
+    if(progress!=null||staged!=null||status.isNotEmpty()){
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/QrScannerActivity.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/QrScannerActivity.kt
+index 8de2e94..7f0f284 100644
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/QrScannerActivity.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/QrScannerActivity.kt
+@@ -200,9 +200,10 @@ class QrScannerActivity : ComponentActivity() {
+ 
+             if (rawValue != null && handled.compareAndSet(false, true)) {
+-                setResult(
+-                    Activity.RESULT_OK,
+-                    Intent().putExtra(EXTRA_QR_TEXT, rawValue)
+-                )
+-                finish()
++                runOnUiThread {
++                    if(!isFinishing && !isDestroyed){
++                        setResult(Activity.RESULT_OK,Intent().putExtra(EXTRA_QR_TEXT,rawValue))
++                        finish()
++                    }
++                }
+             }
+         } finally {
+diff --git a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/ReserveSettings338.kt b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/ReserveSettings338.kt
+index a4660f0..7bf0752 100644
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/ReserveSettings338.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/ReserveSettings338.kt
+@@ -252,5 +252,5 @@ internal fun BundleChoices343(base: LocationConfig, enabled: Boolean, grouped: B
+                     selected = selected, enabled = enabled, role = Role.RadioButton,
+                     onClick = { store.choose(key); mode = store.mode })
+-                    .obhodusSettingsRowPadding345().heightIn(min = 40.dp),
++                    .obhodusSettingsRowPadding345().heightIn(min = 48.dp),
+                     verticalAlignment = Alignment.CenterVertically,
+                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+diff --git a/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/FullPortal37.kt b/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/FullPortal37.kt
+index 3d1f58c..edc66ed 100644
+--- a/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/FullPortal37.kt
++++ b/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/FullPortal37.kt
+@@ -26,5 +26,4 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
+ import kotlinx.coroutines.CancellationException
+ import kotlinx.coroutines.Dispatchers
+-import kotlinx.coroutines.delay
+ import kotlinx.coroutines.isActive
+ import kotlinx.coroutines.flow.first
+@@ -175,5 +174,5 @@ internal fun rememberFullPortal37(phase:ObhodusPhase,blocked:Boolean,globallyCon
+                 session.returnMs=ms.coerceAtMost(RippleReturnMillis102)
+                 if(ms>=RippleReturnMillis102)break
+-                delay(33L)
++                withFrameNanos { it }
+             }
+             // The silver return is finished before a fast repeated start or
+@@ -194,11 +193,9 @@ internal fun rememberFullPortal37(phase:ObhodusPhase,blocked:Boolean,globallyCon
+         if(next==RippleStage102.Pending){
+             snapshotFlow{session.pendingAtlas}.first{it!=null}
+-            val started=TimeSource.Monotonic.markNow()
++            val started=withFrameNanos { it }
+             while(isActive&&session.stage==RippleStage102.Pending){
+                 if(reduced()){session.stage=RippleStage102.PendingStill;break}
+-                val ms=started.elapsedNow().inWholeMilliseconds
+-                val cycle=RipplePendingFrames101*RippleSampleMillis101
+-                session.pendingMs=if(ms<200L)ms.toFloat() else 200f+(ms.toDouble()%cycle.toDouble()).toFloat()
+-                delay(33L)
++                val ms=(withFrameNanos { it }-started)/1_000_000.0
++                session.pendingMs=if(ms<200.0)ms.toFloat() else 200f+(ms%Cycle110.toDouble()).toFloat()
+             }
+         }else if(next==RippleStage102.Finishing||next==RippleStage102.OnBlend){
+@@ -214,5 +211,5 @@ internal fun rememberFullPortal37(phase:ObhodusPhase,blocked:Boolean,globallyCon
+                 if(next==RippleStage102.Finishing)session.finishMs=ms else session.onBlendMs=ms
+                 if(ms>=duration)break
+-                delay(33L)
++                withFrameNanos { it }
+             }
+             Snapshot.withMutableSnapshot{session.finishMs=RippleFinishMillis101;session.onBlendMs=RippleOnBlendMillis102;session.stage=RippleStage102.On}
+@@ -261,6 +258,13 @@ private fun DrawScope.pendingArt101(session:RippleSession101,elapsed:Float){
+     if(atlas==null||elapsed<200f)strip101(session.off)
+     if(atlas!=null){
+-        val p=rippleSample101(if(elapsed<200f)elapsed else elapsed-200f,RipplePendingFrames101,true)
+-        ripplePair101(atlas,p,rippleEase101(elapsed/200f))
++        val p=sample110(if(elapsed<200f)elapsed else elapsed-200f)
++        val opacity=rippleEase101(elapsed/200f)
++        val top=opacity*p.after
++        val middle=opacity*p.before
++        val bottom=opacity*(1f-p.before-p.after)
++        // Source-over compensation. Two draws on straight segments, three at a knot.
++        if(bottom>0f)rippleTile101(atlas,p.center,if(opacity>=1f)1f else (bottom/(1f-top-middle)).coerceIn(0f,1f))
++        if(middle>0f)rippleTile101(atlas,(p.center+16)%17,(middle/(1f-top)).coerceIn(0f,1f))
++        if(top>0f)rippleTile101(atlas,(p.center+1)%17,top)
+     }
+ }
+@@ -278,5 +282,5 @@ private fun DrawScope.drawPose102(s:RippleSession101,p:RipplePose102,neutral:Boo
+             val ms=p.finishMs
+             if(ms<RippleIntroMillis101){
+-                pendingArt101(s,p.startPendingMs)
++                pendingArt101(s,p.startPendingMs+ms)
+                 rippleTile101(atlas,0,rippleEase101(ms/RippleIntroMillis101),neutral)
+             }else{
+diff --git a/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/RippleClock110.kt b/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/RippleClock110.kt
+new file mode 100644
+index 0000000..56a4779
+--- /dev/null
++++ b/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/RippleClock110.kt
+@@ -0,0 +1,23 @@
++package org.olcbox.app.ui.features.home
++
++// Relative RMS luma distance on the approved 640x958 tiles, including 16 -> 0.
++// Integrate the same periodic path at constant arc speed. A short symmetric
++// quadratic segment at each knot matches both velocities across the wrap.
++internal const val Cycle110=1600f
++private val arcs110=floatArrayOf(5.8f,12.4f,18.3f,22.4f,21.7f,21f,19.8f,19.6f,19.9f,21f,20.4f,20f,21f,20.8f,19.1f,12.7f,4.4f)
++private val scale110=arcs110.sum()/Cycle110
++internal data class Weights110(val center:Int,val before:Float,val after:Float)
++internal fun sample110(time:Float):Weights110{
++    val n=arcs110.size
++    var d=(time.coerceAtLeast(0f)%Cycle110)*scale110
++    var i=0
++    while(i<n-1 && d>=arcs110[i]){d-=arcs110[i];i++}
++    val span=arcs110[i]
++    val w=1.8f
++    if(d>=w && d<span-w)return Weights110(i,0f,d/span)
++    val j=if(d<w)i else (i+1)%n
++    val x=if(d<w)d else d-span
++    val a=(w-x)*(w-x)/(4f*w*arcs110[(j+n-1)%n])
++    val b=(w+x)*(w+x)/(4f*w*arcs110[j])
++    return Weights110(j,a,b)
++}
