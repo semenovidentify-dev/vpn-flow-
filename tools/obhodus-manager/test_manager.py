@@ -444,7 +444,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('1.3.20 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.3.21 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -803,10 +803,10 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(v['recent_count'],'1')
         self.assertEqual(v['activity'],{owner:'Недавний трафик'})
         self.assertEqual(m.activity_values(doc,None)['recent_count'],'—')
-    def test_four_separate_screens(self):
+    def test_five_separate_screens(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for screen in ('home','access','traffic','system'):
+        for screen in ('home','access','traffic','system','awg'):
             self.assertEqual(page.count('data-screen="'+screen+'"'),1)
         self.assertIn('liveSet(n,"hidden",n.dataset.screen!==name)',page)
         self.assertNotIn('data-session=',page)
@@ -1035,7 +1035,7 @@ class ManagerTests(unittest.TestCase):
             page=m.page('csrf')
         self.assertNotIn('<header>',page)
         self.assertNotIn('id="theme-toggle"',page)
-        self.assertIn('Manager 1.3.20 · МТС / Толк',page)
+        self.assertIn('Manager 1.3.21 · МТС / Толк',page)
         self.assertIn('class="home-traffic"',page)
         self.assertNotIn('class="today-card"',page)
         self.assertIn('data-live="hist1"',m.today_panel())
@@ -1147,11 +1147,11 @@ class ManagerTests(unittest.TestCase):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
         nav=page.split('<nav class="manager-nav" aria-label="Разделы">',1)[1].split('</nav>',1)[0]
-        self.assertEqual(nav.count('<a href='),4)
+        self.assertEqual(nav.count('<a href='),5)
         self.assertNotIn('<small>',nav)
-        for key,label in (('home','Главная'),('access','Доступ'),('traffic','Статистика'),('system','Система')):
+        for key,label in (('home','Главная'),('access','Доступ'),('traffic','Статистика'),('system','Система'),('awg','AmneziaWG')):
             self.assertIn('href="#'+key+'" aria-label="'+label+'" title="'+label+'"',nav)
-        self.assertIn('width:min(100%,264px)',page)
+        self.assertIn('width:min(100%,316px)',page)
         self.assertIn('min-height:44px;border-radius:24px',page)
         self.assertIn('width:22px;height:22px;stroke-width:1.9',page)
         self.assertIn('nav-selection',nav)

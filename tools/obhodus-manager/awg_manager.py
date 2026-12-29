@@ -1,0 +1,349 @@
+"""Private, local administration of an existing AmneziaWG 2/3 container.
+No server installation, daemon restart, automatic protocol upgrade or secrets in diagnostics.
+"""
+import base64, hashlib, html, importlib.util, io, ipaddress, json, os, re, secrets, shutil, subprocess, sys, tempfile, time
+from pathlib import Path
+from contextlib import contextmanager
+from urllib.request import Request,urlopen
+import fcntl
+
+CONTAINER='amnezia-awg2'
+IFACE='awg0'
+CONFIG='/opt/amnezia/awg/awg0.conf'
+MAX_CONFIG=2*1024*1024
+KEY=re.compile(r'[A-Za-z0-9+/]{43}=\Z')
+ID=re.compile(r'[0-9a-f]{32}\Z')
+CANONICAL={k.lower():k for k in ('Jc','Jmin','Jmax','S1','S2','S3','S4','H1','H2','H3','H4','I1','I2','I3','I4','I5','HeaderProtectionKey','ContentPaddingAddition','RekeyAfterTime','RekeyTimeout','RejectAfterTime','KeepaliveTimeout','MaxHandshakeAttempts','RandomTrailers','DisableCookies','DNS','MTU')}
+PARAMS=set(CANONICAL)-{'dns','mtu'}
+CLIENT={'address','dns','mtu','privatekey','listenport',*PARAMS}
+PEER={'publickey','presharedkey','allowedips','endpoint','persistentkeepalive','advancedsecurity'}
+LIMIT=1500
+# Vendored pinned qrcode and PyPNG (no network, no system package changes).
+VENDOR=Path(__file__).resolve().parent/'vendor'
+if VENDOR.is_dir(): sys.path.insert(0,str(VENDOR))
+class AwgError(ValueError): pass
+def fail(message): raise AwgError(message)
+def key(s):
+    if not isinstance(s,str) or not KEY.fullmatch(s): fail('Некорректный ключ AWG.')
+    try: b=base64.b64decode(s,validate=True)
+    except ValueError: fail('Некорректный ключ AWG.')
+    if len(b)!=32 or not any(b) or base64.b64encode(b).decode()!=s: fail('Некорректный ключ AWG.')
+    return s
+def section_config(raw):
+    if not isinstance(raw,str) or len(raw)>MAX_CONFIG or '\x00' in raw: fail('Некорректный формат конфигурации.')
+    sections=[]
+    for line in raw.splitlines():
+        content=line.split('#',1)[0].strip()
+        if not content: continue
+        if content.startswith('['):
+            if content not in ('[Interface]','[Peer]'): fail('Неизвестный раздел конфигурации.')
+            sections.append((content[1:-1],{}))
+        else:
+            if not sections or '=' not in content: fail('Некорректный формат конфигурации.')
+            k,v=(x.strip() for x in content.split('=',1)); lower=k.lower()
+            if not re.fullmatch(r'[A-Za-z][A-Za-z0-9]*',k) or (lower in sections[-1][1] and lower not in ('preup','postup','predown','postdown')) or not v: fail('Некорректное поле конфигурации.')
+            sections[-1][1][lower]=v
+    if not sections or sections[0][0]!='Interface' or any(n!='Peer' for n,_ in sections[1:]): fail('Нужны Interface и Peer.')
+    return sections[0][1],[d for n,d in sections[1:]]
+def norm_ips(value):
+    try: return tuple(sorted(str(ipaddress.ip_network(v.strip(),strict=False)) for v in value.split(',')))
+    except ValueError: fail('Некорректные AllowedIPs.')
+def file_peers(peers):
+    result={}
+    for p in peers:
+        pub=key(p.get('publickey'))
+        if pub in result: fail('Повторяющийся серверный peer.')
+        result[pub]=norm_ips(p.get('allowedips',''))
+    return result
+def parse_live(raw):
+    result={}
+    for line in raw.splitlines():
+        parts=line.split(maxsplit=1)
+        if len(parts)!=2: fail('Не удалось прочитать список подключений.')
+        pub=key(parts[0])
+        if pub in result: fail('Повторяющийся серверный peer.')
+        result[pub]=norm_ips(','.join(re.split(r'[,\s]+',parts[1].strip()))) if parts[1]!='(none)' else ()
+    return result
+def allocate(interface, peers):
+    try: nets=[ipaddress.ip_interface(x.strip()) for x in interface['address'].split(',')]
+    except (ValueError,KeyError): fail('Неизвестная адресная сеть сервера.')
+    ipv4=[x for x in nets if x.version==4]
+    if len(ipv4)!=1 or ipv4[0].network.num_addresses>65536: fail('Неподдерживаемая адресная сеть.')
+    own=ipv4[0]; used=[ipaddress.ip_network(x) for v in peers.values() for x in v if ':' not in x]
+    for addr in own.network.hosts():
+        if addr!=own.ip and not any(addr in x for x in used): return str(addr)+'/32'
+    fail('Свободных адресов нет.')
+def endpoint(value):
+    if not re.fullmatch(r'(?:[a-zA-Z0-9.-]{1,253}|\[[0-9a-fA-F:]+\]):[0-9]{1,5}',value): fail('Некорректный адрес сервера.')
+    if not 1<=int(value.rsplit(':',1)[1])<=65535: fail('Некорректный порт.')
+    return value
+def atomic(path,data):
+    fd,tmp=tempfile.mkstemp(prefix='.awg-',dir=path.parent)
+    try:
+        with os.fdopen(fd,'w',encoding='utf-8') as f:
+            os.fchmod(f.fileno(),0o600); f.write(data); f.flush(); os.fsync(f.fileno())
+        os.replace(tmp,path)
+        d=os.open(path.parent,os.O_DIRECTORY)
+        try: os.fsync(d)
+        finally: os.close(d)
+    finally:
+        if os.path.exists(tmp): os.unlink(tmp)
+def run(*args, data=None):
+    try:
+        r=subprocess.run(('docker','exec','-i',CONTAINER,*args),input=data,capture_output=True,text=True,timeout=12,check=False)
+    except (OSError,subprocess.SubprocessError): fail('AmneziaWG недоступна на сервере.')
+    if r.returncode or len(r.stdout)>MAX_CONFIG: fail('AmneziaWG не подтвердила операцию.')
+    return r.stdout
+def read_server(call=run):
+    raw=call('cat',CONFIG)
+    iface,peers=section_config(raw)
+    live=parse_live(call('awg','show',IFACE,'allowed-ips'))
+    if live!=file_peers(peers): fail('Список действующих ключей не совпадает с файлом сервера. Изменения заблокированы.')
+    pub=key(call('awg','show',IFACE,'public-key').strip())
+    if key(call('awg','pubkey',data=key(iface['privatekey'])+'\n').strip())!=pub: fail('Ключ интерфейса не совпадает с сервером.')
+    port=call('awg','show',IFACE,'listen-port').strip()
+    if not port.isdecimal() or not 1<=int(port)<=65535: fail('Не удалось проверить порт.')
+    return raw,iface,live,pub,port
+# Fixed shell command, only a SHA (not configuration or secret) passed as argument.
+# Candidate is sent on stdin. The original interface is retained, no systemctl/docker restart.
+APPLY=r'''
+set -eu
+p=/opt/amnezia/awg/awg0.conf
+[ -f "$p" ] && [ ! -L "$p" ]
+umask 077
+d=/opt/amnezia/awg/.obhodus-manager-lock
+mkdir "$d"
+# Keep the journal on ambiguous failure. Only clear following proven rollback or commit.
+sha256sum "$p" | grep -q "^$1 " || { rmdir "$d"; exit 1; }
+cp -p "$p" "$d/original.conf"
+cat > "$d/awg0.conf"
+chmod 600 "$d/awg0.conf"
+# Validate syntax without changing the live interface.
+awg-quick strip "$d/awg0.conf" > "$d/new.strip" || { rm -rf "$d"; exit 1; }
+sha256sum "$p" | grep -q "^$1 " || { rm -rf "$d"; exit 1; }
+printf '%s\n' "$2" "$3" "$4" > "$d/intent"
+# Parse only the exact identified peer. The PSK never appears in argv or output.
+extract_psk() {
+  awk -v target="$2" '
+   /^\[Peer\][[:space:]]*$/ { if (pub==target) {print psk; done=1; exit}; pub=""; psk="" }
+   /^[[:space:]]*PublicKey[[:space:]]*=/ { sub(/^[^=]*=[[:space:]]*/,""); sub(/[[:space:]]*#.*/,""); sub(/[[:space:]]+$/,""); pub=$0 }
+   /^[[:space:]]*PresharedKey[[:space:]]*=/ { sub(/^[^=]*=[[:space:]]*/,""); sub(/[[:space:]]*#.*/,""); sub(/[[:space:]]+$/,""); psk=$0 }
+   END {if(!done && pub==target)print psk}
+  ' "$1"
+}
+set_peer() {
+  extract_psk "$1" "$2" > "$d/psk"
+  # Add security flag only when the reviewed source server peer had it.
+  src="$1"; pub="$2"; ip="$3"; mode="$4"
+  set -- awg set awg0 peer "$pub" allowed-ips "$ip"
+  if grep -q '[^[:space:]]' "$d/psk"; then set -- "$@" preshared-key "$d/psk"; fi
+  if [ "$mode" != absent ]; then set -- "$@" advanced-security "$mode"; fi
+  "$@" 
+}
+has_peer() { awg show awg0 peers | grep -Fxq "$1"; }
+has_address() { awg show awg0 allowed-ips | awk -v pub="$1" -v ip="$2" '$1==pub && $2==ip && NF==2 {ok=1} END{exit !ok}'; }
+if [ "$4" = add ]; then
+  ! has_peer "$2" || exit 1
+  if ! set_peer "$d/awg0.conf" "$2" "$3" "$5" || ! has_address "$2" "$3"; then
+    awg set awg0 peer "$2" remove && ! has_peer "$2" && rm -rf "$d"
+    exit 1
+  fi
+else
+  has_address "$2" "$3" || exit 1
+  if ! awg set awg0 peer "$2" remove || has_peer "$2"; then
+    set_peer "$d/original.conf" "$2" "$3" "$5" && has_address "$2" "$3" && rm -rf "$d"
+    exit 1
+  fi
+fi
+if ! sha256sum "$p" | grep -q "^$1 " || ! mv -f "$d/awg0.conf" "$p"; then
+  if [ "$4" = add ]; then
+    awg set awg0 peer "$2" remove && ! has_peer "$2" && rm -rf "$d"
+  else
+    set_peer "$d/original.conf" "$2" "$3" "$5" && has_address "$2" "$3" && rm -rf "$d"
+  fi
+  exit 1
+fi
+sync "$p" 2>/dev/null || sync
+rm -rf "$d"
+'''
+def apply(raw,new,pub,addr,action,advanced='absent',call=run):
+    key(pub)
+    if ipaddress.ip_network(addr).prefixlen!=32 or action not in ('add','remove') or advanced not in ('absent','true','false'): fail('Некорректная операция.')
+    expected=file_peers(section_config(new)[1])
+    call('sh','-c',APPLY,'sh',hashlib.sha256(raw.encode()).hexdigest(),pub,addr,action,advanced,data=new)
+    after,_,live,_,_=read_server(call)
+    if after!=new or live!=expected: fail('Файл сервера изменился; проверьте состояние.')
+    return live
+def remove_peer(raw,pub):
+    # Preserve the exact bytes of all unrelated sections, including comments.
+    blocks=re.split(r'(?m)(?=^[ \t]*\[Peer\][ \t]*$)',raw)
+    hits=[]
+    for ix,b in enumerate(blocks[1:],1):
+        m=re.search(r'(?im)^\s*PublicKey\s*=\s*([^#\s]+)',b)
+        if m and m[1]==pub: hits.append(ix)
+    if len(hits)!=1: fail('Не найден единственный управляемый ключ.')
+    return ''.join(b for i,b in enumerate(blocks) if i!=hits[0])
+class Manager:
+    def __init__(self,state,call=run):
+        self.state=Path(state); self.call=call
+    @contextmanager
+    def lock(self):
+        path=self.state/'awg-manager'
+        path.mkdir(mode=0o700,exist_ok=True)
+        if path.is_symlink() or path.stat().st_mode&0o077: fail('Небезопасное хранилище.')
+        with (path/'lock').open('a') as f:
+            fcntl.flock(f,fcntl.LOCK_EX); yield path
+    def load(self,p):
+        if not (p/'clients.json').exists(): return {'template':None,'clients':{}}
+        doc=json.loads((p/'clients.json').read_text())
+        if set(doc)!={'template','clients'} or not isinstance(doc['clients'],dict): fail('Хранилище AmneziaWG повреждено.')
+        return doc
+    def save(self,p,doc): atomic(p/'clients.json',json.dumps(doc,ensure_ascii=False))
+    def probe(self):
+        with self.lock() as p:
+            doc=self.load(p); raw,iface,live,pub,port=read_server(self.call)
+            managed={v['public']:v for v in doc['clients'].values()}
+            rows=[]
+            handshake={}
+            try:
+                for line in self.call('awg','show',IFACE,'latest-handshakes').splitlines():
+                    k,v=line.split(); handshake[key(k)]=int(v)
+            except (AwgError,ValueError): pass
+            version='Не определена'
+            try:
+                v=self.call('awg','--version').strip()
+                match=re.search(r'v\d+\.\d+\.\d+(?:-\d+)?',v)
+                if match: version=match[0]
+            except AwgError: pass
+            for uid,v in doc['clients'].items():
+                rows.append({'id':uid,'name':v['name'],'address':v['address'],'active':live.get(v['public'])==(v['address'],),'pending':v.get('pending',False),'handshake':handshake.get(v['public'],0)})
+            prior=[]
+            existing_rows={r['publickey']:r for r in section_config(raw)[1]}
+            source=(doc['template'] or {}).get('source_public')
+            for k in sorted(set(live)-set(managed)):
+                fingerprint=hashlib.sha256(k.encode()).hexdigest()
+                row=existing_rows[k]
+                can_revoke=k!=source and bool(doc['template']) and len(live[k])==1 and live[k][0].endswith('/32') and set(row)<={'publickey','allowedips','presharedkey','advancedsecurity'}
+                prior.append({'id':fingerprint,'fingerprint':fingerprint[:10],'address':', '.join(live[k]),'handshake':handshake.get(k,0),'can_revoke':can_revoke})
+            locked=False
+            try: self.call('test','!','-d','/opt/amnezia/awg/.obhodus-manager-lock')
+            except AwgError: locked=True
+            return {'ready':True,'template':bool(doc['template'] and doc['template']['server']==pub),'peers':len(live),'external':len(prior),'prior':prior,'rows':rows,'version':version,'port':port,'qr':bool(importlib.util.find_spec('qrcode') and importlib.util.find_spec('png')),'locked':locked}
+    def updates(self):
+        # Read-only: only compare actual tools version with official stable release.
+        installed=self.call('awg','--version').strip()
+        match=re.search(r'v(\d+\.\d+\.\d+)',installed)
+        try:
+            req=Request('https://api.github.com/repos/amnezia-vpn/amneziawg-tools/releases/latest',headers={'User-Agent':'Obhodus-Manager/1.3.21','Accept':'application/vnd.github+json'})
+            with urlopen(req,timeout=6) as response:
+                raw=response.read(1024*1024+1)
+            if len(raw)>1024*1024: fail('Ответ GitHub слишком большой.')
+            d=json.loads(raw)
+            tag=d.get('tag_name','')
+            if d.get('draft') or d.get('prerelease') or not re.fullmatch(r'v\d+\.\d+\.\d+',tag): fail('Версия инструментов не подтверждена.')
+            # Date/build tag ordering only; engine and client releases remain independent.
+            if not match: state='Сравнение недоступно'
+            else:
+                current=tuple(map(int,match[1].split('.'))); latest=tuple(map(int,tag[1:].split('.')))
+                state='Есть обновление инструментов' if latest>current else ('Инструменты актуальны' if latest==current else 'Установленная версия новее')
+            return {'status':state,'latest':tag}
+        except (OSError,ValueError,TypeError,KeyError): fail('Не удалось проверить официальные обновления.')
+    def template(self,raw):
+        # The owner supplies a known working client config once, on the private panel.
+        # Neither the source private key nor preshared key is retained.
+        if len(raw)>20000: fail('Конфигурация слишком большая.')
+        iface,peers=section_config(raw)
+        if len(peers)!=1 or not set(iface)<=CLIENT or not set(peers[0])<=PEER: fail('Неподдерживаемая конфигурация клиента.')
+        peer=peers[0]
+        with self.lock() as p:
+            server,meta,live,pub,port=read_server(self.call)
+            if key(peer.get('publickey'))!=pub: fail('Конфигурация не относится к этому серверу.')
+            existing=key(self.call('awg','pubkey',data=key(iface.get('privatekey'))+'\n').strip())
+            if existing not in live: fail('Не найден действующий клиент этого сервера.')
+            if not norm_ips(peer.get('allowedips','')): fail('Маршруты не заданы.')
+            address=norm_ips(iface.get('address',''))
+            if len(address)!=1 or live[existing]!=address or ':' in address[0]: fail('Неподдерживаемый адрес клиента.')
+            server_peer=next((v for v in section_config(server)[1] if v.get('publickey')==existing),None)
+            if not server_peer or peer.get('presharedkey','')!=server_peer.get('presharedkey',''): fail('PSK исходной конфигурации не совпадает с сервером.')
+            modes=[server_peer.get('advancedsecurity','absent').lower(),peer.get('advancedsecurity','absent').lower()]
+            if any(v not in ('true','false','absent') for v in modes): fail('Неподдерживаемый режим защиты.')
+            if any(k in server_peer for k in ('endpoint','persistentkeepalive')): fail('Исходный peer использует нестандартные серверные настройки.')
+            # Ensure obfuscation settings are present; retain only the supplied working client's options.
+            if not any(k in PARAMS for k in iface): fail('В конфигурации не найдено параметров AmneziaWG.')
+            # For existing 3.1 installations, preserve keepalive range and header protection.
+            options={k:v for k,v in iface.items() if k not in ('privatekey','address','listenport')}
+            doc=self.load(p); doc['template']={'server':pub,'source_public':existing,'options':options,'endpoint':endpoint(peer['endpoint']),'allowedips':peer['allowedips'],'keepalive':peer.get('persistentkeepalive','25'),'psk':bool(peer.get('presharedkey')),'server_advanced':modes[0],'client_advanced':modes[1]}; self.save(p,doc)
+    def create(self,name,uid):
+        if not isinstance(name,str) or not 1<=len(name.strip())<=80 or any(ord(x)<32 for x in name) or not ID.fullmatch(uid): fail('Укажите имя устройства.')
+        with self.lock() as p:
+            doc=self.load(p); raw,iface,live,pub,port=read_server(self.call)
+            self.call('test','!','-d','/opt/amnezia/awg/.obhodus-manager-lock')
+            if uid in doc['clients']:
+                v=doc['clients'][uid]
+                if v['name']!=name.strip(): fail('Идентификатор уже используется.')
+                return self._confirmed(v,live)
+            t=doc['template']
+            if not t or t['server']!=pub: fail('Сначала импортируйте рабочую конфигурацию.')
+            if len(doc['clients'])>=LIMIT: fail('Достигнут лимит подключений.')
+            addr=allocate(iface,live)
+            private=key(self.call('awg','genkey').strip())
+            public=key(self.call('awg','pubkey',data=private+'\n').strip())
+            if public in live: fail('Повторяющийся ключ.')
+            psk=key(self.call('awg','genpsk').strip()) if t['psk'] else ''
+            client='[Interface]\nPrivateKey = '+private+'\nAddress = '+addr+'\n'
+            client+=''.join(CANONICAL[k]+' = '+v+'\n' for k,v in t['options'].items())
+            client+='\n[Peer]\nPublicKey = '+pub+'\n'+('PresharedKey = '+psk+'\n' if psk else '')+('AdvancedSecurity = '+t.get('client_advanced','absent')+'\n' if t.get('client_advanced','absent')!='absent' else '')+'AllowedIPs = '+t['allowedips']+'\nEndpoint = '+t['endpoint']+'\nPersistentKeepalive = '+t['keepalive']+'\n'
+            extra='\n[Peer]\nPublicKey = '+public+'\n'+('PresharedKey = '+psk+'\n' if psk else '')+('AdvancedSecurity = '+t.get('server_advanced','absent')+'\n' if t.get('server_advanced','absent')!='absent' else '')+'AllowedIPs = '+addr+'\n'
+            v={'name':name.strip(),'address':addr,'public':public,'config':client,'pending':True,'advanced':t.get('server_advanced','absent')}
+            doc['clients'][uid]=v; self.save(p,doc)
+            after=apply(raw,raw.rstrip()+'\n'+extra,public,addr,'add',v['advanced'],self.call)
+            self._confirmed(v,after); v['pending']=False; self.save(p,doc); return client
+    def _confirmed(self,v,live):
+        if live.get(v['public'])!=(v['address'],): fail('Ключ не подтверждён сервером.')
+        return v['config']
+    def export(self,uid):
+        if not ID.fullmatch(uid): fail('Неверный идентификатор.')
+        with self.lock() as p:
+            doc=self.load(p); _,_,live,_,_=read_server(self.call)
+            if uid not in doc['clients']: fail('Ключ не найден.')
+            return self._confirmed(doc['clients'][uid],live)
+    def qr(self,uid):
+        config=self.export(uid)
+        try:
+            import qrcode
+            from qrcode.image.pure import PyPNGImage
+            q=qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_M,box_size=5,border=4)
+            q.add_data(config.encode('utf-8')); q.make(fit=True)
+            out=io.BytesIO(); q.make_image(image_factory=PyPNGImage).save(out)
+            data=out.getvalue()
+        except (ImportError,ValueError,RuntimeError,OverflowError): fail('Не удалось создать QR-код.')
+        if not data.startswith(b'\x89PNG\r\n\x1a\n') or len(data)>2*1024*1024: fail('Не удалось создать QR-код.')
+        return data
+    def revoke_existing(self,fingerprint):
+        if not re.fullmatch(r'[0-9a-f]{64}',fingerprint): fail('Неверный идентификатор.')
+        with self.lock() as p:
+            doc=self.load(p); raw,_,live,pub,_=read_server(self.call)
+            self.call('test','!','-d','/opt/amnezia/awg/.obhodus-manager-lock')
+            t=doc['template']
+            if not t or t['server']!=pub: fail('Сначала подтвердите рабочий профиль.')
+            matches=[k for k in live if hashlib.sha256(k.encode()).hexdigest()==fingerprint]
+            if len(matches)!=1: fail('Не найден единственный ключ.')
+            target=matches[0]
+            if target==t.get('source_public') or any(v['public']==target for v in doc['clients'].values()): fail('Подключение защищено от отзыва в этом разделе.')
+            row=next(v for v in section_config(raw)[1] if v['publickey']==target)
+            if set(row)-{'publickey','allowedips','presharedkey','advancedsecurity'} or len(live[target])!=1 or not live[target][0].endswith('/32'): fail('Для этого подключения нужен отдельный аудит.')
+            addr=live[target][0]; mode=row.get('advancedsecurity','absent').lower()
+            after=apply(raw,remove_peer(raw,target),target,addr,'remove',mode,self.call)
+            if target in after: fail('Отзыв не подтверждён.')
+    def revoke(self,uid):
+        if not ID.fullmatch(uid): fail('Неверный идентификатор.')
+        with self.lock() as p:
+            doc=self.load(p); raw,_,live,_,_=read_server(self.call)
+            self.call('test','!','-d','/opt/amnezia/awg/.obhodus-manager-lock')
+            v=doc['clients'].get(uid)
+            if not v: fail('Ключ не найден.')
+            if v['public'] in live:
+                self._confirmed(v,live)
+                after=apply(raw,remove_peer(raw,v['public']),v['public'],v['address'],'remove',v.get('advanced','absent'),self.call)
+                if v['public'] in after: fail('Отзыв не подтверждён.')
+            del doc['clients'][uid]; self.save(p,doc)

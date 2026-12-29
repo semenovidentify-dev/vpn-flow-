@@ -1,0 +1,40 @@
+name: Obhodus Manager 1.3.21 AWG verification
+on:
+  push:
+    branches: [feature/obhodus-manager-ui-1321-awg]
+    paths:
+      - 'tools/obhodus-manager/**'
+      - '.github/workflows/manager-awg-check.yml'
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: tools/obhodus-manager
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pinned offline QR runtime and test dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/manager-awg"
+          py="$RUNNER_TEMP/manager-awg/bin/python"
+          "$py" -m pip install --no-deps --no-index --target vendor qr-wheels/*.whl
+          "$py" -m pip install playwright==1.52.0 Pillow==11.3.0 zxing-cpp==2.3.0
+      - name: Manager and AWG regressions; actual isolated transaction and installer rollback
+        run: |
+          py="$RUNNER_TEMP/manager-awg/bin/python"
+          "$py" -m py_compile manager.py awg_manager.py awg_panel.py
+          bash -n deploy_awg_manager.sh bootstrap_awg_manager.sh
+          "$py" -m unittest -v test_manager test_flow_core test_stage_core test_activate_core test_deploy_manager test_import_core_candidate test_awg_manager test_awg_transaction test_deploy_awg_manager
+      - name: Browser AWG on mobile and desktop
+        run: |
+          py="$RUNNER_TEMP/manager-awg/bin/python"
+          "$py" -m playwright install --with-deps chromium
+          "$py" check_awg_browser.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: manager-awg-ui-evidence
+          path: tools/obhodus-manager/browser-evidence/
+          if-no-files-found: warn
