@@ -9,7 +9,7 @@ const $=id=>document.getElementById(id);
 const sheet=$('sheet'),tg=window.Telegram?.WebApp;
 const provider=new Windows();
 let s=null,dash=null,names=[],page='home',period=0,mode='all',dateLimit=null,query='',logFilter='all',logPeriod=null;
-let detailItem=null,dashSerial=0,sessionEnded=false,syncNeeded=false;
+let detailItem=null,dashSerial=0,sessionEnded=false,syncNeeded=false,editEpoch=0;
 let look='auto',pending=false,toastTimer,loadError='',refreshing=false;
 try{look=localStorage.getItem('sf-tone')||look}catch{}
 const platform=matchMedia('(prefers-color-scheme:dark)');
@@ -102,7 +102,7 @@ function statistics(){
     '<div class="charts">'+chart('blue','Заявки',t.orders,t.leads)+chart('indigo','Отклики',t.replies,t.answers)+'</div>'+
     '<div class="group">'+btn('duplicates',ico('copy')+'Дубли<b>'+t.dup+'</b>','pref')+
     btn('rejected',ico('filter')+'Отсеяно<b>'+t.skip+'</b>','pref')+'</div>'+
-    '<p class="caption">Периоды считаются по часам сервера. Отклики учитываются в день отметки. Дубли фиксируются с версии 0.1.7.</p>'+btn('journal','Журнал проверок','primary wide','period'));
+    '<p class="caption">Отклики учитываются в день отметки.</p>'+btn('journal','Журнал проверок','primary wide','period'));
 }
 
 // Each response belongs to a route and a specific set of filters.
@@ -110,6 +110,7 @@ let feedPending=false,archive={before:0},searchTimer;
 function endSession(){
   sessionEnded=true;provider.token='';provider.raw=null;s=null;dash=null;query='';detailItem=null;
   clearTimeout(searchTimer);dashSerial++;archive={before:0};feedPending=false;
+  clearTimeout(toastTimer);$('toast').hidden=true;$('toast').textContent='';names=[];
   if(sheet.open)layers.close(true);
   sheet.replaceChildren();$('dock').replaceChildren();$('head').replaceChildren();
   $('view').innerHTML=empty('Откройте Sales Flow заново через меню бота.');
@@ -174,10 +175,10 @@ function sources(){
     const src=provider.raw.sources[i],total=dash.counts[src.id]||0;
     return '<div class="source-row"><span class="folder-icon">'+ico('radio')+'</span><div class="flex"><strong>'+esc(ch)+'</strong><small>'+
       (s.enabled[i]?(src.warning?esc(src.warning):plural(total,['заявка','заявки','заявок'])):'Выключен')+
-      '</small></div>'+btn('toggle','','switch',i,'role="switch" '+label(ch)+' aria-checked="'+!!s.enabled[i]+'"')+'</div>';
+      '</small></div>'+btn('toggle','','switch',src.id,'role="switch" '+label(ch)+' aria-checked="'+!!s.enabled[i]+'"')+'</div>';
   }).join('')+'</div><div class="section-name">Проверка</div><div class="group">'+
     btn('composer',ico('note')+'Проверить пост','pref')+btn('journal',ico('history')+'Журнал проверок','pref')+
-    '</div><p class="caption">Чтобы удалить канал, откройте панель на компьютере. Если выключить все источники, поиск встанет на паузу.</p>';
+    '</div><p class="caption">Отключение последнего источника остановит поиск.</p>';
 }
 function journalRows(){
   const more=archiveFooter();
@@ -188,13 +189,16 @@ function journal(){
     '<div id="results">'+journalRows()+'</div>';
 }
 function settings(){
-  const row=(id,ic,t)=>btn(id,ico(ic)+t,'pref');
+  const row=(id,ic,title)=>btn(id,ico(ic)+'<span>'+title+'</span><i class="pref-next" aria-hidden="true"></i>','pref');
   return '<div class="section-name">Оформление</div><section class="group prefs">'+seg('theme',{auto:'Авто',light:'Светлая',dark:'Тёмная'},look)+'</section>'+
+    '<div class="section-name">Для откликов</div><section class="group">'+
+    row('sf-business','note','Коммерческий профиль')+row('sf-w-list','layers','Работы')+'</section>'+
     '<div class="section-name">Управление</div><section class="group">'+
-    row('sf-w-list','layers','Работы')+row('sf-business','note','Коммерческий профиль')+row('sf-filters','settings','Поиск и отклики')+row('sf-list','plane','Отклики и журнал')+
-    (provider.raw.replyMode!=='search'&&provider.raw.replyMode?row('sf-stop','pause','Остановить отклики'):'')+
+    row('sf-filters','settings','Поиск и отклики')+row('sf-list','plane','Отклики и журнал')+
+    (provider.raw.replyMode!=='search'&&provider.raw.replyMode?btn('sf-stop',ico('pause')+'Остановить отклики','pref danger'):'')+
+    '</section><div class="section-name">Проверка</div><section class="group">'+
     row('journal','history','Журнал проверок')+row('report','document','Отчёт об оценках')+
-    row('info','info','О панели')+'</section><p class="caption">Поиск выполняет домашний сервер. Для выхода закройте окно.</p>';
+    row('info','info','О панели')+'</section>';
 }
 function render(){
   if(sessionEnded)return;
@@ -269,7 +273,7 @@ function detail(e){
     btn('close','Готово','plain wide'));
 }
 function composer(){
-  modal('composer','Проверить пост','<p class="hint">Проверка по правилам сервера. Текст не попадёт в ленту, статистику или Telegram.</p>'+
+  modal('composer','Проверить пост','<p class="hint">Проверьте, пройдёт ли объявление фильтры. Оно не попадёт в ленту.</p>'+
     '<form id="form"><label for="post">Текст публикации</label><textarea id="post" rows="5" maxlength="4096" required placeholder="Ищу дизайнера для логотипа…"></textarea><p class="error" role="alert"></p>'+
     '<button class="primary wide" type="submit" id="submit" disabled>Проверить</button></form>');
   const form=$('form'),input=$('post'),button=$('submit');
@@ -284,8 +288,8 @@ function composer(){
   };
 }
 function info(){
-  modal('info','О панели','<p>Sales Flow 0.1.10 · Поиск работает на компьютере, даже если закрыть Telegram. Уведомления приходят в подключённую группу.</p><p>Кнопка «Отметить отклик» меняет статистику без отправки сообщения. Отложенные заявки и оценки доступны на всех устройствах владельца.</p>'+
-    line('Последняя заявка',provider.raw.lastLead?dt(provider.raw.lastLead*1000):'Пока нет')+
+  modal('info','О панели','<p>Поиск продолжается после закрытия Telegram. Чтобы удалить источник, откройте Sales Flow на компьютере.</p>'+
+    line('Версия','0.1.11')+line('Последняя заявка',provider.raw.lastLead?dt(provider.raw.lastLead*1000):'Пока нет')+
     line('Уведомление',provider.raw.last?dt(provider.raw.last*1000):'Пока нет')+
     btn('close','Готово','primary wide'));
 }
@@ -302,11 +306,14 @@ async function review(){
 }
 async function change(action,id){
   if(pending)return;
-  if(refreshing){note('Обновляем состояние. Повторите через секунду.');return}
-  pending=true;
   const op=action==='run'?'run':'source';
+  const index=op==='source'?provider.raw.sources.findIndex(src=>src.id===id):-1;
+  if(op==='source'&&index<0){note('Список источников изменился');return sync()}
+  pending=true;
+  editEpoch++;
+  if(refreshing)syncNeeded=true;
   try{
-    const next=await provider.change(op,Number(id));
+    const next=await provider.change(op,index);
     if(sessionEnded)return;
     next.events=s.events;s=next;names=provider.raw.sources.map(x=>x.title);loadError='';
     if(op==='source'&&page==='sources'){
@@ -315,7 +322,7 @@ async function change(action,id){
       updated.innerHTML=sources();
       const controls=$('view').querySelectorAll('.switch');
       const replacements=updated.content.querySelectorAll('.switch');
-      if(controls.length!==replacements.length)return render();
+      if(controls.length!==replacements.length||[...controls].some((el,i)=>el.dataset.id!==replacements[i].dataset.id)||$('view').querySelector('.notice'))return render();
       $('view').querySelector('.section-name').textContent=updated.content.querySelector('.section-name').textContent;
       controls.forEach((current,i)=>{
         const next=replacements[i];
@@ -324,8 +331,11 @@ async function change(action,id){
         current.previousElementSibling.innerHTML=next.previousElementSibling.innerHTML;
       });
     }else if(page!=='feed'){render();appear($('view').querySelector('.status'),3,155)}
-  }catch{if(!provider.token)return endSession();note('Проверьте связь с сервером и откройте панель заново.')}
-  finally{pending=false}
+  }catch(err){
+    if(!provider.token)return endSession();
+    note(err.status===409?'Состояние изменилось на другом устройстве. Обновляем…':err.status===400?err.message:'Связь прервалась. Проверяем состояние…');
+    syncNeeded=true;
+  }finally{pending=false;if(syncNeeded)sync()}
 }
 function openJournal(key='all',p=null){
   if(page!=='log')logParent=page;
@@ -403,7 +413,7 @@ document.addEventListener('click',async ev=>{
   if(['yes','no','star','reply'].includes(act)){
     const selected=detailItem;
     if(pending||!selected||selected.id!==Number(id)||selected.id<=0)return;
-    haptic();pending=true;
+    haptic();pending=true;editEpoch++;if(refreshing)syncNeeded=true;
     try{
       let fresh,conflict=false;
       try{fresh=await provider.mark(selected,act)}
@@ -457,10 +467,6 @@ document.addEventListener('input',ev=>{if(ev.target.id==='search'){
 document.addEventListener('submit',ev=>{if(ev.target.id==='search-form'){ev.preventDefault();$('search').blur()}});
 function updateBounds(){
   const stable=tg?.viewportStableHeight;
-  for(const side of ['left','right']){
-    const inset=(tg?.safeAreaInset?.[side]||0)+(tg?.contentSafeAreaInset?.[side]||0);
-    document.documentElement.style.setProperty('--'+side,inset+'px');
-  }
   if(stable>0)document.documentElement.style.setProperty('--stage',stable+'px');
   const top=(tg?.safeAreaInset?.top||0)+(tg?.contentSafeAreaInset?.top||0);
   const bottom=(tg?.safeAreaInset?.bottom||0)+(tg?.contentSafeAreaInset?.bottom||0);
@@ -493,23 +499,27 @@ async function sync(initial=false){
   if(provider.until&&Date.now()>=provider.until)return endSession();
   if(refreshing||pending){syncNeeded=true;return}
   refreshing=true;syncNeeded=false;
+  const startedAt=editEpoch;
   try{
     const before=JSON.stringify(provider.raw);
-    const next=await (initial?provider.start(tg?.initData):provider.state());
-    if(!provider.token||sessionEnded)return;
-    const changed=!dash||provider.raw.revision!==dash.revision;
+    if(initial&&!provider.token)await provider.authorize(tg?.initData);
+    const raw=await provider.snapshot();
+    if(!provider.token||sessionEnded||startedAt!==editEpoch)return;
+    const changed=!dash||raw.revision!==dash.revision;
     if(changed){
-      const key=++dashSerial;
-      const data=await provider.dashboard(period);
-      if(sessionEnded||key!==dashSerial)return;
+      const key=dashSerial,requestedPeriod=period;
+      const data=await provider.dashboard(requestedPeriod);
+      if(sessionEnded||startedAt!==editEpoch)return;
+      if(key!==dashSerial||period!==requestedPeriod){syncNeeded=true;return}
       dash=data;feedPending=true;
     }
+    const next=provider.adopt(raw);
     if(s)next.events=s.events;
     s=next;names=provider.raw.sources.map(x=>x.title);
     const needsRender=!!loadError||before!==JSON.stringify(provider.raw)||changed;
     loadError='';
     if(page==='feed'||page==='log'){
-      if($('view').querySelector('.notice'))render();
+      $('view').querySelector('.notice')?.remove();
       if(page==='feed'&&!!$('view').querySelector('[data-id="star"]')!==!!(dash.stars||mode==='star')){
         if(!$('search')?.matches(':focus'))render();
       }
@@ -525,7 +535,11 @@ async function sync(initial=false){
       }
       return endSession();
     }
-    loadError='Связь прервана. Повторяем подключение…';render();
+    if(startedAt!==editEpoch||sessionEnded)return;
+    loadError='Нет связи. Подключаемся снова…';
+    if((page==='feed'||page==='log')&&$('results')){
+      if(!$('view').querySelector('.notice'))$('view').insertAdjacentHTML('afterbegin','<p class="notice" role="status">'+esc(loadError)+'</p>');
+    }else render();
   }finally{refreshing=false;if(syncNeeded&&!pending)queueMicrotask(()=>sync())}
 }
 connect();render();

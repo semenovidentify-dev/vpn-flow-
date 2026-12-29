@@ -382,6 +382,19 @@ class Contract(unittest.IsolatedAsyncioTestCase):
         self.c.access.revoke_mini()
         await self.post('info',status=401)
 
+    async def test_equivalent_rules_keep_manual_drafts(self):
+        await self.arm('draft')
+        await self.submit(body=OLD)
+        p=self.q.profile()
+        rev=p['rev']
+        p['services'].reverse()
+        await self.post('save',profile=p,confirm='allow-draft')
+        self.assertEqual(self.state(),'draft')
+        self.assertEqual(self.q.profile()['rev'],rev)
+        p['minimum']=p['minimum']+1000
+        await self.post('save',profile=p,confirm='allow-draft')
+        self.assertEqual(self.state(),'cancelled')
+
     async def test_approval_double_tap_and_no_arbitrary_text(self):
         p=await self.arm('draft')
         await self.submit(body=OLD)

@@ -19,9 +19,8 @@ export function catalog(list){
   const n=list.items.length;
   const add=call('new',ico('plus')+'Добавить работу','','wide primary');
   if(!n)return '<div class="pf-empty"><span>'+ico('layers')+'</span><h3>Портфолио пока пусто</h3>'+
-    hint('Добавьте примеры с телефона. Sales Flow предложит подходящие работы в черновике отклика.')+'</div>'+add+
-    '<div class="pf-privacy">Только для владельца · Без публикации на сайте</div>';
-  return '<div class="pf-summary"><strong>'+plural(n,['проект','проекта','проектов'])+'</strong><span>На сервере · '+size(list.used)+'</span></div>'+
+    hint('Добавьте работы, чтобы подбирать примеры к заказам.')+'</div>'+add;
+  return '<div class="pf-summary"><strong>'+plural(n,['проект','проекта','проектов'])+'</strong><span>'+size(list.used)+'</span></div>'+
     add+filter()+'<div class="pf-grid">'+list.items.map(w=>call('open',picture(w.cover)+
     '<span class="pf-tile-meta"><small>'+category(w)+'</small><b>'+esc(w.title)+'</b><span>'+
     (w.enabled?(w.files.length?plural(w.files.length,['файл','файла','файлов']):'Кейс по ссылке'):'Скрыто из подбора')+
@@ -50,11 +49,10 @@ export function fields(w){
     field('title','Название',w.title,90,'Например, сайт студии','required')+
     '<label class="sf-field">Категория<select id="pf-category" required><option value="">Выберите направление</option>'+
     Object.entries(labels).map(([v,n])=>'<option value="'+v+'" '+(w.category===v?'selected':'')+'>'+esc(n)+'</option>').join('')+
-    '</select></label>'+field('tags','Теги через запятую · до 20',w.tags.join(', '),740,'Tilda, лендинг, бронирование')+
+    '</select></label>'+field('tags','Теги через запятую',w.tags.join(', '),740,'Tilda, лендинг, бронирование')+
     '<label class="sf-field">Описание<textarea id="pf-description" rows="3" maxlength="700" placeholder="Какая задача была у клиента и что вы сделали">'+esc(w.description)+'</textarea></label>'+
-    field('link','Ссылка на кейс · HTTPS',w.link,350,'https://…','type="url" inputmode="url"')+
+    field('link','Ссылка на кейс',w.link,350,'https://…','type="url" inputmode="url"')+
     '<label class="sf-tick"><input type="checkbox" id="pf-enabled" '+(w.enabled?'checked':'')+'>Предлагать в откликах</label>'+
-    hint('По умолчанию в отклик попадает обложка или ссылка, если файлов нет. Перед отправкой можно выбрать другой материал.')+
     '<div class="pf-actions pf-save">'+call('discard','Отмена','','pf-clear')+call('save','Сохранить работу','','wide primary')+'</div></form>';
 }
 export function files(w){
@@ -93,7 +91,7 @@ export function choose(list,picks){
   const items=list.items.filter(w=>w.enabled);
   if(!items.length)return hint('Нет доступных работ для этого формата. Проверьте материалы и разрешение на подбор.')+call('list','Открыть работы')+call('closepick','К отклику');
   return '<div class="pf-summary"><b>Выбрано '+picks.length+' из 3</b>'+call('clear','Убрать все','','pf-clear')+'</div>'+
-    hint('Выберите один файл или ссылку на каждый проект. Чтобы заменить работу, снимите с неё отметку.')+filter()+
+    hint('По одному файлу или ссылке на проект.')+filter()+
     items.map(w=>{
       const pick=picks.find(x=>x.id===w.id);
       const opts=[...w.files.map((f,i)=>[f.id,(i+1)+'. '+fileName(f)+(f.id===w.cover?' · Обложка':'')]),...(w.link?[['link','Ссылка на кейс']]:[])];

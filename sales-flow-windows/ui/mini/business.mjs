@@ -57,7 +57,7 @@ export function commercial(show,api,queue,layers){
   };
   function section(){
     const t=profile.services[chosen];
-    $('card').innerHTML=tick('active','Готовить отклики по услуге',t.active)+
+    $('card').innerHTML=tick('active','Готовить черновики',t.active)+
       input('scope','Задача и объём',t.scope,90,'input','required')+
       input('offer','Типовое предложение',t.offer,280,'textarea','rows="4" required')+
       '<div class="biz-price">'+input('minimum','Минимум, ₽',t.minimum||'',8,'input','type="number" min="0" max="50000000" step="1" inputmode="numeric" placeholder="Не задан"')+
@@ -65,8 +65,8 @@ export function commercial(show,api,queue,layers){
       tick('confirmed','Условия проверены мной',t.confirmed)+
       '<div class="biz-private" id="biz-status"></div>';
     function badge(){
-      $('status').textContent=$('confirmed').checked?'Внутренний минимум для проверки бюджета. Условия можно добавить в текст вручную.':
-        'Черновик условий. Сумма и срок видны только вам и не влияют на отбор.';
+      $('status').textContent=$('confirmed').checked?'Минимум учитывается при отборе. Условия добавляются вручную.':
+        'Черновик. Сумма и срок видны только вам.';
     }
     badge();
     $('card').oninput=e=>{
@@ -85,12 +85,11 @@ export function commercial(show,api,queue,layers){
     profile=result.business;labels=result.labels;chosen=selected;order=null;dirty=false;
     show('Коммерческий профиль','<form id="biz-form">'+alertBox+
       (saved?'<div role="status" class="biz-ok">Профиль сохранён</div>':'')+
-      '<div class="biz-banner">'+ico('layers')+'<div><b>Мои предложения</b><small>Условия для каждой услуги отдельно</small></div></div>'+
       '<label class="sf-field">Услуга<select id="biz-category">'+Object.entries(labels).map(([v,title])=>
         '<option value="'+esc(v)+'" '+(chosen===v?'selected':'')+'>'+esc(title)+'</option>').join('')+'</select></label>'+
       '<div id="biz-card"></div><details id="biz-about"><summary>О себе, портфолио и контакты</summary>'+
       input('intro','О себе',profile.intro,190,'textarea','rows="3"')+input('skills','Компетенции',profile.skills,280,'textarea','rows="3"')+
-      input('portfolio','Портфолио · HTTPS',profile.portfolio,350,'input','type="url" inputmode="url"')+
+      input('portfolio','Портфолио',profile.portfolio,350,'input','type="url" inputmode="url"')+
       input('contact','Контакты',profile.contact,120,'textarea','rows="2"')+
       hint('Можно вставлять по одному фрагменту в редакторе отклика. Работы выбираются из вашей библиотеки.')+'</details>'+
       foot('business-save','Сохранить профиль','exit')+'</form>');
@@ -115,8 +114,8 @@ export function commercial(show,api,queue,layers){
       parts.map(([key,title])=>act('insert',esc(title),key)).join('')+'</div>'+
       (t&&condition(t)?'<div class="biz-private">'+esc((t.confirmed?'Проверено вами':'Черновик условий')+' · '+t.scope+' · '+condition(t))+'</div>':'')+
       (canLink&&r.works?.some(w=>w.file!=='link')?tick('links','Добавить ссылки на кейсы',r.caseLinks!==false):'')+
-      '<h3>Сообщение для клиента</h3><div id="biz-final" class="sf-copy"></div>'+
-      picked(r,item.id,false)+hint('Сохранение меняет только черновик. Вложения можно заменить после сохранения.')+
+      '<h3>Что увидит клиент</h3><div id="biz-final" class="sf-copy"></div>'+
+      picked(r,item.id,false)+
       foot('write-save','Сохранить текст','exit')+'</form>');
     watch();
     const update=()=>{

@@ -72,14 +72,32 @@ async def check():
                 desktop.on('dialog',lambda d: (issues.append('Unexpected native browser dialog'),asyncio.create_task(d.dismiss())))
                 url='http://127.0.0.1:'+str(LOCAL)+'/#'
                 await desktop.goto('about:blank')
+                expected_failure=True
+                await desktop.route('**/api/auth',lambda r:r.abort(),times=1)
                 await desktop.goto(url+ticket(key))
+                await desktop.wait_for_selector('[data-act=reconnect]')
+                assert '#' not in desktop.url
+                expected_failure=False
+                await desktop.locator('[data-act=reconnect]').click()
                 await desktop.wait_for_selector('input[name=id]')
+                await desktop.fill('input[name=id]','701')
+                await desktop.locator('#help>summary').click()
+                assert '0.1.11' in await desktop.inner_text('#place')
+                async with desktop.expect_response('**/api/state'):
+                    await desktop.evaluate("window.dispatchEvent(new Event('online'))")
+                assert await desktop.input_value('input[name=id]')=='701'
+                await desktop.locator('#help>summary').click()
+                await desktop.fill('input[name=id]','')
                 assert '#' not in desktop.url
                 assert await desktop.locator("form").count()==1
                 assert await desktop.locator('.current').get_attribute('aria-current')=='step'
                 for selector in ('form[data-act=pair] button','.current i'):
                     assert await desktop.locator(selector).evaluate('e=>getComputedStyle(e).color')=='rgb(255, 255, 255)'
                     assert await desktop.locator(selector).evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(249, 115, 22)'
+                await desktop.emulate_media(contrast='more')
+                for selector in ('form[data-act=pair] button','.current i'):
+                    assert await desktop.locator(selector).evaluate('e=>getComputedStyle(e).color')=='rgb(25, 25, 25)'
+                await desktop.emulate_media(contrast='no-preference')
                 await desktop.locator('form[data-act=pair] button').hover()
                 assert await desktop.locator('form[data-act=pair] button').evaluate('e=>getComputedStyle(e).color')=='rgb(255, 255, 255)'
                 assert await desktop.locator('form[data-act=pair] button').evaluate('e=>getComputedStyle(e).backgroundColor')=='rgb(249, 115, 22)'

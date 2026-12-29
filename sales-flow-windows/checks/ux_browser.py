@@ -62,6 +62,10 @@ async def run():
                 # Connectivity must not be confused with a rejected owner.
                 await p.route('**/api/auth',lambda r:r.abort(),times=1)
                 await p.goto(str(srv.make_url('/')))
+                await p.route('**/api/state',lambda r:r.abort(),times=1)
+                async with p.expect_response('**/api/auth') as authenticated:
+                    await p.locator('[data-act=reconnect]').click()
+                assert (await authenticated.value).status==200
                 await p.locator('[data-act=reconnect]').click()
                 loc=p.locator
                 async def act(key,scope=''):
@@ -151,6 +155,29 @@ async def run():
                     await loc('#results .tile').first.wait_for()
                     await nav('sources')
                     await check('sources','.source-row')
+                    if width==390:
+                        # Keep a stale snapshot in flight while an owner changes a source.
+                        entered,release=asyncio.Event(),asyncio.Event()
+                        async def hold(route):
+                            result=await route.fetch()
+                            entered.set()
+                            await release.wait()
+                            await route.fulfill(response=result)
+                        await p.route('**/api/state',hold,times=1)
+                        await p.evaluate("window.dispatchEvent(new Event('online'))")
+                        await asyncio.wait_for(entered.wait(),5)
+                        toggle='.switch[data-id=b]'
+                        try:
+                            await loc(toggle).click()
+                            await loc(toggle+'[aria-checked=true]').wait_for(timeout=4000)
+                            assert c.s.sources[1].enabled
+                        finally:
+                            async with p.expect_response('**/api/state'):
+                                release.set()
+                        await loc(toggle+'[aria-checked=true]').wait_for()
+                        await loc(toggle).click()
+                        await loc(toggle+'[aria-checked=false]').wait_for()
+                        assert not c.s.sources[1].enabled
                     await act('composer')
                     await check('composer','#post')
                     await close()
@@ -211,7 +238,23 @@ async def run():
                     await check('rules','#sf-mode')
                     await loc('#sf-day').scroll_into_view_if_needed()
                     await check('limits','#sf-hour')
-                    await close()
+                    if width==390:
+                        await loc('#sf-mode').select_option('search')
+                        assert not await loc('#sf-delivery').is_visible()
+                        await p.evaluate('window.testBack()')
+                        await loc('#sf-rule-guard').wait_for()
+                        await act('sf-continue-rules')
+                        await act('sf-save')
+                        await loc('[data-act=sf-arm]').wait_for()
+                        await p.evaluate('window.testBack()')
+                        assert await loc('#sf-mode').input_value()=='search'
+                        await loc('#sf-mode').select_option('draft')
+                        assert await loc('[name=sources][value=a]').is_checked()
+                        await act('sf-save')
+                        await loc('dialog[open]').wait_for(state='hidden')
+                        assert c.state(True)['drafts']==1
+                    else:
+                        await close()
                     await act('journal','#view')
                     await check('journal','.log-entry')
                     await nav('settings')

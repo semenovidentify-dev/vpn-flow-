@@ -135,6 +135,12 @@ class Outbox:
             if p['mode']=='auto':
                 ensure(p['sources'] and online(self.core),'Укажите разрешённый источник и проверьте связь.')
             ensure(float(self.store.get_kv('flow_pause','0'))<=self.clock(),'Telegram ограничил отправку. Дождитесь окончания паузы.')
+        # Resaving an unchanged profile must never cancel an existing draft
+        # or invalidate another open editor. Checkbox order has no meaning.
+        old=self.profile()
+        if all((set(v)==set(old[k]) if isinstance(v,list) else v==old[k])
+               for k,v in p.items()):
+            return
         self.apply(p,'Сохранены новые правила')
 
     def info(self,d):

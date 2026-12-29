@@ -57,6 +57,55 @@ class Suite(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res.status,200)
         return {'Authorization':'Bearer '+(await res.json())['token']}
 
+    async def test_stale_controls_across_two_panels(self):
+        phone=await self.headers(self.mini,payload(self.token,89))
+        pc=await self.headers(self.local,ticket(self.key))
+        self.assertFalse(self.c.s.running)
+        r=await self.local.post('/api/run',headers=pc,json=dict(previous=False,running=True))
+        self.assertEqual(r.status,200)
+        r=await self.mini.post('/api/run',headers=phone,json=dict(previous=False,running=True))
+        self.assertEqual(r.status,409)
+        self.assertTrue(self.c.s.running)
+        change=dict(id='a',previous=True,enabled=False)
+        r=await self.local.post('/api/source',headers=pc,json=change)
+        self.assertEqual(r.status,200)
+        r=await self.mini.post('/api/source',headers=phone,json=change)
+        self.assertEqual(r.status,409)
+        self.assertFalse(self.c.s.sources[0].enabled)
+        self.assertFalse(self.c.s.running)
+        for client,headers in [(self.mini,phone),(self.local,pc)]:
+            data=await (await client.get('/api/state',headers=headers)).json()
+            self.assertFalse(data['running'])
+            self.assertFalse(data['sources'][0]['enabled'])
+
+    async def test_session_lost_while_waiting_for_setup(self):
+        pc=await self.headers(self.local,ticket(self.key))
+        entered=asyncio.Event()
+        class Pending(asyncio.Lock):
+            async def __aenter__(lock):
+                entered.set()
+                return await super().__aenter__()
+        lock=self.c.setup_lock=Pending()
+        await lock.acquire()
+        request=asyncio.ensure_future(self.local.post('/api/setup',headers=pc,json=dict(action='remove',id='a')))
+        try:
+            await asyncio.wait_for(entered.wait(),3)
+            self.c.access.sessions.clear()
+        finally:
+            lock.release()
+        self.assertEqual((await request).status,401)
+        self.assertEqual([s.id for s in self.c.s.sources],['a'])
+
+    async def test_second_password_cannot_replace_the_first(self):
+        reader=self.c.reader
+        reader.state='need_password'
+        reader._pw_future=asyncio.get_running_loop().create_future()
+        await self.c.setup(dict(action='password',password='first'))
+        self.assertTrue(self.c.state(False)['checkingPassword'])
+        with self.assertRaises(Problem):
+            await self.c.setup(dict(action='password',password='second'))
+        self.assertEqual(reader._pw_future.result(),'first')
+
     async def test_host_origin_and_proof(self):
         r=await self.local.get('/',headers={'Host':'wrong.local'})
         self.assertEqual(r.status,403)

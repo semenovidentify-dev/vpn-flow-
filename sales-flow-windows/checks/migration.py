@@ -1,4 +1,4 @@
-"""Windows runner only. Check an actual 0.1.9 database before/after setup."""
+"""Windows runner only. Check an actual 0.1.10 database before/after setup."""
 import hashlib
 import io
 from PIL import Image
@@ -22,10 +22,16 @@ def fixture(size):
 raw,safe,thumb=map(fixture,(180,120,60))
 work,file='c'*32,'a'*32
 def check_actions(db):
-    # Moving the seeded lead from search to manual in 0.1.9 fires sf_record.
+    # Moving the seeded lead from search to manual in 0.1.10 fires sf_record.
     actions=db.execute('SELECT action,reason FROM sf_actions ORDER BY seq').fetchall()
     assert actions==[('search','history'),('manual','fixture')],actions
 
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
+import server
+from commercial import initial
+business=initial()
+business.update(rev=4,contact='@migration_test',intro='Fixture owner',skills='Fixture skills')
+business['services']['web'].update(minimum=23000,confirmed=True,days='After brief',offer='Fixture offer')
 if case=='seed':
     assert json.loads((state/'settings.json').read_text())['sources'][0]['id']=='fixture'
     with closing(sqlite3.connect(state/'server.db')) as db:
@@ -44,8 +50,9 @@ if case=='seed':
         db.execute("INSERT INTO sf_actions(ts,lead,action,reason) SELECT 1,id,'search','history' FROM leads")
         db.execute("INSERT INTO kv VALUES('flow17',?)",(json.dumps(dict(mode='search',services=['web'],include=[],exclude=[],locations=[],remote=True,unknown=True,minimum=5000,hour=2,day=5,threshold=92,sources=[],rev=4)),))
         db.execute("UPDATE sf_reviews SET detail=?,state='manual' WHERE fingerprint='fake'",
-                   (json.dumps(dict(draft='Legacy reviewed text',topic='web',pickRev=3,
+                   (json.dumps(dict(draft='Legacy reviewed text',topic='web',pickRev=3,edited=True,owner=89,caseLinks=False,businessRev=4,
                      works=[dict(id=work,file=file,rev=2)])),))
+        db.execute("INSERT INTO kv VALUES('commercial10:89',?)",(json.dumps(business),))
         check_actions(db)
         db.commit()
     with closing(sqlite3.connect(state/'telegram.session')) as db:
@@ -53,9 +60,9 @@ if case=='seed':
         db.execute('INSERT INTO ci_fixture VALUES(365)')
         db.commit()
     (state/'secrets.json').write_text('{"ci_fixture":"preserve"}',encoding='utf-8')
-    print('Seeded unmodified 0.1.9 schema with a synthetic order, bot cursor and disconnected session fixture.')
+    print('Seeded unmodified 0.1.10 schema with a synthetic order, bot cursor and disconnected session fixture.')
 elif case=='verify':
-    latest=max((root/'Backups').glob('pre-0.1.10-*'),key=lambda p:p.stat().st_mtime_ns)
+    latest=max((root/'Backups').glob('pre-0.1.11-*'),key=lambda p:p.stat().st_mtime_ns)
     manifest=json.loads((latest/'SHA256.json').read_text())
     for name,value in manifest.items():
         assert hashlib.sha256((latest/name).read_bytes()).hexdigest()==value
@@ -73,6 +80,8 @@ elif case=='verify':
             legacy=json.loads(db.execute('SELECT detail FROM sf_reviews').fetchone()[0])
             assert legacy['draft']=='Legacy reviewed text' and legacy['pickRev']==3
             assert legacy['works']==[dict(id=work,file=file,rev=2)]
+            assert legacy['edited'] and legacy['owner']==89 and not legacy['caseLinks'] and legacy['businessRev']==4
+            assert json.loads(db.execute("SELECT value FROM kv WHERE key='commercial10:89'").fetchone()[0])==business
             check_actions(db)
             assert json.loads(db.execute("SELECT value FROM kv WHERE key='flow17'").fetchone()[0])['minimum']==5000
             assert db.execute('SELECT owner,rev,title,cover FROM sf_works').fetchall()==[(89,2,'Landing',file)]
@@ -80,6 +89,6 @@ elif case=='verify':
             assert db.execute('SELECT count(*) FROM sf_journal').fetchone()==(1,)
         with closing(sqlite3.connect((folder/'telegram.session').as_uri()+'?mode=ro',uri=True)) as db:
             assert db.execute('SELECT number FROM ci_fixture').fetchall()==[(365,)]
-    print('Integrity, pre-migration snapshot, owner, session fixture, settings, orders, cursors, portfolio and all image bytes retained.')
+    print('Integrity, pre-migration snapshot, owner, session fixture, settings, orders, cursors, commercial profile, edited draft, portfolio and all image bytes retained.')
 else:
     raise ValueError('unknown migration action')

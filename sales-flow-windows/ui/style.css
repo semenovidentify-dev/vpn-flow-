@@ -247,7 +247,7 @@ html[data-mode=pc] button.light:hover,html[data-mode=pc] .entry:hover{background
 html[data-mode=pc] button.link:hover{background:none;color:var(--accent);text-decoration:underline}
 html[data-mode=pc] button:disabled,html[data-mode=pc] body.wait button{background:var(--field);color:var(--soft);opacity:.75}
 html[data-mode=pc] .tools button:disabled,html[data-mode=pc] body.wait .tools button{background:transparent}
-html[data-mode=pc] .current i{color:#fff;background:var(--btn)}
+html[data-mode=pc] .current i{color:var(--on-brand);background:var(--btn)}
 html[data-mode=pc] .form-error{color:#a12718;background:#fef0ed;border-radius:12px;padding:12px 16px;margin:8px 0;font-size:14px;line-height:1.45}
 html[data-mode=pc] input[aria-invalid=true]{border-color:#b93824}
 html[data-mode=pc] .source-picker{max-width:640px;margin:24px auto}
@@ -276,3 +276,19 @@ html[data-mode=pc] :is(form button,button.wide,button.soft,#confirm-yes,.hero>bu
 html[data-mode=pc] .tools button:not(:disabled):hover{box-shadow:none}
 html[data-mode=pc] .current i{font-weight:720}
 html[data-mode=pc] .columns:has(details[open]){align-items:start}
+
+/* Assistance is available without persistent setup text. */
+#help{position:relative;margin:0;padding:0;border:0}
+#help>summary{list-style:none;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:var(--card);cursor:pointer;padding:0;color:var(--soft)}
+#help>summary:after,#help>summary::-webkit-details-marker{display:none}
+#help>summary svg{width:23px;height:23px}
+#help[open]>summary{color:var(--accent)}
+#help .about{position:absolute;top:calc(100% + 9px);right:0;z-index:20;width:min(345px,calc(100vw - 42px));padding:20px;background:var(--card);border-radius:20px;box-shadow:0 12px 50px #0002;border:1px solid var(--line);max-height:calc(100dvh - 105px);overflow:auto}
+#help .about p{margin:10px 0 14px;line-height:1.55}
+#help .about details{padding:10px 0 0;margin-top:8px}
+#help .about #place{display:block;margin:4px 0;font-size:13px}
+#help .about summary{cursor:pointer}
+html[data-mode=pc] .hero p:empty{display:none}
+.retry-card{max-width:560px;margin:9vh auto 0;padding:32px;background:var(--card);border-radius:24px}
+.retry-card p{margin:12px 0 22px}
+@media (prefers-contrast:more){html[data-mode=pc]{--on-brand:#191919;--soft:var(--ink)}}

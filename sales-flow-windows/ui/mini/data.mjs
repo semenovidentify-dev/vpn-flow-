@@ -21,7 +21,7 @@ export class Windows {
       if(response.status===401){this.token='';throw Error('Заново откройте Sales Flow из меню бота.')}
       if(!response.ok){
         const err=new Error(response.status===409?'Запись изменилась на другом устройстве.':'Сервер не смог выполнить действие.');
-        if(response.status===400 && ['membership','outbox','works'].includes(path.split('/')[0])){
+        if(response.status===400 && ['membership','outbox','works','source','run'].includes(path.split('/')[0])){
           const data=await response.json();
           if(typeof data.error==='string')err.message=data.error;
         }
@@ -34,18 +34,27 @@ export class Windows {
       return await response.json();
     } finally {clearTimeout(timer)}
   }
-  async start(initData){
+  async authorize(initData){
     if(!initData)throw Error('Откройте панель из меню бота.');
     this.token=(await this.request('auth',{value:initData})).token;
     if(!this.token)throw Error('Вход не подтверждён.');
     this.until=Date.now()+900000;
+  }
+  async start(initData){
+    await this.authorize(initData);
     return this.state();
   }
-  async state(path='state',body){
+  async snapshot(path='state',body){
     const v=await this.request(path,body);
     if(!Array.isArray(v.sources))throw Error('Сервер не прислал состояние поиска.');
+    return v;
+  }
+  adopt(v){
     this.raw=v;
     return {running:v.running,enabled:v.sources.map(x=>x.enabled),events:[]};
+  }
+  async state(path='state',body){
+    return this.adopt(await this.snapshot(path,body));
   }
   async dashboard(period){
     const v=await this.request('dashboard',{period});
@@ -58,8 +67,8 @@ export class Windows {
   }
   orders(before=0,contact=''){return this.page('orders',{before,contact})}
   change(op,id){
-    if(op==='run')return this.state('run',{running:!this.raw.running});
-    const src=this.raw.sources[id];return this.state('source',{id:src.id,enabled:!src.enabled});
+    if(op==='run')return this.state('run',{running:!this.raw.running,previous:this.raw.running});
+    const src=this.raw.sources[id];return this.state('source',{id:src.id,enabled:!src.enabled,previous:src.enabled});
   }
   async mark(e,key){
     const field=key==='reply'?'replied':key==='star'?'star':'rating';

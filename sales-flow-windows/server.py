@@ -484,7 +484,7 @@ class Core:
             WHERE leads.status='notified' AND leads.notified_at IS NULL AND kv.value IN ('inflight','uncertain')""").fetchone()[0]
         uncertain=max(0,uncertain-len(self.engine.inflight))
         if uncertain:
-            hints.append('Результат отправки '+str(uncertain)+' уведомл. неизвестен. Проверьте группу: повторять автоматически не будем.')
+            hints.append('Статус доставки неизвестен. Уведомлений — '+str(uncertain)+'. Проверьте группу. Повторной отправки не будет.')
         if failed>uncertain:
             hints.append('Есть недоставленные карточки ('+str(failed-uncertain)+'). Проверим связь и повторим автоматически.')
         elif not self.bot.online and not uncertain:
@@ -492,7 +492,7 @@ class Core:
             if queued:
                 hints.append('Уведомления в очереди: '+str(queued)+'. Отправим при восстановлении связи.')
         if not mini and not self.mini_available:
-            hints.append('Порт 47825 занят. Управление через Mini App временно недоступно.')
+            hints.append('Панель в Telegram временно недоступна. Закройте второй экземпляр приложения и перезапустите службу.')
         if mini and self.reader.state in ('need_login','need_password','qr_wait','no_api'):
             hints.append('Завершите вход в Telegram на компьютере.')
         data = dict(label=label, running=s.running, ready=self.ready,
@@ -514,6 +514,8 @@ class Core:
             data.update(botOnline=self.bot.online,miniAvailable=self.mini_available,telegram=self.reader.state, username=s.owner_username, owner=bool(s.owner_user_id),
                         qr=self.reader.qr_rev if self.reader.qr_url else 0,
                         passwordError=self.reader.error.startswith('Неверный пароль'),
+                        checkingPassword=bool(self.reader.state=='need_password' and
+                            self.reader._pw_future is not None and self.reader._pw_future.done()),
                         bot=self.bot.username, botSaved=bool(self.vault.get('bot')),
                         menu=self.db.get_kv('menu_url'), group=s.bot_chat_title, groups=list(self.bot.chats.values()) if not s.bot_chat_id else [])
         return data
@@ -627,10 +629,17 @@ class Core:
         elif action == 'qr' and r.state == 'need_login':
             r.start_login()
         elif action == 'password' and r.state == 'need_password' and d.get('password'):
-            r.submit_password(str(d['password']))
+            if r._pw_future is None or r._pw_future.done():
+                raise Problem('Пароль уже проверяется. Дождитесь ответа Telegram.')
+            if not isinstance(d['password'],str):
+                raise Problem('Введите облачный пароль Telegram.')
+            r.error=''
+            r.submit_password(d['password'])
         elif action == 'bot' and r.state == 'online':
             token = str(d.get('token','')).strip()
             name = await self.bot.check(token)
+            if reauthorize:
+                reauthorize()
             old = self.vault.get('bot')
             if old and old.split(':')[0] != token.split(':')[0]:
                 raise Problem('Для замены нужен токен того же бота.')
@@ -661,7 +670,10 @@ class Core:
             await self.bot.call('sendMessage',dict(chat_id=s.bot_chat_id,
                 text='Sales Flow · Проверка связи. Бот может отправлять уведомления в эту группу.'))
         elif action == 'list' and s.bot_chat_id:
-            return {'dialogs':[x for x in await r.list_source_dialogs() if x['chat_id'] != s.bot_chat_id]}
+            dialogs=await r.list_source_dialogs()
+            if reauthorize:
+                reauthorize()
+            return {'dialogs':[x for x in dialogs if x['chat_id'] != s.bot_chat_id]}
         elif action == 'add' and s.bot_chat_id:
             ident=d.get('id')
             if type(ident) is not int or ident >= 0 or ident == s.bot_chat_id:
@@ -678,7 +690,7 @@ class Core:
                 self.request_restore()
         elif action=='menu' and s.bot_chat_id and isinstance(d.get('url'),str):
             if d['url'] and not self.mini_available:
-                raise Problem('Нет доступа к порту Mini App на сервере.')
+                raise Problem('Панель в Telegram пока недоступна. Проверьте подключение на компьютере.')
             await self.configure_menu(d['url'].strip())
         elif action == 'remove':
             self.switch(d,remove=True)
@@ -811,7 +823,7 @@ def panel(core, mini=False, port=LOCAL):
     async def api(req):
         name=req.path[5:]
         def recheck():
-            if not mini or not core.access.valid(req.headers.get('Authorization',''),True,core.s.owner_user_id):
+            if not core.access.valid(req.headers.get('Authorization',''),mini,core.s.owner_user_id):
                 raise web.HTTPUnauthorized()
         if mini and name=='works/part':
             return await core.works.part(req,recheck)
@@ -838,6 +850,7 @@ def panel(core, mini=False, port=LOCAL):
                 return web.json_response({'token':token})
             if mini and name=='membership':
                 async with core.setup_lock:
+                    recheck()
                     return web.json_response(await core.members.api(d,req.headers.get('Authorization','')))
             if mini and name=='works':
                 return await core.works.api(d,recheck)
@@ -847,10 +860,16 @@ def panel(core, mini=False, port=LOCAL):
                 return web.json_response(mobile_api(core,name,d))
             if name=='setup':
                 async with core.setup_lock:
-                    return web.json_response(await core.setup(d))
+                    recheck()
+                    return web.json_response(await core.setup(d,reauthorize=recheck))
             if name=='run':
+                if 'previous' in d and d['previous'] is not core.s.running:
+                    raise web.HTTPConflict()
                 core.set_running(d.get('running'))
             if name=='source':
+                if 'previous' in d and not any(
+                        x.id==d.get('id') and x.enabled is d['previous'] for x in core.s.sources):
+                    raise web.HTTPConflict()
                 core.switch(d)
         return web.json_response(core.state(mini))
 

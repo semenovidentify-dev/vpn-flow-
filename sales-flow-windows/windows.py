@@ -150,9 +150,21 @@ def install():
         f.write(secrets.token_bytes(32))
         f.flush()
         os.fsync(f.fileno())
+    prior=KEY.read_bytes() if KEY.is_file() else None
     os.replace(stage,KEY)
-    sc('start',SERVICE)
-    launch(True)
+    try:
+        sc('start',SERVICE)
+        launch(True)
+    except Exception:
+        # Never leave a failed upgrade running with an unverified panel.
+        stop()
+        if prior is not None:
+            with stage.open('xb') as f:
+                f.write(prior)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(stage,KEY)
+        raise
 
 
 def get(method,path,data=None,token=None):
