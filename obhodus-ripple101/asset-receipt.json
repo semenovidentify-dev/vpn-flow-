@@ -1,0 +1,89 @@
+{
+  "approved_preview_sha256": "90ab95ffbf783f233186f1bcbbe280b0a198a4ba74a98f7e08728b9134313933",
+  "assets": {
+    "finish-atlas.webp": {
+      "bytes": 195956,
+      "sha256": "28d4e70f1f7e20b547195e55dff7b62d27f11e994e3c70a6fac1212113654c3d",
+      "size": [
+        1536,
+        1725
+      ]
+    },
+    "off-frost.webp": {
+      "bytes": 1038,
+      "sha256": "54ecd2e8a0c40f097c4c37a4f35b3debb23e48be7d245a0c30a2e86516834d9e",
+      "size": [
+        108,
+        242
+      ]
+    },
+    "off-strip.webp": {
+      "bytes": 21416,
+      "sha256": "b2477cb5db8b74f8d13f0f30db1304a0d3a86104184fedfcbf9477f9ede65db7",
+      "size": [
+        432,
+        647
+      ]
+    },
+    "on-frost.webp": {
+      "bytes": 1180,
+      "sha256": "adb70a55ca76440f308302c6588c09c27a6829093ad7487e033849e137fca12e",
+      "size": [
+        108,
+        242
+      ]
+    },
+    "on-strip.webp": {
+      "bytes": 21118,
+      "sha256": "78c6811cf5f334ae1159aa4722662a057421c4e33de24a19fdf22b3aab11fe44",
+      "size": [
+        432,
+        647
+      ]
+    },
+    "pending-atlas.webp": {
+      "bytes": 338224,
+      "sha256": "746c40a2a923618ff7987482c68265d908a084ce9589220ec4f2107f1a579cef",
+      "size": [
+        1536,
+        2875
+      ]
+    }
+  },
+  "base": "328eebcf73da0316d00129b5bea3d4f755c7d979",
+  "clean_preview_sha256": "d5831f350af1be980c81afb6df9dc0a747ec2e3650e9dc768d7354d298298bad",
+  "home_entry_sha256": "428483e5caed8f51121e23ebdc53a8734f59460e1b74a7e0e29129bc463dfed3",
+  "runtime": {
+    "atlas_columns": 4,
+    "clock_target_hz": 30,
+    "finish_frames": 12,
+    "finish_ms": 1260,
+    "foreground_pending_only": true,
+    "pending_frames": 17,
+    "sample_hz": 12,
+    "source_crop_v": [
+      0.12,
+      0.785
+    ],
+    "stable_no_clock": true,
+    "texture_size": [
+      432,
+      970
+    ],
+    "tile_size": [
+      384,
+      575
+    ],
+    "ui_embedded": false,
+    "video_audio_runtime": false
+  },
+  "schema": 1,
+  "source_sha256": {
+    "FullPortal37.kt": "0ed8ca65ef8cf30f3772ff81cf034f4a737b900e4bb7d57f5f4d60511542e385",
+    "RipplePolicy101.kt": "20d08f749fd41b0887d353a96cc7eda5c49ecf04b1e0a069b75f220ed00357c8",
+    "RipplePolicy101Test.kt": "dd75613f11f9a17079b989aedee32236eb7e028d0aef7d42261bccfbfa3ad578"
+  },
+  "version": "1.0.1",
+  "version_code": 101010,
+  "work_reference_sha256": "273cbff96b976a88db789e9abffe1eee4c482709e27ee951de3730b87bc66b1d"
+}
