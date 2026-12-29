@@ -1,0 +1,72 @@
+{
+  "source_sha256": {
+    "00-Off.png": "354ac39e56e7e0b2bc30e96d0a0e98399f6b55fb30f452aeb60f068f02c3a41c",
+    "04-On.png": "2a0d8765badd47d57276242788d2aabe5f7f3d8f9f56493c6f183e29d5198220"
+  },
+  "full_registration": [
+    841,
+    1870
+  ],
+  "ring_center": [
+    422.9,
+    994.06
+  ],
+  "assets": {
+    "portal37_frost_off.webp": {
+      "sha256": "ef9c610698cb2c4b7335c70115e4f072018cf6967f8512cf9a884097482375be",
+      "size": [
+        210,
+        467
+      ],
+      "mode": "RGB"
+    },
+    "portal37_frost_on.webp": {
+      "sha256": "3aab68968d437db4cc33f5ef9199eea9c704c70541549d93d7166938630ef35a",
+      "size": [
+        210,
+        467
+      ],
+      "mode": "RGB"
+    },
+    "portal37_frost_warm.webp": {
+      "sha256": "ab26608419a47acc4866df978a36d692d2bdd09702bddbb592dce3040a1cc9f3",
+      "size": [
+        210,
+        467
+      ],
+      "mode": "RGB"
+    },
+    "portal37_full_glow.webp": {
+      "sha256": "df45a0d518662c6d6a643c221c40d00e59ca706f760360f414c7da08e7930308",
+      "size": [
+        841,
+        1870
+      ],
+      "mode": "RGBA"
+    },
+    "portal37_full_off.webp": {
+      "sha256": "087b71c256a4b9af2f495108ceb5cf7abc6902ec9340c2baa37c268da86c49a2",
+      "size": [
+        841,
+        1870
+      ],
+      "mode": "RGB"
+    },
+    "portal37_full_on.webp": {
+      "sha256": "75ddf0d532ae4862e64a39103f2edb5859b39e28868b17d3e64293fe98464bbd",
+      "size": [
+        841,
+        1870
+      ],
+      "mode": "RGB"
+    },
+    "portal37_full_warm.webp": {
+      "sha256": "744fb9b56ee23df3b421dfa10ef69894b2494b74dbc34dda278e3dd2018d662f",
+      "size": [
+        841,
+        1870
+      ],
+      "mode": "RGB"
+    }
+  }
+}

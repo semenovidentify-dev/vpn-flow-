@@ -1,0 +1,353 @@
+diff --git a/ghostlane-ui/awg-lab/update/AwgUpdateClientRc.kt b/ghostlane-ui/awg-lab/update/AwgUpdateClientRc.kt
+--- a/ghostlane-ui/awg-lab/update/AwgUpdateClientRc.kt
++++ b/ghostlane-ui/awg-lab/update/AwgUpdateClientRc.kt
+@@ -49,7 +49,6 @@
+  data class VerifiedCatalog(val catalog:AwgCatalog,val uri:URI,val proxy:SubscriptionFetchProxy?,val network:Network?)
+  data class VerifiedApk(val catalog:AwgCatalog,val file:File)
+  data class PrivateCandidate(val catalog:AwgCatalog,val apkAssetId:Long,val proxy:SubscriptionFetchProxy?,val network:Network?)
+- class PrivateSourceAccessException:IllegalStateException("Private update access unavailable")
+  private val privateTokenFile=AtomicFile(File(app.noBackupFilesDir,"obhodus-update-source.enc"))
+  private val tokenAlias="obhodus-awg-update-readonly-v1"
+  private fun secretKey(create:Boolean):SecretKey?{
+@@ -106,8 +105,30 @@
+   return AwgUpdateContract.Installed(app.packageName,code(info),AwgEnginePinRc.TAG,
+    AwgUpdateContract.sha256(certificate.encoded),certificate.publicKey,AwgEnginePinRc.ANDROID_COMMIT,AwgEnginePinRc.GO_TAG,AwgEnginePinRc.GO_COMMIT,AwgEnginePinRc.GO_SUM)
+  }
+- private fun verify(raw:ByteArray)=AwgUpdateContract.verify(raw,installed(),System.currentTimeMillis()/1000){
+-  android.util.Base64.decode(it,android.util.Base64.NO_WRAP)
++ private fun verify(raw:ByteArray):AwgCatalog=try{
++  AwgUpdateContract.verify(raw,installed(),System.currentTimeMillis()/1000){
++   android.util.Base64.decode(it,android.util.Base64.NO_WRAP)
++  }
++ }catch(error:AwgUpdateContract.AlreadyCurrent){throw error}
++  catch(error:AwgUpdateContract.OlderCatalog){throw error}
++  catch(error:AwgUpdateContract.InvalidSignature){throw error}
++  catch(error:AwgUpdateContract.CatalogExpired){throw error}
++  catch(_:Exception){throw AwgUpdateFailure(AwgUpdateIssue.InvalidCatalog)}
++ private fun requiredToken():String=privateToken()?:throw AwgUpdateFailure(AwgUpdateIssue.MissingToken)
++ private fun githubFailure(conn:HttpURLConnection,code:Int):AwgUpdateFailure=
++  AwgUpdateFailure(AwgUpdateDiagnostics.privateHttp(code,
++   conn.getHeaderField("X-RateLimit-Remaining")=="0"||!conn.getHeaderField("Retry-After").isNullOrBlank()))
++ /** Only local metadata validation is wrapped; no network exceptions are
++  * mislabeled as token or signature failures. */
++ private inline fun <T> metadata(block:()->T):T=try{block()}
++  catch(error:AwgUpdateFailure){throw error}
++  catch(_:Exception){throw AwgUpdateFailure(AwgUpdateIssue.InvalidCatalog)}
++ private fun requireAssetResponse(conn:HttpURLConnection){
++  val code=conn.responseCode
++  if(code==200)return
++  if(conn.url.host=="api.github.com")throw githubFailure(conn,code)
++  // CDN 403 means the signed download URL failed, not that the PAT is bad.
++  throw AwgUpdateFailure(if(code==429)AwgUpdateIssue.RateLimited else AwgUpdateIssue.AssetUnavailable)
+  }
+  fun configuredCatalog():String=prefs.getString("catalog",null)?.let{runCatching{AwgUpdateContract.catalogUri(it).toASCIIString()}.getOrNull()}?:""
+  fun saveCatalog(value:String){
+@@ -175,57 +196,69 @@
+    when(api.responseCode){
+     200->return api
+     302,303,307->{
+-     val target=AwgUpdateContract.githubAssetRedirect(checkNotNull(api.getHeaderField("Location")))
++     val target=try{AwgUpdateContract.githubAssetRedirect(checkNotNull(api.getHeaderField("Location")))}
++      catch(_:Exception){throw AwgUpdateFailure(AwgUpdateIssue.InvalidOrigin)}
+      api.disconnect()
+      // No bearer, cookies or referrer on the signed CDN URL.
+      return http(target,proxy,network)
+     }
+-    401,403,404->throw PrivateSourceAccessException()
+-    else->error("Private update asset unavailable")
++    else->throw githubFailure(api,api.responseCode)
+    }
+   }catch(error:Exception){api.disconnect();throw error}
+  }
+  suspend fun checkPrivateRelease():PrivateCandidate=withContext(Dispatchers.IO){
+-  val token=checkNotNull(privateToken())
++  val token=requiredToken()
+   val proxy=OlcboxVpnState.channelProxy
+-  require(!OlcboxVpnState.awgDirectPending366){"Подключение ещё устанавливается"}
++  if(OlcboxVpnState.awgDirectPending366)throw AwgUpdateFailure(AwgUpdateIssue.ConnectionPending)
+   val network=OlcboxVpnState.awgDirectNetwork366
+   withProxyAuthentication(proxy){
+    val api=privateApi("/repos/semenovidentify-dev/obhodus-updates/releases/latest",token,proxy,network,"application/vnd.github+json")
+-   val release=try{
+-    if(api.responseCode in listOf(401,403,404))throw PrivateSourceAccessException()
+-    require(api.responseCode==200)
+-    org.json.JSONObject(api.inputStream.use{bounded(it,128*1024)}.toString(Charsets.UTF_8))
++   val body=try{
++    val code=api.responseCode
++    if(code!=200)throw githubFailure(api,code)
++    api.inputStream.use{bounded(it,128*1024)}
+    }finally{api.disconnect()}
+-   require(!release.getBoolean("draft")&&!release.getBoolean("prerelease"))
+-   val assets=release.getJSONArray("assets")
+-   require(assets.length() in 2..12)
+-   fun find(name:String):org.json.JSONObject{
+-    val matched=(0 until assets.length()).map{assets.getJSONObject(it)}.filter{it.getString("name")==name}
+-    return matched.single()
+-   }
+-   val catalogAsset=find("catalog.awg")
+-   require(catalogAsset.getLong("size") in 128L..AwgUpdateContract.MAX_CATALOG.toLong())
+-   require(OlcboxVpnState.channelProxy==proxy&&OlcboxVpnState.awgDirectNetwork366==network)
+-   val conn=privateAsset(catalogAsset.getLong("id"),token,proxy,network)
++   val assets=metadata{
++    val release=org.json.JSONObject(body.toString(Charsets.UTF_8))
++    require(!release.getBoolean("draft")&&!release.getBoolean("prerelease"))
++    release.getJSONArray("assets").also{require(it.length() in 2..12)}
++   }
++   fun find(name:String):org.json.JSONObject=metadata{
++    (0 until assets.length()).map{assets.getJSONObject(it)}.filter{it.getString("name")==name}.single()
++   }
++   val catalogId=metadata{
++    val catalogAsset=find("catalog.awg")
++    require(catalogAsset.getLong("size") in 128L..AwgUpdateContract.MAX_CATALOG.toLong())
++    catalogAsset.getLong("id").also{require(it>0)}
++   }
++   if(OlcboxVpnState.channelProxy!=proxy||OlcboxVpnState.awgDirectNetwork366!=network)
++    throw AwgUpdateFailure(AwgUpdateIssue.ConnectionChanged)
++   val conn=privateAsset(catalogId,token,proxy,network)
+    val catalog=try{
+-    require(conn.responseCode==200)
++    requireAssetResponse(conn)
+     verify(conn.inputStream.use{bounded(it,AwgUpdateContract.MAX_CATALOG)})
+    }finally{conn.disconnect()}
+-   val apk=find(catalog.apkName)
+-   require(apk.getLong("size")==catalog.apkSize)
+-   PrivateCandidate(catalog,apk.getLong("id"),proxy,network)
++   // verify() only returns a strictly NEWER candidate; authenticated older or
++   // equal catalogs cannot reach asset lookup or downloading.
++   val apkId=metadata{
++    val apk=find(catalog.apkName)
++    require(apk.getLong("size")==catalog.apkSize)
++    apk.getLong("id").also{require(it>0)}
++   }
++   PrivateCandidate(catalog,apkId,proxy,network)
+   }
+  }
+  suspend fun downloadPrivateRelease(candidate:PrivateCandidate,progress:(Float)->Unit={}):VerifiedApk=withContext(Dispatchers.IO){
+-  require(candidate.catalog.expiresAt>=System.currentTimeMillis()/1000)
+-  require(OlcboxVpnState.channelProxy==candidate.proxy&&OlcboxVpnState.awgDirectNetwork366==candidate.network)
+-  val token=checkNotNull(privateToken())
++  if(candidate.catalog.expiresAt<System.currentTimeMillis()/1000)throw AwgUpdateContract.CatalogExpired()
++  require(candidate.catalog.versionCode>installed().versionCode)
++  if(OlcboxVpnState.channelProxy!=candidate.proxy||OlcboxVpnState.awgDirectNetwork366!=candidate.network)
++   throw AwgUpdateFailure(AwgUpdateIssue.ConnectionChanged)
++  val token=requiredToken()
+   pruneStalePayloads()
+   withProxyAuthentication(candidate.proxy){
+    val conn=privateAsset(candidate.apkAssetId,token,candidate.proxy,candidate.network)
+    try{
+-    require(conn.responseCode==200)
++    requireAssetResponse(conn)
+     val declared=conn.contentLengthLong
+     require(declared==-1L||declared==candidate.catalog.apkSize)
+     VerifiedApk(candidate.catalog,conn.inputStream.use{writePayload(it,candidate.catalog,progress)})
+diff --git a/ghostlane-ui/awg-lab/update/AwgUpdateContract.kt b/ghostlane-ui/awg-lab/update/AwgUpdateContract.kt
+--- a/ghostlane-ui/awg-lab/update/AwgUpdateContract.kt
++++ b/ghostlane-ui/awg-lab/update/AwgUpdateContract.kt
+@@ -15,6 +15,10 @@
+ )
+ internal object AwgUpdateContract{
+  class AlreadyCurrent:IllegalStateException("Нет более новой подписанной версии")
++ // A valid older signed catalog is a normal update result, never a candidate.
++ class OlderCatalog(val versionCode:Long):IllegalStateException("Установлена более новая версия")
++ class InvalidSignature:SecurityException("Подпись каталога не совпадает")
++ class CatalogExpired:IllegalStateException("Срок действия каталога истёк")
+  const val MAX_CATALOG=16*1024
+  const val MAX_APK=128L*1024*1024
+  const val HEADER="OBHODUS-AWG-CATALOG-V1"
+@@ -49,13 +53,14 @@
+   val sigLine=lines.last()
+   require(sigLine.startsWith("signature="))
+   val sigText=sigLine.substring("signature=".length)
+-  require(sigText.length in 100..1400&&sigText.matches(Regex("[A-Za-z0-9+/]+={0,2}")))
++  if(sigText.length !in 100..1400||!sigText.matches(Regex("[A-Za-z0-9+/]+={0,2}")))throw InvalidSignature()
+   val payload=lines.dropLast(1).joinToString("\n",postfix="\n").toByteArray(Charsets.US_ASCII)
+-  val signature=decodeSignature(sigText)
++  val signature=try{decodeSignature(sigText)}catch(_:IllegalArgumentException){throw InvalidSignature()}
+   require(installed.signingKey.algorithm=="RSA")
+   val verifier=Signature.getInstance("SHA256withRSA")
+   verifier.initVerify(installed.signingKey);verifier.update(payload)
+-  require(verifier.verify(signature)){"Подпись каталога не совпадает"}
++  val authentic=try{verifier.verify(signature)}catch(_:java.security.SignatureException){false}
++  if(!authentic)throw InvalidSignature()
+   val m=fields.zip(values).toMap()
+   fun v(k:String)=m.getValue(k)
+   require(v("channel")=="awg-rc")
+@@ -65,15 +70,21 @@
+   val expires=v("expiresAt").toLong()
+   require(v("package")==installed.packageName&&version in 1L..Int.MAX_VALUE.toLong())
+   require(appVersion.matches(v("versionName"))&&tag.matches(v("awgTag"))&&tag.matches(v("goTag")))
+-  require(compareTag(v("awgTag"),installed.awgTag)>=0)
++  val androidOrder=compareTag(v("awgTag"),installed.awgTag)
+   require(git.matches(v("androidCommit"))&&git.matches(v("goCommit"))&&sum.matches(v("goSum")))
+-  require(compareTag(v("goTag"),installed.goTag)>=0)
++  val goOrder=compareTag(v("goTag"),installed.goTag)
+   if(v("awgTag")==installed.awgTag) require(v("androidCommit")==installed.androidCommit&&v("goTag")==installed.goTag&&v("goCommit")==installed.goCommit&&v("goSum")==installed.goSum){"Изменились проверенные исходники текущего тега"}
+   if(v("goTag")==installed.goTag)require(v("goCommit")==installed.goCommit&&v("goSum")==installed.goSum){"Изменились исходники текущего Go-тега"}
+   require(apkFile.matches(v("apkName"))&&v("apkName")=="Obhodus-${v("versionName")}-AWG-RC-arm64.apk")
+   require(size in 1024..MAX_APK&&hex.matches(v("apkSha256"))&&hex.matches(v("signerSha256")))
+   require(v("signerSha256")==installed.signerSha256)
+-  require(issued in 1..now+300L&&expires>=now&&expires>issued&&expires-issued<=30L*86400)
++  require(issued in 1..now+300L&&expires>issued&&expires-issued<=30L*86400)
++  if(expires<now)throw CatalogExpired()
++  // Only fully authenticated, structurally valid, unexpired catalogs reach
++  // the benign older/current classification. Older engine pins can describe
++  // a historical release but can never become a downloadable candidate.
++  if(version<installed.versionCode)throw OlderCatalog(version)
++  require(androidOrder>=0&&goOrder>=0)
+   if(version==installed.versionCode){require(v("awgTag")==installed.awgTag);throw AlreadyCurrent()}
+   require(version>installed.versionCode){"Обновление старее установленной версии"}
+   return AwgCatalog(v("package"),version,v("versionName"),v("awgTag"),v("androidCommit"),v("goTag"),v("goCommit"),v("goSum"),
+@@ -106,3 +117,34 @@
+  fun matchPayload(catalog:AwgCatalog,size:Long,sha:String)=size==catalog.apkSize&&
+    MessageDigest.isEqual(sha.toByteArray(Charsets.US_ASCII),catalog.apkSha256.toByteArray(Charsets.US_ASCII))
+ }
++
++
++// No server response body, URL, token or exception detail is exposed in UI.
++internal enum class AwgUpdateIssue {
++ MissingToken, Unauthorized, Forbidden, NotFound, RateLimited, GithubUnavailable,
++ AssetUnavailable, InvalidCatalog, InvalidOrigin, ConnectionPending, ConnectionChanged
++}
++internal class AwgUpdateFailure(val issue:AwgUpdateIssue):IllegalStateException(issue.name)
++internal object AwgUpdateDiagnostics {
++ fun privateHttp(code:Int,rateLimited:Boolean=false):AwgUpdateIssue=when{
++  code==429||code==403&&rateLimited->AwgUpdateIssue.RateLimited
++  code==401->AwgUpdateIssue.Unauthorized
++  code==403->AwgUpdateIssue.Forbidden
++  code==404->AwgUpdateIssue.NotFound
++  else->AwgUpdateIssue.GithubUnavailable
++ }
++ fun needsTokenReview(issue:AwgUpdateIssue)=issue in setOf(AwgUpdateIssue.MissingToken,AwgUpdateIssue.Unauthorized,AwgUpdateIssue.Forbidden,AwgUpdateIssue.NotFound)
++ fun message(issue:AwgUpdateIssue):String=when(issue){
++  AwgUpdateIssue.MissingToken->"Токен GitHub не сохранён. Подключите доступ к обновлениям."
++  AwgUpdateIssue.Unauthorized->"Токен GitHub недействителен или истёк. Создайте новый."
++  AwgUpdateIssue.Forbidden->"Нет доступа к obhodus-updates. Проверьте разрешение на чтение."
++  AwgUpdateIssue.NotFound->"Репозиторий или релиз недоступен. Проверьте доступ к obhodus-updates."
++  AwgUpdateIssue.RateLimited->"GitHub временно ограничил запросы. Попробуйте позже."
++  AwgUpdateIssue.GithubUnavailable->"GitHub временно недоступен. Попробуйте позже."
++  AwgUpdateIssue.AssetUnavailable->"Файл обновления недоступен. Повторите проверку позже."
++  AwgUpdateIssue.InvalidCatalog->"Каталог обновлений не прошёл проверку. Установка заблокирована."
++  AwgUpdateIssue.InvalidOrigin->"Источник файла обновления не прошёл проверку. Установка заблокирована."
++  AwgUpdateIssue.ConnectionPending->"Подключение ещё устанавливается. Попробуйте после подключения."
++  AwgUpdateIssue.ConnectionChanged->"Подключение изменилось. Повторите проверку обновлений."
++ }
++}
+diff --git a/ghostlane-ui/awg-lab/update/AwgUpdateContractTest.kt b/ghostlane-ui/awg-lab/update/AwgUpdateContractTest.kt
+--- a/ghostlane-ui/awg-lab/update/AwgUpdateContractTest.kt
++++ b/ghostlane-ui/awg-lab/update/AwgUpdateContractTest.kt
+@@ -65,4 +65,48 @@
+    check(runCatching{AwgUpdateContract.githubAssetRedirect(bad)}.isFailure)
+  }
+  println("AWG_SIGNED_CATALOG_TRUST_ROLLBACK_ORIGIN_DIGEST_MATRIX_PASS")
++ // Valid stale stable releases are informational, never downloadable.
++ val older=same.replace("100602","100600")
++ val oldError=runCatching{verify(sign(older))}.exceptionOrNull()
++ check(oldError is AwgUpdateContract.OlderCatalog && oldError.versionCode==100600L)
++ val rcInstalled=installed.copy(versionCode=101002)
++ fun verifyRc(b:ByteArray,at:Long=now)=AwgUpdateContract.verify(b,rcInstalled,at){Base64.getDecoder().decode(it)}
++ val oldStable=runCatching{verifyRc(sign(same))}.exceptionOrNull()
++ check(oldStable is AwgUpdateContract.OlderCatalog)
++ // Expired, wrong signer, tampered, wrong current-tag pins, malformed catalog
++ // and wrong package must NEVER be downgraded to informational OlderCatalog.
++ check(runCatching{verifyRc(sign(same),now+3601)}.exceptionOrNull() is AwgUpdateContract.CatalogExpired)
++ check(runCatching{verifyRc(sign(same,true))}.exceptionOrNull() is AwgUpdateContract.InvalidSignature)
++ val oldTampered=sign(same).toString(Charsets.US_ASCII).replace("100602","100603").toByteArray(Charsets.US_ASCII)
++ check(runCatching{verifyRc(oldTampered)}.exceptionOrNull() is AwgUpdateContract.InvalidSignature)
++ for(bad in listOf(
++  same.replace("androidCommit="+"1".repeat(40),"androidCommit="+"a".repeat(40)),
++  same.replace("goCommit="+"2".repeat(40),"goCommit="+"b".repeat(40)),
++  same.replace("signerSha256=$fp","signerSha256="+"9".repeat(64)),
++  same.replace("package=org.proofkit.fixture","package=org.other"),
++  same.replace("apkSize=1024","apkSize=1"),
++  same.replace("apkSha256="+"d".repeat(64),"apkSha256=bad"),
++  same.replace("apkName=Obhodus-36.0.2-AWG-RC-arm64.apk","apkName=../evil.apk"))){
++  val result=runCatching{verifyRc(sign(bad))}
++  check(result.isFailure&&result.exceptionOrNull() !is AwgUpdateContract.OlderCatalog)
++ }
++ val historical=older.replace("v3.1.20260814","v3.1.20250701")
++ check(runCatching{verifyRc(sign(historical))}.exceptionOrNull() is AwgUpdateContract.OlderCatalog)
++ // A *newer* app version with older AWG/Go engine pins is still forbidden.
++ check(runCatching{verifyRc(sign(historical.replace("100600","101003")))}.isFailure)
++ val newer=same.replace("100602","101003").replace("36.0.2","37.0.0-rc.3")
++ check(verifyRc(sign(newer)).versionCode==101003L)
++ check(runCatching{verifyRc(sign(newer.replace("101003","101002")))}.exceptionOrNull() is AwgUpdateContract.AlreadyCurrent)
++ check(AwgUpdateDiagnostics.privateHttp(401)==AwgUpdateIssue.Unauthorized)
++ check(AwgUpdateDiagnostics.privateHttp(403)==AwgUpdateIssue.Forbidden)
++ check(AwgUpdateDiagnostics.privateHttp(403,true)==AwgUpdateIssue.RateLimited)
++ check(AwgUpdateDiagnostics.privateHttp(404)==AwgUpdateIssue.NotFound)
++ check(AwgUpdateDiagnostics.privateHttp(429)==AwgUpdateIssue.RateLimited)
++ check(AwgUpdateDiagnostics.privateHttp(503)==AwgUpdateIssue.GithubUnavailable)
++ check(AwgUpdateDiagnostics.needsTokenReview(AwgUpdateIssue.MissingToken))
++ check(AwgUpdateDiagnostics.needsTokenReview(AwgUpdateIssue.Unauthorized))
++ check(!AwgUpdateDiagnostics.needsTokenReview(AwgUpdateIssue.RateLimited))
++ check(!AwgUpdateDiagnostics.needsTokenReview(AwgUpdateIssue.AssetUnavailable))
++ check(AwgUpdateIssue.values().map{AwgUpdateDiagnostics.message(it)}.distinct().size==AwgUpdateIssue.values().size)
++ println("RC2_AUTHENTICATED_OLDER_CATALOG_NO_DOWNLOAD_FAILURE_DIAGNOSTICS_MATRIX_PASS")
+ }
+diff --git a/ghostlane-ui/awg-lab/update/AwgUpdateSectionRc.kt b/ghostlane-ui/awg-lab/update/AwgUpdateSectionRc.kt
+--- a/ghostlane-ui/awg-lab/update/AwgUpdateSectionRc.kt
++++ b/ghostlane-ui/awg-lab/update/AwgUpdateSectionRc.kt
+@@ -14,6 +14,10 @@
+ import org.olcbox.app.awgupdate.AwgEnginePinRc
+ import org.olcbox.app.awgupdate.AwgUpdateClientRc
+ import org.olcbox.app.awgupdate.AwgUpdateContract
++import org.olcbox.app.awgupdate.AwgUpdateFailure
++import org.olcbox.app.awgupdate.AwgUpdateIssue
++import org.olcbox.app.awgupdate.AwgUpdateDiagnostics
++import java.io.IOException
+ 
+ /** One ordinary user action. The dedicated private repository is fixed in the
+  * client; first-run read-only authorization is requested only when needed. */
+@@ -48,9 +52,22 @@
+  }
+  suspend fun performCheck(){
+   status="Проверяем обновления…";progress=null
++  // A new check invalidates the previously displayed install offer. Do not
++  // delete a file while Android's installer may still own its content URI.
++  if(!installerOpened)client.discard(staged)
++  staged=null;installerOpened=false
+   try{
+    val official=try{client.officialRelease()}catch(cancel:CancellationException){throw cancel}catch(_:Exception){null}
+-   val candidate=try{client.checkPrivateRelease()}catch(_:AwgUpdateContract.AlreadyCurrent){
++   val candidate=try{client.checkPrivateRelease()}catch(_:AwgUpdateContract.OlderCatalog){
++    status=when{
++     official!=null&&official.tag==AwgEnginePinRc.TAG&&official.commit!=AwgEnginePinRc.ANDROID_COMMIT->
++      "Установлена более новая версия Обходуса. Исходники AmneziaWG требуют проверки."
++     official!=null&&AwgUpdateContract.compareTag(official.tag,AwgEnginePinRc.TAG)>0->
++      "Установлена более новая версия Обходуса. Новая AmneziaWG пока не готова для Обходуса."
++     else->"Установлена более новая версия"
++    }
++    return
++   }catch(_:AwgUpdateContract.AlreadyCurrent){
+     status=when{
+      official==null->"Новых проверенных обновлений нет"
+      official.tag==AwgEnginePinRc.TAG&&official.commit!=AwgEnginePinRc.ANDROID_COMMIT->"Изменились исходники. Требуется проверка."
+@@ -59,15 +76,24 @@
+     }
+     return
+    }
+-   if(official!=null&&official.tag==candidate.catalog.awgTag)require(official.commit==candidate.catalog.androidCommit)
++   if(official!=null&&official.tag==candidate.catalog.awgTag&&official.commit!=candidate.catalog.androidCommit)
++    throw AwgUpdateFailure(AwgUpdateIssue.InvalidCatalog)
+    status="Загружаем Обходус ${candidate.catalog.versionName}…"
+-   if(!installerOpened)client.discard(staged);staged=null;installerOpened=false
+    val apk=client.downloadPrivateRelease(candidate){progress=it}
+    staged=apk
+    status="Версия ${apk.catalog.versionName} готова к установке"
+   }catch(cancel:CancellationException){throw cancel}
+-   catch(_:AwgUpdateClientRc.PrivateSourceAccessException){sourceReady=false;status="Подтвердите доступ к обновлениям";setup()}
+-   catch(_:Exception){status="Не удалось проверить обновления. Попробуйте ещё раз."}
++   catch(error:AwgUpdateFailure){
++    status=AwgUpdateDiagnostics.message(error.issue)
++    if(AwgUpdateDiagnostics.needsTokenReview(error.issue))sourceReady=false
++    if(error.issue==AwgUpdateIssue.MissingToken||error.issue==AwgUpdateIssue.Unauthorized){
++     setup();tokenError=status
++    }
++   }
++   catch(_:AwgUpdateContract.InvalidSignature){status="Подпись каталога не прошла проверку. Установка заблокирована."}
++   catch(_:AwgUpdateContract.CatalogExpired){status="Срок действия каталога обновлений истёк. Попробуйте позже."}
++   catch(_:IOException){status="Нет связи с GitHub. Проверьте подключение и повторите."}
++   catch(_:Exception){status="Не удалось проверить обновление. Установка заблокирована."}
+   finally{busy=false;progress=null}
+  }
+  if(editing)AlertDialog(
