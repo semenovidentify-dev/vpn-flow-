@@ -2,7 +2,7 @@
   "base": "d85a781852434e21035fc10870b1f20cfd03c214",
   "before": {
     "HomeScreenContent.kt": "8ae32fbd656428d0982f6e06a81f9452e25a02fdc86cec17289e06fe6550b6e8",
-    "PortalArtwork371.kt": "2e8c3df00758bf54a91818acb561e81ef5eab6dbd7430a28f801a64ab398bad1"
+    "PortalArtwork371.kt": "cbafc255da919c665917c1f0fe1ae2bb28e0c6fa277dc70dc0828a69a4488ea6"
   },
   "after": {
     "HomeScreenContent.kt": "899bb75a7bd50146c1c108c0171a183f3121dbb97c8c4ccd2c9eb9e2362a42fe",
