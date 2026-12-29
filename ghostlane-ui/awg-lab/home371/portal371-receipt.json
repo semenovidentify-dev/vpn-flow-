@@ -1,0 +1,83 @@
+{
+  "approved_size": [
+    841,
+    1870
+  ],
+  "identical_safe_window": [
+    0,
+    410,
+    841,
+    1685
+  ],
+  "alpha_feather_px": {
+    "side": 20,
+    "top_bottom": 55
+  },
+  "frames": [
+    {
+      "frame": "Off",
+      "approved_source": "00-Off.png",
+      "approved_source_sha256": "354ac39e56e7e0b2bc30e96d0a0e98399f6b55fb30f452aeb60f068f02c3a41c",
+      "asset": "obhodus_portal_off_371.webp",
+      "sha256": "acbb39a3bfbb44fab6b5b061c1100c073e125e0fb115369a2e94de7184344f36",
+      "size": [
+        841,
+        1275
+      ],
+      "top": "0xFF96AFCC",
+      "bottom": "0xFF4E643D"
+    },
+    {
+      "frame": "First",
+      "approved_source": "01-Connecting-25.png",
+      "approved_source_sha256": "4010fa2766695d1736709da79208f95fcec3ee093f1b5d7796b5b56f1bc9dc27",
+      "asset": "obhodus_portal_first_371.webp",
+      "sha256": "322d3b4c7483154f082a8c6df65ab61f282c64d6390073ac615f5967804c8954",
+      "size": [
+        841,
+        1275
+      ],
+      "top": "0xFF8EA1B6",
+      "bottom": "0xFF304814"
+    },
+    {
+      "frame": "Second",
+      "approved_source": "02-Connecting-50.png",
+      "approved_source_sha256": "e843c677113098b3410863de28406985ac1a63a69ad043e206cc753f20b7f281",
+      "asset": "obhodus_portal_second_371.webp",
+      "sha256": "c936e5e6bdb807ddcbc2b3e17bd29ca58f1d7ff74e64361ef6b87621e1dc958e",
+      "size": [
+        841,
+        1275
+      ],
+      "top": "0xFF9EC5EA",
+      "bottom": "0xFF536B21"
+    },
+    {
+      "frame": "Hold",
+      "approved_source": "03-Connecting-75.png",
+      "approved_source_sha256": "f39eb8d9d18257cbc1d25a036ca37fe2d256c4d17c37cd75f5e924a627d0cfb5",
+      "asset": "obhodus_portal_hold_371.webp",
+      "sha256": "fea0025d399d3233458d8414b52b4bf5914d543aa655bcdf85dcf556123555b3",
+      "size": [
+        841,
+        1275
+      ],
+      "top": "0xFF7BACD7",
+      "bottom": "0xFF4D6C1B"
+    },
+    {
+      "frame": "On",
+      "approved_source": "04-On.png",
+      "approved_source_sha256": "2a0d8765badd47d57276242788d2aabe5f7f3d8f9f56493c6f183e29d5198220",
+      "asset": "obhodus_portal_on_371.webp",
+      "sha256": "6483820a054e0aebbdc20c31b2cd80992fa7797547de3c46b0043ed98ac1e07a",
+      "size": [
+        841,
+        1275
+      ],
+      "top": "0xFF60ABE5",
+      "bottom": "0xFF51661E"
+    }
+  ]
+}
