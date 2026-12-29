@@ -1,0 +1,80 @@
+name: Obhodus 36.0.9 exact final Android capture-only proof, OS inset corrected
+on:
+  push:
+    branches: [audit/obhodus-36-0-9-final-proof-reuse]
+    paths: ['.github/workflows/obhodus-awg-final-capture-369.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  actual-capture-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - name: Restore already compiled exact x86 APK and source fingerprint
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52416744292" --jq '.head_sha' | grep -Fx 81f35a74999878d32c1eba109ac495293c23127f
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/162142146648" --jq '.steps[]|select(.name=="Build exact RC Compose source for x86_64 UI-only emulator")|.conclusion' | grep -Fx success
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18102190060/zip" > apk.zip
+          echo '14b75495b0e84dfd035e0266937013be1abba358511efb75c90bddf05ffc0dcb  apk.zip' | sha256sum -c
+          mkdir ui-build; unzip -q apk.zip -d ui-build; (cd ui-build && sha256sum -c SHA256SUMS.txt)
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18102700066/zip" > prior-evidence.zip
+          echo '452ebabc9f5932ec8f1dc870c57115cd0607d527e4ffad857afc03d9d0bcdfba  prior-evidence.zip' | sha256sum -c
+          mkdir prior-evidence; unzip -q prior-evidence.zip -d prior-evidence
+          test "$(cat prior-evidence/source-commit.txt)" = '81f35a74999878d32c1eba109ac495293c23127f'
+          git ls-files -z ghostlane-ui/awg-lab | sort -z | xargs -0 sha256sum > "$RUNNER_TEMP/capture-source.sha256"
+          diff -u prior-evidence/source.sha256 "$RUNNER_TEMP/capture-source.sha256"
+      - name: Real Android capture using precompiled proof APK (no Gradle, native or production build)
+        run: |
+          set -euo pipefail
+          sdkmanager "build-tools;36.0.0" "platforms;android-35" "emulator" "system-images;android-35;google_apis;x86_64"
+          if [ -e /dev/kvm ]; then sudo chmod a+rw /dev/kvm; fi
+          echo no | avdmanager create avd --name awg-ui --package "system-images;android-35;google_apis;x86_64" --force --device pixel_7
+          mkdir -p ui-evidence
+          cp prior-evidence/source.sha256 prior-evidence/source-commit.txt ui-evidence/
+          printf '%s\n' "$GITHUB_SHA" > ui-evidence/capture-commit.txt
+          sha256sum .github/scripts/capture_exact_369.py > ui-evidence/capture-script.sha256
+          "$ANDROID_HOME/emulator/emulator" -avd awg-ui -no-window -no-audio -no-snapshot -wipe-data -gpu swiftshader_indirect > ui-evidence/emulator.log 2>&1 &
+          emu=$!; trap 'kill "$emu" || true' EXIT
+          timeout 240 adb wait-for-device
+          for i in $(seq 1 80);do
+            boot=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')
+            if [ "$boot" = 1 ];then break;fi
+            sleep 3
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          apk=ui-build/Obhodus-RC-x86_64-UI-only-debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > ui-evidence/badging.txt
+          pkg=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" ui-evidence/badging.txt | head -1)
+          launch=$(awk -F"'" '/launchable-activity: name=/{print $2;exit}' ui-evidence/badging.txt)
+          if [ -z "$launch" ]; then launch=org.olcbox.app.AppActivity; fi
+          test -n "$pkg" && test -n "$launch"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree "$apk" AndroidManifest.xml > ui-evidence/manifest.txt
+          python3 - <<'PYVERIFY'
+          from pathlib import Path
+          s=Path('ui-evidence/manifest.txt').read_text()
+          # One line per attribute; aapt prints parsed + Raw strings twice.
+          assert sum('android:permission' in line and 'android.permission.BIND_QUICK_SETTINGS_TILE' in line for line in s.splitlines())==1
+          assert 'ObhodusLteTileLab' in s and 'ObhodusWifiTileLab' not in s and 'QuickSettingsTileService' not in s
+          assert 'UiStateFixture369' in s and 'android.permission.DUMP' in s
+          PYVERIFY
+          adb install -g "$apk" | tee ui-evidence/install.txt
+          python3 .github/scripts/capture_exact_369.py ui-evidence "$pkg" "$launch" | tee ui-evidence/capture.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: AWG-369-real-Android-source-UI-screenshots
+          path: ui-evidence/
