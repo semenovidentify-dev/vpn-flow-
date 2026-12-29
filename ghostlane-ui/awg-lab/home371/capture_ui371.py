@@ -200,6 +200,12 @@ def inject(wifi,lte,global_status,managed=False,wait=2):
      "--es","global",global_status,"--ez","managed",str(managed).lower()).decode()
  assert "result=369" in result,result
  time.sleep(wait)
+def assert_active371(r,route=None,scale=2.625):
+ n=check_primary(r,"Отключить",scale=scale)
+ assert "Подключено" not in labels(n) and not any(x.get("text","").strip() not in ("","Отключить") for x in n.iter("node")),labels(n)
+ header="Подключено"+(" · "+route if route else "")
+ assert sum(x.get("text")==header for x in r.iter("node"))==1,labels(r)
+ assert any(re.fullmatch(r"(?:\d{2}:){1,2}\d{2}",x.get("text","").strip()) for x in r.iter("node")),labels(r)
 def simulated(name,wifi,lte,global_status,label,route=None,active=False,managed=False):
  inject(wifi,lte,global_status,managed);r=scan(name)
  if managed or label=="Отключаем…":
@@ -214,7 +220,7 @@ def simulated(name,wifi,lte,global_status,label,route=None,active=False,managed=
   check_primary(r,label,low=False)
   if route:
    assert route in labels(r),labels(r)
- if active:assert "Подключено" in labels(r),labels(r)
+ if active:assert_active371(r,route)
  else:assert not any(n.get("text","").strip().startswith("Подключено") for n in r.iter("node")),labels(r)
  return r
 # Observe the real Compose visual target while using the same DEBUG synthetic
@@ -301,11 +307,23 @@ for k,v in before.items():
 print("AWG371_ACTUAL_PORTAL_BOUNDED_HOLD_CANCEL_FAILURE_AND_CONFIRMED_ON_PASS")
 simulated("12c-wifi-owner-before-global-proof","Active","Off","Connecting","Отмена","Wi-Fi")
 simulated("12d-wifi-global-proof","Active","Off","Connected","Отключить","Wi-Fi",True)
+assert tap("Настройки"),labels(tree());r=scan("12d2-active-root-settings")
+assert tap("Настроить"),labels(tree());r=scan("12d3-active-key-replacement-hint")
+assert "Отключите VPN, чтобы заменить ключ." in labels(r) and "Отключите Wi-Fi на главном экране" not in labels(r),labels(r)
+assert "Ключ подключения Wi-Fi" in labels(r),labels(r)
+shell("input","keyevent","4");r=scan("12d4-settings-return-from-connections")
+shell("input","keyevent","4");r=scan("12d5-active-home-return")
+assert_active371(r,"Wi-Fi")
+print("AWG371_ACTUAL_VPN_KEY_REPLACEMENT_HINT_PASS")
+
 simulated("12e-wifi-owner-lost-proof","Held","Off","Reconnecting","Отключить","Wi-Fi")
 # The real emulator physical network is Wi-Fi; owned LTE must still remain
 # the displayed/cancellable route. Then verify stale Connected cannot turn green.
 simulated("12f-lte-owner-on-wifi","Off","Starting","Connecting","Отмена","LTE")
 simulated("12g-lte-global-proof","Off","Active","Connected","Отключить","LTE",True)
+simulated("12g2-global-connected-unknown-route","Off","Off","Connected","Отключить",None,True)
+print("AWG371_ACTUAL_ACTIVE_ROUTE_HEADER_SINGLE_STOP_NO_SUBTITLE_PASS")
+
 simulated("12h-lte-reconnecting","Off","Active","Reconnecting","Отмена","LTE")
 simulated("12i-ambiguous-owners","Active","Active","Connected","Отмена")
 simulated("12j-global-stopping","Active","Off","Stopping","Отключаем…")
@@ -350,6 +368,13 @@ assert "Подробности" in labels(r) and "LTE" in labels(r) and "Дев�
 inject("Off","Off","Disconnected");r=scan("portal-compact-large-font-retry")
 check_primary(r,"Разблокировать",scale=2)
 print("AWG371_ACTUAL_COMPACT_LARGE_FONT_FAILURE_PRIMARY_LOW_PASS")
+inject("Active","Off","Connected");r=scan("portal-compact-large-font-active-wifi")
+assert_active371(r,"Wi-Fi",scale=2)
+inject("Off","Active","Connected");r=scan("portal-compact-large-font-active-lte")
+assert_active371(r,"LTE",scale=2)
+inject("Off","Off","Disconnected")
+print("AWG371_ACTUAL_COMPACT_LARGE_FONT_ACTIVE_ROUTE_SINGLE_STOP_PASS")
+
 
 shell("settings","put","system","font_scale","1.0")
 shell("wm","size","1080x2340");shell("wm","density","420")

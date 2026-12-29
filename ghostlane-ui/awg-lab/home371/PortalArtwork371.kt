@@ -83,3 +83,17 @@ private fun PortalImage371(frame:PortalFrame371,modifier:Modifier){
     }
     Image(painterResource(res),contentDescription=null,modifier=modifier,contentScale=ContentScale.Fit)
 }
+
+/** Preblurred 360×36 strip of the actual bottom artwork overlap. Rendering the
+ * small resource avoids realtime blur, another full-frame decode or timer. */
+@Composable
+internal fun PortalGlass371(frame:PortalFrame371,modifier:Modifier=Modifier){
+    val res=when(frame){
+        PortalFrame371.Off->Res.drawable.obhodus_glass_off_371
+        PortalFrame371.First->Res.drawable.obhodus_glass_first_371
+        PortalFrame371.Second->Res.drawable.obhodus_glass_second_371
+        PortalFrame371.Hold->Res.drawable.obhodus_glass_hold_371
+        PortalFrame371.On->Res.drawable.obhodus_glass_on_371
+    }
+    Image(painterResource(res),contentDescription=null,modifier=modifier,contentScale=ContentScale.FillBounds,alpha=.90f)
+}

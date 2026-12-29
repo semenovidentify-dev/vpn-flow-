@@ -25,7 +25,19 @@
         1275
       ],
       "top": "0xFF96AFCC",
-      "bottom": "0xFF4E643D"
+      "bottom": "0xFF4E643D",
+      "glass_asset": "obhodus_glass_off_371.webp",
+      "glass_sha256": "6e53507f793c8c604dc33600aa2c5deec34446ea87a3ad7372aa33be8234710b",
+      "glass_size": [
+        360,
+        36
+      ],
+      "glass_window": [
+        28,
+        1210,
+        813,
+        1275
+      ]
     },
     {
       "frame": "First",
@@ -38,7 +50,19 @@
         1275
       ],
       "top": "0xFF8EA1B6",
-      "bottom": "0xFF304814"
+      "bottom": "0xFF304814",
+      "glass_asset": "obhodus_glass_first_371.webp",
+      "glass_sha256": "62bf0eada3b4c13615acfaad551134b6091fc7b6e379a7052a2bb298448743a2",
+      "glass_size": [
+        360,
+        36
+      ],
+      "glass_window": [
+        28,
+        1210,
+        813,
+        1275
+      ]
     },
     {
       "frame": "Second",
@@ -51,7 +75,19 @@
         1275
       ],
       "top": "0xFF9EC5EA",
-      "bottom": "0xFF536B21"
+      "bottom": "0xFF536B21",
+      "glass_asset": "obhodus_glass_second_371.webp",
+      "glass_sha256": "9435a9bd7ef65c9d94d6b30fa3b593c934d489ae5c6279cf88c76ac79606c779",
+      "glass_size": [
+        360,
+        36
+      ],
+      "glass_window": [
+        28,
+        1210,
+        813,
+        1275
+      ]
     },
     {
       "frame": "Hold",
@@ -64,7 +100,19 @@
         1275
       ],
       "top": "0xFF7BACD7",
-      "bottom": "0xFF4D6C1B"
+      "bottom": "0xFF4D6C1B",
+      "glass_asset": "obhodus_glass_hold_371.webp",
+      "glass_sha256": "b8687bfed5624f557fe8ec4bf8a064b5d8fe4ef0a62efa48ae676abc1583325c",
+      "glass_size": [
+        360,
+        36
+      ],
+      "glass_window": [
+        28,
+        1210,
+        813,
+        1275
+      ]
     },
     {
       "frame": "On",
@@ -77,7 +125,19 @@
         1275
       ],
       "top": "0xFF60ABE5",
-      "bottom": "0xFF51661E"
+      "bottom": "0xFF51661E",
+      "glass_asset": "obhodus_glass_on_371.webp",
+      "glass_sha256": "7634ae7b41249d1dab4e4ec3998408a92c47dad1db77f0478af886f3604ea029",
+      "glass_size": [
+        360,
+        36
+      ],
+      "glass_window": [
+        28,
+        1210,
+        813,
+        1275
+      ]
     }
   ]
 }

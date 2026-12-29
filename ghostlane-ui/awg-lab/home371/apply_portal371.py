@@ -32,7 +32,18 @@ s=s[:a]+'''                        // Five registered stills, no video, loop, na
 one('import multiplatform_app.sharedui.generated.resources.obhodus_settings_frost_369\n','')
 a=s.index('                        // Same preblurred asset');b=s.index('                    Column(Modifier.fillMaxWidth()',a)
 s=s[:a]+s[b:]
-one('Box(Modifier.widthIn(max=500.dp).fillMaxWidth().padding(horizontal=14.dp).clip(panelShape)) {','Box(Modifier.widthIn(max=500.dp).fillMaxWidth().padding(horizontal=14.dp).clip(panelShape)\n                        .background(Brush.verticalGradient(listOf(photoSky368,photoSkyBottom368)))) {')
+one('Box(Modifier.widthIn(max=500.dp).fillMaxWidth().padding(horizontal=14.dp).clip(panelShape)) {',
+    'Box(Modifier.widthIn(max=500.dp).fillMaxWidth().padding(horizontal=14.dp).clip(panelShape)\n'
+    '                        .background(photoSkyBottom368.copy(alpha=.76f))) {\n'
+    '                        PortalGlass371(portalFrame371,Modifier.fillMaxWidth().height(25.dp).align(Alignment.TopCenter))')
+one('.background(Brush.verticalGradient(listOf(Color(0xFF163447).copy(alpha=.70f),Color(0xFF142F41).copy(alpha=.82f))))',
+    '.background(Brush.verticalGradient(listOf(Color(0xFF25424B).copy(alpha=.35f),Color(0xFF1E3641).copy(alpha=.52f),Color(0xFF1B3039).copy(alpha=.60f))))')
+one('.border(1.dp,Brush.verticalGradient(listOf(Color.White.copy(alpha=.72f),Color.White.copy(alpha=.30f))),panelShape)\n'
+    '                        .padding(12.dp),\n'
+    '                        verticalArrangement=Arrangement.spacedBy(12.dp))',
+    '.border(1.dp,Brush.verticalGradient(listOf(Color.White.copy(alpha=.45f),Color.White.copy(alpha=.13f),Color.White.copy(alpha=.22f))),panelShape)\n'
+    '                        .padding(14.dp),\n'
+    '                        verticalArrangement=Arrangement.spacedBy(14.dp))')
 # User's real .9 failed LTE screenshot proved variable footer under CTA
 # moves the action up. Keep details/notice reachable in the existing glass
 # status header, never append captions/buttons below the primary.
@@ -77,6 +88,26 @@ one('                    val footer=measurables[2].measure(natural)\n','')
 one('val geometry=lowerPanelGeometry369(viewport.roundToPx(),ideal,panel.height,footer.height,25.dp.roundToPx())',
     'val geometry=lowerPanelGeometry369(viewport.roundToPx(),ideal,panel.height,0,25.dp.roundToPx())')
 one('                        footer.placeRelative((constraints.maxWidth-footer.width)/2,geometry.footerY)\n','')
+# User requested a single active-state status above the primary, with only
+# "Отключить" centered in the active CTA. Route comes from existing ACTIVE
+# globally-confirmed owner choice, never selected/current physical network.
+a=s.index('private fun FlowHome(')
+b=s.index('private fun LegacyFlowHome(',a)
+part=s[a:b]
+needle='    val connected = phase == ObhodusPhase.Connected'
+assert part.count(needle)==1
+part=part.replace(needle,needle+'\n'
+    '    val connectedRoute371=if(connected&&!blocked&&adaptive369?.active==true)when(adaptive369?.route){\n'
+    '        AdaptiveRoute369.Wifi->"Wi-Fi"\n'
+    '        AdaptiveRoute369.Lte->"LTE"\n'
+    '        else->null\n'
+    '    }else null\n'
+    '    val panelTechnical371=if(connectedRoute371!=null)"$technical · $connectedRoute371" else technical')
+s=s[:a]+part+s[b:]
+one('Text(if(failed)"Не удалось подключиться" else technical,modifier=Modifier.weight(1f)',
+    'Text(if(failed)"Не удалось подключиться" else panelTechnical371,modifier=Modifier.weight(1f)')
+one('choice.active->"Подключено"+(if(routeName.isNotEmpty())" · $routeName"else"")',
+    'choice.active->""')
 # Keep previous .10 minimum art geometry to prioritize the full CTA at large fonts.
 assert 'val ideal=(w*PhotoHeightPerWidth369).toInt().coerceAtLeast(1)' in s
 # Actual Android test observed a coalesced horizontal drag firing Configure.
@@ -89,9 +120,10 @@ for name in ['PortalTimeline371.kt','PortalArtwork371.kt','PortalPalette371.kt',
  (home/name).write_bytes((here/name).read_bytes())
 assets=root/'composeResources/drawable'
 for row in receipt['frames']:
- src=here/row['asset']
- assert hashlib.sha256(src.read_bytes()).hexdigest()==row['sha256']
- (assets/src.name).write_bytes(src.read_bytes())
+ for asset_key,digest_key in [('asset','sha256'),('glass_asset','glass_sha256')]:
+  src=here/row[asset_key]
+  assert hashlib.sha256(src.read_bytes()).hexdigest()==row[digest_key]
+  (assets/src.name).write_bytes(src.read_bytes())
 # The portal session must survive the existing Android Home composition being
 # removed while full-screen settings are shown. No network object is modified.
 main=Path(sys.argv[1])/'sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/AndroidMainScreen.kt'
@@ -140,6 +172,21 @@ settings=Path(sys.argv[1])/'sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/ac
 ss=settings.read_text();line='import multiplatform_app.sharedui.generated.resources.obhodus_settings_frost_369\n'
 assert ss.count(line)==1 and ss.count('obhodus_settings_frost_369')==1
 settings.write_text(ss.replace(line,''))
+# Copy-only correction: the disabled import requires disconnecting the VPN,
+# not disabling physical Wi-Fi. Preserve the existing permission/edit gate.
+awg=main.parent/'AwgSettingsCardLab.kt'
+awgs=awg.read_text()
+oldHint='Отключите Wi-Fi на главном экране, чтобы изменить ключ.'
+assert awgs.count(oldHint)==1
+awg.write_text(awgs.replace(oldHint,'Отключите VPN, чтобы заменить ключ.'))
+# User-approved read-only GitHub token creation prefill, no actual secret.
+updater=main.parent/'AwgUpdateSectionRc.kt'
+us=updater.read_text()
+oldUrl='https://github.com/settings/personal-access-tokens/new'
+assert us.count(oldUrl)==1
+updater.write_text(us.replace(oldUrl,oldUrl+'?name=Obhodus+Updates&target_name=semenovidentify-dev&expires_in=365&contents=read'))
+
+
 for obsolete in ('obhodus_photo_home_369.png','obhodus_settings_frost_369.jpg'):
  old=assets/obsolete
  assert old.exists();old.unlink()

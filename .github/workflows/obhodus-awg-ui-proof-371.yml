@@ -299,10 +299,14 @@ jobs:
           r=json.loads(Path("ghostlane-ui/awg-lab/home371/portal371-receipt.json").read_text())
           with zipfile.ZipFile(sys.argv[1]) as z:
               for frame in r["frames"]:
-                  names=[n for n in z.namelist() if n.endswith("/"+frame["asset"])]
-                  assert len(names)==1 and hashlib.sha256(z.read(names[0])).hexdigest()==frame["sha256"],frame["asset"]
+                  for asset_key,digest_key in (("asset","sha256"),("glass_asset","glass_sha256")):
+                      names=[n for n in z.namelist() if n.endswith("/"+frame[asset_key])]
+                      assert len(names)==1 and hashlib.sha256(z.read(names[0])).hexdigest()==frame[digest_key],frame[asset_key]
+              dex=[z.read(n) for n in z.namelist() if n.startswith("classes") and n.endswith(".dex")]
+              assert any(b"https://github.com/settings/personal-access-tokens/new?name=Obhodus+Updates&target_name=semenovidentify-dev&expires_in=365&contents=read" in d for d in dex)
+              assert not any(b"https://github.com/settings/personal-access-tokens/new\0" in d for d in dex)
               assert not any(n.endswith(("/obhodus_photo_home_369.png","/obhodus_settings_frost_369.jpg")) for n in z.namelist())
-          print("AWG371_ALL_FIVE_EXACT_PORTAL_ASSETS_PACKAGED_PASS")
+          print("AWG371_ALL_FIVE_EXACT_PORTAL_ASSETS_AND_LOCAL_GLASS_AND_PREFILL_PACKAGED_PASS")
           PYPORTAL
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > ui-evidence/badging.txt
           pkg=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" ui-evidence/badging.txt | head -1)
