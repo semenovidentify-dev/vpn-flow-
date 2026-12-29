@@ -50,10 +50,11 @@ async def run():
                     has_touch=True,locale='ru-RU',reduced_motion='reduce')
                 p.set_default_timeout(8500)
                 p.on('pageerror',lambda e: errors.append(str(e)))
+                original=json.dumps(payload(token,89))
                 bridge="""window.Telegram={WebApp:{ready(){},expand(){},onEvent(){},
                     isVersionAtLeast(){return true},contentSafeAreaInset:{top:8,bottom:9},
                     safeAreaInset:{top:9,bottom:13,left:0,right:0},
-                    BackButton:{show(){},hide(){},onClick(x){window.testBack=x}},initData:"""+json.dumps(payload(token,89))+'}};'
+                    BackButton:{show(){},hide(){},onClick(x){window.testBack=x}},initData:"""+original+'}};'
                 await p.route('https://telegram.org/js/telegram-web-app.js',
                               lambda route:route.fulfill(body=bridge,content_type='application/javascript'))
                 axe=os.getenv('SF_AXE')
@@ -107,6 +108,11 @@ async def run():
                     await p.emulate_media(color_scheme=tone)
                     await nav('home')
                     await check('home','.overview .tile')
+                    await act('run','.status')
+                    await check('pause','[data-act=accept-pause]')
+                    await act('close','dialog .modal-body')
+                    await loc('dialog[open]').wait_for(state='hidden')
+                    assert c.s.running and c.state(True)['drafts']==1
                     assert await loc('.status-sub [data-act=sf-list]').inner_text()=='Черновики · 1'
                     assert await loc('html').get_attribute('data-tone')==tone
                     await act('sf-list','.status-sub')
@@ -118,6 +124,9 @@ async def run():
                     await check('all','dialog [data-act=sf-all][aria-pressed=true]')
                     await act('sf-events','dialog')
                     await check('events','dialog [data-act=sf-events][aria-pressed=true]')
+                    assert 'Нет разрешения на автоотклик' not in await loc('dialog').inner_text()
+                    await act('sf-item','dialog')
+                    await loc('dialog .sf-copy').first.wait_for()
                     await close()
                     await act('period')
                     await check('period','dialog .choice')
@@ -155,6 +164,11 @@ async def run():
                     await loc('#results .tile').first.wait_for()
                     await nav('sources')
                     await check('sources','.source-row')
+                    await loc('.switch[data-id=a]').click()
+                    await check('source-pause','[data-act=accept-pause]')
+                    await p.evaluate('window.testBack()')
+                    await loc('dialog[open]').wait_for(state='hidden')
+                    assert c.s.sources[0].enabled and c.state(True)['drafts']==1
                     if width==390:
                         # Keep a stale snapshot in flight while an owner changes a source.
                         entered,release=asyncio.Event(),asyncio.Event()
@@ -351,6 +365,13 @@ async def run():
                 await p.get_by_text('Откройте Sales Flow заново',exact=False).wait_for()
                 assert not await loc('#pf-form').count()
                 assert not tg.sent and not tg.joins
+                await p.route('https://telegram.org/js/telegram-web-app.js',
+                    lambda route:route.fulfill(body=bridge.replace(original,json.dumps(payload(token,89))),content_type='application/javascript'))
+                await p.reload()
+                await act('run','.status')
+                await act('accept-pause','dialog')
+                await loc('.status [data-act=run]:has-text("Запустить")').wait_for()
+                assert not c.s.running and not c.state(True)['drafts'] and not tg.sent
                 await browser.close()
         finally:
             await c.close()

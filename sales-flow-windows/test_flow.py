@@ -382,6 +382,41 @@ class Contract(unittest.IsolatedAsyncioTestCase):
         self.c.access.revoke_mini()
         await self.post('info',status=401)
 
+    async def test_pause_must_cover_the_current_drafts(self):
+        await self.arm('draft')
+        await self.submit(body=OLD)
+        guard=self.c.state(True)['draftGuard']
+        self.assertTrue(guard)
+        await self.submit(2,OLD.replace('лендинг','логотип'))
+        state=self.c.state(True)
+        self.assertEqual(state['drafts'],2)
+        self.assertNotEqual(guard,state['draftGuard'])
+        self.assertIn('a',state['protectedSources'])
+        for path,body in [('source',dict(id='a',enabled=False)),('run',dict(running=False))]:
+            for stamp in ('',guard):
+                r=await self.http.post('/api/'+path,headers=self.headers,json=dict(**body,previous=True,draftGuard=stamp))
+                self.assertEqual(r.status,409)
+                self.assertTrue(self.c.s.running)
+                self.assertEqual([self.state(),self.state(2)],['draft']*2)
+        r=await self.http.post('/api/source',headers=self.headers,json=dict(
+            id='a',enabled=False,previous=True,draftGuard=state['draftGuard']))
+        self.assertEqual(r.status,200)
+        self.assertFalse(self.c.s.sources[0].enabled)
+        self.assertEqual([self.state(),self.state(2)],['cancelled']*2)
+        self.assertFalse(self.mock.sent)
+
+    async def test_emergency_pause_does_not_wait_for_confirmation(self):
+        await self.arm('draft')
+        await self.submit(body=OLD)
+        await self.submit(2,OLD.replace('лендинг','логотип'))
+        self.q.db.execute("UPDATE sf_reviews SET state='queued' WHERE lead=1")
+        self.assertEqual(self.c.state(True)['draftGuard'],'')
+        r=await self.http.post('/api/run',headers=self.headers,json=dict(running=False,previous=True))
+        self.assertEqual(r.status,200)
+        self.assertFalse(self.c.s.running)
+        self.assertEqual([self.state(),self.state(2)],['cancelled']*2)
+        self.assertFalse(self.mock.sent)
+
     async def test_equivalent_rules_keep_manual_drafts(self):
         await self.arm('draft')
         await self.submit(body=OLD)

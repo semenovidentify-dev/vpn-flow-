@@ -453,6 +453,29 @@ class Core:
                and s.chat_id != self.s.bot_chat_id for s in self.s.sources):
             return await self.outbox.accept(message)
 
+    def reply_controls(self):
+        profile=self.outbox.profile()
+        counts={state:(n,last) for state,n,last in self.db.db.execute(
+            "SELECT state,count(*),max(lead) FROM sf_reviews "
+            "WHERE state IN ('draft','queued','sending') GROUP BY state")}
+        drafts,last=counts.get('draft',(0,0))
+        guard=''
+        sources=[]
+        # A stop with a delivery in progress must stay available in one tap.
+        if drafts and profile['mode']=='draft' and not ('queued' in counts or 'sending' in counts):
+            guard=f"{profile['rev']}.{drafts}.{last}"
+            active=[x.id for x in self.s.sources if x.enabled]
+            sources=sorted(set(profile['sources']) | (set(active) if len(active)==1 else set()))
+        return dict(replyMode=profile['mode'],drafts=drafts,queued=counts.get('queued',(0,0))[0],
+                    draftGuard=guard,protectedSources=sources)
+
+    def verify_pause(self, data, source=False):
+        controls=self.reply_controls()
+        if source and data.get('id') not in controls['protectedSources']:
+            return
+        if controls['draftGuard'] and data.get('draftGuard')!=controls['draftGuard']:
+            raise web.HTTPConflict()
+
     def state(self, mini):
         now = datetime.datetime.now()
         today = now.replace(hour=0,minute=0,second=0,microsecond=0).timestamp()
@@ -504,10 +527,7 @@ class Core:
                              for x in s.sources],
                     online=self.bot.online and self.reader.state=='online',
                     issue=' '.join(hints))
-        profile=self.outbox.profile()
-        data.update(replyMode=profile['mode'],drafts=self.db.db.execute(
-            "SELECT count(*) FROM sf_reviews WHERE state='draft'").fetchone()[0],queued=self.db.db.execute(
-            "SELECT count(*) FROM sf_reviews WHERE state='queued'").fetchone()[0])
+        data.update(self.reply_controls())
         if mini:
             data.update(revision=self.db.revision)
         if not mini:
@@ -693,6 +713,7 @@ class Core:
                 raise Problem('Панель в Telegram пока недоступна. Проверьте подключение на компьютере.')
             await self.configure_menu(d['url'].strip())
         elif action == 'remove':
+            self.verify_pause(d,source=True)
             self.switch(d,remove=True)
         else:
             raise Problem('Проверьте подключение и повторите действие.')
@@ -865,11 +886,15 @@ def panel(core, mini=False, port=LOCAL):
             if name=='run':
                 if 'previous' in d and d['previous'] is not core.s.running:
                     raise web.HTTPConflict()
+                if d.get('running') is False:
+                    core.verify_pause(d)
                 core.set_running(d.get('running'))
             if name=='source':
                 if 'previous' in d and not any(
                         x.id==d.get('id') and x.enabled is d['previous'] for x in core.s.sources):
                     raise web.HTTPConflict()
+                if d.get('enabled') is False:
+                    core.verify_pause(d,source=True)
                 core.switch(d)
         return web.json_response(core.state(mini))
 

@@ -100,12 +100,22 @@ export function flow(provider,modal,layers,sync,endSession){
     }
     return profile;
   }
+  function humanReason(value){
+    return (value||'').split(' · ').filter(t=>t!=='Нет разрешения на автоотклик'&&t!=='Ниже порога')
+      .map(t=>t==='Нет единственного явного ЛС автору'?'Уточните способ связи':t).filter(Boolean).join(' · ');
+  }
+  function historyRow(e){
+    const reason=humanReason(joins[e.reason]||e.reason);
+    const title=states[e.action]||'Действие';
+    const body='<span><small>'+esc(dt(e.ts*1000))+'</small><b>'+esc(title)+'</b>'+
+      (reason&&reason!==title?'<span>'+esc(reason)+'</span>':'')+'</span>';
+    return e.lead?btn('sf-item',body+'<i class="pref-next" aria-hidden="true"></i>','sf-history',e.lead):
+      '<div class="sf-history">'+body+'</div>';
+  }
   function review(x){
     const r=x.review;
     const tags=[r.format!=='не указан'&&r.format,r.region,r.urgent?'Срочно':''].filter(Boolean);
-    const why=x.state==='manual'?(x.why||'').split(' · ').filter(t=>t!=='Нет разрешения на автоотклик'&&t!=='Ниже порога')
-      .map(t=>t==='Нет единственного явного ЛС автору'?'Уточните способ связи':t):[x.why];
-    const reason=why.filter(Boolean).join(' · ');
+    const reason=x.state==='manual'?humanReason(x.why):x.why;
     const status=states[x.state]||'Проверка';
     return '<div class="sf-review"><div class="review-head"><span>'+esc(x.source)+'</span><b>'+esc(status)+'</b></div>'+
       brief(r,current.labels)+(tags.length?'<small>'+esc(tags.join(' · '))+'</small>':'')+
@@ -124,8 +134,7 @@ export function flow(provider,modal,layers,sync,endSession){
     const actions='<div class="seg sf-tabs" role="group" aria-label="Отклики">'+
       [['active','list','Проверка'],['all','all','Все'],['events','events','Журнал']].map(([key,act,name])=>
         btn('sf-'+act,name,'','','aria-pressed="'+(view===key)+'"')).join('')+'</div>';
-    const cards=view==='events'?result.events.map(e=>'<div class="sf-review"><small>'+dt(e.ts*1000)+(e.lead?' · №'+e.lead:'')+
-      '</small><p>'+esc(states[e.action]||'Действие')+' · '+esc(joins[e.reason]||e.reason)+'</p></div>').join(''):result.items.map(review).join('');
+    const cards=view==='events'?result.events.map(historyRow).join(''):result.items.map(review).join('');
     show('Отклики','<div class="sf-tools"><small>'+esc(modes[p.mode])+'</small>'+
       (p.mode==='search'?'':btn('sf-stop','Остановить','pf-danger','','aria-label="Остановить все отклики"'))+'</div>'+
       (result.pause>Date.now()?hint('Ограничение Telegram до '+dt(result.pause)):'')+

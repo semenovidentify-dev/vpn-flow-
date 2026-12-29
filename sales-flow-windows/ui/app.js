@@ -192,15 +192,15 @@ function cancelConfirm(focus=true){
   if(focus && origin?.isConnected)origin.focus({preventScroll:true});
 }
 function openConfirm(action,data,formNode,origin){
-  const titles={remove:'Удалить источник?',menu:'Изменить кнопку в Telegram?',clearMenu:'Вернуть стандартное меню?'};
+  const titles={run:'Поставить поиск на паузу?',switch:'Выключить источник?',remove:'Удалить источник?',menu:'Изменить кнопку в Telegram?',clearMenu:'Вернуть стандартное меню?'};
   notice();
   const source=state.sources.find(s=>s.id===data.id);
   if(action==='remove'&&!source)return;
-  const copies={remove:'«'+(source?.title||'')+'» больше не будет проверяться. Подписка в Telegram сохранится.',menu:'В вашем личном чате с ботом откроется '+data.url+'. Убедитесь, что адрес принадлежит вам.',clearMenu:'Кнопка Sales Flow исчезнет из вашего личного чата с ботом.'};
+  const copies={run:'Поиск остановится.',switch:'«'+(source?.title||'')+'» больше не будет проверяться.',remove:'«'+(source?.title||'')+'» больше не будет проверяться. Подписка в Telegram сохранится.',menu:'В вашем личном чате с ботом откроется '+data.url+'. Убедитесь, что адрес принадлежит вам.',clearMenu:'Кнопка Sales Flow исчезнет из вашего личного чата с ботом.'};
   pendingConfirm={action,data,formNode,origin};
   $('confirm-title').textContent=titles[action];
-  $('confirm-copy').textContent=copies[action];
-  $('confirm-yes').textContent=action==='remove'?'Удалить':'Подтвердить';
+  $('confirm-copy').textContent=copies[action]+(data.draftGuard?' Активные черновики будут отменены. Тексты останутся в разделе «Все».':'');
+  $('confirm-yes').textContent=({run:'Поставить на паузу',switch:'Выключить',remove:'Удалить'})[action]||'Подтвердить';
   $('confirm-action').hidden=false;
   $('confirm-action').scrollIntoView({block:'nearest'});
   $('confirm-no').focus({preventScroll:true});
@@ -259,7 +259,14 @@ async function act(action, data, formNode, confirmed=false, origin=null){
   if(waiting||expired) return;
   if(!confirmed)cancelConfirm(false);
   if(!confirmed&&!validate(action,data,formNode))return;
-  if(!confirmed&&['remove','menu','clearMenu'].includes(action)){openConfirm(action,data,formNode,origin);return;}
+  if(!confirmed&&state?.draftGuard){
+    const protectedSource=state.protectedSources.includes(data.id);
+    if((action==='run'&&state.running)||(action==='remove'&&protectedSource)||
+       (action==='switch'&&protectedSource&&state.sources.some(s=>s.id===data.id&&s.enabled))){
+      data.draftGuard=state.draftGuard;
+    }
+  }
+  if(!confirmed&&(data.draftGuard||['remove','menu','clearMenu'].includes(action))){openConfirm(action,data,formNode,origin);return;}
   generation++;
   waiting=true;
   notice();
@@ -267,10 +274,16 @@ async function act(action, data, formNode, confirmed=false, origin=null){
   document.body.classList.add('wait');
   if(action==='list') notice('Загружаем чаты…');
   try{
-    if(action==='run') await paint(await request('run',{running:!state.running,previous:state.running}));
+    if(action==='run'){
+      const previous=confirmed||state.running;
+      await paint(await request('run',{running:!previous,previous,draftGuard:data.draftGuard}));
+    }
     else if(action==='switch'){
       const a=state.sources.find(s=>s.id===data.id);
-      if(a) await paint(await request('source',{id:a.id,enabled:!a.enabled,previous:a.enabled}));
+      if(a){
+        const previous=confirmed||a.enabled;
+        await paint(await request('source',{id:a.id,enabled:!previous,previous,draftGuard:data.draftGuard}));
+      }
     } else {
       if(action==='clearMenu'){action='menu';data={url:''};}
       if(['group','add'].includes(action)) data.id=Number(data.id);

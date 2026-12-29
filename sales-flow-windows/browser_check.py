@@ -279,6 +279,25 @@ async def check():
                 await desktop.click('#confirm-yes')
                 await desktop.locator('[data-act=remove][data-id=c]').wait_for(state='detached')
                 assert len(c.s.sources)==2
+                profile=c.outbox.profile()
+                profile.update(mode='draft',sources=[c.s.sources[0].id])
+                c.outbox.save(dict(action='save',profile=profile,confirm='allow-draft'))
+                c.db.db.execute("INSERT INTO sf_reviews(lead,detail,state,reason,uid,fingerprint,revision,created,due,origin) VALUES(308,'{}','draft','test',0,'demo',1,?,0,'draft')",(time.time(),))
+                await desktop.reload()
+                await desktop.wait_for_selector('.live')
+                await desktop.click('[data-act=run]')
+                await desktop.wait_for_selector('#confirm-action:not([hidden])')
+                assert 'черновики' in await desktop.inner_text('#confirm-copy')
+                await desktop.screenshot(path='previews/pause.png',full_page=True)
+                await desktop.click('#confirm-no')
+                await desktop.click('[data-act=switch][aria-checked=true]')
+                await desktop.wait_for_selector('#confirm-action:not([hidden])')
+                await desktop.keyboard.press('Escape')
+                assert c.s.running and c.state(False)['drafts']==1
+                await desktop.click('[data-act=run]')
+                await desktop.click('#confirm-yes')
+                await desktop.locator('[data-act=run]:has-text("Запустить")').wait_for()
+                assert not c.s.running and not c.state(False)['drafts']
                 await browser.close()
         finally:
             for runner in servers:

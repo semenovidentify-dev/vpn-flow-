@@ -66,9 +66,9 @@ export class Windows {
     return {before:result.before,items:result.items.map(decode)};
   }
   orders(before=0,contact=''){return this.page('orders',{before,contact})}
-  change(op,id){
-    if(op==='run')return this.state('run',{running:!this.raw.running,previous:this.raw.running});
-    const src=this.raw.sources[id];return this.state('source',{id:src.id,enabled:!src.enabled,previous:src.enabled});
+  change(op,id,draftGuard){
+    if(op==='run')return this.state('run',{running:!this.raw.running,previous:this.raw.running,draftGuard});
+    const src=this.raw.sources[id];return this.state('source',{id:src.id,enabled:!src.enabled,previous:src.enabled,draftGuard});
   }
   async mark(e,key){
     const field=key==='reply'?'replied':key==='star'?'star':'rating';

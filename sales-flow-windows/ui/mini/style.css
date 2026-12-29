@@ -460,3 +460,8 @@ dialog[data-kind=flow] h2{padding-right:40px}
 #biz-form textarea,#biz-form input,#sf-options input{scroll-margin-block:72px}
 @media (max-width:355px){.review-head b{padding:5px 8px}.seg button{font-size:.85rem}.rule-services .sf-tick{font-size:.845rem;padding-inline:9px}}
 @media (prefers-reduced-motion:reduce){.switch,.switch:after,.nav,.selection{transition:none!important}}
+
+.sf-history{display:flex;width:100%;text-align:left;align-items:center;gap:14px;min-height:60px;border-top:1px solid var(--line);padding:13px 6px 13px 0}
+.sf-history>span{display:grid;min-width:0;gap:4px;line-height:1.35;overflow-wrap:anywhere}
+.sf-history>span>span{font-size:.92rem;color:var(--text);font-weight:400}
+.sf-history .pref-next{flex:none}

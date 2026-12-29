@@ -304,16 +304,32 @@ async function review(){
       btn('copy',ico('copy')+'Скопировать отчёт','primary wide'));
   }catch{if(!provider.token)return endSession();note('Не удалось получить отчёт')}
 }
-async function change(action,id){
+async function change(action,id,confirmed=''){
   if(pending)return;
   const op=action==='run'?'run':'source';
   const index=op==='source'?provider.raw.sources.findIndex(src=>src.id===id):-1;
   if(op==='source'&&index<0){note('Список источников изменился');return sync()}
+  const source=provider.raw.sources[index],guard=provider.raw.draftGuard;
+  const needsConfirmation=guard&&(op==='run'?s.running:source?.enabled&&provider.raw.protectedSources.includes(id));
+  if(confirmed&&(!needsConfirmation||guard!==confirmed)){
+    note('Состояние изменилось. Проверьте черновики.');
+    return sync();
+  }
+  if(!confirmed&&needsConfirmation){
+    const run=op==='run';
+    modal('pause',run?'Поставить поиск на паузу?':'Выключить источник?',
+      '<p class="notice">'+(run?'Поиск остановится. ':'Источник «'+esc(source.title)+'» будет выключен. ')+
+      'Активные черновики будут отменены. Тексты останутся в разделе «Все».</p>'+
+      btn('close','Отмена','primary wide')+btn('accept-pause',run?'Поставить на паузу':'Выключить','secondary wide pf-danger',id));
+    sheet.dataset.pauseGuard=guard;
+    sheet.dataset.pauseAction=action;
+    return;
+  }
   pending=true;
   editEpoch++;
   if(refreshing)syncNeeded=true;
   try{
-    const next=await provider.change(op,index);
+    const next=await provider.change(op,index,confirmed);
     if(sessionEnded)return;
     next.events=s.events;s=next;names=provider.raw.sources.map(x=>x.title);loadError='';
     if(op==='source'&&page==='sources'){
@@ -364,6 +380,10 @@ document.addEventListener('click',async ev=>{
   if(act==='info')return info();
   if(act==='theme'){
     look=id;try{localStorage.setItem('sf-tone',look)}catch{}theme();return render();
+  }
+  if(act==='accept-pause'&&sheet.open&&sheet.dataset.kind==='pause'){
+    const {pauseGuard,pauseAction}=sheet.dataset;
+    layers.close();return change(pauseAction,id,pauseGuard);
   }
   if(act==='run'||act==='toggle'){haptic();return change(act,id)}
   if(act==='reload')return loadArchive();
