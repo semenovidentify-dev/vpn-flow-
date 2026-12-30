@@ -53,10 +53,10 @@ jobs:
     permissions:
       contents: write
       actions: read
-    uses: semenovidentify-dev/vpn-flow-/.github/workflows/obhodus-auto116-build.yml@49c1cdbf08c13d578994a05c685eb18ca7effabc
+    uses: semenovidentify-dev/vpn-flow-/.github/workflows/obhodus-auto117-build.yml@7d3a8f50f8b7af723b9c0bc0df353985618f2586
     with:
       awg_tag: ${{ needs.check.outputs.tag }}
       android_commit: ${{ needs.check.outputs.commit }}
       version: ${{ needs.check.outputs.version }}
       version_code: ${{ needs.check.outputs.code }}
-      automation_ref: ace32feb0ea2e79ab9193860b106a70337214c15
+      automation_ref: 7d3a8f50f8b7af723b9c0bc0df353985618f2586
