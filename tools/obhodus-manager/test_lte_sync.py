@@ -26,14 +26,24 @@ class LTESyncTests(unittest.TestCase):
         m.atomic(self.state/'apply.json',json.dumps({'status':'confirmed','digest':m.ring_digest(),'identity':self.ident,'result':{'count':2}}))
     def inventory(self):
         self.stats['ring_key_ids']=[m.key_id(self.owner['key']),m.key_id(self.new['key'])]
-    def test_no_inventory_never_exports_lte_but_explicit_wifi_works(self):
+    def test_no_inventory_allows_existing_mts_and_wifi_but_not_strict_retirement(self):
         before=self.ring.read_bytes();self.assertIsNone(m.reserve_snapshot()['sync'])
-        with self.assertRaisesRegex(p.PairError,'список ключей'):m.paired_registry().unified(self.uid)
+        uri=m.paired_registry().unified(self.uid)
+        raw=json.loads(base64.urlsafe_b64decode(uri.split('/')[-1]+'==='))
+        self.assertEqual(set(raw),{'v','lte','wifi'});self.assertEqual(raw['wifi'],'fixture-wifi-profile')
+        self.assertTrue(raw['lte'].startswith('olcrtc-bundle://v1?'))
+        with self.assertRaisesRegex(p.PairError,'список ключей'):m.paired_registry().attest(self.uid)
         with self.assertRaisesRegex(p.PairError,'список ключей'):m.sync_paired_lte(self.uid,0)
+        self.assertFalse(p.records(self.state)[self.uid]['tested'])
         uri=m.paired_registry().unified(self.uid,'wifi')
         raw=base64.urlsafe_b64decode(uri.split('/')[-1]+'===')
         self.assertEqual(json.loads(raw),{'v':1,'wifi':'fixture-wifi-profile'})
         self.assertEqual(self.ring.read_bytes(),before);self.signal.assert_not_called()
+    def test_wifi_failure_still_blocks_combined_export(self):
+        self.wifi.export.side_effect=ValueError('not active')
+        with self.assertRaisesRegex(p.PairError,'Wi-Fi не подтверждён'):m.paired_registry().unified(self.uid)
+        self.assertTrue(m.paired_registry().lte_export(self.uid).startswith('olcrtc-bundle://v1?'))
+        self.signal.assert_not_called()
     def test_real_mts_ack_and_matching_reserve_inventory_enable_export(self):
         before=self.ring.read_bytes();m.record_pending();self.inventory()
         with self.assertRaisesRegex(p.PairError,'МТС Линк'):m.paired_registry().unified(self.uid)
@@ -56,12 +66,13 @@ class LTESyncTests(unittest.TestCase):
         self.stats['ring_key_ids']=[m.key_id(self.owner['key'])]
         before=self.ring.read_bytes()
         with self.assertRaisesRegex(p.PairError,'не подтвердил'):m.sync_paired_lte(self.uid,0)
-        with self.assertRaisesRegex(p.PairError,'не подтвердил'):m.paired_registry().unified(self.uid)
+        with self.assertRaisesRegex(p.PairError,'не совпадают'):m.paired_registry().unified(self.uid)
         self.assertEqual(self.ring.read_bytes(),before);self.signal.assert_not_called()
     def test_nonexistent_or_blocked_key_no_signal(self):
         with self.assertRaises(p.PairError):m.sync_paired_lte('4'*32,0)
         doc=m.load();doc['users'][1]['active']=False;m.save(doc)
         with self.assertRaisesRegex(p.PairError,'заблокирован'):m.sync_paired_lte(self.uid,0)
+        with self.assertRaises(p.PairError):m.paired_registry().unified(self.uid)
         self.signal.assert_not_called()
     def test_diagnostics_no_credentials(self):
         d=m.lte_diagnostics()

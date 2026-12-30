@@ -16,6 +16,8 @@ class LTE:
     def export(self,uid):
         if uid not in self.users:raise ValueError('not active')
         return 'fixture-lte-key'
+    authoritative_export=export
+    live_export=export
 class PairTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup);self.state=Path(self.tmp.name)

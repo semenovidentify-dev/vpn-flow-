@@ -168,22 +168,34 @@ def main():
                                 uid=next(iter(m.paired_access.records(state)))
                                 original_ring=m.RING.read_bytes()
                                 card=page.locator('#pair-list .pair-card')
+                                expect(card.get_by_role('button',name='Копировать',exact=True)).to_be_visible()
+                                expect(card.get_by_role('button',name='QR-код',exact=True)).to_be_visible()
+                                expect(card.locator('.pair-summary')).to_contain_text('Толк · не проверен')
+                                expect(card.get_by_role('button',name='Я проверил LTE и Wi-Fi')).to_have_count(0)
+                                # User-approved export under exact MTS proof even when reserve inventory is unavailable.
+                                result=page.evaluate("async id=>{let r=await fetch('/',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({csrf:'test',action:'pair_export',id})});let d=await r.json();let x=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(d.uri.split('/').pop().replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))));return [r.status,Object.keys(x).sort()]}",uid)
+                                assert result==[200,['lte','v','wifi']]
+                                attested=page.evaluate("async id=>{let r=await fetch('/',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({csrf:'test',action:'pair_attest',id,proof:'tested_both'})});return r.status}",uid)
+                                assert attested==400 and not m.paired_access.records(state)[uid]['tested']
+                                page.evaluate("()=>{Object.defineProperty(navigator,'clipboard',{value:{writeText:async t=>{window.__unknownCopied=t.startsWith('obhodus://import/v1/')}},configurable:true})}")
+                                card.get_by_role('button',name='Копировать',exact=True).click()
+                                expect(page.locator('#pair-feedback')).to_contain_text('Ключ скопирован')
+                                assert page.evaluate('window.__unknownCopied===true')
+                                card.get_by_role('button',name='QR-код',exact=True).click()
+                                expect(page.locator('#pair-qr-image')).to_be_visible()
+                                assert page.locator('#pair-qr-image').evaluate('async e=>{await e.decode();return e.naturalWidth>1}')
+                                page.locator('#pair-close').click()
+                                page.screenshot(path=str(out/'lte-unverified-export-320.png'),full_page=False)
+                                # MTS confirmation lost: combined must fail, Wi-Fi-only remains an explicit option.
+                                m.record_pending()
+                                card.get_by_role('button',name='Копировать',exact=True).click()
                                 expect(card.get_by_role('button',name='Синхронизировать LTE')).to_be_visible()
-                                expect(card.get_by_role('button',name='Копировать',exact=True)).to_have_count(0)
-                                # API refuses to export the combined credential even if a stale browser asks directly.
-                                refused=page.evaluate("async id=>{let r=await fetch('/',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({csrf:'test',action:'pair_export',id})});return [r.status,(await r.json()).error]}",uid)
-                                assert refused[0]==400 and 'список ключей' in refused[1]
-                                # User explicitly chooses Wi-Fi-only. No silent partial export.
                                 page.evaluate("()=>{Object.defineProperty(navigator,'clipboard',{value:{writeText:async t=>{const x=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(t.split('/').pop().replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))));window.__wifiOnly=x.v===1&&typeof x.wifi==='string'&&!('lte' in x)}},configurable:true})}")
                                 card.get_by_role('button',name='Копировать только Wi-Fi').click()
                                 expect(page.locator('#pair-feedback')).to_contain_text('только Wi-Fi')
                                 assert page.evaluate('window.__wifiOnly===true')
-                                card.get_by_role('button',name='Синхронизировать LTE').click()
-                                expect(card.locator('.pair-card-feedback')).to_contain_text('не вернуло список ключей')
-                                assert m.RING.read_bytes()==original_ring
-                                page.screenshot(path=str(out/'lte-unconfirmed-320.png'),full_page=False)
-                                # Simulate MTS confirmation lost and reserve has now observed the exact current ring.
-                                m.record_pending();reserve['sync']=True
+                                # Simulate matching reserve inventory; MTS confirmation is actually reloaded with exact acknowledgement.
+                                reserve['sync']=True
                                 card.get_by_role('button',name='Синхронизировать LTE').click()
                                 expect(card.get_by_role('button',name='Копировать',exact=True)).to_be_visible()
                                 assert m.confirmed() and m.RING.read_bytes()==original_ring and len(fake.writes)==1
@@ -209,9 +221,9 @@ def main():
                                 expect(page.locator('#pair-qr-image')).to_be_visible()
                                 assert page.locator('#pair-qr-image').evaluate('async e=>{await e.decode();return e.naturalWidth>1}')
                                 page.locator('#pair-close').click()
-                                reserve['sync']=None
+                                reserve['sync']=False
                                 page.locator('#pair-list .pair-card').get_by_role('button',name='Копировать',exact=True).click()
-                                expect(page.locator('#pair-feedback')).to_contain_text('не вернуло список ключей')
+                                expect(page.locator('#pair-feedback')).to_contain_text('не совпадают')
                                 expect(page.locator('#pair-list .pair-card').get_by_role('button',name='Синхронизировать LTE')).to_be_visible()
                                 reserve['sync']=True
                                 page.locator('#pair-list .pair-card').get_by_role('button',name='Синхронизировать LTE').click()

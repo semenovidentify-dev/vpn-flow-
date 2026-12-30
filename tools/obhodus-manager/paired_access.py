@@ -98,12 +98,12 @@ class Registry:
                 raise PairError('Завершите выпуск всех выбранных подключений.')
             data={'v':1}
             try:
-                if 'lte' in chosen:data['lte']=self.lte.live_export(uid)
+                if 'lte' in chosen:data['lte']=self.lte.authoritative_export(uid)
                 if 'wifi' in chosen:
                     try:data['wifi']=self.wifi.export(uid)
                     except (ValueError,OSError,KeyError,TypeError,subprocess.SubprocessError):
                         raise PairError('Wi-Fi не подтверждён сервером. Проверьте конфигурацию Wi-Fi.') from None
-                if 'lte' in chosen and 'wifi' in chosen and self.lte.live_export(uid)!=data['lte']:
+                if 'lte' in chosen and 'wifi' in chosen and self.lte.authoritative_export(uid)!=data['lte']:
                     raise ValueError()
                 if any(not isinstance(data[t],str) or not data[t] for t in chosen):raise ValueError()
                 raw=json.dumps(data,ensure_ascii=False,separators=(',',':')).encode('utf-8')
@@ -112,19 +112,24 @@ class Registry:
             except PairError:raise
             except (ValueError,OSError,KeyError,TypeError,subprocess.SubprocessError):
                 raise PairError('Доступ не подтверждён. Проверьте Wi-Fi и синхронизацию выбранных комнат LTE.') from None
+    def lte_export(self,uid):
+        with self.lock():
+            row=self._checked_id(records(self.state),uid)
+            if row['lte']!='ready':raise PairError('Завершите выпуск LTE-доступа.')
+            return self.lte.authoritative_export(uid)
     def attest(self,uid):
         with self.lock():
             data=records(self.state);row=self._checked_id(data,uid)
             if not row['owner'] or row['mode']!='both' or row['lte']!='ready' or row['wifi']!='ready':raise PairError('Сначала выпустите оба доступа владельца.')
             # Server proof of active access plus explicit human attestation of real device connectivity.
-            self.lte.export(uid);self.wifi.export(uid)
+            self.lte.live_export(uid);self.wifi.export(uid)
             row['tested']=True;self.save(data)
     def migration_allowed(self):
         owners=[(uid,row) for uid,row in records(self.state).items() if row['owner']]
         if not owners:return True # ordinary legacy management, no migration started
         for uid,row in owners:
             if not row['tested']:continue
-            try:self.lte.export(uid);self.wifi.export(uid);return True
+            try:self.lte.live_export(uid);self.wifi.export(uid);return True
             except (ValueError,OSError,KeyError,TypeError,subprocess.SubprocessError):pass
         return False
     def status(self):
