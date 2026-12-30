@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Execute from a checksum-verified reviewed 1.3.31 source package.
+# Execute from a checksum-verified reviewed 1.3.32 source package.
 # Only replaces Manager code; never restarts AWG or the RTC services.
 set -Eeuo pipefail
 umask 077
@@ -46,6 +46,11 @@ EXPECTED_PANEL30='b1c3babbe0c4a38c065a0fd74b3eb29ce7b25b45cfbae260eaadf423293219
 EXPECTED_BACKEND30='922eb348faba7064c53f8df3666b6cc164643a062ba540054cf1738a5121b9cc'
 EXPECTED_PAIRACCESS30='13258700e44e989b2c219316cc8b5af34baadbaa16eb08ce4b8ecdee67952b28'
 EXPECTED_PAIRPANEL30='21c0bc8c3a4ce91a1351c6ddbfaf61f80962d894e1a060e2e49401dea56419ab'
+EXPECTED_BASE31='8113007307f899af7a5e9bf80e4123b36201a9c01382c26927245696021d23b5'
+EXPECTED_PANEL31='b1c3babbe0c4a38c065a0fd74b3eb29ce7b25b45cfbae260eaadf423293219d4'
+EXPECTED_BACKEND31='922eb348faba7064c53f8df3666b6cc164643a062ba540054cf1738a5121b9cc'
+EXPECTED_PAIRACCESS31='05a7d88e9e90089a49c02751500c3297657090f0511826859a9dccffa7e08d5c'
+EXPECTED_PAIRPANEL31='f3ee75c41d011a80e45b24c4bbe61828496e805ed097108d667af71a2cc89633'
 [[ $EUID -eq 0 ]] || { echo 'Run as root'; exit 1; }
 [[ -d "$APP" && ! -L "$APP" && -d "$STATE" && ! -L "$STATE" ]] || { echo 'Existing Manager not found'; exit 1; }
 [[ -f "$APP/manager.py" && ! -L "$APP/manager.py" && -f "$STATE/password" && ! -L "$STATE/password" ]] || exit 1
@@ -62,16 +67,17 @@ base_version() {
     elif [[ "$m" == "$EXPECTED_BASE28" && "$p" == "$EXPECTED_PANEL28" && "$b" == "$EXPECTED_BACKEND28" && "$pa" == "$EXPECTED_PAIRACCESS28" && "$pp" == "$EXPECTED_PAIRPANEL28" ]]; then echo 1.3.28
     elif [[ "$m" == "$EXPECTED_BASE29" && "$p" == "$EXPECTED_PANEL29" && "$b" == "$EXPECTED_BACKEND29" && "$pa" == "$EXPECTED_PAIRACCESS29" && "$pp" == "$EXPECTED_PAIRPANEL29" ]]; then echo 1.3.29
     elif [[ "$m" == "$EXPECTED_BASE30" && "$p" == "$EXPECTED_PANEL30" && "$b" == "$EXPECTED_BACKEND30" && "$pa" == "$EXPECTED_PAIRACCESS30" && "$pp" == "$EXPECTED_PAIRPANEL30" ]]; then echo 1.3.30
+    elif [[ "$m" == "$EXPECTED_BASE31" && "$p" == "$EXPECTED_PANEL31" && "$b" == "$EXPECTED_BACKEND31" && "$pa" == "$EXPECTED_PAIRACCESS31" && "$pp" == "$EXPECTED_PAIRPANEL31" ]]; then echo 1.3.31
     else return 1; fi
 }
 sha256sum -c SHA256SUMS.txt
 if (cd "$APP"; sha256sum --quiet -c -) < SHA256SUMS.txt 2>/dev/null; then
     systemctl is-active --quiet "$UNIT"
-    echo "MANAGER 1.3.31 READY (уже установлен)"
+    echo "MANAGER 1.3.32 READY (уже установлен)"
     exit 0
 fi
-BASE_VERSION=$(base_version) || { echo 'STOP: установленная версия не совпадает с проверенной 1.3.23, 1.3.24, 1.3.25, 1.3.26, 1.3.27, 1.3.28, 1.3.29 или 1.3.30; изменений нет'; exit 1; }
-echo "Обновление Manager $BASE_VERSION → 1.3.31"
+BASE_VERSION=$(base_version) || { echo 'STOP: установленная версия не совпадает с проверенной 1.3.23, 1.3.24, 1.3.25, 1.3.26, 1.3.27, 1.3.28, 1.3.29, 1.3.30 или 1.3.31; изменений нет'; exit 1; }
+echo "Обновление Manager $BASE_VERSION → 1.3.32"
 # Only this offline package's reviewed source files may be replaced.
 sha256sum -c SHA256SUMS.txt
 # Read-only live compatibility: no private keys or peer configuration are printed.
@@ -120,6 +126,7 @@ flock -w 15 -x 10
 [[ "$(base_version)" == "$BASE_VERSION" ]] || { echo 'STOP: другой процесс обновил Manager'; exit 1; }
 CLIENT_SHA=$(file_sha "$STATE/awg-manager/clients.json")
 PAIR_SHA=$(file_sha "$STATE/paired-users.json")
+DELETE_SHA=$(file_sha "$STATE/paired-deletions.json")
 # No in-flight peer transaction can now survive the service stop.
 docker exec amnezia-awg2 test ! -d /opt/amnezia/awg/.obhodus-manager-lock
 [[ "$(docker exec amnezia-awg2 sha256sum /opt/amnezia/awg/awg0.conf | cut -d' ' -f1)" == "$AWG_SHA" ]] || { echo 'STOP: AWG configuration changed before upgrade'; exit 1; }
@@ -172,7 +179,7 @@ def fetch(path):
     with opener.open(req,timeout=12) as r: return r.read()
 for attempt in range(10):
     try:
-        assert 'Manager 1.3.31 · МТС / Толк / AmneziaWG'.encode() in fetch('')
+        assert 'Manager 1.3.32 · МТС / Толк / AmneziaWG'.encode() in fetch('')
         assert json.loads(fetch('?view=manifest'))['display']=='standalone'
         snapshot=json.loads(fetch('?view=snapshot'))
         assert 'transports' in snapshot['live'] and 'widths' in snapshot['history']
@@ -195,10 +202,10 @@ fi
 [[ "$(docker inspect --format '{{.Id}} {{.State.StartedAt}}' amnezia-awg2)" == "$AWG_ID" ]]
 [[ "$(docker exec amnezia-awg2 sha256sum /opt/amnezia/awg/awg0.conf | cut -d' ' -f1)" == "$AWG_SHA" ]]
 (cd "$APP"; sha256sum -c "$STAGE/checksums")
-[[ "$(file_sha "$STATE/awg-manager/clients.json")" == "$CLIENT_SHA" && "$(file_sha "$STATE/paired-users.json")" == "$PAIR_SHA" ]] || { echo 'STOP: состояние пользователей изменилось во время проверки'; exit 1; }
+[[ "$(file_sha "$STATE/awg-manager/clients.json")" == "$CLIENT_SHA" && "$(file_sha "$STATE/paired-users.json")" == "$PAIR_SHA" && "$(file_sha "$STATE/paired-deletions.json")" == "$DELETE_SHA" ]] || { echo 'STOP: состояние пользователей изменилось во время проверки'; exit 1; }
 trap - EXIT HUP INT TERM
 flock -u 11
 exec 11>&-
 rm -rf "$STAGE"
-echo "MANAGER 1.3.31 READY; backup: $BACKUP"
+echo "MANAGER 1.3.32 READY; backup: $BACKUP"
 echo 'AWG, RTC, existing configuration and access keys were not changed.'

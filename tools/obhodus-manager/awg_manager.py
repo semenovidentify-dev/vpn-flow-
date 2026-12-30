@@ -567,16 +567,28 @@ class Manager:
                 pass # Proven replay of a completed operation after a Manager crash.
             else: fail('Завершите предыдущую операцию с ключом.')
             v['blocked']=not enabled; v.pop('access_op',None); v['pending']=False; self.save(p,doc)
-    def revoke(self,uid):
+    def retirement_guard(self,uid):
+        if not ID.fullmatch(uid):fail('Неверный идентификатор.')
+        with self.lock() as p:
+            doc=self.load(p)
+            if uid in doc['clients']:self._managed_target(doc,uid)
+    def retire(self,uid,check_only=False,allow_absent=True):
         if not ID.fullmatch(uid): fail('Неверный идентификатор.')
-        with self.lock(mutate=True) as p:
+        with self.lock(mutate=not check_only) as p:
             doc=self.load(p); raw,_,live,pub,_=read_server(self.call)
             self.call('test','!','-d','/opt/amnezia/awg/.obhodus-manager-lock')
+            if uid not in doc['clients']:
+                if allow_absent:return
+                fail('Ключ не найден.')
             v=self._managed_target(doc,uid)
-            if exact_managed(raw,v,live,pub):
+            present=exact_managed(raw,v,live,pub)
+            if check_only:fail('Управляемая запись Wi-Fi ещё существует.')
+            if present:
                 after=apply(raw,remove_peer(raw,v['public']),v['public'],v['address'],'remove',v.get('advanced','absent'),self.call)
                 if v['public'] in after: fail('Отзыв не подтверждён.')
-            del doc['clients'][uid]; self.save(p,doc)
+            del doc['clients'][uid];self.save(p,doc)
+    def revoke(self,uid):
+        return self.retire(uid,allow_absent=False)
 
 if __name__=='__main__':
     if sys.argv[1:]!=['seed-template'] or os.geteuid()!=0:

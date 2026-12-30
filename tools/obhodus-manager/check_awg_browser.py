@@ -275,6 +275,47 @@ def main():
                                 assert all(u['owner'] or u['id'] in m.paired_access.records(state) for u in m.load()['users'])
                                 assert not any(u['id']==guest['id'] for u in m.load()['users'])
                                 assert any(u['owner'] for u in m.load()['users'])
+                                # Real mobile removal, after the three-width baseline snapshots.
+                                page.set_viewport_size({'width':320,'height':700})
+                                pairs=m.paired_access.records(state)
+                                lte_uid=next(k for k,v in pairs.items() if v['name']=='Гость LTE')
+                                wifi_uid=next(k for k,v in pairs.items() if v['name']=='Гость Wi-Fi')
+                                own_uid=next(k for k,v in pairs.items() if v['owner'])
+                                def reload_access():
+                                    page.locator('nav a[href="#home"]').click();page.locator('nav a[href="#access"]').click()
+                                    expect(page.locator('#pair-list')).to_contain_text('Мой Pixel')
+                                    expect(page.locator('#pair-list')).to_have_attribute('aria-busy','false')
+                                # Existing orphan from .31: backend deletion already succeeded.
+                                awgobj.revoke(wifi_uid);reload_access()
+                                orphan=page.locator('#pair-list .pair-card').filter(has_text='Гость Wi-Fi')
+                                expect(orphan).to_be_visible();expect(orphan.get_by_role('button',name='Удалить пользователя')).to_be_visible()
+                                before=len(fake.writes);page.once('dialog',lambda dialog:dialog.accept());orphan.get_by_role('button',name='Удалить пользователя').click()
+                                expect(orphan).to_have_count(0);assert len(fake.writes)==before and m.paired_access.deletions(state)[wifi_uid]['phase']=='archived'
+                                # Known reserve mismatch: MTS deletion occurs, card remains retryable.
+                                reserve['sync']=False;card=page.locator('#pair-list .pair-card').filter(has_text='Гость LTE')
+                                card.locator('.pair-more summary').click();page.once('dialog',lambda dialog:dialog.accept());card.get_by_role('button',name='Удалить пользователя').click()
+                                expect(card.get_by_role('button',name='Повторить удаление')).to_be_visible()
+                                assert not any(u['id']==lte_uid for u in m.load()['users'])
+                                page.screenshot(path=str(out/'deletion-pending-320.png'),full_page=False)
+                                # Missing inventory is preserved as an explicit unverified archive.
+                                reserve['sync']=None;page.once('dialog',lambda dialog:dialog.accept());card.get_by_role('button',name='Повторить удаление').click()
+                                expect(card).to_have_count(0);assert m.paired_access.deletions(state)[lte_uid]['reserve']=='unverified'
+                                # Both protocols: Wi-Fi transaction failure keeps existing peer and a visible retry card.
+                                fake.new_private=key(41);fake.new_public=key(42);new=m.paired_registry().issue('9'*32,'Тест удаления','both',False)['id']
+                                reserve['sync']=True;reload_access();partial=page.locator('#pair-list .pair-card').filter(has_text='Тест удаления')
+                                expect(partial).to_be_visible();fake.fail=True
+                                partial.locator('.pair-more summary').click();page.once('dialog',lambda dialog:dialog.accept());partial.get_by_role('button',name='Удалить пользователя').click()
+                                expect(partial.get_by_role('button',name='Повторить удаление')).to_be_visible()
+                                assert awgobj.has_client(new) and not any(u['id']==new for u in m.load()['users'])
+                                fake.fail=False;page.once('dialog',lambda dialog:dialog.accept());partial.get_by_role('button',name='Повторить удаление').click()
+                                expect(partial).to_have_count(0);assert not awgobj.has_client(new)
+                                # Owner cannot be deleted even by a direct request.
+                                proof=page.evaluate("async id=>{let r=await fetch('/',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({csrf:'test',action:'pair_delete',id,proof:'delete_user'})});return r.status}",own_uid)
+                                assert proof==400 and own_uid not in m.paired_access.deletions(state)
+                                expect(page.locator('#pair-list .pair-card')).to_have_count(1)
+                                page.locator('#pair-global-more > summary').click();page.locator('#pair-archive > summary').click()
+                                expect(page.locator('#pair-archive-list')).to_contain_text('Контур.Толк не подтвердил отзыв')
+                                page.screenshot(path=str(out/'deletion-archive-320.png'),full_page=False)
                             assert not errors,errors
                             print('Paired browser',width,height,'PASS',flush=True)
                             context.close()
