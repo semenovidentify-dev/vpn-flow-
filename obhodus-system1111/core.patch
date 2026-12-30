@@ -363,36 +363,51 @@
                          reply: reply.clone(),
                          last_seen: now,
                      },
+@@ -966,7 +967,7 @@
+                     );
+                     continue;
+                 }
+-                let dg = match parse_socks_udp(&buf[..n]) {
++                let mut dg = match parse_socks_udp(&buf[..n]) {
+                     Ok(dg) => dg,
+                     Err(e) => {
+                         crate::debug!("drop malformed socks udp packet: {e}");
 @@ -977,7 +978,7 @@
                      sock: sock.clone(),
                      client: src,
                  };
 -                self.forward(owner, src, &reply, &dg, &assoc, force).await;
-+                self.forward(owner, src, &reply, dg, &assoc, force).await;
++                self.forward(owner, src, &reply, &mut dg, &assoc, force).await;
              }
          }
          assoc.cancel();
-@@ -1056,7 +1057,7 @@
+@@ -1049,14 +1050,14 @@
+         let mut consumed = 0;
+         loop {
+             match decode_fwd_frame(&buf[consumed..]) {
+-                Ok(Some((dg, used))) => {
++                Ok(Some((mut dg, used))) => {
+                     let reply = Reply::Fwd {
+                         tx: tx.clone(),
+                         bytes: bytes.clone(),
                          to: Addr::parse(&dg.host),
                          to_port: dg.port,
                      };
 -                    self.forward(owner, peer, &reply, &dg, &assoc, force).await;
-+                    self.forward(owner, peer, &reply, dg, &assoc, force).await;
++                    self.forward(owner, peer, &reply, &mut dg, &assoc, force).await;
                      consumed += used;
                      continue;
                  }
-@@ -1104,32 +1105,35 @@
+@@ -1104,7 +1105,7 @@
          owner: u64,
          client: SocketAddr,
          reply: &Reply,
 -        dg: &Datagram<'_>,
-+        packet: Datagram<'_>,
++        dg: &mut Datagram<'_>,
          assoc: &CancellationToken,
          force: bool,
      ) {
-+        let dg = &packet;
-         // The forced lane can use only a DNS query through the RTC stream,
-         // never the physical resolver ring or direct UDP sockets.
+@@ -1113,23 +1114,27 @@
          if (!force && self.try_dns_direct(reply,dg,assoc)) || self.try_dns_over_stream(reply,dg,assoc) {
              return;
          }
@@ -402,29 +417,37 @@
 +            && self.try_direct_udp(owner,client,reply,dg,assoc).await {
              return;
          }
-         let key = FlowKey {
-             owner,
-             client,
+-        let key = FlowKey {
+-            owner,
+-            client,
 -            host: dg.host.as_slice().into(),
 -            port: dg.port,
 -        };
 -        let Some(id) = self.flows.id(key, reply) else {
-+            host: packet.host.into_boxed_slice(),
-+            port: packet.port,
-+        };
-+        let Some(id) = self.flows.id(&key, reply) else {
-             crate::debug!("drop udp packet: too many udp flows");
-             return;
-         };
+-            crate::debug!("drop udp packet: too many udp flows");
+-            return;
+-        };
          let mut record = [0u8; UDP_MAX_RECORD];
          let len = {
++            // Consume the parsed address only after all borrowed paths declined.
++            // Neither the lookup key nor a second datagram may live across send.
++            let key = FlowKey {
++                owner,
++                client,
++                host: std::mem::take(&mut dg.host).into_boxed_slice(),
++                port: dg.port,
++            };
++            let Some(id) = self.flows.id(&key, reply) else {
++                crate::debug!("drop udp packet: too many udp flows");
++                return;
++            };
              let mut lane = self.datagram.lock().unwrap_or_else(PoisonError::into_inner);
 -            match lane.seal(FrameType::Packet, id, &dg.host, dg.port, dg.payload) {
-+            match lane.seal(FrameType::Packet, id, &key.host, packet.port, packet.payload) {
++            match lane.seal(FrameType::Packet, id, &key.host, dg.port, dg.payload) {
                  Ok(r) => {
                      record[..r.len()].copy_from_slice(r);
                      r.len()
-@@ -1276,6 +1280,11 @@
+@@ -1276,6 +1281,11 @@
          let mut t = self.flows.lock();
          if let Some(f) = t.direct.get(&key) {
              return Some(f.remote.clone());

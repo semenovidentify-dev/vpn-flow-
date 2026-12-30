@@ -18,6 +18,9 @@ assert s.count(a)==1
 s=s.replace(a,a+'''
 (cd "$src" && $cargo_ test --locked -p olc-mtslink --lib a_failed_rejoin_takes_its_conference_back_and_a_good_one_does_not) | tee "$OUT/rejoin1111.txt"
 grep -F 'a_failed_rejoin_takes_its_conference_back_and_a_good_one_does_not ... ok' "$OUT/rejoin1111.txt"
+(cd "$src" && $cargo_ test --locked -p olc-client --lib socks::tests::per_connection_futures -- --nocapture) |& tee "$OUT/udp1111.txt"
+grep -F 'CONN_FUTURES' "$OUT/udp1111.txt"
+grep -F 'per_connection_futures ... ok' "$OUT/udp1111.txt"
 (cd "$src" && $cargo_ test --locked -p olc-client -p olc-net --lib audit1111_ -- --nocapture --test-threads=1) | tee "$OUT/audit1111.txt"
 grep -F 'audit1111_no_resolver_only_direct_fallback_on_missing_session_or_full_stream ... ok' "$OUT/audit1111.txt"
 test "$(grep -c AUDIT1111_H2 "$OUT/audit1111.txt")" = 4

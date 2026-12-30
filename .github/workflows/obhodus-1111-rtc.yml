@@ -380,6 +380,7 @@ jobs:
             upstream/out/core/dns371.log
             upstream/out/core/audit1111.txt
             upstream/out/core/rejoin1111.txt
+            upstream/out/core/udp1111.txt
           if-no-files-found: error
 
           retention-days: 7
