@@ -168,7 +168,7 @@ class ManagerTests(unittest.TestCase):
         path.write_text(room+'\n')
         path.chmod(0o600)
         old=m.RING.read_bytes()
-        with patch.object(m,'KTALK_ROOM',path), patch.object(m,'active',return_value=True), patch.object(m,'read_stats_at',return_value=self.reserve_stats()):
+        with patch.object(m,'KTALK_ROOM',path), patch.object(m,'active',return_value=True), patch.object(m,'read_stats_raw',return_value=self.reserve_stats()):
             self.assertEqual(m.read_reserve_room(),room)
             with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':False}), patch.object(m,'read_stats',return_value=self.reserve_stats()):
                 page=m.page('csrf')
@@ -218,7 +218,7 @@ class ManagerTests(unittest.TestCase):
         ids=[m.key_id(x['key']) for x in (self.owner,self.guest)]
         with patch.object(m,'KTALK_ROOM',path), patch.object(m,'active',return_value=True):
             for actual,link,expected in ((ids,'up',True),(ids[:1],'up',False),(None,'up',None),(ids,'down',None),(ids*2,'up',None),(['bad'],'up',None)):
-                with patch.object(m,'read_stats_at',return_value=self.reserve_stats(ids=actual,link=link)):
+                with patch.object(m,'read_stats_raw',return_value=self.reserve_stats(ids=actual,link=link)):
                     self.assertIs(m.reserve_snapshot()['sync'],expected)
     def test_ktalk_copy_not_available_for_blocked_profile(self):
         self.assertIsNone(m.ktalk_link(m.load(),dict(self.guest,active=False),'https://fixture.ktalk.ru/test-room'))
@@ -896,7 +896,7 @@ class ManagerTests(unittest.TestCase):
         room=m.STATE/'configured-ktalk.room'
         room.write_text('https://fixture.ktalk.ru/test-room')
         room.chmod(0o600)
-        with patch.object(m,'KTALK_ROOM',room), patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'active',return_value=True), patch.object(m,'read_stats_at',return_value=self.reserve_stats()):
+        with patch.object(m,'KTALK_ROOM',room), patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'active',return_value=True), patch.object(m,'read_stats_raw',return_value=self.reserve_stats()):
             configured=m.page('csrf')
         self.assertIn('</details><div class="copy-grid"><div class="quick-copy">',configured)
         self.assertEqual(configured.count('class="quick-copy"'),2)
@@ -1291,7 +1291,7 @@ finally:
         user=m.load()['users'][1]; new=user['key']
         self.assertNotEqual(new,original); self.assertEqual(m.load()['users'][0],self.owner)
         self.assertNotIn(original,m.RING.read_text().splitlines()[2:])
-        with patch.object(m,'KTALK_ROOM',room),patch.object(m,'active',return_value=True),patch.object(m,'read_stats_at',return_value=self.reserve_stats()):
+        with patch.object(m,'KTALK_ROOM',room),patch.object(m,'active',return_value=True),patch.object(m,'read_stats_raw',return_value=self.reserve_stats()):
             self.assertEqual(m.create_for_carrier('mtslink',uid,user['name']),'olcrtc://mtslink?vp8channel@https://my.mts-link.ru/j/123/456#'+new+'$LTE-MTS-Permanent')
             self.assertEqual(m.create_for_carrier('ktalk',uid,user['name']),'olcrtc://ktalk?datachannel@https://fixture.ktalk.ru/test-room#'+new+'$LTE-KTalk-Permanent')
         action('block',ack(1,0,1,0))

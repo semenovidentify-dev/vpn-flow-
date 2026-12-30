@@ -18,7 +18,7 @@ class LTESyncTests(unittest.TestCase):
         self.signal=Mock(return_value=type('R',(),{'returncode':0})())
         self.ack=Mock(return_value=[{'_PID':'123','_SYSTEMD_INVOCATION_ID':'c'*32,'MESSAGE':'key ring reloaded: 2 keys (added 0, removed 0), closed 0 peers'}])
         stack=contextlib.ExitStack();self.addCleanup(stack.close)
-        for obj,key,value in [(m,'STATE',self.state),(m,'RING',self.ring),(m,'KTALK_ROOM',room),(m,'ready',lambda:True),(m,'identity',lambda:self.ident),(m,'active',lambda service:True),(m,'cmd',self.signal),(m,'checkpoint',lambda:{**self.ident,'cursor':'test'}),(m,'journal_entries',self.ack),(m,'read_stats_at',lambda url:self.stats),(m.awg_manager,'Manager',lambda state:self.wifi)]:
+        for obj,key,value in [(m,'STATE',self.state),(m,'RING',self.ring),(m,'KTALK_ROOM',room),(m,'ready',lambda:True),(m,'identity',lambda:self.ident),(m,'active',lambda service:True),(m,'cmd',self.signal),(m,'checkpoint',lambda:{**self.ident,'cursor':'test'}),(m,'journal_entries',self.ack),(m,'read_stats_raw',lambda url:self.stats),(m.awg_manager,'Manager',lambda state:self.wifi)]:
             stack.enter_context(patch.object(obj,key,value))
         m.save({'prefix':'olcrtc://mtslink?vp8channel@https://my.mts-link.ru/j/123/456#','suffix':'','users':[self.owner,self.new]})
         reg=m.paired_registry()
@@ -44,6 +44,14 @@ class LTESyncTests(unittest.TestCase):
         raw=base64.urlsafe_b64decode(m.paired_registry().unified(self.uid).split('/')[-1]+'===')
         self.assertEqual(set(json.loads(raw)),{'v','lte','wifi'})
         self.assertEqual(self.ring.read_bytes(),before)
+    def test_traffic_counter_mismatch_does_not_discard_exact_key_inventory(self):
+        self.inventory();self.stats['total']['up']=1
+        self.assertIsNone(m.reserve_snapshot()['stats'])
+        self.assertIs(m.reserve_snapshot()['sync'],True)
+        self.assertEqual(m.reserve_proof_code(m.reserve_snapshot()),'CONFIRMED')
+        self.assertTrue(m.paired_registry().unified(self.uid).startswith('obhodus://import/v1/'))
+        self.stats['ring_key_ids']=[m.key_id(self.owner['key'])]
+        with self.assertRaises(p.PairError):m.paired_registry().unified(self.uid)
     def test_mismatch_and_old_core_no_restart(self):
         self.stats['ring_key_ids']=[m.key_id(self.owner['key'])]
         before=self.ring.read_bytes()

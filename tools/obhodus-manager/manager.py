@@ -333,15 +333,18 @@ def key_id(key):
     return hashlib.sha256(bytes.fromhex(key)).hexdigest()[:16]
 def read_stats():
     return read_stats_at(STATS_URL)
-def read_stats_at(url):
+def read_stats_raw(url):
     # Only the two fixed local endpoints are used by callers. Never forward a browser-supplied URL.
     from urllib.request import build_opener, ProxyHandler
     try:
         with build_opener(ProxyHandler({})).open(url,timeout=1) as response:
             raw=response.read(1024*1024+1)
-        if len(raw)>1024*1024: return None
-        return validate_stats(json.loads(raw))
-    except (OSError,ValueError,TypeError): return None
+        if len(raw)>1024*1024:return None
+        data=json.loads(raw)
+        return data if isinstance(data,dict) else None
+    except (OSError,ValueError,TypeError):return None
+def read_stats_at(url):
+    return validate_stats(read_stats_raw(url))
 def validate_stats(d):
     def pair(p):
         return isinstance(p,dict) and all(type(p.get(k)) is int and 0<=p[k]<2**64 for k in ('up','down'))
@@ -408,20 +411,24 @@ def reserve_snapshot():
     try:
         running=active(KTALK_SERVICE)
     except (OSError,subprocess.SubprocessError): running=None
-    stats=read_stats_at(KTALK_STATS) if running else None
+    raw=read_stats_raw(KTALK_STATS) if running else None
+    stats=validate_stats(raw)
     sync=None
-    # Only a core explicitly reporting its active ring IDs may prove synchronization.
-    ids=stats.get('ring_key_ids') if stats and stats.get('link')=='up' else None
+    # Inventory proof is independent of the traffic counters, which can disagree
+    # during sampling. Never export unless the complete, valid current list matches.
+    proof_link=(raw or {}).get('link')
+    if proof_link not in ('up','down','connecting'):proof_link=None
+    ids=raw.get('ring_key_ids') if raw and proof_link=='up' else None
     if isinstance(ids,list) and 1<=len(ids)<=100 and all(isinstance(k,str) and re.fullmatch('[a-f0-9]{16}',k) for k in ids) and len(ids)==len(set(ids)):
         try: sync=set(ids)=={key_id(u['key']) for u in load()['users'] if u['active']}
         except (OSError,ValueError,KeyError,TypeError): pass
-    return {'configured':True,'running':running,'stats':stats,'sync':sync}
+    return {'configured':True,'running':running,'stats':stats,'sync':sync,'proof_link':proof_link}
 def reserve_proof_code(reserve):
     if not reserve or not reserve.get('configured'):return 'ROOM_NOT_CONFIGURED'
     if reserve.get('running') is False:return 'SERVICE_STOPPED'
-    stats=reserve.get('stats')
-    if not stats:return 'STATS_UNAVAILABLE'
-    if stats.get('link')!='up':return 'ROOM_NOT_READY'
+    proof_link=reserve.get('proof_link',(reserve.get('stats') or {}).get('link'))
+    if proof_link is None:return 'STATS_UNAVAILABLE'
+    if proof_link!='up':return 'ROOM_NOT_READY'
     if reserve.get('sync') is True:return 'CONFIRMED'
     if reserve.get('sync') is False:return 'RING_MISMATCH'
     return 'RING_INVENTORY_UNAVAILABLE'
