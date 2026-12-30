@@ -165,7 +165,28 @@ def main():
                                 assert page.locator('#pair-list').get_by_role('button',name='Удалить',exact=True).count()==0
                                 assert page.locator('#pair-list').get_by_role('button',name='Блокировать',exact=True).count()==0
                                 page.screenshot(path=str(out/'paired-owner-320.png'),full_page=False)
-                                reserve['sync']=True
+                                uid=next(iter(m.paired_access.records(state)))
+                                original_ring=m.RING.read_bytes()
+                                card=page.locator('#pair-list .pair-card')
+                                expect(card.get_by_role('button',name='Синхронизировать LTE')).to_be_visible()
+                                expect(card.get_by_role('button',name='Копировать',exact=True)).to_have_count(0)
+                                # API refuses to export the combined credential even if a stale browser asks directly.
+                                refused=page.evaluate("async id=>{let r=await fetch('/',{method:'POST',headers:{Accept:'application/json','Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({csrf:'test',action:'pair_export',id})});return [r.status,(await r.json()).error]}",uid)
+                                assert refused[0]==400 and 'список ключей' in refused[1]
+                                # User explicitly chooses Wi-Fi-only. No silent partial export.
+                                page.evaluate("()=>{Object.defineProperty(navigator,'clipboard',{value:{writeText:async t=>{const x=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(t.split('/').pop().replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))));window.__wifiOnly=x.v===1&&typeof x.wifi==='string'&&!('lte' in x)}},configurable:true})}")
+                                card.get_by_role('button',name='Копировать только Wi-Fi').click()
+                                expect(page.locator('#pair-feedback')).to_contain_text('только Wi-Fi')
+                                assert page.evaluate('window.__wifiOnly===true')
+                                card.get_by_role('button',name='Синхронизировать LTE').click()
+                                expect(card.locator('.pair-card-feedback')).to_contain_text('не вернуло список ключей')
+                                assert m.RING.read_bytes()==original_ring
+                                page.screenshot(path=str(out/'lte-unconfirmed-320.png'),full_page=False)
+                                # Simulate MTS confirmation lost and reserve has now observed the exact current ring.
+                                m.record_pending();reserve['sync']=True
+                                card.get_by_role('button',name='Синхронизировать LTE').click()
+                                expect(card.get_by_role('button',name='Копировать',exact=True)).to_be_visible()
+                                assert m.confirmed() and m.RING.read_bytes()==original_ring and len(fake.writes)==1
                                 page.evaluate("()=>{Object.defineProperty(navigator,'clipboard',{value:{writeText:async t=>{window.__validKey=t.startsWith('obhodus://import/v1/')}},configurable:true})}")
                                 page.locator('#pair-list .pair-card').get_by_role('button',name='Копировать',exact=True).click()
                                 expect(page.locator('#pair-feedback')).to_contain_text('Ключ скопирован')
@@ -190,7 +211,11 @@ def main():
                                 page.locator('#pair-close').click()
                                 reserve['sync']=None
                                 page.locator('#pair-list .pair-card').get_by_role('button',name='Копировать',exact=True).click()
-                                expect(page.locator('#pair-feedback')).to_contain_text('Доступ не подтверждён')
+                                expect(page.locator('#pair-feedback')).to_contain_text('не вернуло список ключей')
+                                expect(page.locator('#pair-list .pair-card').get_by_role('button',name='Синхронизировать LTE')).to_be_visible()
+                                reserve['sync']=True
+                                page.locator('#pair-list .pair-card').get_by_role('button',name='Синхронизировать LTE').click()
+                                expect(page.locator('#pair-list .pair-card').get_by_role('button',name='Копировать',exact=True)).to_be_visible()
                                 page.locator('#pair-list .pair-more summary').click();page.locator('#pair-list').get_by_role('button',name='Копировать LTE',exact=True).click()
                                 expect(page.locator('#pair-export')).to_be_visible();uri=page.locator('#pair-secret').input_value();assert uri.startswith('olcrtc-bundle://v1?')
                                 page.locator('#pair-close').click();page.locator('#pair-list').get_by_role('button',name='Конфиг',exact=True).click()

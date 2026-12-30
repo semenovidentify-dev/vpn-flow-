@@ -1,0 +1,63 @@
+import base64,contextlib,json,tempfile,unittest
+from pathlib import Path
+from unittest.mock import patch,Mock
+import manager as m
+import paired_access as p
+
+class LTESyncTests(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup)
+        self.state=Path(tmp.name);self.ring=self.state/'keys.txt';room=self.state/'ktalk.room'
+        room.write_text('https://fixture.ktalk.ru/test-room');room.chmod(0o600)
+        self.owner={'id':'1'*32,'name':'Original','key':'a'*64,'owner':True,'active':True}
+        self.uid='2'*32
+        self.new={'id':self.uid,'name':'New owner','key':'b'*64,'owner':False,'active':True}
+        self.ident={'pid':'123','invocation':'c'*32}
+        self.stats={'link':'up','keys':{},'total':{'up':0,'down':0}}
+        self.wifi=Mock();self.wifi.export.return_value='fixture-wifi-profile'
+        self.signal=Mock(return_value=type('R',(),{'returncode':0})())
+        self.ack=Mock(return_value=[{'_PID':'123','_SYSTEMD_INVOCATION_ID':'c'*32,'MESSAGE':'key ring reloaded: 2 keys (added 0, removed 0), closed 0 peers'}])
+        stack=contextlib.ExitStack();self.addCleanup(stack.close)
+        for obj,key,value in [(m,'STATE',self.state),(m,'RING',self.ring),(m,'KTALK_ROOM',room),(m,'ready',lambda:True),(m,'identity',lambda:self.ident),(m,'active',lambda service:True),(m,'cmd',self.signal),(m,'checkpoint',lambda:{**self.ident,'cursor':'test'}),(m,'journal_entries',self.ack),(m,'read_stats_at',lambda url:self.stats),(m.awg_manager,'Manager',lambda state:self.wifi)]:
+            stack.enter_context(patch.object(obj,key,value))
+        m.save({'prefix':'olcrtc://mtslink?vp8channel@https://my.mts-link.ru/j/123/456#','suffix':'','users':[self.owner,self.new]})
+        reg=m.paired_registry()
+        reg.save({self.uid:{'request':'3'*32,'name':'New owner','mode':'both','owner':True,'tested':False,'lte':'ready','wifi':'ready'}})
+        m.atomic(self.state/'apply.json',json.dumps({'status':'confirmed','digest':m.ring_digest(),'identity':self.ident,'result':{'count':2}}))
+    def inventory(self):
+        self.stats['ring_key_ids']=[m.key_id(self.owner['key']),m.key_id(self.new['key'])]
+    def test_no_inventory_never_exports_lte_but_explicit_wifi_works(self):
+        before=self.ring.read_bytes();self.assertIsNone(m.reserve_snapshot()['sync'])
+        with self.assertRaisesRegex(p.PairError,'список ключей'):m.paired_registry().unified(self.uid)
+        with self.assertRaisesRegex(p.PairError,'список ключей'):m.sync_paired_lte(self.uid,0)
+        uri=m.paired_registry().unified(self.uid,'wifi')
+        raw=base64.urlsafe_b64decode(uri.split('/')[-1]+'===')
+        self.assertEqual(json.loads(raw),{'v':1,'wifi':'fixture-wifi-profile'})
+        self.assertEqual(self.ring.read_bytes(),before);self.signal.assert_not_called()
+    def test_real_mts_ack_and_matching_reserve_inventory_enable_export(self):
+        before=self.ring.read_bytes();m.record_pending();self.inventory()
+        with self.assertRaisesRegex(p.PairError,'МТС Линк'):m.paired_registry().unified(self.uid)
+        result=m.sync_paired_lte(self.uid,0)
+        self.assertTrue(result['ok']);self.assertTrue(m.confirmed());self.assertIs(m.reserve_snapshot()['sync'],True)
+        self.signal.assert_called_once_with('systemctl','kill','--kill-whom=main','--signal=HUP',m.SERVICE)
+        self.ack.assert_called_once()
+        raw=base64.urlsafe_b64decode(m.paired_registry().unified(self.uid).split('/')[-1]+'===')
+        self.assertEqual(set(json.loads(raw)),{'v','lte','wifi'})
+        self.assertEqual(self.ring.read_bytes(),before)
+    def test_mismatch_and_old_core_no_restart(self):
+        self.stats['ring_key_ids']=[m.key_id(self.owner['key'])]
+        before=self.ring.read_bytes()
+        with self.assertRaisesRegex(p.PairError,'не подтвердил'):m.sync_paired_lte(self.uid,0)
+        with self.assertRaisesRegex(p.PairError,'не подтвердил'):m.paired_registry().unified(self.uid)
+        self.assertEqual(self.ring.read_bytes(),before);self.signal.assert_not_called()
+    def test_nonexistent_or_blocked_key_no_signal(self):
+        with self.assertRaises(p.PairError):m.sync_paired_lte('4'*32,0)
+        doc=m.load();doc['users'][1]['active']=False;m.save(doc)
+        with self.assertRaisesRegex(p.PairError,'заблокирован'):m.sync_paired_lte(self.uid,0)
+        self.signal.assert_not_called()
+    def test_diagnostics_no_credentials(self):
+        d=m.lte_diagnostics()
+        self.assertEqual(d['MTS'],'CONFIRMED');self.assertEqual(d['KTALK'],'RING_INVENTORY_UNAVAILABLE')
+        self.assertEqual(set(d),{'MTS','KTALK','KNOWN_STOCK_WRAPPER_AND_BINARY'})
+        self.assertNotIn(self.new['key'],json.dumps(d))
+if __name__=='__main__':unittest.main()
