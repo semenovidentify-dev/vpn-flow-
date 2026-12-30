@@ -2,7 +2,7 @@ name: Obhodus 1.1.11 offline host A-B, pinned Go peers, no APK
 on:
   push:
     branches: [audit/obhodus-lte-system-1111]
-    paths: ['.github/workflows/obhodus-1111-host.yml','obhodus-system1111/ab.sh','obhodus-system1111/udp_cost.rs']
+    paths: ['.github/workflows/obhodus-1111-host.yml','obhodus-system1111/ab.sh','obhodus-system1111/udp_cost.rs','obhodus-system1111/udp_race.py']
 permissions:
   contents: read
 jobs:
@@ -279,10 +279,23 @@ jobs:
       - name: Verify the two builds differ only by the RTC patch
         run: |
           set -euo pipefail
-          echo "71e00d80d4d9f5415a3a082b5be46479daa8ad9e7693d9583c8d7e373df16fc2  candidate/obhodus-system1111/core.patch" | sha256sum -c
+          echo "165118c6fa9fbbdfb25505df5d0a3fe1e17acde10bb2b6c766080b869d1be964  candidate/obhodus-system1111/core.patch" | sha256sum -c
           git -C core apply --check ../candidate/obhodus-system1111/core.patch
           git -C core apply ../candidate/obhodus-system1111/core.patch
           git -C core diff --check
           rustup toolchain install 1.96.0 --profile minimal
-      - name: Run both real clients on both local carriers
-        run: bash candidate/obhodus-system1111/ab.sh
+      - name: Check both UDP bounds and compile the two host clients
+        id: clients
+        run: bash candidate/obhodus-system1111/ab.sh prepare
+      - name: Loopback mtslink before
+        if: ${{ !cancelled() && steps.clients.outcome == 'success' }}
+        run: bash candidate/obhodus-system1111/ab.sh mtslink before
+      - name: Loopback mtslink after
+        if: ${{ !cancelled() && steps.clients.outcome == 'success' }}
+        run: bash candidate/obhodus-system1111/ab.sh mtslink after
+      - name: Loopback ktalk after
+        if: ${{ !cancelled() && steps.clients.outcome == 'success' }}
+        run: bash candidate/obhodus-system1111/ab.sh ktalk after
+      - name: Loopback ktalk before
+        if: ${{ !cancelled() && steps.clients.outcome == 'success' }}
+        run: bash candidate/obhodus-system1111/ab.sh ktalk before
