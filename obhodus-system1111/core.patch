@@ -1,0 +1,437 @@
+--- a/olc/olc-net/src/fetch.rs
++++ b/olc/olc-net/src/fetch.rs
+@@ -124,8 +124,26 @@
+         self.fetch_with(t, req, crate::retry::dial_for(t, Offer::Fetch)).await
+     }
+ 
++    /// One protected dial, without the gateway retry policy (Kontur guest API).
++    pub async fn fetch_once(&mut self, t: &Target, req: &HttpRequest<'_>) -> Result<HttpResponse, HttpError> {
++        self.fetch_with(t, req, stream::dial_for(t, Offer::Fetch)).await
++    }
++
++    /// The SFU chooses its user agent from the negotiated protocol.
++    pub async fn fetch_sfu(&mut self, t: &Target, req: &HttpRequest<'_>, h1: &[(&str, &str)]) -> Result<HttpResponse, HttpError> {
++        self.scoped(t, req, h1, crate::retry::dial_for(t, Offer::Fetch)).await
++    }
++
+     async fn fetch_with(
+         &mut self, t: &Target, req: &HttpRequest<'_>,
++        dial: impl std::future::Future<Output = std::io::Result<Dialed>>,
++    ) -> Result<HttpResponse, HttpError> {
++        self.scoped(t, req, req.headers, dial).await
++    }
++
++    async fn scoped(
++        &mut self, t: &Target, req: &HttpRequest<'_>,
++        h1: &[(&str, &str)],
+         dial: impl std::future::Future<Output = std::io::Result<Dialed>>,
+     ) -> Result<HttpResponse, HttpError> {
+         let call = async {
+@@ -146,7 +164,9 @@
+                 Some(c) => c,
+                 None => {
+                     let socket = dial.await?;
+-                    if !socket.h2 { return on(socket, req).await; }
++                    if !socket.h2 {
++                        return on(socket, &HttpRequest { headers: h1, ..*req }).await;
++                    }
+                     let (send, connection) = h2_builder().handshake(socket.stream).await.map_err(h2_error)?;
+                     GatewayH2 { authority: t.authority.clone(), send, connection }
+                 }
+@@ -501,6 +521,79 @@
+         let mut next = GatewayAttempt::default();
+         assert_eq!(next.fetch_with(&other, &req, dial(&dials)).await.unwrap().status, 200);
+         assert_eq!(dials.load(Ordering::SeqCst), 3);
++    }
++
++    // Synthetic transport with a fixed dial cost. Real h2 client/server frames,
++    // no carrier requests or credentials. Timings are descriptive, counts gate.
++    #[tokio::test]
++    async fn audit1111_dials_and_order_per_attempt() {
++        use std::sync::atomic::{AtomicUsize, Ordering};
++        async fn dial(dials: &AtomicUsize, hits: Arc<AtomicUsize>) -> std::io::Result<Dialed> {
++            dials.fetch_add(1, Ordering::SeqCst);
++            tokio::time::sleep(Duration::from_millis(15)).await;
++            let (client, server) = tokio::io::duplex(8192);
++            tokio::spawn(async move {
++                let mut server = h2::server::handshake(server).await.unwrap();
++                while let Some(Ok((req, mut reply))) = server.accept().await {
++                    let i = hits.fetch_add(1, Ordering::SeqCst);
++                    assert_eq!(req.uri().path(), format!("/step/{i}"));
++                    let response = ::http::Response::builder().status(200).body(()).unwrap();
++                    reply.send_response(response, true).unwrap();
++                }
++            });
++            Ok(Dialed { stream: Box::new(client), h2: true })
++        }
++        let target = stream::parse_url("https://h.test/path").unwrap();
++        for (stage, count) in [("mts_sfu", 2usize), ("kt_guest", 3)] {
++            for scoped in [false, true] {
++                let mut samples = Vec::new();
++                let dials = AtomicUsize::new(0);
++                for _ in 0..15 {
++                    let hits = Arc::new(AtomicUsize::new(0));
++                    let mut attempt = GatewayAttempt::default();
++                    let started = std::time::Instant::now();
++                    for i in 0..count {
++                        let path = format!("/step/{i}");
++                        let req = HttpRequest { path: &path, body: b"", ..post(128) };
++                        let stream = dial(&dials, hits.clone());
++                        let res = if scoped {
++                            attempt.fetch_with(&target, &req, stream).await
++                        } else {
++                            on(stream.await.unwrap(), &req).await
++                        };
++                        assert_eq!(res.unwrap().status, 200);
++                    }
++                    samples.push(started.elapsed().as_micros());
++                    assert_eq!(hits.load(Ordering::SeqCst), count);
++                }
++                samples.sort_unstable();
++                let calls = dials.load(Ordering::SeqCst);
++                assert_eq!(calls, if scoped { 15 } else { 15 * count });
++                println!("AUDIT1111_H2 stage={stage} scoped={scoped} samples=15 dials={calls} p50_us={} p95_us={}", samples[7], samples[14]);
++            }
++        }
++    }
++
++    #[tokio::test]
++    async fn audit1111_h1_headers_and_no_replay_after_failure() {
++        let target = stream::parse_url("https://h.test/path").unwrap();
++        let mut attempt = GatewayAttempt::default();
++        for fail in [false, true] {
++            let (client, mut server) = tokio::io::duplex(8192);
++            let worker = tokio::spawn(async move {
++                let mut bytes = vec![0u8; 2048];
++                let n = server.read(&mut bytes).await.unwrap();
++                let request = String::from_utf8_lossy(&bytes[..n]).to_ascii_lowercase();
++                assert!(request.contains("user-agent: on-h1"));
++                assert_eq!(request.matches("post /").count(), 1);
++                if !fail { server.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").await.unwrap(); }
++            });
++            let dial = async { Ok(Dialed { stream: Box::new(client), h2: false }) };
++            let res = attempt.scoped(&target, &post(128), &[("User-Agent","on-h1")], dial).await;
++            worker.await.unwrap();
++            assert_eq!(res.is_err(), fail);
++            assert!(attempt.h2.is_none());
++        }
+     }
+ 
+     #[tokio::test]
+--- a/olc/olc-ktalk/src/auth.rs
++++ b/olc/olc-ktalk/src/auth.rs
+@@ -274,6 +274,8 @@
+ /// The three calls' shared state: where they go, the origin they claim and
+ /// the cookie jar of this issue (`caller`).
+ struct Caller {
++    // Lives only for this guest. No cross-room or cross-network connection.
++    attempt: fetch::GatewayAttempt,
+     /// Scheme and host the requests go to.
+     base: String,
+     /// `https://<host>` of the link, what the browser would say.
+@@ -327,7 +329,13 @@
+             max_body: BODY_LIMIT,
+             timeout: ISSUE_TIMEOUT,
+         };
+-        let resp = fetch::fetch(&target, &req).await.map_err(|e| match e {
++        let started = std::time::Instant::now();
++        let response = self.attempt.fetch_once(&target, &req).await;
++        let phase = match which {
++            Call::Context => "kt_context", Call::Session => "kt_session", Call::Room => "kt_room",
++        };
++        olc_net::info!("vpnflow_phase {} {}ms", phase, started.elapsed().as_millis());
++        let resp = response.map_err(|e| match e {
+             HttpError::Timeout => unreachable("context deadline exceeded".to_owned()),
+             e => unreachable(e.to_string()),
+         })?;
+@@ -357,6 +365,7 @@
+     api_base: Option<&str>,
+ ) -> Result<Credentials, AuthError> {
+     let mut c = Caller {
++        attempt: fetch::GatewayAttempt::default(),
+         base: api_base.map_or_else(
+             || format!("https://{host}"),
+             |b| b.trim_end_matches('/').to_owned(),
+--- a/olc/olc-mtslink/src/signal.rs
++++ b/olc/olc-mtslink/src/signal.rs
+@@ -22,9 +22,9 @@
+ 
+ use std::time::Duration;
+ 
+-use olc_net::http::{self, HttpError, HttpRequest, HttpResponse};
+-use olc_net::stream::{self, Offer};
+-use olc_net::{fetch, form, retry};
++use olc_net::http::{HttpRequest, HttpResponse};
++use olc_net::stream;
++use olc_net::{fetch::GatewayAttempt, form};
+ use tokio::task::JoinHandle;
+ use zeroize::Zeroizing;
+ 
+@@ -108,6 +108,7 @@
+ /// connection speaks: the sender's User-Agent for that protocol, then
+ /// `rest`. The whole call, dials and waits included, ends within `limit`.
+ async fn send(
++    attempt: &mut GatewayAttempt,
+     call: &'static str,
+     method: &'static str,
+     url: &str,
+@@ -125,32 +126,13 @@
+     };
+     // `parse_url`'s error quotes the URL.
+     let target = stream::parse_url(url).map_err(|_| failed(&"the URL names no http(s) host"))?;
+-    // `olc_net::retry::fetch` taken apart, for the one thing it cannot be
+-    // told: what to send once the protocol is known. Only the TCP dial is
+-    // tried again (D4).
+-    let exchange = async {
+-        let dialed = retry::dial_for(&target, Offer::Fetch).await?;
+-        let headers = headers(sfu, dialed.h2, rest);
+-        let req = HttpRequest {
+-            method,
+-            host: &target.authority,
+-            path: &target.path,
+-            headers: &headers,
+-            body,
+-            max_body: REPLY_LIMIT,
+-            timeout: limit,
+-        };
+-        if dialed.h2 {
+-            fetch::request_h2(dialed.stream, &req).await
+-        } else {
+-            let mut stream = dialed.stream;
+-            http::request(&mut stream, &req).await
+-        }
++    let h2 = headers(sfu, true, rest);
++    let h1 = headers(sfu, false, rest);
++    let req = HttpRequest {
++        method, host: &target.authority, path: &target.path,
++        headers: &h2, body, max_body: REPLY_LIMIT, timeout: limit,
+     };
+-    tokio::time::timeout(limit, exchange)
+-        .await
+-        .unwrap_or(Err(HttpError::Timeout))
+-        .map_err(|e| failed(&e))
++    attempt.fetch_sfu(&target, &req, &h1).await.map_err(|e| failed(&e))
+ }
+ 
+ /// The headers of a call on a connection that speaks HTTP/2 (`h2`) or
+@@ -205,12 +187,23 @@
+     sfu: &Sfu<'_>,
+     held: &Held,
+ ) -> Result<String, Error> {
++    offer_in(&mut GatewayAttempt::default(), join_url, offer, sfu, held).await
++}
++
++pub(crate) async fn offer_in(
++    attempt: &mut GatewayAttempt,
++    join_url: &str,
++    offer: &str,
++    sfu: &Sfu<'_>,
++    held: &Held,
++) -> Result<String, Error> {
+     // The copy holds both tickets, as the URL does.
+     let url = Url::parse(join_url)
+         .and_then(|u| request_url(&u))
+         .map(Zeroizing::new)
+         .ok_or(Error::JoinUrl)?;
+     let resp = send(
++        attempt,
+         "join",
+         "POST",
+         &url,
+@@ -523,11 +516,16 @@
+ /// [`Error::PinStatus`] for another status than 200; [`Error::Transport`]
+ /// (`mtslink: pin: Post: …`) when no reply came.
+ pub async fn pin_peer(join_url: &str, peer_id: &str, sfu: &Sfu<'_>) -> Result<(), Error> {
++    pin_in(&mut GatewayAttempt::default(), join_url, peer_id, sfu).await
++}
++
++pub(crate) async fn pin_in(attempt: &mut GatewayAttempt, join_url: &str, peer_id: &str, sfu: &Sfu<'_>) -> Result<(), Error> {
+     let join = Url::parse(join_url)
+         .filter(|u| !u.has_userinfo())
+         .ok_or(Error::JoinUrl)?;
+     let url = format!("{}://{}/rtc/peer/{peer_id}/pin", join.scheme, join.host);
+     let resp = send(
++        attempt,
+         "pin",
+         "POST",
+         &url,
+@@ -571,6 +569,7 @@
+     let cookie = [("Cookie", cookies)];
+     let sent = usize::from(!cookies.is_empty());
+     send(
++        &mut GatewayAttempt::default(),
+         "leave",
+         "DELETE",
+         &url,
+--- a/olc/olc-mtslink/src/session.rs
++++ b/olc/olc-mtslink/src/session.rs
+@@ -975,7 +975,8 @@
+         // cleared of before they are an error: the join's ids and tickets.
+         let held = held_of(creds, Some(target.as_str()));
+         let began = Instant::now();
+-        let result = signal::join_offer_holding(&target, &offer.sdp, &sfu, &held).await.map_err(|e| cleared(&held, e));
++        let mut sfu_http = olc_net::fetch::GatewayAttempt::default();
++        let result = signal::offer_in(&mut sfu_http, &target, &offer.sdp, &sfu, &held).await.map_err(|e| cleared(&held, e));
+         olc_net::info!("vpnflow_phase sdp_exchange {}ms", began.elapsed().as_millis());
+         let answer = result?;
+         // The answer of a join that was closed under it is acted on no
+@@ -999,7 +1000,7 @@
+         self.media_ready(peer, gen, publish);
+         self.still_joining(gen)?;
+         let began = Instant::now();
+-        let pin = signal::pin_peer(&target, peer_id, &sfu).await;
++        let pin = signal::pin_in(&mut sfu_http, &target, peer_id, &sfu).await;
+         olc_net::info!("vpnflow_phase sfu_pin {}ms", began.elapsed().as_millis());
+         if let Err(e) = pin {
+             olc_net::debug!("mtslink: {}", cleared(&held, e));
+--- a/olc/olc-client/src/dns.rs
++++ b/olc/olc-client/src/dns.rs
+@@ -194,6 +194,16 @@
+         && flag.compare_exchange(false, true, Ordering::Relaxed, Ordering::Relaxed).is_ok()
+ }
+ 
++fn permits_udp_fallback(rules: Option<&crate::direct::Rules>, dg: &Datagram<'_>) -> bool {
++    if dg.port != DNS_PORT {
++        return true;
++    }
++    let Some(rules) = rules else { return false; };
++    let mut scratch = [0; 254];
++    question_name_bytes(dg.payload, &mut scratch)
++        .is_some_and(|name| rules.match_domain(&String::from_utf8_lossy(name)))
++}
++
+ impl Inner {
+     fn take_dns_slot(self: &Arc<Self>) -> Option<Slot> {
+         if self.dns_in_flight.fetch_add(1, Ordering::Relaxed) >= MAX_IN_FLIGHT {
+@@ -252,6 +262,12 @@
+             let resolver = host_text(resolver);
+             crate::info!("dns over the stream: session={sid} resolver={resolver}:{DNS_PORT}");
+         }
++    }
++
++    /// Only consulted after normal DNS dispatch was unavailable. The resolver
++    /// address alone cannot opt a name into direct routing (upstream 134a802b).
++    pub(crate) fn permits_udp_fallback(&self, dg: &Datagram<'_>) -> bool {
++        permits_udp_fallback(self.rules.as_ref(), dg)
+     }
+ 
+     /// `tryDNSDirect`: a query for a direct name to the resolver ring.
+@@ -468,6 +484,20 @@
+     }
+ 
+     #[test]
++    fn audit1111_no_resolver_only_direct_fallback_on_missing_session_or_full_stream() {
++        let rules = crate::direct::Rules::parse(&["192.0.2.1/32", "domain:direct.test"]).unwrap().unwrap();
++        let check = |port, payload: &[u8]| {
++            let dg = Datagram { host: b"192.0.2.1".to_vec(), port, payload };
++            rules.match_host("192.0.2.1") && permits_udp_fallback(Some(&rules), &dg)
++        };
++        assert!(check(53, &query("A.Direct.Test")));
++        assert!(!check(53, &query("outside.test")));
++        assert!(!check(53, &[0; 5]));
++        assert!(check(443, b"data"));
++        assert!(!permits_udp_fallback(None, &Datagram { host: vec![], port: 53, payload: &query("direct.test") }));
++    }
++
++    #[test]
+     fn a_question_names_its_name() {
+         assert_eq!(
+             question_name(&query("Ya.Example.RU")).as_deref(),
+--- a/olc/olc-client/src/udp.rs
++++ b/olc/olc-client/src/udp.rs
+@@ -695,10 +695,11 @@
+     }
+ 
+     /// `udpFlowID`: the flow's id, a new random one under the cap.
+-    fn id(&self, key: FlowKey, reply: &Reply) -> Option<u64> {
++    fn id(&self, key: impl std::borrow::Borrow<FlowKey>, reply: &Reply) -> Option<u64> {
++        let key = key.borrow();
+         let mut t = self.lock();
+         let now = Instant::now();
+-        if let Some(&id) = t.index.get(&key) {
++        if let Some(&id) = t.index.get(key) {
+             if let Some(f) = t.by_id.get_mut(&id) {
+                 f.last_seen = now;
+             }
+@@ -714,7 +715,7 @@
+                 t.by_id.insert(
+                     id,
+                     Flow {
+-                        key,
++                        key: key.clone(),
+                         reply: reply.clone(),
+                         last_seen: now,
+                     },
+@@ -977,7 +978,7 @@
+                     sock: sock.clone(),
+                     client: src,
+                 };
+-                self.forward(owner, src, &reply, &dg, &assoc, force).await;
++                self.forward(owner, src, &reply, dg, &assoc, force).await;
+             }
+         }
+         assoc.cancel();
+@@ -1056,7 +1057,7 @@
+                         to: Addr::parse(&dg.host),
+                         to_port: dg.port,
+                     };
+-                    self.forward(owner, peer, &reply, &dg, &assoc, force).await;
++                    self.forward(owner, peer, &reply, dg, &assoc, force).await;
+                     consumed += used;
+                     continue;
+                 }
+@@ -1104,32 +1105,35 @@
+         owner: u64,
+         client: SocketAddr,
+         reply: &Reply,
+-        dg: &Datagram<'_>,
++        packet: Datagram<'_>,
+         assoc: &CancellationToken,
+         force: bool,
+     ) {
++        let dg = &packet;
+         // The forced lane can use only a DNS query through the RTC stream,
+         // never the physical resolver ring or direct UDP sockets.
+         if (!force && self.try_dns_direct(reply,dg,assoc)) || self.try_dns_over_stream(reply,dg,assoc) {
+             return;
+         }
+-        if !force && self.try_direct_udp(owner,client,reply,dg,assoc).await {
++        // An explicit direct name still needs a matching resolver in try_direct_udp.
++        if !force && self.permits_udp_fallback(dg)
++            && self.try_direct_udp(owner,client,reply,dg,assoc).await {
+             return;
+         }
+         let key = FlowKey {
+             owner,
+             client,
+-            host: dg.host.as_slice().into(),
+-            port: dg.port,
+-        };
+-        let Some(id) = self.flows.id(key, reply) else {
++            host: packet.host.into_boxed_slice(),
++            port: packet.port,
++        };
++        let Some(id) = self.flows.id(&key, reply) else {
+             crate::debug!("drop udp packet: too many udp flows");
+             return;
+         };
+         let mut record = [0u8; UDP_MAX_RECORD];
+         let len = {
+             let mut lane = self.datagram.lock().unwrap_or_else(PoisonError::into_inner);
+-            match lane.seal(FrameType::Packet, id, &dg.host, dg.port, dg.payload) {
++            match lane.seal(FrameType::Packet, id, &key.host, packet.port, packet.payload) {
+                 Ok(r) => {
+                     record[..r.len()].copy_from_slice(r);
+                     r.len()
+@@ -1276,6 +1280,11 @@
+         let mut t = self.flows.lock();
+         if let Some(f) = t.direct.get(&key) {
+             return Some(f.remote.clone());
++        }
++        // Other associations can fill the table while DNS or connect is
++        // suspended. Re-check under the insertion lock before spawning.
++        if t.direct.len() >= self.flows.max || assoc.is_cancelled() {
++            return None;
+         }
+         let reader = tokio::spawn(read_direct_flow(
+             Arc::downgrade(self),
