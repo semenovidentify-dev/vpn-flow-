@@ -1,8 +1,8 @@
 {
-  "app_source": "ce8176d54d645a38409e0f61f239316582ed2d7c",
+  "app_source": "d1706251a16e051c4246f461dfef190ef9a638b1",
   "attempt": null,
   "candidate": null,
-  "reserved_manual_patch": 8,
+  "reserved_manual_patch": 9,
   "schema": 1,
   "verified": {
     "pins": {
@@ -19,7 +19,7 @@
         "tag": "v3.1.20260814"
       }
     },
-    "version": "1.1.8",
-    "version_code": 101033
+    "version": "1.1.9",
+    "version_code": 101035
   }
 }
