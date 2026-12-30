@@ -1,4 +1,4 @@
-name: Obhodus 1.1.11 LTE - Rust regression, ARM64 core and offline A/B
+name: Obhodus 1.1.11 LTE - Rust regression, ARM64 core with rejoin regression
 on:
   push:
     branches: [audit/obhodus-lte-system-1111]
@@ -379,8 +379,7 @@ jobs:
             upstream/out/core/ghostlane-core-android.commit
             upstream/out/core/dns371.log
             upstream/out/core/audit1111.txt
+            upstream/out/core/rejoin1111.txt
           if-no-files-found: error
 
           retention-days: 7
-      - name: Run real host clients against offline MTS and KTalk test servers
-        run: bash candidate/obhodus-system1111/ab.sh

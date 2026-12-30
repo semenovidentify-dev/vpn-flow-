@@ -1,6 +1,6 @@
 --- a/olc/olc-net/src/fetch.rs
 +++ b/olc/olc-net/src/fetch.rs
-@@ -124,8 +124,26 @@
+@@ -124,8 +124,27 @@
          self.fetch_with(t, req, crate::retry::dial_for(t, Offer::Fetch)).await
      }
  
@@ -11,14 +11,15 @@
 +
 +    /// The SFU chooses its user agent from the negotiated protocol.
 +    pub async fn fetch_sfu(&mut self, t: &Target, req: &HttpRequest<'_>, h1: &[(&str, &str)]) -> Result<HttpResponse, HttpError> {
-+        self.scoped(t, req, h1, crate::retry::dial_for(t, Offer::Fetch)).await
++        // Limit the size of the enclosing join/rejoin Future on Android.
++        Box::pin(self.scoped(t, req, h1, crate::retry::dial_for(t, Offer::Fetch))).await
 +    }
 +
      async fn fetch_with(
          &mut self, t: &Target, req: &HttpRequest<'_>,
 +        dial: impl std::future::Future<Output = std::io::Result<Dialed>>,
 +    ) -> Result<HttpResponse, HttpError> {
-+        self.scoped(t, req, req.headers, dial).await
++        Box::pin(self.scoped(t, req, req.headers, dial)).await
 +    }
 +
 +    async fn scoped(
@@ -27,7 +28,7 @@
          dial: impl std::future::Future<Output = std::io::Result<Dialed>>,
      ) -> Result<HttpResponse, HttpError> {
          let call = async {
-@@ -146,7 +164,9 @@
+@@ -146,7 +165,9 @@
                  Some(c) => c,
                  None => {
                      let socket = dial.await?;
@@ -38,7 +39,7 @@
                      let (send, connection) = h2_builder().handshake(socket.stream).await.map_err(h2_error)?;
                      GatewayH2 { authority: t.authority.clone(), send, connection }
                  }
-@@ -501,6 +521,79 @@
+@@ -501,6 +522,79 @@
          let mut next = GatewayAttempt::default();
          assert_eq!(next.fetch_with(&other, &req, dial(&dials)).await.unwrap().status, 200);
          assert_eq!(dials.load(Ordering::SeqCst), 3);
@@ -125,7 +126,7 @@
  /// the cookie jar of this issue (`caller`).
  struct Caller {
 +    // Lives only for this guest. No cross-room or cross-network connection.
-+    attempt: fetch::GatewayAttempt,
++    attempt: Box<fetch::GatewayAttempt>,
      /// Scheme and host the requests go to.
      base: String,
      /// `https://<host>` of the link, what the browser would say.
@@ -148,7 +149,7 @@
      api_base: Option<&str>,
  ) -> Result<Credentials, AuthError> {
      let mut c = Caller {
-+        attempt: fetch::GatewayAttempt::default(),
++        attempt: Box::default(),
          base: api_base.map_or_else(
              || format!("https://{host}"),
              |b| b.trim_end_matches('/').to_owned(),
@@ -270,7 +271,7 @@
          let held = held_of(creds, Some(target.as_str()));
          let began = Instant::now();
 -        let result = signal::join_offer_holding(&target, &offer.sdp, &sfu, &held).await.map_err(|e| cleared(&held, e));
-+        let mut sfu_http = olc_net::fetch::GatewayAttempt::default();
++        let mut sfu_http = Box::<olc_net::fetch::GatewayAttempt>::default();
 +        let result = signal::offer_in(&mut sfu_http, &target, &offer.sdp, &sfu, &held).await.map_err(|e| cleared(&held, e));
          olc_net::info!("vpnflow_phase sdp_exchange {}ms", began.elapsed().as_millis());
          let answer = result?;
