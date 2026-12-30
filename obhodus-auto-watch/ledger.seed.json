@@ -1,0 +1,25 @@
+{
+  "app_source": "2608ce198647c3f7260b53d1884761e8cabc02bc",
+  "attempt": null,
+  "candidate": null,
+  "reserved_manual_patch": 5,
+  "schema": 1,
+  "verified": {
+    "pins": {
+      "android": {
+        "commit": "5c16489e2cd9ed3a0a7a27c7445bba5238132f86",
+        "repository": "amnezia-vpn/amneziawg-android",
+        "tag": "v3.1.20260814"
+      },
+      "go": {
+        "commit": "1b86b2ae0e493e7ea93f8c1a0f0cb6735b1551f1",
+        "module": "github.com/amnezia-vpn/amneziawg-go/v3",
+        "repository": "amnezia-vpn/amneziawg-go",
+        "sum": "h1:l2AhBD+sFycU8Im81n/bZORMxW7fWtlZJEuJ4Hh0+z0=",
+        "tag": "v3.1.20260814"
+      }
+    },
+    "version": "1.1.4",
+    "version_code": 101025
+  }
+}
