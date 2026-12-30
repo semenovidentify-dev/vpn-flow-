@@ -1,0 +1,342 @@
+--- a/sharedUI/src/jvmAndroidMain/kotlin/org/olcbox/app/vpn/service/NetworkLossFence359.kt
++++ b/sharedUI/src/jvmAndroidMain/kotlin/org/olcbox/app/vpn/service/NetworkLossFence359.kt
+@@ -2,7 +2,7 @@
+ 
+ /** Only token and job references are synchronized; cancel/native calls stay outside. */
+ internal class NetworkLossFence359<N : Any, J : Any> {
+-    class Loss<N : Any>(val network: N, val generation: Long)
++    class Loss<N : Any>(val network: N, val generation: Long, val validationOnly: Boolean = false)
+     data class Change<J : Any>(val accepted: Boolean, val previous: J? = null)
+     private data class Entry<N : Any, J : Any>(val loss: Loss<N>, val job: J)
+     private var epoch = 0L
+@@ -14,6 +14,8 @@
+     @Synchronized fun owns(loss: Loss<N>): Boolean = epoch == loss.generation && pending?.loss === loss
+     @Synchronized fun install(loss: Loss<N>, job: J): Change<J> {
+         if (epoch != loss.generation) return Change(false)
++        // Do not replace physical loss or restart the existing grace timer.
++        if (loss.validationOnly && pending?.loss?.network == loss.network) return Change(false)
+         val old = pending?.job
+         pending = Entry(loss, job)
+         returned = null
+@@ -38,6 +40,10 @@
+         if (epoch == generation && expected != null && pending?.loss === expected && expected.network == network)
+             returned = expected
+     }
+-    @Synchronized fun canSelectReturned(generation: Long, expected: Loss<N>?, event: N): Boolean =
+-        epoch == generation && expected != null && pending?.loss === expected && returned === expected && expected.network == event
++    // Loss of validation need not remove a network from an INTERNET request.
++    // A real onLost still requires onAvailable, even for the same handle.
++    @Synchronized fun canSelectReturned(
++        generation: Long, expected: Loss<N>?, event: N, revalidated: Boolean = false
++    ): Boolean = epoch == generation && expected != null && pending?.loss === expected &&
++        expected.network == event && (returned === expected || (expected.validationOnly && revalidated))
+ }
+--- a/sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/service/ConnectionReadiness.kt
++++ b/sharedUI/src/commonMain/kotlin/org/olcbox/app/vpn/service/ConnectionReadiness.kt
+@@ -9,3 +9,11 @@
+     val exit = probe() ?: return null
+     return exit.takeIf { current() }
+ }
++
++/** Overlap only a completed teardown's quiet period with the next RTC join. */
++internal fun remainingHandoff1111(required: Boolean, stoppedAt: Long?, now: Long, guardMs: Long): Long =
++    when {
++        !required -> 0L
++        stoppedAt == null || now < stoppedAt -> guardMs
++        else -> (guardMs - (now - stoppedAt)).coerceAtLeast(0L)
++    }
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/EngineSession.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/EngineSession.kt
+@@ -118,7 +118,7 @@
+     fun shouldKeepProcessBound(network: Network): Boolean
+     fun isLocalSocksPortOpen(port: Int): Boolean
+     suspend fun waitForSocksPortOpen(port: Int, timeoutMs: Long): Boolean
+-    suspend fun waitForSocksPortReleased(port: Int, timeoutMs: Long)
++    suspend fun waitForSocksPortReleased(port: Int, timeoutMs: Long): Boolean
+     fun freeLoopbackPort(): Int
+ 
+     /** Stops the session's transport and waits for the SOCKS port to be free. */
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/RustEngineSession.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/RustEngineSession.kt
+@@ -45,7 +45,7 @@
+ import java.security.MessageDigest
+ import kotlin.coroutines.coroutineContext
+ 
+-private val nativePhase = Regex("vpnflow_phase (event|guestlogin|configuration|conferences|join-token|leave|local_sdp|sdp_exchange|sfu_pin|rtc_wait|peer_settle|hello|socks_bind) ([0-9]{1,16})ms")
++private val nativePhase = Regex("vpnflow_phase (event|guestlogin|kt_context|kt_session|kt_room|configuration|conferences|join-token|leave|local_sdp|sdp_exchange|sfu_pin|rtc_wait|peer_settle|hello|socks_bind) ([0-9]{1,16})ms")
+ 
+ /**
+  * ghostlane-core behind the seam (RustCore.backend: xray-rust's core through
+@@ -132,7 +132,9 @@
+             // engine is asked or stopped, in the sentence the iPhone's start gives (IosCore.start).
+             if (isOlc) OlcSession.refusal(location.normalized())?.let { error(IosCore.refused(location, it)) }
+             checkNotNull(backend) { "the Rust core is not packaged in this build" }
++            val loadAt = SystemClock.elapsedRealtime()
+             backend.load()
++            if (isOlc) android.util.Log.i("VPNFlowTiming", "core_load_ms=${SystemClock.elapsedRealtime() - loadAt}")
+             RustProxyMode.refusal(tun = tun, isOlc = isOlc, listenHost = socksListenHost)?.let { error(it) }
+             stopRustEngines()
+             if (isOlc) startRustOlc(backend, location, upstream, requestedGeneration, port) else startRustLine(backend, location, upstream, port, tun)
+@@ -293,8 +295,9 @@
+         val startupAt = SystemClock.elapsedRealtime()
+         val config = location.normalized()
+         resetRtcHealthState()
+-        waitForSocksPortReleased(port, socksReleaseQuickTimeoutMs)
+-        if (isLocalSocksPortOpen(port)) error("SOCKS port $port is still in use")
++        // The wait already made a loopback connection. Recheck only on timeout.
++        if (!waitForSocksPortReleased(port, socksReleaseQuickTimeoutMs) && isLocalSocksPortOpen(port))
++            error("SOCKS port $port is still in use")
+         bindProcessToNetwork(upstream, "Bound to ${getNetName(upstream)}")
+         val rulesAt = SystemClock.elapsedRealtime()
+         val route = routingFor(upstream)
+@@ -309,10 +312,19 @@
+         addLog("Starting olcRTC (Rust core) provider=${config.bypassProvider}, transport=${config.transport}")
+         val keeper = startRustRoomKeeper(backend, config)
+         val device = deviceHwid().orEmpty()
++        val dnsListAt = SystemClock.elapsedRealtime()
+         val dns = upstreamDnsList(upstream)
++        // Android DNS server discovery only. No lookup is issued for measurement.
++        val dnsListMs = SystemClock.elapsedRealtime() - dnsListAt
+         coroutineContext.ensureActive()
+         if (requestedGeneration != generation || rustRoomKeeper !== keeper) throw CancellationException("Retired RTC start")
++        val provider1111 = when (config.bypassProvider) {
++            "mtslink" -> 1
++            "ktalk" -> 2
++            else -> 0
++        }
+         val engineAt = SystemClock.elapsedRealtime()
++        android.util.Log.i("VPNFlowTiming", "rtc_provider=$provider1111 rtc_prep_ms=${engineAt - startupAt} rules_ms=$rulesMs dns_list_ms=$dnsListMs")
+         backend.startOlc(
+             RustOlcParams(
+                 provider = config.bypassProvider,
+@@ -360,6 +372,7 @@
+         )
+         if (requestedGeneration != generation) error("olcRTC start superseded")
+         val finishedAt = SystemClock.elapsedRealtime()
++        android.util.Log.i("VPNFlowTiming", "rtc_join_ms=${finishedAt - engineAt}")
+         addLog("olcRTC startup ms: preparation=${engineAt - startupAt} rules=$rulesMs cached=${cached != null} engine=${finishedAt - engineAt} total=${finishedAt - startupAt}")
+         addLog("olcRTC (Rust core) ready on $socksListenHost:$port")
+         markRtcConnected()
+--- a/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt
++++ b/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/OlcboxVpnService.kt
+@@ -449,7 +449,9 @@
+             handleNetworkChange(network, "Available")
+         }
+ 
+-        override fun onLost(network: Network) {
++        override fun onLost(network: Network) = beginLoss(network, validationOnly = false)
++
++        private fun beginLoss(network: Network, validationOnly: Boolean) {
+             val lossGeneration = generation
+             if(adaptive108 && network==currentNetwork) synchronized(this@OlcboxVpnService){
+                 if(lossGeneration==generation && adaptive108 && network==currentNetwork &&
+@@ -478,7 +480,7 @@
+             }
+ 
+             if (generation != lossGeneration || network != currentNetwork) return
+-            val loss = NetworkLossFence359.Loss(network, lossGeneration)
++            val loss = NetworkLossFence359.Loss(network, lossGeneration, validationOnly)
+             val lossJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                 delay(NETWORK_LOSS_GRACE_MS)
+                 if (!isActive || generation != lossGeneration || network != currentNetwork || !networkLossFence.owns(loss)) return@launch
+@@ -537,21 +539,23 @@
+                     YoutubeExperimentControl353.holdLocal368()
+                     if (!caps.isUsableUpstream() ||
+                         !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)) {
+-                        onLost(network)
++                        if (networkLossFence.snapshot(generation) == null)
++                            beginLoss(network, validationOnly = true)
+                         return
+                     }
+                 }
+             }
+             if(adaptive108 && network==currentNetwork && !caps.isUsableUpstream()){
+-                if(networkLossFence.snapshot(generation)==null)onLost(network)
++                if (networkLossFence.snapshot(generation) == null) beginLoss(network, validationOnly = true)
+                 return
+             }
+             if (network == currentNetwork || caps.isUsableUpstream()) {
+-                handleNetworkChange(network, "Capabilities")
+-            }
+-        }
+-
+-        private fun handleNetworkChange(network: Network, reason: String) {
++                handleNetworkChange(network, "Capabilities", caps.isValidatedUpstream() &&
++                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN))
++            }
++        }
++
++        private fun handleNetworkChange(network: Network, reason: String, validatedEvent: Boolean = false) {
+             val eventGeneration = generation
+             val loss = networkLossFence.snapshot(eventGeneration)
+             if (reason == "Available") networkLossFence.noteAvailable(eventGeneration, loss, network)
+@@ -563,7 +567,9 @@
+             // Android may report Available before usable capabilities; keep
+             // this token's genuine reappearance until its subsequent callback.
+             val excluded = loss?.network?.takeUnless {
+-                networkLossFence.canSelectReturned(eventGeneration, loss, network)
++                networkLossFence.canSelectReturned(eventGeneration, loss, network,
++                    validatedEvent && caps.isValidatedUpstream() &&
++                        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN))
+             }
+             val upstream = findActiveUpstreamNetwork(excluded) ?: return
+             if (generation != eventGeneration) return
+@@ -777,6 +783,7 @@
+     }
+ 
+     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
++        val serviceAt1111 = android.os.SystemClock.elapsedRealtime()
+         val startIntent = intent ?: run {
+             cleanup()
+             stopSelf()
+@@ -882,6 +889,13 @@
+             }
+         }
+ 
++        // Only a matching dispatch reservation carries a user action timestamp.
++        val dispatchAt1111 = org.olcbox.app.vpn.service.engine.AdaptiveRouteControl369
++            .startDispatch107.value?.takeIf { adaptiveToken369 != 0L && it.token == adaptiveToken369 }
++            ?.let { it.deadline - org.olcbox.app.vpn.service.engine.TILE_DISPATCH_WINDOW_107 }
++            ?.takeIf { it in 0L..serviceAt1111 }
++        if (dispatchAt1111 != null)
++            Log.i("VPNFlowTiming", "dispatch_ms=${serviceAt1111 - dispatchAt1111}")
+         val bySystem = startIntent.action == SERVICE_INTERFACE
+         // Honor Android's foreground deadline even if persisted settings are slow.
+         startForeground("Protecting your connection")
+@@ -896,7 +910,7 @@
+                         if(awgCommand && org.olcbox.app.vpn.service.engine.AwgLabBackendAccess.backend?.hasProfile(this@OlcboxVpnService)!=true)
+                             error("AWG profile unavailable")
+                         if(rtcLteCommand){
+-                            val bundle=storedBundle()
++                            val bundle=phaseTime("profile_check") { storedBundle() }
+                             if(bundle.locations.firstOrNull{it.storageId==bundle.activeLocationId}?.location?.kind!=org.olcbox.app.net.LocationKind.Olcrtc)error("RTC location unavailable")
+                         }
+                         loadStartOptions(startIntent) to YoutubeExperimentPrefs353.enabled(this@OlcboxVpnService)
+@@ -961,7 +975,11 @@
+             val isRestart=shouldRestartForStartCommand()
+             startedBySystem=bySystem || (startedBySystem && isRestart)
+             if(isRestart)addLog("Restarting ${activeModeLabel()} for selected location")
+-            startTunnel(isMigration=false,isRestart=isRestart)
++            if (dispatchAt1111 != null) {
++                val preparedAt = android.os.SystemClock.elapsedRealtime()
++                Log.i("VPNFlowTiming", "options_ms=${preparedAt - serviceAt1111}")
++            }
++            startTunnel(isMigration=false,isRestart=isRestart, dispatchAt1111 = dispatchAt1111)
+         }
+         if(adaptiveToken369!=0L)startOptionsJob?.invokeOnCompletion{org.olcbox.app.vpn.service.engine.AdaptiveRouteControl369.release(adaptiveToken369)}
+         return if(awgCommand||rtcLteCommand)START_NOT_STICKY else START_REDELIVER_INTENT
+@@ -1095,6 +1113,7 @@
+         forceFullRestart: Boolean = false,
+         isRestart: Boolean = false,
+         preserveBackoff: Boolean = false,
++        dispatchAt1111: Long? = null,
+     ) {
+         // Old routed HEV runs may still be alive while the next run is queued.
+         // They are fenced immediately, even before acquiring the service lock.
+@@ -1182,7 +1201,7 @@
+                     coroutineContext.ensureActive()
+                     if (requestedGeneration != generation) return@withLock
+ 
+-                    if(!select108(requestedGeneration))return@withLock
++                    if(!phaseTime("network_select") { select108(requestedGeneration) })return@withLock
+                     if(awgRequestedLab){
+                         startAwgLab(requestedGeneration)
+                         return@withLock
+@@ -1241,7 +1260,7 @@
+                         isMigration = isMigration,
+                         isRestart = isRestart
+                     )
+-                    val stored = storedBundle()
++                    val stored = phaseTime("profile_read") { storedBundle() }
+                     coroutineContext.ensureActive()
+                     if (requestedGeneration != generation || awgRequestedLab) return@withLock
+                     val active = stored.locations.firstOrNull { it.storageId == stored.activeLocationId }
+@@ -1323,7 +1342,10 @@
+                 synchronized(this@OlcboxVpnService) {
+                     if (requestedGeneration == generation) {
+                         releaseWakeLock()
+-                        Log.i("VPNFlowTiming", "attempt_ms=${android.os.SystemClock.elapsedRealtime() - connectStartedAt}")
++                        val finished = android.os.SystemClock.elapsedRealtime()
++                        Log.i("VPNFlowTiming", "attempt_ms=${finished - connectStartedAt}")
++                        if (dispatchAt1111 != null && OlcboxVpnState.status.value is VpnStatus.Connected)
++                            Log.i("VPNFlowTiming", "dispatch_to_verified_ms=${finished - dispatchAt1111}")
+                     }
+                 }
+             }
+@@ -1944,6 +1966,8 @@
+         updateNotification("Connecting...")
+         val needsHandoff = requiresTunHandoff(isRestart, isMigration, vpnInterface != null, tun2socksThread != null)
+         phaseTime("previous_stop") { stopTransportProcesses(closeTun = true, waitForSocksPort = true) }
++        val stoppedAt1111 = if (needsHandoff && location.kind == org.olcbox.app.net.LocationKind.Olcrtc &&
++            vpnInterface == null && tun2socksThread == null) android.os.SystemClock.elapsedRealtime() else null
+         coroutineContext.ensureActive()
+         if (requestedGeneration != generation) return
+ 
+@@ -2014,8 +2038,11 @@
+             return
+         }
+ 
+-        if (needsHandoff) delay(TUNNEL_HANDOFF_DELAY_MS)
++        val handoffWait = remainingHandoff1111(needsHandoff, stoppedAt1111,
++            android.os.SystemClock.elapsedRealtime(), TUNNEL_HANDOFF_DELAY_MS)
++        if (handoffWait > 0) delay(handoffWait)
+         coroutineContext.ensureActive()
++        if (requestedGeneration != generation) return
+ 
+         // From here on a failure is shown only where a first connect may fail
+         // open. A start Android asked for retries instead, as it does for every
+@@ -3660,14 +3687,15 @@
+     private suspend fun waitForSocksPortReleased(
+         port: Int = socksListenPort,
+         timeoutMs: Long = SOCKS_RELEASE_TIMEOUT_MS
+-    ) {
++    ): Boolean {
+         // Wall-clock corrections must not extend or shorten a socket readiness wait.
+         val deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs
+         while (android.os.SystemClock.elapsedRealtime() < deadline) {
+-            if (!isLocalSocksPortOpen(port)) return
++            if (!isLocalSocksPortOpen(port)) return true
+             delay(SOCKS_RELEASE_POLL_MS)
+         }
+         addLog("SOCKS port $port is still busy after stop")
++        return false
+     }
+ 
+     private fun isLocalSocksPortOpen(port: Int): Boolean {
+--- a/sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/service/NetworkLossFence359Test.kt
++++ b/sharedUI/src/jvmTest/kotlin/org/olcbox/app/vpn/service/NetworkLossFence359Test.kt
+@@ -40,4 +40,34 @@
+         assertFalse(fence.resolve(1,b).accepted)
+         assertTrue(fence.resolve(2,null).accepted)
+     }
++
++    @Test fun wifiCanRevalidateWithoutAvailableButPhysicalLossCannot() {
++        val fence = NetworkLossFence359<String, String>()
++        fence.advance(7)
++        val wifi = NetworkLossFence359.Loss("wifi", 7, validationOnly = true)
++        assertTrue(fence.install(wifi, "grace").accepted)
++        assertFalse(fence.canSelectReturned(7, wifi, "wifi", false))
++        assertFalse(fence.canSelectReturned(7, wifi, "lte", true))
++        assertFalse(fence.canSelectReturned(6, wifi, "wifi", true))
++        assertTrue(fence.canSelectReturned(7, wifi, "wifi", true))
++        val hard = NetworkLossFence359.Loss("wifi", 7)
++        assertEquals("grace", fence.install(hard, "lost").previous)
++        assertFalse(fence.install(wifi, "repeated").accepted)
++        assertFalse(fence.canSelectReturned(7, wifi, "wifi", true))
++        assertFalse(fence.canSelectReturned(7, hard, "wifi", true))
++        fence.noteAvailable(7, hard, "wifi")
++        assertTrue(fence.canSelectReturned(7, hard, "wifi"))
++        assertEquals("lost", fence.resolve(7, hard).previous)
++        assertFalse(fence.canSelectReturned(7, hard, "wifi", true))
++    }
++
++    @Test fun rtcJoinConsumesOnlyElapsedPartOfTeardownGuard() {
++        assertEquals(0L, remainingHandoff1111(false, null, 0, 300))
++        assertEquals(300L, remainingHandoff1111(true, null, 4000, 300))
++        assertEquals(300L, remainingHandoff1111(true, 5, 4, 300))
++        for (elapsed in 0L..5000L) {
++            val wait = remainingHandoff1111(true, 100, 100 + elapsed, 300)
++            assertEquals(maxOf(300L, elapsed), wait + elapsed)
++        }
++    }
+ }
