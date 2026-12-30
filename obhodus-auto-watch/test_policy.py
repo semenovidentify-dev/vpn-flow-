@@ -3,7 +3,7 @@ from pathlib import Path
 from watch_policy import plan,APP_BASE
 p=Path(__file__).parent
 pins=json.loads((p/'ledger.seed.json').read_text())['verified']['pins']
-ledger={'schema':1,'app_source':APP_BASE,'verified':{'version':'1.1.4','version_code':101025,'pins':pins},'attempt':None}
+ledger={'schema':1,'app_source':APP_BASE,'verified':{'version':'1.1.5','version_code':101027,'pins':pins},'attempt':None}
 def rel(tag):return {'tag_name':tag,'draft':False,'prerelease':False}
 old=pins['android']['tag'];sha=pins['android']['commit'];future='v3.1.20260815';nextsha='a'*40
 assert not plan(ledger,rel(old),sha,False,1)['build']

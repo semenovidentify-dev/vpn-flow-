@@ -1,5 +1,5 @@
 {
-  "app_source": "2608ce198647c3f7260b53d1884761e8cabc02bc",
+  "app_source": "179dc810c05bfc06162dadc01e82d38f48a0a5b6",
   "attempt": null,
   "candidate": null,
   "reserved_manual_patch": 5,
@@ -19,7 +19,7 @@
         "tag": "v3.1.20260814"
       }
     },
-    "version": "1.1.4",
-    "version_code": 101025
+    "version": "1.1.5",
+    "version_code": 101027
   }
 }
