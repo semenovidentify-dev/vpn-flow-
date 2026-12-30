@@ -1,6 +1,6 @@
 """Pure public candidate policy: no private credentials, no network side effects."""
 import re
-APP_BASE="179dc810c05bfc06162dadc01e82d38f48a0a5b6"
+APP_BASE="fa2894e7fedb0e60accf1326e76b8f5846b13b95"
 INITIAL_ANDROID="v3.1.20260814"
 INITIAL_ANDROID_SHA="5c16489e2cd9ed3a0a7a27c7445bba5238132f86"
 AUTO_MIN=105000
@@ -21,7 +21,7 @@ def plan(ledger,official,commit,dry,run_id):
  assert ledger['schema']==1 and ledger['app_source']==APP_BASE
  assert official['draft'] is False and official['prerelease'] is False
  current=ledger['verified'];valid_pins(current['pins'])
- versionkey(current['version']);assert 101027<=current['version_code']<=AUTO_MAX
+ versionkey(current['version']);assert 101029<=current['version_code']<=AUTO_MAX
  tag=official['tag_name'];new=tagkey(tag);old=tagkey(current['pins']['android']['tag']);sha(commit)
  if new==old:
   assert commit==current['pins']['android']['commit'],'Official existing tag moved; manual review required'
@@ -36,7 +36,7 @@ def plan(ledger,official,commit,dry,run_id):
   if new<prior:return {'build':False,'reason':'official rollback behind attempted tag refused'}
  if dry:return {'build':False,'reason':'new official release; dry-run, no compilation'}
  code=max(AUTO_MIN,current['version_code']+1,(attempted['version_code']+1 if attempted else AUTO_MIN))
- patch=max(versionkey(current['version'])[-1]+1,(versionkey(attempted['version'])[-1]+1 if attempted else 5),int(ledger.get('reserved_manual_patch',5))+1)
+ patch=max(versionkey(current['version'])[-1]+1,(versionkey(attempted['version'])[-1]+1 if attempted else 5),int(ledger.get('reserved_manual_patch',6))+1)
  assert code<=AUTO_MAX and patch<=999999
  attempt={'awg_tag':tag,'android_commit':commit,'version':f'1.1.{patch}','version_code':code,'run_id':int(run_id)}
  return {'build':True,'reason':'new official compatible-build attempt reserved','attempt':attempt}
