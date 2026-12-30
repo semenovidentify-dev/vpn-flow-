@@ -1,0 +1,64 @@
+--- a/olc/olc-rtc/src/peer.rs
++++ b/olc/olc-rtc/src/peer.rs
+@@ -2753,9 +2753,23 @@
+     /// whose ICE takes UDP are fed, every one.
+     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+     async fn a_tcp_only_peer_hands_str0m_no_udp_datagram() {
+-        async fn reads(p: &Peer, datagrams: u64) {
++        // A later packet must never hide a missing earlier one.
++        fn exactly_ten(to: SocketAddr) -> tokio::task::JoinHandle<()> {
++            tokio::spawn(async move {
++                let sock = UdpSocket::bind("127.0.0.1:0").await.unwrap();
++                for _ in 0..10 {
++                    assert_eq!(sock.send_to(&[0xff; 24], to).await.unwrap(), 24);
++                    tokio::time::sleep(Duration::from_millis(20)).await;
++                }
++            })
++        }
++        async fn reads(p: &Peer, datagrams: u64, udp: bool) {
+             let wait = async {
+-                while p.udp_in() < datagrams {
++                // The socket reader publishes the counter before the driver feeds
++                // str0m. Keep the same five-second budget and both assertions.
++                while p.udp_in() < datagrams
++                    || (udp && p.sh.udp_fed.load(Ordering::Relaxed) < datagrams)
++                {
+                     tokio::time::sleep(Duration::from_millis(5)).await;
+                 }
+             };
+@@ -2763,15 +2777,15 @@
+                 .await
+                 .is_err()
+             {
+-                panic!("{} of {datagrams} datagrams read in 5 s", p.udp_in());
++                panic!("read {}, fed {} of {datagrams} in 5 s", p.udp_in(), p.sh.udp_fed.load(Ordering::Relaxed));
+             }
+         }
+         bounded(async {
+             let (a, _a_rx, b, _b_rx, _id) = tcp_pair(IceMode::Tcp, IceMode::Tcp, None).await;
+             holds("connected", &a, 1, 1).await;
+-            let noise = strays(a.local_addr());
+-            reads(&a, 10).await;
+-            noise.abort();
++            let noise = exactly_ten(a.local_addr());
++            reads(&a, 10, false).await;
++            noise.await.unwrap();
+             assert_eq!(
+                 a.sh.udp_fed.load(Ordering::Relaxed),
+                 0,
+@@ -2781,11 +2795,11 @@
+             b.close();
+ 
+             let (u, _u_rx) = Peer::start(&config("u", 1 << 20)).unwrap();
+-            let noise = strays(u.local_addr());
+-            reads(&u, 10).await;
+-            noise.abort();
++            let noise = exactly_ten(u.local_addr());
++            reads(&u, 10, true).await;
++            noise.await.unwrap();
+             let fed = u.sh.udp_fed.load(Ordering::Relaxed);
+-            assert!(fed >= 10, "a UDP peer was fed {fed} of 10");
++            assert_eq!(fed, 10, "a UDP peer was fed {fed} of 10");
+             u.close();
+         })
+         .await;
