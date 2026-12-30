@@ -1,0 +1,579 @@
+name: Obhodus 1.1.3 - optical CTA and settings polish - verified ARM64
+on:
+  push:
+    branches: [obhodus-1.1.3-ui-optical]
+    paths: ['obhodus-polish113/**','.github/workflows/obhodus-113-polish.yml']
+permissions:
+  contents: read
+  actions: read
+env:
+  RC_VERSION_NAME: 1.1.3
+  RC_VERSION_CODE: '101023'
+  OPTICAL_BASE_111: b7f254d673ee00c3f67745aee8fba4d56feda3a0
+  RC: ghostlane-ui/awg-lab/rc37
+  RC2: ghostlane-ui/awg-lab/rc372
+  HOME_RC2: ghostlane-ui/awg-lab/rc372/home
+  SETTINGS_RC2: ghostlane-ui/awg-lab/rc372/settings
+  UPDATE_RC2: ghostlane-ui/awg-lab/rc372/update
+  GESTURE_RC2: ghostlane-ui/awg-lab/rc372/gesture
+  RC3: ghostlane-ui/awg-lab/rc373
+  RC4: ghostlane-ui/awg-lab/rc374
+  RC5: ghostlane-ui/awg-lab/rc375
+  RC6: ghostlane-ui/awg-lab/rc376
+  RC7: ghostlane-ui/awg-lab/rc377
+  RC8: ghostlane-ui/awg-lab/rc378
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      ANDROID_NDK_VERSION: '28.2.13676358'
+      UPSTREAM_COMMIT: '9bde5e4c023a96cabc04d43f3a111f9c5d7b433c'
+      AWG_REQUESTED_TAG: 'v3.1.20260814'
+      ABI: ${{ matrix.abi }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.0'
+          cache: false
+      - name: Restore exact verified 35.7.2 Android source, DNS core and baseline
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          restore() {
+            local id="$1" digest="$2" dir="$3"
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/$dir.zip"
+            echo "$digest  $RUNNER_TEMP/$dir.zip" | sha256sum -c
+            unzip -q "$RUNNER_TEMP/$dir.zip" -d "$dir"
+          }
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52553932513" --jq '[.head_sha,.conclusion]|join(" ")' | grep -Fx 'c856879e7d6f8205c1f1877b4cf0e3b7b1e11c13 success'
+          restore 18157709527 0c3813915af14f23c162dc5b1d5515b953e66f9642a24d1442305f22f135e60d tested378
+          (cd tested378 && sha256sum -c SHA256SUMS.txt)
+          echo '2de83181f0c29545d38df8f390cd3b3bb68186b44ec84ed3caf7352db3c82be6  tested378/VPNFlow-unsigned.apk' | sha256sum -c
+          sha256sum -c --quiet tested378/source.sha256
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52286041381" --jq '[.conclusion,.head_sha]|join(" ")' | grep -Fx 'success 8c600ac0d396973c8ef6fd75b598dd1a7dcef1cb'
+          restore 18045634560 cc0f687e675130ada4fe2d81250dc25f6f45ca2a0d41e04921677ea66a13ef20 effective
+          restore 18043174970 203677d8bec7d920c92506b7653bc129c37c59410a7c287635b2c337c1a0af26 frame
+          restore 18047468023 076767ce8569c4b47cdf7df8fd1f9f264cec4151ac990afc616cbd344602708f core
+          (cd effective; sha256sum -c SHA256SUMS.txt)
+          git init upstream
+          cd upstream
+          git fetch --no-tags --depth=1 https://github.com/ghostlane-project/ghostlane.git "$UPSTREAM_COMMIT"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$UPSTREAM_COMMIT"
+          git apply ../frame/frame.patch
+          sed -i 's/\.vpnflowpixel357yt"/.vpnflowpixel36updateawg"/' androidApp/build.gradle.kts
+          rm -rf sharedUI/src/{commonMain,androidMain,jvmAndroidMain,commonTest,jvmTest}/kotlin sharedUI/src/commonMain/composeResources androidApp/src/main/res/xml
+          tar xzf ../effective/source.tar.gz
+          mkdir -p androidApp/src/main/jniLibs/arm64-v8a out/core
+          cp -a ../core/. out/core/
+          echo "ee1b0f6fb0a6f0b08439f9cd70f5d4fb55f615a315ec364b6723909a3888df55  out/core/jniLibs/arm64-v8a/libghostlane_core.so" | sha256sum -c
+          unzip -p ../tested378/VPNFlow-unsigned.apk lib/arm64-v8a/libobhodus_youtube_dpi.so > androidApp/src/main/jniLibs/arm64-v8a/libobhodus_youtube_dpi.so
+          cp ../ghostlane-ui/awg-lab/kotlin/AwgFrontLab.kt sharedUI/src/commonMain/kotlin/org/olcbox/app/net/core/
+          cp ../ghostlane-ui/awg-lab/kotlin/AwgFrontLabTest.kt sharedUI/src/commonTest/kotlin/org/olcbox/app/net/core/
+      - name: Restore exact official AWG parser pin
+        env:
+          AWG_CI_METADATA_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sdkmanager "platforms;android-36" "platforms;android-37.0" "build-tools;36.0.0" "ndk;$ANDROID_NDK_VERSION"
+          python3 ghostlane-ui/awg-lab/update/resolve_official_pin.py "$GITHUB_WORKSPACE" "$AWG_REQUESTED_TAG" "$RUNNER_TEMP/verified-pins.json"
+          cmp tested378/verified-pins.json "$RUNNER_TEMP/verified-pins.json"
+      - name: Add pinned AWG native bridge interfaces to real Android source
+        run: |
+          set -euo pipefail
+          a=upstream/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine
+          cp ghostlane-ui/awg-lab/engine/AwgLabBackend.kt ghostlane-ui/awg-lab/engine/AwgLabRoutingSession.kt "$a/"
+          b=upstream/androidApp/src/main/java/org/olcbox/app
+          mkdir -p "$b/awglab" upstream/androidApp/src/main/java/org/amnezia/awg/util
+          cp ghostlane-ui/awg-lab/engine/AwgAndroidBackendLab.kt ghostlane-ui/awg-lab/kotlin/{AwgAndroidNative,OfficialAwgProfileLab,AwgProfileStoreLab}.kt "$b/awglab/"
+          official=awg-official/tunnel/src/main/java/org/amnezia/awg
+          cp -a "$official/config" "$official/crypto" upstream/androidApp/src/main/java/org/amnezia/awg/
+          cp "$official/util/NonNullForAll.java" upstream/androidApp/src/main/java/org/amnezia/awg/util/
+          cat >> upstream/androidApp/build.gradle.kts <<'GRADLE'
+
+          dependencies {
+              implementation("com.google.code.findbugs:jsr305:3.0.2")
+              implementation("androidx.annotation:annotation:1.7.1")
+          }
+          GRADLE
+      - name: Apply exact-source YouTube lifecycle patch and test truthful copy
+        run: |
+          set -euo pipefail
+          python3 ghostlane-ui/awg-lab/youtube/apply_3571.py upstream
+      - name: Apply exact owned AWG service control patch
+        run: |
+          set -euo pipefail
+          cp ghostlane-ui/awg-lab/service/AwgControlLab.kt upstream/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/
+          python3 ghostlane-ui/awg-lab/service/apply_service.py upstream
+      - name: Apply native-style AWG settings and two platform tiles
+        run: |
+          set -euo pipefail
+          cp ghostlane-ui/awg-lab/ui/AwgSettingsCardLab.kt upstream/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/
+          cp ghostlane-ui/awg-lab/ui/ObhodusRouteTileLab.kt upstream/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/
+          cp ghostlane-ui/awg-lab/res/drawable/ic_tile_obhodus_wifi.xml upstream/androidApp/src/main/res/drawable/obhodus_qs_wifi_lab.xml
+          cp ghostlane-ui/awg-lab/res/drawable/ic_tile_obhodus_lte.xml upstream/androidApp/src/main/res/drawable/obhodus_qs_lte_lab.xml
+          python3 ghostlane-ui/awg-lab/ui/apply_ui.py upstream
+      - name: Extend native routed HEV for alternate authenticated AWG endpoint and prove matrix
+        run: |
+          set -euo pipefail
+          python3 ghostlane-ui/awg-lab/combined/apply_hev_awg.py upstream
+          python3 ghostlane-ui/awg-lab/combined/apply_combined_android.py upstream
+          cp ghostlane-ui/awg-lab/combined/AwgSmartHandoffPolicyLab.kt upstream/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine/
+          python3 ghostlane-ui/awg-lab/combined/apply_smart_handoff.py upstream
+          python3 ghostlane-ui/awg-lab/combined/apply_independent_youtube.py upstream
+          python3 ghostlane-ui/awg-lab/combined/apply_home_and_power.py upstream
+          a=upstream/sharedUI/src/androidMain/kotlin/org/olcbox/app
+          mkdir -p "$a/awgupdate"
+          cp ghostlane-ui/awg-lab/update/{AwgUpdateContract,AwgUpdateClientRc}.kt "$a/awgupdate/"
+          cp ghostlane-ui/awg-lab/update/AwgUpdateSectionRc.kt "$a/ui/activities/"
+          python3 ghostlane-ui/awg-lab/update/apply_update_ui.py upstream
+          python3 ghostlane-ui/awg-lab/update/apply_install_permission.py upstream
+          python3 ghostlane-ui/awg-lab/update/apply_network_polish.py upstream
+          cp ghostlane-ui/awg-lab/home363/HomeRoutesAndroid362.kt "$a/ui/activities/"
+          python3 ghostlane-ui/awg-lab/home365/apply_home_routes.py upstream
+          python3 ghostlane-ui/awg-lab/home365/restore_motion.py upstream
+          python3 ghostlane-ui/awg-lab/home368/apply_photo_home368.py upstream
+          python3 ghostlane-ui/awg-lab/home363/apply_deep_ux.py upstream
+          python3 ghostlane-ui/awg-lab/home365/apply_connections.py upstream
+          python3 ghostlane-ui/awg-lab/home366/apply_grouping.py upstream
+          cp ghostlane-ui/awg-lab/home366/AwgDirectPolicy366.kt "$a/vpn/service/engine/"
+          python3 ghostlane-ui/awg-lab/home366/apply_direct_service.py upstream
+          cp ghostlane-ui/awg-lab/home367/AwgDirectStall367.kt "$a/vpn/service/engine/"
+          python3 ghostlane-ui/awg-lab/home367/apply_thread_cpu367.py upstream
+          cp ghostlane-ui/awg-lab/home367/AwgRuntimeDelta367.kt "$a/vpn/service/"
+          python3 ghostlane-ui/awg-lab/home367/apply_runtime_metrics367.py upstream
+          python3 - "$RUNNER_TEMP/verified-pins.json" "$a/awgupdate/AwgEnginePinRc.kt" <<'PY'
+          import json,sys,pathlib
+          p=json.load(open(sys.argv[1]));a=p["android"];g=p["go"]
+          fields={"TAG":a["tag"],"ANDROID_COMMIT":a["commit"],"GO_TAG":g["tag"],"GO_COMMIT":g["commit"],"GO_SUM":g["sum"]}
+          text="package org.olcbox.app.awgupdate\ninternal object AwgEnginePinRc {\n"
+          for name,value in fields.items():text+=f' const val {name}="{value}"\n'
+          pathlib.Path(sys.argv[2]).write_text(text+"}\n")
+          PY
+      - name: Apply exact adaptive home, artwork receipt, settings and single tile; prove Kotlin matrices
+        run: bash ghostlane-ui/awg-lab/home369/apply_verified_home369.sh upstream
+      - name: Apply exact 36.0.10 display and navigation refinements
+        run: python3 ghostlane-ui/awg-lab/home370/apply_ui370.py upstream
+      - name: Apply exact registered portal frames and test finite truthful timeline
+        run: |
+          python3 ghostlane-ui/awg-lab/home371/apply_portal371.py upstream
+      - name: Rebase frozen handoff and apply RC fixes to the complete source
+        run: |
+          set -euo pipefail
+          python3 "$RC/restore.py" upstream
+          python3 "$HOME_RC2/apply_rc2_home.py" upstream
+          python3 "$SETTINGS_RC2/apply_settings_rc2.py" upstream
+          python3 "$GESTURE_RC2/apply_full_root_swipe_rc2.py" upstream
+          python3 "$UPDATE_RC2/apply_rc2_update.py" upstream
+          python3 "$RC2/make_receipt.py" "$RUNNER_TEMP/rc2-proof.json"
+          python3 "$RC3/apply_settings_rc3.py" upstream "$RUNNER_TEMP/rc3-proof.json"
+          python3 "$RC4/apply_settings_rc4.py" upstream "$RUNNER_TEMP/rc4-proof.json"
+          python3 "$RC5/apply_settings_rc5.py" upstream "$RUNNER_TEMP/rc5-proof.json"
+          python3 "$RC6/apply_setup_rc6.py" upstream "$RUNNER_TEMP/rc6-proof.json"
+          python3 "$RC7/apply_gesture_rc7.py" upstream "$RUNNER_TEMP/rc7-proof.json"
+          python3 "$RC6/verify_setup_entry_rc6.py" upstream
+          python3 "$RC8/apply_home_rc8.py" upstream "$RUNNER_TEMP/rc8-proof.json"
+          python3 "$RC8/apply_portal_rc8.py" upstream "$RUNNER_TEMP/rc8-portal-proof.json"
+          python3 "$RC8/verify_portal_rc8.py" upstream
+          python3 "$RC7/verify_gesture_entry_rc7.py" upstream
+          python3 "$RC8/verify_home_entry_rc8.py" upstream
+          git ls-files -z ghostlane-ui/awg-lab | sort -z | xargs -0 sha256sum > "$RUNNER_TEMP/awg369-source.sha256"
+          cmp "$RUNNER_TEMP/awg369-source.sha256" tested378/source.sha256
+          for proof in rc{2,3,4,5,6,7,8}-proof.json rc8-portal-proof.json; do
+            cmp "tested378/$proof" "$RUNNER_TEMP/$proof"
+          done
+      - name: Apply exact 1.0 changes and verify the resulting source
+        run: |
+          set -euo pipefail
+          (cd upstream
+            sha256sum --quiet -c ../obhodus-release/base.sha256
+            git apply --check ../obhodus-release/*.patch
+            git apply ../obhodus-release/*.patch
+            sha256sum --quiet -c ../obhodus-release/effective.sha256
+          )
+          git ls-files -z ghostlane-ui/awg-lab obhodus-release obhodus-lab108 obhodus-unified110 obhodus-optical111 obhodus-polish112 obhodus-polish113 .github/workflows/obhodus-112-polish.yml .github/workflows/obhodus-113-polish.yml .github/workflows/obhodus-110.yml .github/workflows/obhodus-110-recovery.yml .github/workflows/obhodus-111-optical.yml obhodus-ripple101 obhodus-ui102 obhodus-qs102 obhodus-hd102 obhodus-ui103 obhodus-ui104 obhodus-ui105 obhodus-launcher106 obhodus-qs107 .github/workflows/obhodus-1-release.yml .github/workflows/obhodus-1.0.1-ripple.yml .github/workflows/obhodus-1.0.2-smooth-ui.yml .github/workflows/obhodus-1.0.2-qs-resource.yml .github/workflows/obhodus-1.0.2-hd-qs.yml .github/workflows/obhodus-1.0.3-cta-white.yml .github/workflows/obhodus-1.0.4-compact-outline.yml .github/workflows/obhodus-1.0.5-gray-outline.yml .github/workflows/obhodus-1.0.6-launcher-permanent.yml .github/workflows/obhodus-1.0.7-qs-pending.yml | sort -z | xargs -0 sha256sum > "$RUNNER_TEMP/awg369-source.sha256"
+          python3 "$RC/reuse.py" "$ABI" tested378/VPNFlow-unsigned.apk
+          python3 "$RC8/verify_home_entry_rc8.py" upstream
+          python3 "$RC7/verify_gesture_entry_rc7.py" upstream
+      - name: Apply exact 1.0.1 optical ripple only; verify real 1.0 entry
+        run: |
+          set -euo pipefail
+          python3 obhodus-ripple101/apply_ripple101.py upstream "$RUNNER_TEMP/ripple101-proof.json"
+          cc=upstream/sharedUI/src/commonMain/kotlin/org/olcbox/app
+          kotlinc "$cc/ui/features/home/RingSweepPolicy37.kt" "$cc/ui/features/home/RipplePolicy101.kt" obhodus-ripple101/RipplePolicy101Test.kt -include-runtime -d "$RUNNER_TEMP/ripple101.jar"
+          java -jar "$RUNNER_TEMP/ripple101.jar" | grep -Fx 'OBHODUS101_RIPPLE_LIFECYCLE_CONFIRM_CANCEL_REDUCED_FRAME_MATRIX_PASS 15667'
+      - name: Apply exact 1.0.2 stop presentation, neutral ripple return and settings alignment
+        run: |
+          set -euo pipefail
+          python3 obhodus-ui102/apply_102.py upstream "$RUNNER_TEMP/ui102-proof.json"
+          cc=upstream/sharedUI/src/commonMain/kotlin/org/olcbox/app
+          aa=upstream/sharedUI/src/androidMain/kotlin/org/olcbox/app
+          kotlinc "$cc/ui/features/home/"{AdaptiveHome369,ObhodusPhase,RingSweepPolicy37,RipplePolicy101,RipplePolicy102}.kt obhodus-ui102/RipplePolicy102Test.kt -include-runtime -d "$RUNNER_TEMP/ripple102.jar"
+          java -jar "$RUNNER_TEMP/ripple102.jar" | grep -Fx 'OBHODUS102_STOP_MIXED_STATE_RIPPLE_RETURN_FAST_PROOF_LIFECYCLE_MATRIX_PASS 3286'
+          kotlinc "$aa/ui/activities/"{VersionDisplay372,InlineVersion102}.kt obhodus-ui102/InlineVersion102Test.kt -include-runtime -d "$RUNNER_TEMP/version102.jar"
+          java -jar "$RUNNER_TEMP/version102.jar" | grep -Fx OBHODUS102_INLINE_ACTUAL_VERSION_PAIR_NO_TRUNCATION_PASS
+      - name: Apply exact approved HD optical assets and original QS resource before Gradle
+        run: |
+          set -euo pipefail
+          python3 obhodus-hd102/apply_hd102.py upstream "$RUNNER_TEMP/hd103-source-proof.json"
+          python3 obhodus-qs102/apply_qs102.py upstream
+      - name: Apply exact 1.0.3 CTA material and QS optical scale; prove all transitions
+        run: |
+          set -euo pipefail
+          python3 obhodus-ui103/apply_103.py upstream "$RUNNER_TEMP/ui103-proof.json"
+          cc=upstream/sharedUI/src/commonMain/kotlin/org/olcbox/app
+          kotlinc "$cc/ui/features/home/"{AdaptiveHome369,ObhodusPhase,RingSweepPolicy37,SetupPresentation376,HomePresentation378,RipplePolicy101,RipplePolicy102,CtaPolicy103}.kt obhodus-ui103/CtaPolicy103Test.kt -include-runtime -d "$RUNNER_TEMP/cta103.jar"
+          java -jar "$RUNNER_TEMP/cta103.jar" | grep -Fx 'OBHODUS103_CTA_STEADY_WHITE_STOP_LIME_TERMINAL_CONTRAST_MATRIX_PASS 9632'
+      - name: Apply exact 1.0.4 Wi-Fi compact feedback and steady stop outline
+        run: |
+          set -euo pipefail
+          python3 obhodus-ui104/apply_104.py upstream "$RUNNER_TEMP/ui104-proof.json"
+          cc=upstream/sharedUI/src/commonMain/kotlin/org/olcbox/app
+          kotlinc "$cc/ui/features/home/"{AdaptiveHome369,ObhodusPhase,RingSweepPolicy37,SetupPresentation376,HomePresentation378,RipplePolicy101,RipplePolicy102,CtaPolicy103,CtaOutline104}.kt obhodus-ui104/CtaOutline104Test.kt -include-runtime -d "$RUNNER_TEMP/cta104.jar"
+          java -jar "$RUNNER_TEMP/cta104.jar" | grep -Fx 'OBHODUS104_OUTLINE_ACTIVE_STOP_CANCEL_TERMINAL_MATRIX_PASS 992'
+      - name: Apply exact 1.0.5 light-gray outline and clean connection titles
+        run: |
+          set -euo pipefail
+          python3 obhodus-ui105/apply_105.py upstream "$RUNNER_TEMP/ui105-proof.json"
+          cc=upstream/sharedUI/src/commonMain/kotlin/org/olcbox/app
+          kotlinc "$cc/ui/features/home/"{AdaptiveHome369,ObhodusPhase,RingSweepPolicy37,SetupPresentation376,HomePresentation378,RipplePolicy101,RipplePolicy102,CtaPolicy103,CtaOutline104}.kt obhodus-ui105/CtaOutline105Test.kt -include-runtime -d "$RUNNER_TEMP/cta105.jar"
+          java -jar "$RUNNER_TEMP/cta105.jar" | grep -Fx OBHODUS105_LIGHT_GRAY_CONNECTED_STOP_TONE_ONLY_PASS
+      - name: Apply exact approved 1.0.6 permanent launcher and retire seasonal state
+        run: |
+          set -euo pipefail
+          python3 obhodus-launcher106/apply_106.py upstream "$RUNNER_TEMP/launcher106-source.json"
+      - name: Apply exact 1.0.7 immediate truthful QS dispatch feedback
+        run: |
+          set -euo pipefail
+          python3 obhodus-qs107/apply_107.py upstream "$RUNNER_TEMP/qs107-proof.json"
+          cc=upstream/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home
+          ae=upstream/sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service/engine
+          kotlinc "$cc/AdaptiveHome369.kt" "$cc/ObhodusPhase.kt" "$ae/TilePresentation107.kt" obhodus-qs107/TilePresentation107Test.kt -include-runtime -d "$RUNNER_TEMP/qs107.jar"
+          java -jar "$RUNNER_TEMP/qs107.jar" | grep -Fx 'OBHODUS107_QS_LTE_WIFI_ACCEPTED_PENDING_TERMINAL_LIFECYCLE_MATRIX_PASS 88'
+      - name: Apply lifecycle and verified handoff policies
+        run: |
+          cd upstream
+          git apply ../obhodus-lab108/android.patch
+          s=sharedUI/src/androidMain/kotlin/org/olcbox/app/vpn/service
+          kotlinc "$s/Handoff108.kt" "$s/SessionPolicy37.kt" ../obhodus-lab108/NetworkTest.kt -include-runtime -d "$RUNNER_TEMP/net.jar"
+          java -jar "$RUNNER_TEMP/net.jar"
+      - name: Apply exact 1.1.0 offline and UI overlays, permanent launcher and timing
+        run: |
+          set -euo pipefail
+          (cd upstream
+            git apply ../obhodus-unified110/access.patch
+            git apply ../obhodus-unified110/ui.patch
+            sha256sum --quiet -c ../obhodus-unified110/final.sha256
+            git apply --check ../obhodus-unified110/qr-image-safe.patch
+            git apply ../obhodus-unified110/qr-image-safe.patch
+            sha256sum --quiet -c ../obhodus-unified110/qr-image-safe.sha256
+          )
+          kotlinc upstream/sharedUI/src/androidMain/kotlin/org/olcbox/app/ui/activities/QrImageSample110.kt obhodus-unified110/QrImageSample110Test.kt -include-runtime -d "$RUNNER_TEMP/qr-image.jar"
+          java -jar "$RUNNER_TEMP/qr-image.jar" | grep -Fx OBHODUS110_QR_IMAGE_SAMPLE_ZERO_SAFE_BOUNDED_64006_PASS
+          echo "cd0d8b609fe7630681447ab4086cb8cfcb0eb47e6a0fc917ee4ed3ef9d8518f7  obhodus-unified110/fresh.tgz" | sha256sum -c
+          tar xzf obhodus-unified110/fresh.tgz -C obhodus-unified110
+          python3 obhodus-unified110/launcher.py
+          kotlinc upstream/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home/RippleClock110.kt obhodus-unified110/ClockTest.kt -include-runtime -d "$RUNNER_TEMP/clock.jar"
+          java -jar "$RUNNER_TEMP/clock.jar"
+      - name: Apply exact 1.1.1 water-only pack and interactive orb on corrected Work source
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = "7fd8b6d1955e0172e2ba5ea8cb4014999f5a2433"
+          python3 obhodus-optical111/playback/restore_pack111.py "$RUNNER_TEMP/optical111.tar"
+          python3 obhodus-optical111/playback/apply_playback111.py upstream "$RUNNER_TEMP/optical111.tar" "$RUNNER_TEMP/optical111-proof.json"
+          python3 obhodus-optical111/orb/apply_interactive111.py upstream
+          python3 obhodus-optical111/playback/finalize_source111.py upstream "$RUNNER_TEMP/optical111-proof.json"
+          cc=upstream/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home
+          kotlinc "$cc/RippleIndex111.kt" obhodus-optical111/playback/RippleIndex111Test.kt -include-runtime -d "$RUNNER_TEMP/index111.jar"
+          java -jar "$RUNNER_TEMP/index111.jar" | grep -Fx OBHODUS111_FIXED_RATE_PHASE_CACHE_PASS
+          kotlinc "$cc/OrbGesturePolicy111.kt" obhodus-optical111/orb/OrbGesturePolicy111Test.kt -include-runtime -d "$RUNNER_TEMP/orb111.jar"
+          java -jar "$RUNNER_TEMP/orb111.jar" | grep -Fx 'OBHODUS111_ORB_TAP_DRAG_WATER_MULTITOUCH_CANCEL_GEOMETRY_PASS 384'
+      - name: Apply exact 1.1.2 soft orb immersion and consistent settings styles
+        run: |
+          set -euo pipefail
+          python3 obhodus-polish112/apply_settings112.py upstream "$RUNNER_TEMP/settings112-source.json"
+          python3 obhodus-polish112/apply_orb112.py upstream "$RUNNER_TEMP/orb112-source.json"
+          cc=upstream/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home
+          kotlinc "$cc/OrbGesturePolicy111.kt" obhodus-polish112/OrbGesturePolicy112Test.kt -include-runtime -d "$RUNNER_TEMP/orb112.jar"
+          java -jar "$RUNNER_TEMP/orb112.jar" | grep -Fx 'OBHODUS112_ORB_GESTURE_AND_IMMERSION_PASS 819'
+      - name: Apply exact 1.1.3 CTA optical source and aligned settings navigation
+        run: |
+          set -euo pipefail
+          python3 obhodus-polish113/restore_baked113.py upstream "$RUNNER_TEMP/baked113-source.json"
+          python3 obhodus-polish113/apply_settings113.py upstream "$RUNNER_TEMP/settings113-source.json"
+          python3 obhodus-polish113/apply_optical113.py upstream "$RUNNER_TEMP/optical113-source.json"
+          cc=upstream/sharedUI/src/commonMain/kotlin/org/olcbox/app/ui/features/home
+          kotlinc "$cc/RippleIndex111.kt" obhodus-polish113/Optical113Test.kt -include-runtime -d "$RUNNER_TEMP/optical113.jar"
+          java -jar "$RUNNER_TEMP/optical113.jar" | grep -Fx 'OBHODUS113_CTA_MODALITY_AND_SHARED_CACHE_PASS 5999'
+      - name: Validate AWG parser, profile and encrypted storage
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/awg-java/classes" "$RUNNER_TEMP/awg-java/stubs/android/os"
+          cd "$RUNNER_TEMP/awg-java"
+          curl --retry 3 --retry-all-errors -fsSL https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-jvm/1.7.1/annotation-jvm-1.7.1.jar -o annotation.jar
+          curl --retry 3 --retry-all-errors -fsSL https://repo.maven.apache.org/maven2/com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2.jar -o jsr305.jar
+          cat > stubs/android/os/Build.java <<'JAVA'
+          package android.os;
+          public class Build { public static class VERSION { public static final int SDK_INT=0; } }
+          JAVA
+          javac -d stubs stubs/android/os/Build.java
+          sdk="$ANDROID_HOME/platforms/android-36/android.jar"
+          base="$GITHUB_WORKSPACE/awg-official/tunnel/src/main/java/org/amnezia/awg"
+          javac -source 17 -target 17 -cp "$sdk:annotation.jar:jsr305.jar" -d classes $(find "$base/config" "$base/crypto" -name '*.java') "$base/util/NonNullForAll.java"
+          lab="$GITHUB_WORKSPACE/upstream/androidApp/src/main/java/org/olcbox/app/awglab"
+          kotlinc -cp "classes:$sdk:annotation.jar:jsr305.jar" "$lab/OfficialAwgProfileLab.kt" "$GITHUB_WORKSPACE/ghostlane-ui/awg-lab/kotlin/OfficialAwgProfileLabTest.kt" -include-runtime -d profile.jar
+          java -cp "profile.jar:classes:stubs:$sdk:annotation.jar:jsr305.jar" org.olcbox.app.awglab.OfficialAwgProfileLabTestKt | grep -Fx AWG_OFFICIAL_PROFILE_FIXTURE_PASS
+          # The unified store now depends on the public sharedUI encrypted slot accessor.
+          # The isolated host smoke compilation supplies only its exact API signature;
+          # the real implementation is compiled in the full Gradle build below.
+          shared="$GITHUB_WORKSPACE/upstream/sharedUI/src/androidMain/kotlin/org/olcbox/app/data/datasource/LocationsDataSourceImpl.kt"
+          echo "780a1e62fd6270caf2981d67933335c40f3ce69cfca90e32b1ef414c198cdb3e  $shared" | sha256sum -c
+          test "$(grep -Fc 'fun encryptedProfile110(context:Context):String?' "$shared")" = 1
+          cat > LocationsDataSourceHost110.kt <<'KOTLIN'
+          package org.olcbox.app.data.datasource
+          import android.content.Context
+          class LocationsDataSourceImpl {
+              companion object {
+                  fun encryptedProfile110(context:Context):String? = error("Host compile-only signature; never executed")
+              }
+          }
+          KOTLIN
+          kotlinc -cp "$sdk" "$lab/AwgProfileStoreLab.kt" LocationsDataSourceHost110.kt -d store.jar
+          echo AWG_ENCRYPTED_STORE_SOURCE_COMPILE_PASS
+      - name: Test full-screen gestures, lifecycle, frost and signed update policy
+        run: |
+          set -euo pipefail
+          aa=upstream/sharedUI/src/androidMain/kotlin/org/olcbox/app
+          cc=upstream/sharedUI/src/commonMain/kotlin/org/olcbox/app
+          kotlinc "$cc/ui/features/home/AdaptiveHome369.kt" "$cc/ui/features/home/ObhodusPhase.kt" "$cc/ui/features/home/SetupPresentation376.kt" "$RC6/SetupPresentation376Test.kt" -include-runtime -d "$RUNNER_TEMP/setup376.jar"
+          java -jar "$RUNNER_TEMP/setup376.jar" | grep -Fx 'RC6_CLEAN_SETUP_BOTH_TRANSPORTS_OFFLINE_PARTIAL_MIGRATION_OWNED_ACTION_PASS 11664'
+          kotlinc "$cc/ui/features/home/SettingsBackdrop374.kt" "$cc/ui/features/home/SettingsBackdrop375.kt" "$RC6/SettingsCache376Test.kt" -include-runtime -d "$RUNNER_TEMP/motioncache376.jar"
+          java -jar "$RUNNER_TEMP/motioncache376.jar" | grep -Fx 'RC6_RC5_MOTION_CACHE_VISUAL_VALUES_EXACT_NO_ENDPOINT_FILTER_PASS 16160'
+          kotlinc "$cc/ui/activities/SettingsOpenGesture369.kt" "$cc/ui/activities/SettingsGesture377.kt" "$RC7/SettingsGesture377Test.kt" -include-runtime -d "$RUNNER_TEMP/gesture377.jar"
+          java -jar "$RUNNER_TEMP/gesture377.jar" | grep -Fx 'RC7_GESTURE_TRACE_FAST_SLOW_TAKEOVER_REVERSAL_VERTICAL_SYSTEM_CTA_PASS 4848'
+          kotlinc "$cc/ui/features/home/AdaptiveHome369.kt" "$cc/ui/features/home/ObhodusPhase.kt" "$cc/ui/features/home/SetupPresentation376.kt" "$cc/ui/features/home/HomePresentation378.kt" "$RC8/HomePresentation378Test.kt" -include-runtime -d "$RUNNER_TEMP/home378.jar"
+          java -jar "$RUNNER_TEMP/home378.jar" | tee "$RUNNER_TEMP/home378-proof.txt"
+          grep -Fx 'RC8_HOME_STATUS_NO_TIMER_CTA_ACCENT_PRESS_STATE_MATRIX_PASS 46656' "$RUNNER_TEMP/home378-proof.txt"
+          kotlinc "$cc/ui/features/home/RingSweepPolicy37.kt" "$cc/ui/features/home/PortalMotion378.kt" "$RC8/PortalMotion378Test.kt" -include-runtime -d "$RUNNER_TEMP/portal378.jar"
+          java -jar "$RUNNER_TEMP/portal378.jar" | grep -Fx 'RC8_PORTAL_PENDING_CAP_INDETERMINATE_CONFIRM_BLEND_CANCEL_REDUCED_PASS 10403'
+          kotlinc "$aa/ui/activities/VersionDisplay372.kt" "$RC8/VersionLabel378Test.kt" -include-runtime -d "$RUNNER_TEMP/label378.jar"
+          java -jar "$RUNNER_TEMP/label378.jar" | grep -Fx RC8_PANEL_VERSION_LABEL_ACTUAL_PROVENANCE_PASS
+          kotlinc "$cc/ui/activities/SettingsOpenGesture369.kt" "$GESTURE_RC2/FullRootSwipe372Test.kt" -include-runtime -d "$RUNNER_TEMP/full-swipe37.jar"
+          java -jar "$RUNNER_TEMP/full-swipe37.jar" | grep -Fx RC2_FULL_ROOT_CTA_AND_NATIVE_GESTURE_BOUNDS_PASS
+          kotlinc "$aa/awgupdate/AwgUpdateContract.kt" "$UPDATE_RC2/next/AwgUpdateContractTest.kt" -include-runtime -d "$RUNNER_TEMP/rc2-catalog.jar"
+          java -jar "$RUNNER_TEMP/rc2-catalog.jar" | tee "$RUNNER_TEMP/rc2-catalog-tests.txt"
+          grep -Fx RC2_AUTHENTICATED_OLDER_CATALOG_NO_DOWNLOAD_FAILURE_DIAGNOSTICS_MATRIX_PASS "$RUNNER_TEMP/rc2-catalog-tests.txt"
+          kotlinc "$aa/ui/activities/VersionDisplay372.kt" "$cc/ui/features/home/RingSweepPolicy37.kt" "$cc/ui/features/home/PortalMotion378.kt" obhodus-release/ReleaseTest.kt -include-runtime -d "$RUNNER_TEMP/release.jar"
+          java -jar "$RUNNER_TEMP/release.jar"
+      - name: Reuse authenticated RC8 native payload and licenses
+        run: |
+          set -euo pipefail
+          apk=tested378/VPNFlow-unsigned.apk
+          unzip -p "$apk" lib/arm64-v8a/libobhodus_awg_lab.so > "$RUNNER_TEMP/awg-build1.so"
+          echo "a7618d3da3423d84e7e9b73deac6eb40126a0e817051da174e965a6acb6965c6  $RUNNER_TEMP/awg-build1.so" | sha256sum -c
+          cp tested378/go-tests.txt "$RUNNER_TEMP/awg-go-tests.txt"
+          cp "$RUNNER_TEMP/awg-build1.so" upstream/androidApp/src/main/jniLibs/arm64-v8a/libobhodus_awg_lab.so
+          unzip -oq "$apk" 'assets/third_party/*' -d upstream/androidApp/src/main
+          cmp tested378/verified-pins.json upstream/androidApp/src/main/assets/third_party/verified-awg-pins.json
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compile real Android service and run existing regression
+        if: matrix.abi == 'arm64-v8a'
+        working-directory: upstream
+        run: |
+          set -euo pipefail
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION"
+          chmod +x gradlew
+          ./gradlew --no-daemon -Polcbox.version="$RC_VERSION_NAME" -Polcbox.versionCode="$RC_VERSION_CODE" -Polcbox.labSuffix=.vpnflowtheme -Polcbox.android.abiFilters=arm64-v8a -PghostlaneCoreDir="$PWD/out/core" -Pvpnflow.personalRelease=true :sharedUI:jvmTest :androidApp:assemblePlayRelease --stacktrace
+      - name: Stage unsigned ARM64 release input
+        if: matrix.abi == 'arm64-v8a'
+        run: |
+          set -euo pipefail
+          mkdir -p dist-awgrc
+          apk="$(find upstream/androidApp/build/outputs/apk/play/release -maxdepth 1 -name '*.apk' -print -quit)"
+          test -s "$apk"
+          cp "$apk" dist-awgrc/VPNFlow-unsigned.apk
+          mkdir -p private-sign-input
+          cp "$apk" private-sign-input/VPNFlow-unsigned.apk
+          cp ghostlane-ui/awg-lab/THIRD_PARTY_NOTICES.md dist-awgrc/
+          cp "$RUNNER_TEMP/verified-pins.json" dist-awgrc/verified-pins.json
+          cp "$RUNNER_TEMP/awg-go-tests.txt" dist-awgrc/go-tests.txt
+          printf 'app_commit=%s\ncore_run=%s\ncore_sha256=%s\nawg_native_commit=%s\n' "$GITHUB_SHA" 52286041381 ee1b0f6fb0a6f0b08439f9cd70f5d4fb55f615a315ec364b6723909a3888df55 "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["go"]["commit"])' "$RUNNER_TEMP/verified-pins.json")" > dist-awgrc/build-revisions.txt
+          printf '%s\n' 'awg_local_patch_set=obhodus-368-deadline-and-ownership' 'gonet_patch_sha256=ca2b992011a8b1a56620833d3195b306a82794a974fe4b35b93c718bec69e792' 'netstack_patch_sha256=147e0b310c7a0629eeaa6387dc5e6d1c954072da295c2214b1c64fa57af35d83' >> dist-awgrc/build-revisions.txt
+          printf '%s\n' 'native_reused_from_370_run=52487512619' 'native_rebuilt_from_reviewed_proxy369=67515972572c8c2f6ac1bc7d6d4a3ad874a6744c554299ee5aa9771f15182db3' 'native_source_proof_run=52394857808' "ui_source_commit=$GITHUB_SHA" "ui_workflow_run=$GITHUB_RUN_ID" >> dist-awgrc/build-revisions.txt
+          cp ghostlane-ui/awg-lab/home371/portal371-receipt.json dist-awgrc/portal371-receipt.json
+          cp "$RUNNER_TEMP/awg369-source.sha256" dist-awgrc/source.sha256
+          cp "$RUNNER_TEMP/rc2-proof.json" dist-awgrc/rc2-proof.json
+          cp "$RUNNER_TEMP/rc3-proof.json" dist-awgrc/rc3-proof.json
+          cp "$RUNNER_TEMP/rc4-proof.json" dist-awgrc/rc4-proof.json
+          cp "$RUNNER_TEMP/rc5-proof.json" dist-awgrc/rc5-proof.json
+          cp "$RUNNER_TEMP/rc6-proof.json" dist-awgrc/rc6-proof.json
+          cp "$RUNNER_TEMP/rc7-proof.json" dist-awgrc/rc7-proof.json
+          cp "$RUNNER_TEMP/rc8-proof.json" dist-awgrc/rc8-proof.json
+          cp "$RUNNER_TEMP/rc8-portal-proof.json" dist-awgrc/rc8-portal-proof.json
+          cp "$RUNNER_TEMP/ripple101-proof.json" dist-awgrc/ripple101-proof.json
+          cp "$RUNNER_TEMP/ui102-proof.json" dist-awgrc/ui102-proof.json
+          printf 'awg_native_sha256=%s\n' "$(sha256sum "$RUNNER_TEMP/awg-build1.so" | cut -d' ' -f1)" >> dist-awgrc/build-revisions.txt
+      - name: Verify unsigned APK, JNI, alignment, all ten native libraries and assets
+        if: matrix.abi == 'arm64-v8a'
+        run: |
+          set -euo pipefail
+          apk=dist-awgrc/VPNFlow-unsigned.apk
+          if "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"; then echo 'Unexpected signature'; exit 1; fi
+          python3 "$RC/reuse.py" "$ABI" tested378/VPNFlow-unsigned.apk "$apk"
+          python3 "$HOME_RC2/verify_assets_rc2.py" "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump resources "$apk" > "$RUNNER_TEMP/hd102-resources.txt"
+          python3 - <<'PY2'
+          from pathlib import Path
+          p=Path('obhodus-optical111/playback/verify_111.py')
+          s=p.read_text()
+          old="if '/files/optical_ripple111/' in n]"
+          assert s.count(old)==1
+          p.with_name('verify_113.py').write_text(s.replace(old,"if '/files/optical_ripple111/' in n and '/files/optical_ripple111/original/' not in n]"))
+          PY2
+          python3 obhodus-optical111/playback/verify_113.py "$apk" "$RUNNER_TEMP/hd102-resources.txt" "$RUNNER_TEMP/hd103-source-proof.json" "$RUNNER_TEMP/ui103-proof.json" "$RUNNER_TEMP/hd111-proof.json"
+          python3 -c 'from PIL import Image' || { python3 -m venv "$RUNNER_TEMP/launcher-venv"; "$RUNNER_TEMP/launcher-venv/bin/pip" install --disable-pip-version-check Pillow==11.3.0; }
+          launcher_python=python3
+          if test -x "$RUNNER_TEMP/launcher-venv/bin/python"; then launcher_python="$RUNNER_TEMP/launcher-venv/bin/python"; fi
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('obhodus-launcher106/verify_110.py')
+          s=p.read_text()
+          old="prior['all_six_hd_assets_exact']"; new="prior['all_water_only_assets_exact']"
+          assert s.count(old)==1
+          p.with_name('verify_launcher111.py').write_text(s.replace(old,new))
+          PY
+          "$launcher_python" obhodus-launcher106/verify_launcher111.py "$apk" "$RUNNER_TEMP/hd102-resources.txt" "$RUNNER_TEMP/launcher106-source.json" "$RUNNER_TEMP/hd111-proof.json" "$RUNNER_TEMP/launcher106-proof.json"
+          python3 obhodus-optical111/playback/finalize_package111.py "$RUNNER_TEMP" "$apk"
+          python3 obhodus-polish113/finalize113.py "$RUNNER_TEMP" "$apk"
+          cp "$RUNNER_TEMP/polish113-proof.json" dist-awgrc/polish113-proof.json
+          cp "$RUNNER_TEMP/polish112-proof.json" dist-awgrc/polish112-proof.json
+          cp "$RUNNER_TEMP/launcher106-proof.json" dist-awgrc/launcher106-proof.json
+          cp "$RUNNER_TEMP/qs107-proof.json" dist-awgrc/qs107-proof.json
+          cp "$RUNNER_TEMP/optical111-proof.json" dist-awgrc/optical111-proof.json
+          target="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["qs_entry"])' "$RUNNER_TEMP/hd111-proof.json")"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump xmltree "$apk" --file "$target" > "$RUNNER_TEMP/hd102-qs-tree.txt"
+          cp "$RUNNER_TEMP/hd111-proof.json" dist-awgrc/hd111-proof.json
+          python3 obhodus-unified110/work113_receipt.py "$apk" dist-awgrc/work110-proof.json
+          cp "$RUNNER_TEMP/ui105-proof.json" dist-awgrc/ui105-proof.json
+          cp "$RUNNER_TEMP/ui104-proof.json" dist-awgrc/ui104-proof.json
+          cp "$RUNNER_TEMP/ui103-proof.json" dist-awgrc/ui103-proof.json
+          python3 ghostlane-ui/awg-lab/network372/verify_single_qs372.py "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | tee dist-awgrc/badging.txt
+          grep -F "package: name='org.proofkit.app.vpnflowpixel36updateawg'" dist-awgrc/badging.txt
+          grep -F "versionName='$RC_VERSION_NAME'" dist-awgrc/badging.txt
+          grep -F "versionCode='$RC_VERSION_CODE'" dist-awgrc/badging.txt
+          grep -Fx "uses-permission: name='android.permission.REQUEST_INSTALL_PACKAGES'" dist-awgrc/badging.txt
+          if grep -F "android.permission.QUERY_ALL_PACKAGES" dist-awgrc/badging.txt; then exit 1; fi
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 -v 4 "$apk" > dist-awgrc/zipalign-16k.txt
+          unzip -tq "$apk"
+          printf 'base_rc8=c856879e7d6f8205c1f1877b4cf0e3b7b1e11c13\nnative_reused_from_rc8_run=52553932513\n' >> dist-awgrc/build-revisions.txt
+          echo "base_107=fe3134bd2cd57fae0641a2544358612356c0e3f5" >> dist-awgrc/build-revisions.txt
+          sha256sum obhodus-release/{android.patch,tests.patch,effective.sha256} >> dist-awgrc/build-revisions.txt
+          python3 - "$apk" <<'PY'
+          import sys,zipfile,hashlib,struct
+          from pathlib import Path
+          def libraries(z):
+              return {n:z.read(n) for n in z.namelist() if n.startswith('lib/') and n.endswith('.so')}
+          with zipfile.ZipFile("tested378/VPNFlow-unsigned.apk") as previous,zipfile.ZipFile(sys.argv[1]) as b:
+              native=libraries(b)
+              assert len(native)==10 and libraries(previous)==native
+              assert all(n.startswith("lib/arm64-v8a/") for n in native)
+              assets=lambda z:{n:z.read(n) for n in z.namelist() if "portal37_" in n or n.startswith("assets/third_party/")}
+              assert len(assets(b))>=12 and assets(previous)==assets(b)
+              print("EXACT_RC8_ALL_TEN_NATIVE_LIBRARIES_AND_ASSETS_BYTE_IDENTICAL")
+              import json
+              receipt=[n for n in b.namelist() if n.endswith("/local-awg-patches.json")]
+              assert len(receipt)==1 and json.loads(b.read(receipt[0]))["local_fork_patch_set"]=="obhodus-368-deadline-and-ownership"
+              receipt=json.loads(Path("ghostlane-ui/awg-lab/home371/portal371-receipt.json").read_text())
+              assert len(receipt["frames"])==5 and receipt["approved_size"]==[841,1870]
+              for frame in receipt["frames"]:
+                  for asset_key,digest_key in (("asset","sha256"),("glass_asset","glass_sha256")):
+                      artwork=[n for n in b.namelist() if n.endswith("/"+frame[asset_key])]
+                      assert len(artwork)==1 and hashlib.sha256(b.read(artwork[0])).hexdigest()==frame[digest_key],frame[asset_key]
+              dex=[b.read(n) for n in b.namelist() if n.startswith("classes") and n.endswith(".dex")]
+              assert any(b"https://github.com/settings/personal-access-tokens/new?name=Obhodus+Updates&target_name=semenovidentify-dev&expires_in=365&contents=read" in d for d in dex)
+              assert not any(b"https://github.com/settings/personal-access-tokens/new\0" in d for d in dex)
+              assert not any(n.endswith(("/obhodus_photo_home_368.jpg","/obhodus_photo_home_369.png","/obhodus_settings_frost_369.jpg")) for n in b.namelist())
+              assert not any(any(proof in b.read(n) for proof in (b'UiStateFixture369',b'UIProof369',b'UIProof371')) for n in b.namelist() if n.startswith('classes') and n.endswith('.dex'))
+              print("AWG371_FIVE_EXACT_PORTAL_AND_GLASS_ASSETS_PREFILL_NO_OLD_PHOTO_OR_PROOF_DEBUG_PASS")
+          PY
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree "$apk" AndroidManifest.xml > dist-awgrc/manifest.txt
+          python3 - <<'PYTILE'
+          from pathlib import Path
+          s=Path('dist-awgrc/manifest.txt').read_text()
+          assert sum('android:permission' in line and 'android.permission.BIND_QUICK_SETTINGS_TILE' in line for line in s.splitlines())==1
+          assert 'ObhodusLteTileLab' in s and 'ObhodusWifiTileLab' not in s and 'QuickSettingsTileService' not in s
+          assert 'UiStateFixture369' not in s
+          print('RC37_UNSIGNED_APK_SINGLE_RETAINED_TILE_PASS')
+          PYTILE
+          python3 ghostlane-ui/youtube-local-lab/recovery/verify_all_jni_355.py "$apk"
+          python3 - <<'PY'
+          from pathlib import Path
+          src=Path("ghostlane-ui/youtube-local-lab/recovery/verify_all_jni_355.py").read_text()
+          target="with zipfile.ZipFile(sys.argv[1]) as z:"
+          extra="""BOUNDARIES.update({
+              'Lorg/olcbox/app/vpn/YoutubeHevRoute353;':{('nativeRun','(Ljava/lang/String;IILjava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Lorg/olcbox/app/vpn/YoutubeHevRoute353$Classifier;)I'),
+                  ('nativeRunAwg','(Ljava/lang/String;IILjava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;Lorg/olcbox/app/vpn/YoutubeHevRoute353$Classifier;)I')},
+              'Lorg/olcbox/app/awglab/AwgAndroidNative;':{
+                  ('nativeStart','(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ILjava/lang/String;Ljava/lang/String;Lorg/olcbox/app/awglab/AwgAndroidNative$Protector;)J'),
+                  ('nativeStartDirect','(ILjava/lang/String;Lorg/olcbox/app/awglab/AwgAndroidNative$Protector;)J'),('nativeHandshakeMillis','(J)J'),('nativeSent','(J)J'),('nativeDirectRunning','(J)Z'),('nativeRuntimeMetrics367','(J)[J'),('nativePort','(J)I'),('nativeReceived','(J)J'),('nativeStop','(J)V')},
+              'Lorg/olcbox/app/awglab/AwgAndroidNative$Protector;':{('protect','(I)Z')},
+          })
+          """
+          assert src.count(target)==1
+          Path("/tmp/awg-jni-check.py").write_text(src.replace(target,extra+target))
+          PY
+          python3 /tmp/awg-jni-check.py "$apk"
+          unzip -p "$apk" lib/arm64-v8a/libolcbox_tun2socks.so > "$RUNNER_TEMP/hev-route.so"
+          ndk="$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          "$ndk/llvm-readelf" --dyn-syms --wide "$RUNNER_TEMP/hev-route.so" | grep -F Java_org_olcbox_app_vpn_YoutubeHevRoute353_nativeRunAwg
+      - name: Run existing packaging tests on unsigned APK
+        if: matrix.abi == 'arm64-v8a'
+        working-directory: upstream
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon -Polcbox.version="$RC_VERSION_NAME" -Polcbox.versionCode="$RC_VERSION_CODE" -Polcbox.labSuffix=.vpnflowtheme -Pvpnflow.personalRelease=true -Polcbox.android.abiFilters=arm64-v8a -PghostlaneCoreDir="$PWD/out/core" -Pghostlane.apk="$PWD/../dist-awgrc/VPNFlow-unsigned.apk" :androidApp:testPlayDebugUnitTest --stacktrace
+      - name: Record actual test totals and source map
+        if: matrix.abi == 'arm64-v8a'
+        run: |
+          python3 - <<'PY' | tee dist-awgrc/tests.txt
+          import xml.etree.ElementTree as ET,pathlib
+          for module in ('sharedUI','androidApp'):
+              roots=[ET.parse(p).getroot() for p in pathlib.Path('upstream',module,'build/test-results').rglob('TEST-*.xml')]
+              assert roots
+              result={k:sum(int(r.attrib[k]) for r in roots) for k in ('tests','failures','errors','skipped')}
+              assert result['failures']==0 and result['errors']==0
+              print(module,len(roots),result)
+          PY
+      - name: Stage only the exact unsigned build and gate evidence for private signing
+        if: matrix.abi == 'arm64-v8a'
+        run: |
+          set -euo pipefail
+          cp dist-awgrc/{verified-pins.json,tests.txt,build-revisions.txt,portal371-receipt.json,source.sha256,go-tests.txt,rc2-proof.json,rc3-proof.json,rc4-proof.json,rc5-proof.json,rc6-proof.json,rc7-proof.json,rc8-proof.json,rc8-portal-proof.json,ripple101-proof.json,ui102-proof.json,ui103-proof.json,ui104-proof.json,ui105-proof.json,hd111-proof.json,launcher106-proof.json,qs107-proof.json,work110-proof.json,optical111-proof.json,polish112-proof.json,polish113-proof.json} private-sign-input/
+          printf '%s\n' "$GITHUB_SHA" > private-sign-input/source-commit.txt
+          printf '%s\n' "$RC_VERSION_NAME" > private-sign-input/version-name.txt
+          printf '%s\n' "$RC_VERSION_CODE" > private-sign-input/version-code.txt
+          (cd private-sign-input && sha256sum VPNFlow-unsigned.apk verified-pins.json tests.txt build-revisions.txt source-commit.txt version-name.txt version-code.txt portal371-receipt.json source.sha256 go-tests.txt rc2-proof.json rc3-proof.json rc4-proof.json rc5-proof.json rc6-proof.json rc7-proof.json rc8-proof.json rc8-portal-proof.json ripple101-proof.json ui102-proof.json ui103-proof.json ui104-proof.json ui105-proof.json hd111-proof.json launcher106-proof.json qs107-proof.json work110-proof.json optical111-proof.json polish112-proof.json polish113-proof.json > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        if: matrix.abi == 'arm64-v8a'
+        with:
+          name: Obhodus-${{ env.RC_VERSION_NAME }}-AWG-unsigned-verified-input
+          path: private-sign-input/
+          retention-days: 7
