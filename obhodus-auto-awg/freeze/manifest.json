@@ -1,0 +1,194 @@
+{
+  "archive_sha256": "a86fc4130b4cbbbf32af160f0c9396281b91aaef858f3ba0e582f47b3aa27c92",
+  "archive_size": 15142747,
+  "files": {
+    "core/ghostlane-core-android.commit": {
+      "sha256": "1c8e79320ce7248c04a7d774ea865edb5b99558f49cb50724e55e6ae5b1b2187",
+      "size": 240
+    },
+    "core/kotlin/org/ghostlane/olcrtc/olc_ffi.kt": {
+      "sha256": "36ec9ba1640248808c7ebcac00c83d178a214f9cd8f088bfaced33747ee5daee",
+      "size": 154877
+    },
+    "native/libghostlane_core.so": {
+      "sha256": "ee1b0f6fb0a6f0b08439f9cd70f5d4fb55f615a315ec364b6723909a3888df55",
+      "size": 32231360
+    },
+    "native/libhev-socks5-tunnel.so": {
+      "sha256": "052c7c70a4414f363199b19b2b3a56447b2846d3e4fe978c2d3ca190f91a851f",
+      "size": 344568
+    },
+    "native/libobhodus_youtube_dpi.so": {
+      "sha256": "43cc0bd06d47a694b55a1b032f4e81e55ae8bb0c751e9fc070f1721deb2502c1",
+      "size": 84776
+    },
+    "native/libolcbox_tun2socks.so": {
+      "sha256": "e760454d2e18feab12e9135fdaddb836a7ae0005f6ec3e70424cf8c150edf7bd",
+      "size": 10488
+    },
+    "tested378/portal371-receipt.json": {
+      "sha256": "a3d25ac0c6fa80af9945ef38d0b36f3e66df8a1aa900ffe7938f8bdf556a1206",
+      "size": 3703
+    },
+    "tested378/rc2-proof.json": {
+      "sha256": "c7b24940b79c180f9996beabf5586e7a24213c1f37fbbb70cb93750415179138",
+      "size": 6864
+    },
+    "tested378/rc3-proof.json": {
+      "sha256": "4556500ac554c4833a3e6dba760d053fef20387a6851d6dc257fb294269ed438",
+      "size": 933
+    },
+    "tested378/rc4-proof.json": {
+      "sha256": "a7a7ae9dc33593ad319896e0a93b500cd86121bb6f18b6bb7d3476963c6ee41c",
+      "size": 1266
+    },
+    "tested378/rc5-proof.json": {
+      "sha256": "5a9d26f1e9b9358c36cc0b69529eb32ab7494ce554af5828962a93aa98e85555",
+      "size": 938
+    },
+    "tested378/rc6-proof.json": {
+      "sha256": "8cf5104fee056acdfb51b90e014ec5b0e8bead638dc947ab4038be9638fff6a3",
+      "size": 1267
+    },
+    "tested378/rc7-proof.json": {
+      "sha256": "0ae5ed7259c3d0a3521a2761f7169cbaad9cf47d7f93ad5cbd2bb37e53f929a2",
+      "size": 616
+    },
+    "tested378/rc8-portal-proof.json": {
+      "sha256": "55bbc7db1543ca152132b034b005b1437252067e0cb8f68d96b663a77b4bdbcd",
+      "size": 610
+    },
+    "tested378/rc8-proof.json": {
+      "sha256": "8e2be0fd930ed7c5f94250fdcb74be3efe0e0cc9c4d44b6fc77383ad26526274",
+      "size": 928
+    },
+    "tested378/source.sha256": {
+      "sha256": "9a012da17cf56db29be9373bab1172b014c027262a4a85f614c4af0c00a30172",
+      "size": 31554
+    },
+    "tested378/verified-pins.json": {
+      "sha256": "7b50dbecb8426ecf3fddba0b0c8e51e8826db738d4a2e8b749f47a8a186cea20",
+      "size": 423
+    }
+  },
+  "native_baseline_sha256": {
+    "lib/arm64-v8a/libandroidx.graphics.path.so": "41e9a793c43a0f4fddb19e33f346bace464f30f888ba7b9eaf96294ea115bfb6",
+    "lib/arm64-v8a/libdatastore_shared_counter.so": "178f89a2c6c9234ddf980dd4cd1f3616186a46b2b932aafa6707abd04c5fd76a",
+    "lib/arm64-v8a/libghostlane_core.so": "ee1b0f6fb0a6f0b08439f9cd70f5d4fb55f615a315ec364b6723909a3888df55",
+    "lib/arm64-v8a/libhev-socks5-tunnel.so": "052c7c70a4414f363199b19b2b3a56447b2846d3e4fe978c2d3ca190f91a851f",
+    "lib/arm64-v8a/libimage_processing_util_jni.so": "0292b063fafccf734472cbb59588e756c2dbca907c72021ba6fbf126385508a2",
+    "lib/arm64-v8a/libjnidispatch.so": "ddfc6c965bbe366615c000ec1f06552ddf0bb2b4f9d921d0bff8c75b3cb2ca4c",
+    "lib/arm64-v8a/libobhodus_awg_lab.so": "a7618d3da3423d84e7e9b73deac6eb40126a0e817051da174e965a6acb6965c6",
+    "lib/arm64-v8a/libobhodus_youtube_dpi.so": "43cc0bd06d47a694b55a1b032f4e81e55ae8bb0c751e9fc070f1721deb2502c1",
+    "lib/arm64-v8a/libolcbox_tun2socks.so": "e760454d2e18feab12e9135fdaddb836a7ae0005f6ec3e70424cf8c150edf7bd",
+    "lib/arm64-v8a/libsurface_util_jni.so": "a5c9d1928ea92ec7a94dff8cf666e7739cd734198b9f0ae1d4e28ea3c86516ba"
+  },
+  "old_portal_and_notice_sha256": {
+    "assets/composeResources/multiplatform_app.sharedui.generated.resources/drawable/portal37_frost_off.webp": "ef9c610698cb2c4b7335c70115e4f072018cf6967f8512cf9a884097482375be",
+    "assets/composeResources/multiplatform_app.sharedui.generated.resources/drawable/portal37_frost_on.webp": "3aab68968d437db4cc33f5ef9199eea9c704c70541549d93d7166938630ef35a",
+    "assets/composeResources/multiplatform_app.sharedui.generated.resources/drawable/portal37_frost_warm.webp": "ab26608419a47acc4866df978a36d692d2bdd09702bddbb592dce3040a1cc9f3",
+    "assets/composeResources/multiplatform_app.sharedui.generated.resources/drawable/portal37_full_glow.webp": "df45a0d518662c6d6a643c221c40d00e59ca706f760360f414c7da08e7930308",
+    "assets/composeResources/multiplatform_app.sharedui.generated.resources/drawable/portal37_full_off.webp": "087b71c256a4b9af2f495108ceb5cf7abc6902ec9340c2baa37c268da86c49a2",
+    "assets/composeResources/multiplatform_app.sharedui.generated.resources/drawable/portal37_full_on.webp": "75ddf0d532ae4862e64a39103f2edb5859b39e28868b17d3e64293fe98464bbd",
+    "assets/composeResources/multiplatform_app.sharedui.generated.resources/drawable/portal37_full_warm.webp": "744fb9b56ee23df3b421dfa10ef69894b2494b74dbc34dda278e3dd2018d662f",
+    "assets/third_party/AmneziaWG-Android-COPYING.txt": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+    "assets/third_party/AmneziaWG-Go-LICENSE.txt": "9ec168d1f4af53f293be8bd2e882588f0e35af0334292d4ca4e5ede84408420e",
+    "assets/third_party/AmneziaWG-NOTICES.md": "8585f9460abff245f16d785d9d8994087ad0070c56b4595461501bb69bc2d2f4",
+    "assets/third_party/local-awg-patches.json": "597035183096a9b82a2bd4b16d932b1a94d897d09725fdf58fb0004878e4a9d8",
+    "assets/third_party/verified-awg-pins.json": "7b50dbecb8426ecf3fddba0b0c8e51e8826db738d4a2e8b749f47a8a186cea20"
+  },
+  "parts": {
+    "part-000": {
+      "sha256": "83291eaef3917312bd6843f2e5bc2b6ed39188c27646310b31ec296c0d428d23",
+      "size": 690000
+    },
+    "part-001": {
+      "sha256": "c58494954a53cf30bf81c9d926510cdb39b46d508620c257241067a01b99fa5b",
+      "size": 690000
+    },
+    "part-002": {
+      "sha256": "6fd8a16e862eca18ee6a75ecb922f8804052c2f84f0ecb341d8e9bd2b1831c27",
+      "size": 690000
+    },
+    "part-003": {
+      "sha256": "5040ec59850ea574f16a863d53efc13dd66399b55632ea1ea7297794ae9f77bd",
+      "size": 690000
+    },
+    "part-004": {
+      "sha256": "997c0547c17de57143f7fa27db8a62278403ac2f89c9169b3c05d527de4dad3f",
+      "size": 690000
+    },
+    "part-005": {
+      "sha256": "38fff2b99a53f6f17b436373a64c8d9e17148a0c3374608a541e49fe69619308",
+      "size": 690000
+    },
+    "part-006": {
+      "sha256": "d60e6d5cff5469abfbcd7fb62829c15236cc501761b4a0fcbc3ca2fbb5a5a14a",
+      "size": 690000
+    },
+    "part-007": {
+      "sha256": "d6cb963221ad84f6cbf0028dc6a384724c419bbc641ddce6e91c2c26998280fa",
+      "size": 690000
+    },
+    "part-008": {
+      "sha256": "6bd10c4ccb9b84ac3b38662f95745f6c9143beea74aa464b64a80522070bc011",
+      "size": 690000
+    },
+    "part-009": {
+      "sha256": "1eca4dc7864a7505ddd52505ed38838bc6d5a9eb8203367f8407e8b7d8eff314",
+      "size": 690000
+    },
+    "part-010": {
+      "sha256": "49ee1747014b34d22300eebb2474180d2bbd1c7ac37a7610bc35a47adbdf05a3",
+      "size": 690000
+    },
+    "part-011": {
+      "sha256": "094e756727d8bc73275db164dd6ec2d655a0e6abe1e6b41ee327e2e348388ef4",
+      "size": 690000
+    },
+    "part-012": {
+      "sha256": "bde319f3f0126f196418fbccb84156fad88bcdd25c330841d5e49e94b29d3283",
+      "size": 690000
+    },
+    "part-013": {
+      "sha256": "8506552c01333c6700f44c8abfd7bd4fac81ee08dd2c2d67ae4328fc00a805e8",
+      "size": 690000
+    },
+    "part-014": {
+      "sha256": "3a42752c4062d896b1e68f03141a0a5f5c04f910f00d4dccbc21c1a0a4d18b7c",
+      "size": 690000
+    },
+    "part-015": {
+      "sha256": "d17d3b3f0298df12f5a25d409335062df64f6ee3d92edc356c371641e4b8034b",
+      "size": 690000
+    },
+    "part-016": {
+      "sha256": "759cb434da19376071710d4999ae653a6d1ea6a3df41776f7510c4670812418a",
+      "size": 690000
+    },
+    "part-017": {
+      "sha256": "950e7cc91e7a55d5403f8c7dd18e33e173e4666e086bfa4338b821d2dade929b",
+      "size": 690000
+    },
+    "part-018": {
+      "sha256": "2c0e82135dbc8dbb16fac2915def6a1c578cbd36756df793543587f7848c6736",
+      "size": 690000
+    },
+    "part-019": {
+      "sha256": "de482abd4b832e3000af80b2bcb7402caa934ef79144caeb12aa1e17369008ae",
+      "size": 690000
+    },
+    "part-020": {
+      "sha256": "5964e9bd5df8137571cf6c62543bffb7cb4c0a204b4e4c7245d9d8ae17843795",
+      "size": 690000
+    },
+    "part-021": {
+      "sha256": "6ec048e00e74cd1dffdfbe9e92e433d7b0f921773462067c9b41ce1210495fd3",
+      "size": 652747
+    }
+  },
+  "schema": 1,
+  "source_public_core_artifact": 18047468023,
+  "source_public_current_commit": "2608ce198647c3f7260b53d1884761e8cabc02bc",
+  "source_public_rc8_artifact": 18157709527
+}
