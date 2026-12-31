@@ -32,6 +32,10 @@ jobs:
           tar xzf "$base" -C "$RUNNER_TEMP/baseline"
           cp -r vendor "$RUNNER_TEMP/baseline"
           PYTHONPATH="$RUNNER_TEMP/baseline:$PWD" "$py" -P check_lifecycle_browser.py
+      - name: Current lifecycle and screenshots
+        run: |
+          py="$RUNNER_TEMP/manager-awg/bin/python"
+          "$py" check_lifecycle_browser.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

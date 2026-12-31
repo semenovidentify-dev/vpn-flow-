@@ -1,7 +1,7 @@
 """Private, local administration of an existing AmneziaWG 2/3 container.
 No server installation, daemon restart, automatic protocol upgrade or secrets in diagnostics.
 """
-import base64, hashlib, html, importlib.util, io, ipaddress, json, os, re, secrets, shutil, subprocess, sys, tempfile, time
+import stat,base64, hashlib, html, importlib.util, io, ipaddress, json, os, re, secrets, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 from contextlib import contextmanager
 from urllib.request import Request,urlopen
@@ -221,6 +221,19 @@ def access_state(v,present):
     if v.get('blocked'): return 'conflict' if present else 'blocked'
     return 'active' if present else 'unconfirmed'
 
+def bounded_lock(fd,seconds=6):
+    end=time.monotonic()+seconds
+    while True:
+        try:
+            fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            return
+        except BlockingIOError:
+            if time.monotonic()>=end:fail('Панель занята другой операцией. Повторите проверку позже.')
+            time.sleep(.05)
+
+def fingerprint(public):
+    return hashlib.sha256(key(public).encode('ascii')).hexdigest()
+
 class Manager:
     def __init__(self,state,call=run):
         self.state=Path(state); self.call=call
@@ -231,7 +244,7 @@ class Manager:
         if path.is_symlink() or path.stat().st_mode&0o077: fail('Небезопасное хранилище.')
         if not mutate:
             with (path/'lock').open('a') as f:
-                fcntl.flock(f,fcntl.LOCK_EX); yield path
+                bounded_lock(f); yield path
             return
         # A deployment may briefly expose the new read-only UI for health
         # checks while automatic rollback is still possible. Refuse mutations.
@@ -239,19 +252,22 @@ class Manager:
             try: fcntl.flock(upgrade,fcntl.LOCK_SH|fcntl.LOCK_NB)
             except BlockingIOError: fail('Обновление панели. Повторите после завершения.')
             with (path/'lock').open('a') as f:
-                if wait_seconds is None:fcntl.flock(f,fcntl.LOCK_EX)
-                else:
-                    end=time.monotonic()+wait_seconds
-                    while True:
-                        try:fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB);break
-                        except BlockingIOError:
-                            if time.monotonic()>=end:fail('Панель занята другой операцией. Повторите проверку позже.')
-                            time.sleep(.1)
+                bounded_lock(f,6 if wait_seconds is None else wait_seconds)
                 yield path
     def load(self,p):
-        if not (p/'clients.json').exists(): return {'template':None,'clients':{}}
-        doc=json.loads((p/'clients.json').read_text())
-        if set(doc)!={'template','clients'} or not isinstance(doc['clients'],dict): fail('Хранилище AmneziaWG повреждено.')
+        try:fd=os.open(p/'clients.json',os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+        except FileNotFoundError:return {'template':None,'clients':{}}
+        with os.fdopen(fd,'rb') as f:
+            info=os.fstat(f.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_mode&0o077 or info.st_size>48*1024*1024:
+                fail('Небезопасное хранилище AmneziaWG.')
+            doc=json.load(f)
+        if not isinstance(doc,dict) or set(doc)!={'template','clients'} or not isinstance(doc['clients'],dict) or not (doc['template'] is None or isinstance(doc['template'],dict)):fail('Хранилище AmneziaWG повреждено.')
+        seen=set()
+        for uid,v in doc['clients'].items():
+            if not ID.fullmatch(uid) or not isinstance(v,dict) or not isinstance(v.get('name'),str) or not isinstance(v.get('public'),str) or v['public'] in seen:
+                fail('Неоднозначный профиль Wi-Fi.')
+            seen.add(key(v['public']))
         return doc
     def save(self,p,doc): atomic(p/'clients.json',json.dumps(doc,ensure_ascii=False))
     def probe(self):
@@ -571,16 +587,24 @@ class Manager:
         if not ID.fullmatch(uid):fail('Неверный идентификатор.')
         with self.lock() as p:
             doc=self.load(p)
-            if uid in doc['clients']:self._managed_target(doc,uid)
-    def retire(self,uid,check_only=False,allow_absent=True):
+            if uid in doc['clients']:
+                v=self._managed_target(doc,uid)
+                if not doc['template'] or not doc['template'].get('source_public'): fail('Не подтверждён исходный профиль Wi-Fi.')
+                return {'wifi':fingerprint(v['public']),'server':fingerprint(doc['template']['server'])}
+    def retire(self,uid,check_only=False,allow_absent=True,binding=None):
         if not ID.fullmatch(uid): fail('Неверный идентификатор.')
         with self.lock(mutate=not check_only) as p:
             doc=self.load(p); raw,_,live,pub,_=read_server(self.call)
             self.call('test','!','-d','/opt/amnezia/awg/.obhodus-manager-lock')
+            if binding and binding.get('server') and binding['server']!=fingerprint(pub):
+                fail('Сервер Wi-Fi изменился.')
             if uid not in doc['clients']:
+                if binding and binding.get('wifi') in {fingerprint(k) for k in live}:
+                    fail('Профиль ещё есть на сервере.')
                 if allow_absent:return
                 fail('Ключ не найден.')
             v=self._managed_target(doc,uid)
+            if binding and binding.get('wifi')!=fingerprint(v['public']):fail('Профиль Wi-Fi изменился.')
             present=exact_managed(raw,v,live,pub)
             if check_only:fail('Управляемая запись Wi-Fi ещё существует.')
             if present:

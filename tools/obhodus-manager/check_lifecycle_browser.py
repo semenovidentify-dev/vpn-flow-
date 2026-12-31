@@ -36,8 +36,11 @@ def flow(page,ctx,env):
     page.set_viewport_size(dict(width=390,height=844))
     reserve['sync']=None
     card.locator('.pair-more summary').first.click()
-    page.once('dialog',lambda dialog:dialog.accept())
+    if old:page.once('dialog',lambda dialog:dialog.accept())
     card.locator('.pair-delete-user').click()
+    if not old:
+        page.screenshot(path=str(out/'after-confirm-390.png'))
+        page.locator('#confirm-remove').click()
     if old:
         expect(card).to_have_count(0)
         print("1.3.32",page.locator("#pair-feedback").inner_text())
