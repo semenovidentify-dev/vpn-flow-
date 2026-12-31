@@ -240,6 +240,8 @@ class Registry:
             ledger=receipts(self.state)
             entry=history.get(uid)
             if uid not in data and entry and entry['phase']=='archived':
+                if (entry['lte']=='absent' and self.lte.has(uid)) or (entry['wifi']=='absent' and self.wifi.has_client(uid)):
+                    raise PairError('Идентификатор снова встречается на сервере. Изменения заблокированы.')
                 return {'archived':True,'ok':True,'message':'Удаление уже подтверждено.',**entry}
             legacy=legacy_side is not None
             if legacy:

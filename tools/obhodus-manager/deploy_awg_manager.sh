@@ -77,16 +77,40 @@ base_version() {
     elif [[ "$m" == "$EXPECTED_BASE32" && "$p" == "$EXPECTED_PANEL32" && "$b" == "$EXPECTED_BACKEND32" && "$pa" == "$EXPECTED_PAIRACCESS32" && "$pp" == "$EXPECTED_PAIRPANEL32" ]]; then echo 1.3.32
     else return 1; fi
 }
+manager_health() {
+python3 - <<'PY'
+import base64,json,time,urllib.request
+from pathlib import Path
+token=base64.b64encode(('admin:'+Path('/var/lib/obhodus-manager/password').read_text().strip()).encode()).decode()
+opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+def fetch(path):
+    req=urllib.request.Request('http://127.0.0.1:8790/'+path,headers={'Authorization':'Basic '+token})
+    with opener.open(req,timeout=12) as r: return r.read()
+for attempt in range(10):
+    try:
+        assert 'Manager 1.3.33 · МТС / Толк / AmneziaWG'.encode() in fetch('')
+        assert json.loads(fetch('?view=manifest'))['display']=='standalone'
+        snapshot=json.loads(fetch('?view=snapshot'))
+        assert 'transports' in snapshot['live'] and 'widths' in snapshot['history']
+        awg=json.loads(fetch('?view=awg-status'))
+        assert awg['ready'] and not awg['locked'] and awg['qr']
+        paired=json.loads(fetch('?view=paired-status'))
+        assert isinstance(paired['users'],list) and paired['wifi']['ready']
+        break
+    except (OSError,ValueError,AssertionError,KeyError):
+        if attempt==9: raise SystemExit('Authenticated Manager/AWG read-only health check failed')
+        time.sleep(1)
+PY
+}
 sha256sum -c SHA256SUMS.txt
 if (cd "$APP"; sha256sum --quiet -c -) < SHA256SUMS.txt 2>/dev/null; then
     systemctl is-active --quiet "$UNIT"
+    manager_health
     echo "MANAGER 1.3.33 READY (уже установлен)"
     exit 0
 fi
 BASE_VERSION=$(base_version) || { echo 'STOP: установленная версия не совпадает с проверенной 1.3.23, 1.3.24, 1.3.25, 1.3.26, 1.3.27, 1.3.28, 1.3.29, 1.3.30, 1.3.31 или 1.3.32; изменений нет'; exit 1; }
 echo "Обновление Manager $BASE_VERSION → 1.3.33"
-# Only this offline package's reviewed source files may be replaced.
-sha256sum -c SHA256SUMS.txt
 # Read-only live compatibility: no private keys or peer configuration are printed.
 [[ "$(docker inspect --format '{{.State.Running}}' amnezia-awg2)" == true ]] || { echo 'STOP: expected AWG container unavailable'; exit 1; }
 docker exec amnezia-awg2 test -f /opt/amnezia/awg/awg0.conf
@@ -238,7 +262,11 @@ rollback() {
         done
         if [[ -e /proc/$$/fd/10 ]]; then flock -u 10 || true; fi
         systemctl restart "$UNIT" || echo 'Manager restart failed; restore backup via SSH' >&2
-        echo "Previous Manager restored: $BACKUP" >&2
+        if (cd "$APP"; sha256sum --quiet -c -) < "$BACKUP/previous.sha256" && systemctl is-active --quiet "$UNIT"; then
+            echo "Previous Manager restored: $BACKUP" >&2
+        else
+            echo "STOP: previous Manager could not be verified. Backup: $BACKUP" >&2
+        fi
     fi
     rm -rf "$STAGE"
     exit "$rc"
@@ -259,29 +287,7 @@ flock -u 10
 exec 10>&-
 systemctl restart "$UNIT"
 systemctl is-active --quiet "$UNIT"
-python3 - <<'PY'
-import base64,json,time,urllib.request
-from pathlib import Path
-token=base64.b64encode(('admin:'+Path('/var/lib/obhodus-manager/password').read_text().strip()).encode()).decode()
-opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
-def fetch(path):
-    req=urllib.request.Request('http://127.0.0.1:8790/'+path,headers={'Authorization':'Basic '+token})
-    with opener.open(req,timeout=12) as r: return r.read()
-for attempt in range(10):
-    try:
-        assert 'Manager 1.3.33 · МТС / Толк / AmneziaWG'.encode() in fetch('')
-        assert json.loads(fetch('?view=manifest'))['display']=='standalone'
-        snapshot=json.loads(fetch('?view=snapshot'))
-        assert 'transports' in snapshot['live'] and 'widths' in snapshot['history']
-        awg=json.loads(fetch('?view=awg-status'))
-        assert awg['ready'] and not awg['locked'] and awg['qr']
-        paired=json.loads(fetch('?view=paired-status'))
-        assert isinstance(paired['users'],list) and paired['wifi']['ready']
-        break
-    except (OSError,ValueError,AssertionError,KeyError):
-        if attempt==9: raise SystemExit('Authenticated Manager/AWG read-only health check failed')
-        time.sleep(1)
-PY
+manager_health
 systemctl is-active --quiet ghostlane-mts.service
 [[ "$(systemctl show ghostlane-mts.service -p InvocationID --value)" == "$CORE_ID" ]]
 [[ "$(sha256sum "$STATE/keys.txt" | cut -d ' ' -f 1)" == "$RING_SHA" ]]

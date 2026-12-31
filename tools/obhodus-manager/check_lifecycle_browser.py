@@ -117,7 +117,7 @@ def flow(page,ctx,env):
         assert all(any(u['id']==env[n]['id'] and u['key']==env[n]['key'] and u['active'] for u in m.load()['users']) for n in ('guest','owner'))
         assert uri not in page.content()
         print('Lifecycle / clipboard / decoded PNG / both block cycles / cancel / pending / reload / retry / same name / replay / isolation PASS')
-        health=Path('deploy_awg_manager.sh').read_text().split("python3 - <<'PY'")[-1].split('\nPY\n')[0]
+        health=Path('deploy_awg_manager.sh').read_text().split("manager_health() {")[1].split("python3 - <<'PY'")[1].split('\nPY\n')[0]
         m.atomic(m.STATE/'password',env['srv'].password)
         exec(compile(health.replace('/var/lib/obhodus-manager/password',str(m.STATE/'password')),'install-health','exec'),{})
         print('Authenticated install health via real HTTP PASS')
@@ -160,6 +160,22 @@ def flow(page,ctx,env):
         assert request(auth=False)==401 and request(host='wrong.example')==403 and request(repeat=True)==403
         assert sample in m.paired_access.records(m.STATE)
         print('Authentication, Host, repeated ID, no-store PASS')
+        from render_review import build
+        review=out/'Obhodus-Manager-1.3.33-Preview.html'
+        review.write_text(build(out),encoding='utf-8')
+        page.goto(review.resolve().as_uri())
+        for size in (320,390,430,1440):
+            page.set_viewport_size(dict(width=size,height=840))
+            page.locator(f'label[for="w{size}"]').click()
+            expect(page.locator('article:visible')).to_have_count(1)
+            expect(page.locator('figure:visible')).to_have_count(2)
+            assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        page.locator('label[for="s-unverified"]').click()
+        expect(page.locator('figure:visible')).to_have_count(3)
+        page.locator('label[for="monly"]').click()
+        expect(page.locator('figure:visible')).to_have_count(2)
+        assert page.evaluate('''async()=>{let images=[...document.images];for(let img of images){img.loading="eager";await img.decode()}return images.length===51}''')
+        print('Offline gallery, 51 images, tabs and four display widths PASS')
     assert not env['errors'],env['errors']
 
 if __name__=="__main__":main(flow)

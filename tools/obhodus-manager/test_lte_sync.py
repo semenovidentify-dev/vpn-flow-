@@ -123,4 +123,18 @@ class LTESyncTests(unittest.TestCase):
         self.assertEqual(self.signal.call_count,2)
         for args,_ in self.signal.call_args_list:self.assertIn('--signal=HUP',args)
 
+    def test_retry_cannot_apply_someone_elses_unconfirmed_changes(self):
+        reg=m.paired_registry()
+        row=p.records(self.state)[self.uid]
+        row.update(owner=False,mode='lte',wifi='not_requested')
+        reg.save({self.uid:row})
+        self.signal.return_value=type('R',(),{'returncode':1})()
+        self.assertFalse(reg.delete(self.uid)['ok'])
+        doc=m.load()
+        doc['users'].append(dict(self.new,id='7'*32,key='d'*64))
+        m.save(doc)
+        saved=self.ring.read_bytes()
+        self.assertFalse(reg.delete(self.uid)['ok'])
+        self.assertEqual(self.ring.read_bytes(),saved)
+        self.assertEqual(self.signal.call_count,1)
 if __name__=='__main__':unittest.main()

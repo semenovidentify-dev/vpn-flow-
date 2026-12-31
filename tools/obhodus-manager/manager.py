@@ -182,8 +182,10 @@ def confirmed():
         r=apply_record()
         return r.get('status')=='confirmed' and r.get('digest')==ring_digest() and r.get('identity')==identity()
     except (OSError,ValueError,TypeError,subprocess.SubprocessError): return False
-def record_pending():
-    atomic(STATE/'apply.json',json.dumps({'status':'pending'}))
+def record_pending(removing=None):
+    pending={'status':'pending'}
+    if removing:pending.update(removing=removing,digest=ring_digest())
+    atomic(STATE/'apply.json',json.dumps(pending))
     invalidate_key_sync_snapshot()
 def reload_confirm(check,expected,delta):
     # A timeout is ambiguous: do not restore a revoked key or send a restart.
@@ -208,7 +210,9 @@ def reload_confirm(check,expected,delta):
 def resync():
     check=checkpoint()
     expected=sum(u['active'] for u in load()['users'])
-    record_pending()
+    prior=apply_record()
+    removing=prior.get('removing') if prior.get('status')=='pending' and prior.get('digest')==ring_digest() else None
+    record_pending(removing)
     reload_confirm(check,expected,None)
 def mutate(action,uid,name):
     with LOCK, core_operation_lock():
@@ -240,7 +244,9 @@ def mutate(action,uid,name):
         if action!='delete':atomic(STATE/'keys.backup',old)
         if check: record_pending()
         save(doc)
-        if action=='delete':atomic(STATE/'keys.backup',RING.read_text())
+        if action=='delete':
+            if check:record_pending(uid)
+            atomic(STATE/'keys.backup',RING.read_text())
         if check: reload_confirm(check,len(after),(len(after-before),len(before-after)))
         else:
             rec=apply_record()
@@ -1810,8 +1816,10 @@ class PairedLTE:
                     raise paired_access.PairError('Ключ LTE теперь принадлежит другому профилю.')
             if check_only and row:raise paired_access.PairError('Управляемая запись LTE ещё существует.')
             if not confirmed():
-                if check_only or not retry:raise paired_access.PairError('МТС Линк не подтвердил список ключей.')
-                # Explicit confirmed retry can acknowledge the existing ring after a previous ambiguous timeout.
+                pending=apply_record()
+                if check_only or not retry or row or pending.get('status')!='pending' or pending.get('removing')!=uid or pending.get('digest')!=ring_digest():
+                    raise paired_access.PairError('МТС Линк не подтвердил список ключей.')
+                # Only this user's own unchanged pending ring is safe to retry.
                 mutate('sync','','')
             if not confirmed():raise paired_access.PairError('МТС Линк не подтвердил список ключей.')
             if row:mutate('delete',uid,'')

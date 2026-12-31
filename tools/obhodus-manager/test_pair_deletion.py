@@ -201,4 +201,10 @@ class DeletionTests(unittest.TestCase):
         self.assertTrue(self.lte.has(uid));self.assertTrue(self.wifi.has_client(uid))
         self.assertEqual(len(self.fake.writes),1)
 
+    def test_replay_never_accepts_or_deletes_reappearing_id(self):
+        uid=self.create(mode='lte')
+        self.assertTrue(self.reg.delete(uid)['ok'])
+        self.lte.users[uid]='unrelated'
+        with self.assertRaises(p.PairError):self.reg.delete(uid)
+        self.assertEqual(self.lte.users[uid],'unrelated')
 if __name__=='__main__':unittest.main()
