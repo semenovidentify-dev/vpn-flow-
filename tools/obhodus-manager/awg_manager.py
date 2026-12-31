@@ -242,16 +242,21 @@ class Manager:
         path=self.state/'awg-manager'
         path.mkdir(mode=0o700,exist_ok=True)
         if path.is_symlink() or path.stat().st_mode&0o077: fail('Небезопасное хранилище.')
+        def open_lock(name):
+            fd=os.open(path/name,os.O_APPEND|os.O_CREAT|os.O_WRONLY|os.O_NOFOLLOW|os.O_NONBLOCK,0o600)
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                os.close(fd);fail('Небезопасный файл блокировки.')
+            return os.fdopen(fd,'a')
         if not mutate:
-            with (path/'lock').open('a') as f:
+            with open_lock('lock') as f:
                 bounded_lock(f); yield path
             return
         # A deployment may briefly expose the new read-only UI for health
         # checks while automatic rollback is still possible. Refuse mutations.
-        with (path/'upgrade.lock').open('a') as upgrade:
+        with open_lock('upgrade.lock') as upgrade:
             try: fcntl.flock(upgrade,fcntl.LOCK_SH|fcntl.LOCK_NB)
             except BlockingIOError: fail('Обновление панели. Повторите после завершения.')
-            with (path/'lock').open('a') as f:
+            with open_lock('lock') as f:
                 bounded_lock(f,6 if wait_seconds is None else wait_seconds)
                 yield path
     def load(self,p):
@@ -270,7 +275,7 @@ class Manager:
             seen.add(key(v['public']))
         return doc
     def save(self,p,doc): atomic(p/'clients.json',json.dumps(doc,ensure_ascii=False))
-    def probe(self):
+    def probe(self,bindings=None):
         with self.lock() as p:
             doc=self.load(p); raw,iface,live,pub,port=read_server(self.call)
             managed={v['public']:v for v in doc['clients'].values()}
@@ -294,15 +299,20 @@ class Manager:
             for uid,v in doc['clients'].items():
                 try: present=exact_managed(raw,v,live,pub,existing_rows); status=access_state(v,present)
                 except (AwgError,ValueError,TypeError,KeyError): status='conflict';present=False
+                if bindings:
+                    bound=bindings.get(uid,{})
+                    if (bound.get('wifi') and bound['wifi']!=hashlib.sha256(v['public'].encode()).hexdigest()) or (bound.get('server') and bound['server']!=hashlib.sha256(pub.encode()).hexdigest()):
+                        status='conflict';present=False
                 protected=v['public']==source
                 rows.append({'id':uid,'name':v['name'],'address':v['address'],'active':status=='active','status':status,'protected':protected,'pending':v.get('pending',False),'handshake':handshake.get(v['public'],0) if present else 0,'traffic':None})
                 if present: traffic_rows[v['public']]=rows[-1]
             prior=[]
             source=(doc['template'] or {}).get('source_public')
+            tracked={v.get('wifi') for v in (bindings or {}).values()}
             for k in sorted(set(live)-set(managed)):
                 fingerprint=hashlib.sha256(k.encode()).hexdigest()
                 row=existing_rows[k]
-                can_revoke=k!=source and bool(doc['template']) and len(live[k])==1 and live[k][0].endswith('/32') and set(row)<={'publickey','allowedips','presharedkey','advancedsecurity'}
+                can_revoke=fingerprint not in tracked and k!=source and bool(source) and len(live[k])==1 and live[k][0].endswith('/32') and set(row)<={'publickey','allowedips','presharedkey','advancedsecurity'}
                 prior.append({'id':fingerprint,'fingerprint':fingerprint[:10],'address':', '.join(live[k]),'handshake':handshake.get(k,0),'can_revoke':can_revoke,'traffic':None})
                 traffic_rows[k]=prior[-1]
             locked=False
@@ -583,6 +593,9 @@ class Manager:
                 pass # Proven replay of a completed operation after a Manager crash.
             else: fail('Завершите предыдущую операцию с ключом.')
             v['blocked']=not enabled; v.pop('access_op',None); v['pending']=False; self.save(p,doc)
+    def legacy_name(self,uid):
+        with self.lock() as p:
+            return self._managed_target(self.load(p),uid)['name']
     def retirement_guard(self,uid):
         if not ID.fullmatch(uid):fail('Неверный идентификатор.')
         with self.lock() as p:

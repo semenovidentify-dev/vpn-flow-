@@ -1,6 +1,11 @@
+import os,hashlib,shutil,json
 from check_awg_browser import m, main, key, PROFILE, Path, expect
 def flow(page,ctx,env):
     fake=env["fake"];reg=m.paired_registry();reserve=env["reserve"];out=env['out']
+    seed=Path(os.environ['RUNNER_TEMP'])/'isolated-state-1332' if os.environ.get('RUNNER_TEMP') else None
+    files=['paired-users.json','paired-deletions.json','keys.txt','apply.json','awg-manager/clients.json']
+    def hashes():
+        return {u:hashlib.sha256(reg.unified(u).encode()).hexdigest() for u in m.paired_access.records(m.STATE) if u not in m.paired_access.deletions(m.STATE)}
     old='1.3.32' in m.__doc__
     mark="before" if old else "after"
     # Browser fixture users, always synthetic
@@ -87,6 +92,14 @@ def flow(page,ctx,env):
         page.reload();expect(page.locator('#pair-list')).not_to_be_empty();expect(card).to_have_count(0)
         print("Card after reload",card.count())
         shoot("unverified",390)
+        assert uid in m.paired_access.records(m.STATE)
+        assert m.paired_access.deletions(m.STATE)[uid]['phase']=='archived'
+        if seed:
+            seed.mkdir(mode=0o700)
+            for name in files:shutil.copyfile(m.STATE/name,seed/Path(name).name)
+            reserve['sync']=True
+            m.atomic(seed/'test-state',json.dumps([fake.raw,hashes()]))
+
     else:
         expect(card.locator('.pair-delete-user')).to_have_text('Повторить удаление')
         shoot('unverified',390)
@@ -108,6 +121,45 @@ def flow(page,ctx,env):
         m.atomic(m.STATE/'password',env['srv'].password)
         exec(compile(health.replace('/var/lib/obhodus-manager/password',str(m.STATE/'password')),'install-health','exec'),{})
         print('Authenticated install health via real HTTP PASS')
+        # A fresh process reads unmodified 1.3.32 files from this isolated run.
+        if seed:
+            page.goto('about:blank')
+            import awg_manager as awg
+            for name in files:m.atomic(m.STATE/name,(seed/Path(name).name).read_text())
+            (m.STATE/'paired-receipts.json').unlink(missing_ok=True)
+            fake.raw,expected=json.loads((seed/'test-state').read_text())
+            fake.live=awg.file_peers(awg.section_config(fake.raw)[1])
+            shutil.rmtree(seed)
+            reg=m.paired_registry()
+            saved={name:(m.STATE/name).read_bytes() for name in files}
+            writes=len(fake.writes)
+            reserve['sync']=None
+            page.goto('http://127.0.0.1:8790/')
+            expect(card).to_contain_text('Толк · нет подтверждения')
+            assert all((m.STATE/n).read_bytes()==v for n,v in saved.items())
+            assert not (m.STATE/'paired-receipts.json').exists()
+            reserve['sync']=True
+            assert hashes()==expected and len(expected)==2
+            card.locator('.pair-delete-user').click();page.locator('#confirm-remove').click()
+            expect(card).to_have_count(0)
+            assert hashes()==expected and len(fake.writes)==writes
+            print('1.3.32 browser state migration, read-only startup, exact credentials and retry PASS')
+        # Invalid requests are rejected before reaching any profile operation.
+        from http.client import HTTPConnection
+        from urllib.parse import urlencode
+        sample=next(iter(m.paired_access.records(m.STATE)))
+        def request(auth=True,host='127.0.0.1:8790',repeat=False):
+            conn=HTTPConnection('127.0.0.1',8790,timeout=4)
+            head={'Host':host,'Accept':'application/json','Content-Type':'application/x-www-form-urlencoded'}
+            if auth:head['Authorization']='Basic '+base64.b64encode(('admin:'+env['srv'].password).encode()).decode()
+            payload=urlencode({'action':'pair_delete','proof':'delete_user','csrf':env['srv'].csrf,'id':sample})
+            conn.request('POST','/',payload+('&id='+sample if repeat else ''),head)
+            r=conn.getresponse();r.read();conn.close()
+            assert r.headers.get('Cache-Control')=='no-store'
+            return r.status
+        assert request(auth=False)==401 and request(host='wrong.example')==403 and request(repeat=True)==403
+        assert sample in m.paired_access.records(m.STATE)
+        print('Authentication, Host, repeated ID, no-store PASS')
     assert not env['errors'],env['errors']
 
 if __name__=="__main__":main(flow)

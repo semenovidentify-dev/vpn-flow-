@@ -156,4 +156,49 @@ class DeletionTests(unittest.TestCase):
         self.assertTrue(self.reg.verify_deletion(uid)['ok'])
         self.assertNotIn(uid,p.records(self.state))
 
+    def test_conflicting_wifi_id_stops_old_endpoints_and_combined_export(self):
+        from test_awg_manager import key
+        uid=self.create()
+        with self.wifi.lock() as path:
+            doc=self.wifi.load(path)
+            doc['clients'][uid]['public']=key(31);self.wifi.save(path,doc)
+        with self.assertRaises(p.PairError):self.reg.unified(uid)
+        self.assertTrue(self.reg.unified(uid,'lte').startswith('obhodus://import/'))
+        state=self.wifi.probe(bindings=p.receipts(self.state))
+        self.assertEqual(state['rows'][0]['status'],'conflict')
+        tracked=p.receipts(self.state)[uid]['wifi']
+        self.assertFalse(next(r for r in state['prior'] if r['id']==tracked)['can_revoke'])
+
+    def test_unavailable_lte_file_after_issuance_preserves_retry(self):
+        from unittest.mock import patch
+        uid=self.create()
+        with patch.object(self.lte,'retirement_guard',side_effect=FileNotFoundError()):
+            r=self.reg.delete(uid)
+        self.assertFalse(r['ok']);self.assertEqual((r['lte'],r['wifi']),('pending','absent'))
+        self.assertTrue(self.reg.delete(uid)['ok'])
+        self.assertEqual(len(self.fake.writes),2)
+
+    def test_old_awg_no_companion_enrolled_before_revoke(self):
+        uid='7'*32
+        self.wifi.create('Old',uid)
+        self.fake.fail=True
+        self.assertFalse(self.reg.delete(uid,legacy_side='wifi')['ok'])
+        self.assertIn(uid,p.records(self.state))
+        self.assertTrue(self.wifi.has_client(uid))
+        self.fake.fail=False
+        self.assertTrue(self.reg.delete(uid)['ok'])
+        self.assertNotIn(uid,p.records(self.state))
+        self.assertEqual(self.lte.calls,0)
+
+    def test_corrupt_record_and_symlink_are_never_followed(self):
+        uid=self.create()
+        path=self.state/'paired-users.json'
+        path.rename(self.state/'saved')
+        path.symlink_to(self.state/'saved')
+        with self.assertRaises(OSError):self.reg.delete(uid)
+        path.unlink();path.write_text('{}');path.chmod(0o644)
+        with self.assertRaises(p.PairError):self.reg.delete(uid)
+        self.assertTrue(self.lte.has(uid));self.assertTrue(self.wifi.has_client(uid))
+        self.assertEqual(len(self.fake.writes),1)
+
 if __name__=='__main__':unittest.main()

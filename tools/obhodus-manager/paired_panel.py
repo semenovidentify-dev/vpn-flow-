@@ -74,11 +74,12 @@ async function deleteUser(u,verify=false){
 }
 function row(title,status,good){const n=el("div",undefined,"pair-line"),h=el("div",undefined,"pair-line-head");h.append(el("b",title),el("small",status,good?"good":"warn"));n.append(h);return n}
 function wifiRow(uid,name,w,owner,legacy=false){const status={active:"Доступ открыт",blocked:"Заблокирован",retry_block:"Повторите блокировку",retry_unblock:"Повторите разблокировку",unconfirmed:"Не подтверждён",conflict:"Требуется проверка"}[w?.status]||"Недоступен";const n=row("Wi-Fi",status,w?.active);if(w?.active)n.append(traffic(w));const a=el("div",undefined,"actions");if(w?.active&&!state?.wifi?.locked){a.append(button("Конфиг",()=>getConfig(uid,name,"wifi")));if(state?.wifi?.qr)a.append(button("QR-код",()=>qr(uid,name)))}if(w&&!state?.wifi?.locked&&!owner&&!w.protected&&w.status!=="conflict"){if(w.status==="active"||w.status==="retry_block")a.append(button("Блокировать",()=>action("awg_block",uid,name,"Временно заблокировать Wi-Fi для «"+name+"»?")));if(w.status==="blocked"||w.status==="retry_unblock")a.append(button("Разблокировать",()=>action("awg_unblock",uid,name)));if(legacy&&state.migration_ready)a.append(button("Удалить",()=>action("awg_delete",uid,name,"Удалить Wi-Fi ключ «"+name+"» навсегда?"),"pair-danger"))}if(w?.protected)n.append(el("small","Исходная конфигурация защищена."));n.append(a);return n}
-function lteRow(u,l){const status=l?.active?(l.confirmed?"МТС подтверждён":"Нужно подтвердить синхронизацию"):l?"Заблокирован":"Недоступен";const n=row("LTE · МТС и Толк",status,l?.active&&l.confirmed);if(l){n.append(el("small",state.ktalk_sync===true?"Толк подтверждён":state.ktalk_sync===false?"Толк: ключи не совпадают":"Толк: применение не подтверждено"));const tr=el("small");tr.append("МТС ",el("span",bytes(l.mts_traffic))," · Толк ",el("span",bytes(l.ktalk_traffic)));tr.children[0].dataset.user=l.kid;tr.children[1].dataset.ktalkUser=l.kid;n.append(tr)}const a=el("div",undefined,"actions");if(l?.active&&l.confirmed&&state.ktalk_sync!==true)a.append(button("Синхронизировать LTE",()=>syncLTE(u.id),"pair-sync-btn"));if(u.lte==="ready"&&lteProof(l))a.append(button("Копировать LTE",()=>getConfig(u.id,u.name,"lte")),button("QR LTE",()=>qr(u.id,u.name,"lte")));if(l&&l.confirmed&&!u.owner&&u.lte!=="pending"){if(l.active)a.append(button("Блокировать",()=>action("block",u.id,u.name,"Временно заблокировать LTE для «"+u.name+"»?")));else a.append(button("Разблокировать",()=>action("enable",u.id,u.name)));}n.append(a);return n}
+function lteRow(u,l){const status=l?.conflict?"Профиль изменился":l?.active?(l.confirmed?"МТС подтверждён":"Нужно подтвердить синхронизацию"):l?"Заблокирован":"Недоступен";const n=row("LTE · МТС и Толк",status,l?.active&&l.confirmed);if(l){n.append(el("small",state.ktalk_sync===true?"Толк подтверждён":state.ktalk_sync===false?"Толк: ключи не совпадают":"Толк: применение не подтверждено"));const tr=el("small");tr.append("МТС ",el("span",bytes(l.mts_traffic))," · Толк ",el("span",bytes(l.ktalk_traffic)));tr.children[0].dataset.user=l.kid;tr.children[1].dataset.ktalkUser=l.kid;n.append(tr)}const a=el("div",undefined,"actions");if(l?.active&&l.confirmed&&!l.conflict&&state.ktalk_sync!==true)a.append(button("Синхронизировать LTE",()=>syncLTE(u.id),"pair-sync-btn"));if(u.lte==="ready"&&lteProof(l))a.append(button("Копировать LTE",()=>getConfig(u.id,u.name,"lte")),button("QR LTE",()=>qr(u.id,u.name,"lte")));if(l&&l.confirmed&&!u.owner&&u.lte!=="pending"){if(l.active)a.append(button("Блокировать",()=>action("block",u.id,u.name,"Временно заблокировать LTE для «"+u.name+"»?")));else a.append(button("Разблокировать",()=>action("enable",u.id,u.name)));}n.append(a);return n}
 function shortStatus(side,u,l,w){const requested=u[side];if(requested==="not_requested")return null;
  let label=side==="lte"?"LTE":"Wi-Fi",v=side==="lte"?l:w;
  if(requested==="pending")return el("small",label+" · не готов","warn");
  if(!v)return el("small",label+((side==="wifi"?state.wifi?.ready:state.lte_read)?" · нет профиля":" · нет связи"),"warn");
+ if(v.conflict||v.status==="conflict")return el("small",label+" · конфликт","warn");
  if(side==="lte"&&!l.confirmed)return el("small","МТС · не подтверждён","warn");
  if(!v.active)return el("small",label+(side==="wifi"&&v.status!=="blocked"?" · проверить":" · заблокирован"),"warn");
  const chip=el("small",label,"good");chip.setAttribute("aria-label",label+" доступен");return chip}
@@ -86,7 +87,7 @@ function render(d){
  state=d;setupChoice();$("pair-count").textContent=d.users.length;
  document.querySelectorAll('[data-live="user_count"]').forEach(n=>n.textContent=d.users.length);
  $("pair-conflicts").hidden=!d.conflicts?.length;
- $("pair-conflicts").textContent=d.conflicts?.length?"На сервере снова найдены удалённые профили. Действия приостановлены. Проверьте конфигурацию.":"";
+ $("pair-conflicts").textContent=d.conflicts?.length?"Данные профиля расходятся с сервером. Для него изменения приостановлены.":"";
  const list=$("pair-list"),old=$("pair-old-wifi");const open=new Set([...list.querySelectorAll(".pair-card .pair-more[open]")].map(x=>x.closest(".pair-card").dataset.uid));list.replaceChildren();old.replaceChildren();const ids=new Set([...d.users,...(d.archived||[])].map(u=>u.id).concat(d.conflicts||[]));const ws=new Map((d.wifi?.rows||[]).map(w=>[w.id,w]));
  if(!d.users.length)list.append(el("p","Здесь появятся пользователи. Нажмите «Добавить», чтобы создать первый ключ.","pair-empty"));
  for(const u of d.users){const c=el("section",undefined,"pair-card");c.dataset.uid=u.id;c.tabIndex=-1;if(u.id===newUser)c.dataset.new="yes";const avatar=el("span",Array.from(u.name.trim())[0]?.toLocaleUpperCase("ru")||"•","pair-initial");avatar.setAttribute("aria-hidden","true");c.append(avatar);const h=el("h2",u.name);if(u.owner)h.append(el("span"," · Владелец","pair-owner-label"));c.append(h);
@@ -94,9 +95,12 @@ function render(d){
  if(u.deletion){
   c.dataset.pending="yes";c.append(el("small","Удаление не завершено","warn"));
   const z=u.deletion;
-  const note=el("p",[z.lte==="absent"?"МТС · отозван":z.lte==="pending"?"МТС · не подтверждён":"",
-   z.wifi==="absent"?"Wi-Fi · отозван":z.wifi==="pending"?"Wi-Fi · не подтверждён":"",
-   z.reserve==="confirmed"?"Толк · отозван":z.reserve==="mismatch"?"Толк · список не совпадает":z.reserve==="unverified"?"Толк · нет подтверждения":""].filter(Boolean).join("  /  "),"pair-warning");
+  const note=el("div",undefined,"pair-warning pair-steps");
+  for(const [key,label] of [["lte","МТС Линк"],["wifi","Wi-Fi"],["reserve","Толк"]]){
+   const value=z[key];if(value==="not_requested")continue;
+   const good=value==="absent"||value==="confirmed";
+   note.append(el("span",label+" · "+(good?"отозван":value==="mismatch"?"список не совпадает":"нет подтверждения"),good?"done":""))
+  }
   c.append(note,button("Повторить удаление",()=>deleteUser(u),"pair-secondary pair-delete-user"));
   const f=el("p",cardMessages.get(u.id)||"","pair-card-feedback");f.setAttribute("role","status");c.append(f);list.append(c);continue
  }
@@ -116,7 +120,7 @@ function render(d){
  for(const w of d.wifi?.prior||[]){const c=el("section",undefined,"pair-card");c.append(el("h2",w.address),traffic(w),el("small",w.can_revoke?"Закрытый ключ не сохранён. Экспорт недоступен.":"Защищённое подключение. Экспорт недоступен."));if(w.can_revoke&&!d.wifi.locked&&d.migration_ready)c.append(button("Отозвать старый ключ",()=>action("awg_revoke_existing",w.id,w.address,"Отозвать выбранный старый ключ «"+w.address+"» навсегда?"),"pair-danger"));old.append(c)}
  if(!d.migration_ready)old.append(el("small","Отзыв прежних ключей доступен после подтверждения обоих новых профилей владельца."));
  const archive=$("pair-archive-list");archive.replaceChildren();$("pair-archive").hidden=!(d.archived||[]).length;
- for(const u of d.archived||[]){const c=el("section",undefined,"pair-card");c.append(el("h2",u.name),el("small",u.reserve==="unverified"?"Удалён из списка. Контур.Толк не подтвердил отзыв.":"Удалён из списка. Управляемые ключи отсутствуют.",u.reserve==="unverified"?"warn":"muted"));c.append(button("Проверить и очистить запись",()=>deleteUser(u,true),"pair-secondary"));archive.append(c)}
+ for(const u of d.archived||[]){const c=el("section",undefined,"pair-card");c.append(el("h2",u.name),el("small",u.reserve==="unverified"?"Удалён из списка. Контур.Толк не подтвердил отзыв.":"Архив старой версии. Проверьте отзыв, чтобы удалить имя.",u.reserve==="unverified"?"warn":"muted"));c.append(button("Проверить и очистить запись",()=>deleteUser(u,true),"pair-secondary"));archive.append(c)}
  document.querySelectorAll('.legacy-access form.delete-form button').forEach(b=>b.disabled=!d.migration_ready)}
 let listAbort=null;
 async function refresh(){if(!active())return;listAbort?.abort();listAbort=new AbortController();const token=++refreshEpoch;requested=true;$("pair-list").setAttribute("aria-busy","true");$("pair-retry-list").hidden=true;try{const d=await fetchBound("/?view=paired-status",{signal:listAbort.signal},18000);if(active()&&token===refreshEpoch){render(d);$("pair-list").inert=false;if($("pair-feedback").textContent==="Не удалось загрузить пользователей. Повторите.")say("")}}catch(e){if(active()&&token===refreshEpoch){say("Не удалось загрузить пользователей. Повторите.");$("pair-list").inert=true;$("pair-retry-list").hidden=false}}finally{if(token===refreshEpoch)$("pair-list").setAttribute("aria-busy","false")}}
@@ -156,7 +160,7 @@ function combined(a,d,name){
  button("QR-код",()=>qr(d.id,name,"pair"),"pair-qr-btn"));return}
  if(lteReady&&wantsWifi&&!wifiReady){
  a.classList.add("pair-recovery-actions");a.append(button("Копировать только LTE",()=>copyUnified(d.id,name,"lte"),"pair-wifi-only-btn"),button("QR только LTE",()=>qr(d.id,name,"pair_lte"),"pair-qr-btn"));return}
- if(wantsLTE&&l&&!l.confirmed){
+ if(wantsLTE&&l&&!l.confirmed&&!l.conflict){
  a.classList.add("pair-recovery-actions");
  const btn=button("Синхронизировать LTE",()=>syncLTE(d.id),"pair-sync-btn");
  btn.title="Подтвердить текущий список LTE-ключей. Новые ключи не создаются.";
@@ -232,6 +236,8 @@ main #awg-template-section textarea{font-size:16px}
 #paired-users .pair-summary .good:before{content:"";width:7px;height:7px;border-radius:50%;background:#79a808;flex-shrink:0}
 #paired-users .pair-card .warn,#paired-users .pair-warning,#pair-conflicts{color:#953d13}
 #paired-users .pair-warning,#pair-conflicts{font-size:14px;line-height:1.45;border-radius:12px;background:#fff3e8;padding:10px 12px;margin:12px 0}
+#paired-users .pair-steps{display:grid;gap:4px}
+#paired-users .pair-steps .done{color:#485146}
 #paired-users .pair-card[data-pending=yes] .warn{margin-left:56px;font-weight:600}
 #paired-users .pair-card[data-pending=yes] h2{margin-right:0}
 #paired-users .pair-card[data-pending=yes] .pair-initial{background:#fff1df;color:#874710}
@@ -328,7 +334,7 @@ body:has(#paired-users dialog[open]){overflow:hidden}
  #paired-users .pair-card[data-pending=yes]{padding-right:235px;min-height:118px}
  #paired-users .pair-card[data-pending=yes] button{position:absolute;right:18px;top:20px;width:195px;margin-top:0}
  #paired-users .pair-card[data-pending=yes] p{margin-left:56px}
- #paired-users .pair-card[data-pending=yes] .pair-warning{margin-bottom:0}
+ #paired-users .pair-card[data-pending=yes] .pair-warning{margin-bottom:0;margin-left:56px}
  #paired-users .pair-card>.pair-more[open]{margin-top:22px}
 }
 """

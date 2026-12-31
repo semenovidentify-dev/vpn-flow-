@@ -9,9 +9,9 @@ class PairError(ValueError): pass
 def records(state):
     p=Path(state)/'paired-users.json'
     try:
-        fd=os.open(p,os.O_RDONLY|os.O_NOFOLLOW)
+        fd=os.open(p,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
         with os.fdopen(fd,'rb') as f:
-            if os.fstat(f.fileno()).st_mode&0o077:raise PairError('Небезопасное хранилище пользователей.')
+            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode) or os.fstat(f.fileno()).st_mode&0o077:raise PairError('Небезопасное хранилище пользователей.')
             raw=f.read(1024*1024+1)
         if len(raw)>1024*1024:raise PairError('Хранилище пользователей слишком большое.')
         data=json.loads(raw)
@@ -26,12 +26,12 @@ def records(state):
     return data
 
 def deletions(state):
-    # Metadata/tombstones only; keep original paired records and request IDs.
+    # Compatibility journal. Confirmed deletions keep no display name or plaintext request ID.
     p=Path(state)/'paired-deletions.json'
     try:
-        fd=os.open(p,os.O_RDONLY|os.O_NOFOLLOW)
+        fd=os.open(p,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
         with os.fdopen(fd,'rb') as f:
-            if os.fstat(f.fileno()).st_mode&0o077:raise PairError('Небезопасный журнал удаления.')
+            if not stat.S_ISREG(os.fstat(f.fileno()).st_mode) or os.fstat(f.fileno()).st_mode&0o077:raise PairError('Небезопасный журнал удаления.')
             raw=f.read(1024*1024+1)
         if len(raw)>1024*1024:raise PairError('Журнал удаления слишком большой.')
         data=json.loads(raw)
@@ -98,7 +98,7 @@ class Registry:
         if len(raw)>4*1024*1024:raise PairError('Журнал запросов заполнен.')
         awg.atomic(self.state/'paired-receipts.json',raw)
 
-    def _bind(self,ledger,uid,row,side):
+    def _bind(self,ledger,uid,row,side,already_absent=False):
         # Validate before changing either store. Never infer identity by name or IP.
         binding=ledger.setdefault(uid,{})
         if side=='wifi':
@@ -107,10 +107,23 @@ class Registry:
             guard=getattr(self.lte,'retirement_guard',None)
             found=guard(uid) if guard else None
         if found:
+            if already_absent and side not in binding:
+                raise PairError('Профиль появился снова. Нужна проверка сервера.')
             for field,value in found.items():
                 if binding.setdefault(field,value)!=value:
                     raise PairError('Идентификатор профиля изменился. Нужна проверка сервера.')
         return binding
+
+    def verify_identity(self,uid,row,chosen):
+        ledger=receipts(self.state)
+        known=ledger.get(uid,{})
+        if known.get('request') and known['request']!=digest(row['request']):
+            raise PairError('Карточка изменилась. Обновите список.')
+        for side in chosen:
+            if side not in MODES[row['mode']]:
+                raise PairError('Профиль не входит в доступ пользователя.')
+            # Existing rows from older versions have no fingerprints. Do not write during export.
+            if side in known:self._bind(ledger,uid,row,side)
 
     def _checked_id(self,data,uid,allow_deleting=False):
         if not isinstance(uid,str) or not ID.fullmatch(uid) or uid not in data: raise PairError('Пользователь не найден.')
@@ -126,6 +139,7 @@ class Registry:
                 else:self.wifi.resume_create(row['name'],uid)
                 ledger=receipts(self.state)
                 self._bind(ledger,uid,row,side)
+                ledger[uid]['request']=digest(row['request'])
                 self._store_receipts(ledger)
                 row[side]='ready';self.save(data);outcomes[side]='ready'
             except (ValueError,OSError,KeyError,TypeError,subprocess.SubprocessError) as e:
@@ -173,6 +187,7 @@ class Registry:
                 chosen=(subset,)
             if any(row[t]!='ready' for t in chosen):
                 raise PairError('Завершите выпуск всех выбранных подключений.')
+            self.verify_identity(uid,row,chosen)
             data={'v':1}
             try:
                 if 'lte' in chosen:data['lte']=self.lte.authoritative_export(uid)
@@ -192,6 +207,7 @@ class Registry:
     def lte_export(self,uid):
         with self.lock():
             row=self._checked_id(records(self.state),uid)
+            self.verify_identity(uid,row,('lte',))
             if row['lte']!='ready':raise PairError('Завершите выпуск LTE-доступа.')
             return self.lte.authoritative_export(uid)
     def attest(self,uid):
@@ -199,6 +215,7 @@ class Registry:
             data=records(self.state);row=self._checked_id(data,uid)
             if not row['owner'] or row['mode']!='both' or row['lte']!='ready' or row['wifi']!='ready':raise PairError('Сначала выпустите оба доступа владельца.')
             # Server proof of active access plus explicit human attestation of real device connectivity.
+            self.verify_identity(uid,row,('lte','wifi'))
             self.lte.live_export(uid);self.wifi.export(uid)
             row['tested']=True;self.save(data)
     def migration_allowed(self):
@@ -206,7 +223,7 @@ class Registry:
         if not owners:return True # ordinary legacy management, no migration started
         for uid,row in owners:
             if not row['tested']:continue
-            try:self.lte.live_export(uid);self.wifi.export(uid);return True
+            try:self.verify_identity(uid,row,('lte','wifi'));self.lte.live_export(uid);self.wifi.export(uid);return True
             except (ValueError,OSError,KeyError,TypeError,subprocess.SubprocessError):pass
         return False
     def _save_deletions(self,data):
@@ -214,7 +231,7 @@ class Registry:
         if len(raw)>1024*1024:raise PairError('Журнал удаления заполнен.')
         awg.atomic(self.state/'paired-deletions.json',raw)
 
-    def delete(self,uid,check_only=False):
+    def delete(self,uid,check_only=False,legacy_side=None):
         if not isinstance(uid,str) or not ID.fullmatch(uid):
             raise PairError('Неверный пользователь.')
         with self.lock():
@@ -224,6 +241,24 @@ class Registry:
             entry=history.get(uid)
             if uid not in data and entry and entry['phase']=='archived':
                 return {'archived':True,'ok':True,'message':'Удаление уже подтверждено.',**entry}
+            legacy=legacy_side is not None
+            if legacy:
+                # Promote only the explicitly selected, single managed ID. Never
+                # join by display name or derive a key from an untracked peer.
+                if legacy_side not in ('lte','wifi') or uid in data or entry or uid in ledger or check_only:
+                    raise PairError('Используйте карточку пользователя.')
+                if not self.migration_allowed():raise PairError('Сначала проверьте оба профиля владельца.')
+                if len(data)>=1500:raise PairError('Достигнут лимит пользователей.')
+                if legacy_side=='lte':
+                    if self.wifi.has_client(uid):raise PairError('Идентификатор также найден в Wi-Fi.')
+                    name=self.lte.legacy_name(uid)
+                else:
+                    if self.lte.has(uid):raise PairError('Идентификатор также найден в LTE.')
+                    name=self.wifi.legacy_name(uid)
+                if not isinstance(name,str) or not 1<=len(name)<=80 or any(ord(c)<32 for c in name):raise PairError('Недопустимое имя.')
+                data[uid]={'request':uuid.uuid4().hex,'name':name,'mode':legacy_side,'owner':False,'tested':False,
+                           'lte':'ready' if legacy_side=='lte' else 'not_requested',
+                           'wifi':'ready' if legacy_side=='wifi' else 'not_requested'}
             row=self._checked_id(data,uid,allow_deleting=True)
             if row['owner']:raise PairError('Профиль владельца защищён от удаления.')
             if check_only and not entry:raise PairError('Нет запроса удаления для проверки.')
@@ -239,11 +274,20 @@ class Registry:
                 raise PairError('Тип доступа в журнале не совпадает с карточкой.')
             # Preflight uses local records only. A protected source or changed
             # identity stops both protocols before the first destructive action.
+            unavailable=set()
             for side in MODES[row['mode']]:
-                self._bind(ledger,uid,row,side)
+                try:self._bind(ledger,uid,row,side,entry[side]=='absent')
+                except (OSError,subprocess.SubprocessError):
+                    # An unavailable store cannot be treated as an empty one.
+                    # Only continue on the independently bound, non-owner side.
+                    if not any(t in ledger.get(uid,{}) for t in MODES[row['mode']] if t!=side):raise
+                    unavailable.add(side)
             binding=ledger[uid]
             if binding.setdefault('request',digest(row['request']))!=digest(row['request']):
                 raise PairError('Запрос не совпадает с карточкой.')
+            if legacy:
+                if legacy_side not in binding:raise PairError('Профиль больше не найден.')
+                self.save(data)
             self._store_receipts(ledger)
             entry['phase']='pending'
             history[uid]=entry
@@ -251,8 +295,9 @@ class Registry:
             errors=[]
             for side in MODES[row['mode']]:
                 try:
+                    if side=='lte':entry['reserve']='unverified'
+                    if side in unavailable:raise PairError('Профиль недоступен.')
                     if side=='lte':
-                        entry['reserve']='unverified'
                         proof=self.lte.retire(uid,check_only=check_only,retry=retry)
                         if proof in ('confirmed','mismatch'):entry['reserve']=proof
                         if proof!='confirmed':

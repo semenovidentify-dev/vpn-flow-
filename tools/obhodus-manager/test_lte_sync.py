@@ -82,4 +82,45 @@ class LTESyncTests(unittest.TestCase):
         self.assertEqual(d['MTS'],'CONFIRMED');self.assertEqual(d['KTALK'],'RING_INVENTORY_UNAVAILABLE')
         self.assertEqual(set(d),{'MTS','KTALK','KNOWN_STOCK_WRAPPER_AND_BINARY'})
         self.assertNotIn(self.new['key'],json.dumps(d))
+    def test_legacy_mts_deletion_partial_and_exact_retry(self):
+        reg=m.paired_registry()
+        reg.save({})
+        self.wifi.has_client.return_value=False
+        self.ack.return_value[0]['MESSAGE']='key ring reloaded: 1 keys (added 0, removed 1), closed 1 peers'
+        with self.assertRaises(p.PairError):reg.delete(self.owner['id'],legacy_side='lte')
+        out=reg.delete(self.uid,legacy_side='lte')
+        self.assertFalse(out['ok']);self.assertEqual(out['reserve'],'unverified')
+        self.assertEqual(m.load()['users'],[self.owner])
+        self.assertEqual((self.state/'keys.backup').read_bytes(),self.ring.read_bytes())
+        self.stats['ring_key_ids']=[m.key_id(self.owner['key'])]
+        self.assertTrue(reg.delete(self.uid)['ok'])
+        self.assertEqual(self.signal.call_count,1)
+        self.assertEqual(p.records(self.state),{})
+
+    def test_changed_lte_id_denied_before_export_and_block(self):
+        reg=m.paired_registry()
+        reg._store_receipts({self.uid:{'lte':p.digest('c'*64)}})
+        with self.assertRaises(p.PairError):reg.unified(self.uid)
+        with self.assertRaises(p.PairError):
+            with m.paired_side_guard(self.uid):m.mutate('block',self.uid,'')
+        self.assertTrue(reg.unified(self.uid,'wifi'))
+        self.signal.assert_not_called()
+        self.assertEqual(m.load()['users'],[self.owner,self.new])
+
+    def test_ambiguous_mts_hup_retry_reconfirms_without_deleting_twice(self):
+        reg=m.paired_registry()
+        row=p.records(self.state)[self.uid]
+        row.update(owner=False,mode='lte',wifi='not_requested')
+        reg.save({self.uid:row})
+        self.signal.return_value=type('R',(),{'returncode':1})()
+        self.assertFalse(reg.delete(self.uid)['ok'])
+        self.assertFalse(m.confirmed());self.assertEqual(m.load()['users'],[self.owner])
+        self.signal.return_value=type('R',(),{'returncode':0})()
+        self.ack.return_value[0]['MESSAGE']='key ring reloaded: 1 keys (added 0, removed 1), closed 1 peers'
+        self.stats['ring_key_ids']=[m.key_id(self.owner['key'])]
+        self.assertTrue(m.paired_registry().delete(self.uid)['ok'])
+        self.assertEqual(m.load()['users'],[self.owner])
+        self.assertEqual(self.signal.call_count,2)
+        for args,_ in self.signal.call_args_list:self.assertIn('--signal=HUP',args)
+
 if __name__=='__main__':unittest.main()

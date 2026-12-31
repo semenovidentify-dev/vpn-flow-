@@ -81,7 +81,7 @@ def split_uri(uri):
 def load():
     # Key metadata are in comments of the same atomic file as active keys.
     lines=RING.read_text().splitlines()
-    if not lines or lines[0]!='# obhodus-manager/v2': raise ValueError('Файл не подключён к панели')
+    if len(lines)<2 or lines[0]!='# obhodus-manager/v2': raise ValueError('Файл не подключён к панели')
     doc=json.loads(lines[1].removeprefix('# ')); users=doc['users']
     validate(doc)
     if lines[2:]!=[u['key'] for u in users if u['active']]: raise ValueError('Кольцо ключей изменено извне')
@@ -416,7 +416,7 @@ def reserve_snapshot():
     stats=validate_stats(raw)
     sync=None
     # Inventory proof is independent of the traffic counters, which can disagree
-    # during sampling. Never export unless the complete, valid current list matches.
+    # during sampling. Retirement requires the complete, valid current list.
     proof_link=(raw or {}).get('link')
     if proof_link not in ('up','down','connecting'):proof_link=None
     ids=raw.get('ring_key_ids') if raw and proof_link=='up' else None
@@ -1788,6 +1788,11 @@ class PairedLTE:
         with LOCK:return any(u['id']==uid for u in load()['users'])
     def issue(self,uid,name):return create_for_carrier('bundle',uid,name)
     def export(self,uid):return copy_bundle(uid)
+    def legacy_name(self,uid):
+        with LOCK:
+            row=next((x for x in load()['users'] if x['id']==uid and not x['owner']),None)
+            if not row:raise paired_access.PairError('Исходный LTE-ключ защищён или отсутствует.')
+            return row['name']
     def retirement_guard(self,uid):
         with LOCK:
             row=next((x for x in load()['users'] if x['id']==uid),None)
@@ -1813,7 +1818,15 @@ class PairedLTE:
             if any(x['id']==uid for x in load()['users']) or not confirmed():
                 raise paired_access.PairError('Отзыв LTE не подтверждён МТС Линк.')
             digest=ring_digest()
-        try:reserve=reserve_snapshot()
+        try:
+            reserve=reserve_snapshot()
+            # Allow the independent reader to see this exact ring revision.
+            # Only retry a concrete mismatch, never wait on a missing service.
+            if not check_only:
+                for delay in (.25,.65,1.1):
+                    if not reserve or reserve.get('sync') is not False:break
+                    time.sleep(delay)
+                    reserve=reserve_snapshot()
         except (ValueError,OSError,KeyError,TypeError,subprocess.SubprocessError):reserve=None
         with LOCK:
             if ring_digest()!=digest or not confirmed() or any(x['id']==uid for x in load()['users']):
@@ -1846,11 +1859,14 @@ class PairedLTE:
 
 def paired_registry(): return paired_access.Registry(STATE,PairedLTE(),awg_manager.Manager(STATE))
 @contextlib.contextmanager
-def paired_side_guard(uid):
+def paired_side_guard(uid,side='lte'):
     # Take the fence before resolving membership. Old URLs are never allowed
     # to recreate, export or change an ID that is being deleted or retired.
-    with paired_registry().lock():
+    reg=paired_registry()
+    with reg.lock():
         if paired_access.deleting(STATE,uid):raise paired_access.PairError('Пользователь удаляется или удалён.')
+        row=paired_access.records(STATE).get(uid)
+        if row:reg.verify_identity(uid,row,(side,))
         yield
 
 
@@ -1861,6 +1877,7 @@ def sync_paired_lte(uid,wait_seconds=12):
     reg=paired_registry()
     with reg.lock():
         row=reg._checked_id(paired_access.records(STATE),uid)
+        reg.verify_identity(uid,row,('lte',))
         if row['lte']=='not_requested':raise paired_access.PairError('У пользователя нет LTE-доступа.')
         with LOCK, core_operation_lock():
             if not ready():raise paired_access.PairError('МТС Линк недоступен или интеграция не подтверждена.')
@@ -1949,19 +1966,22 @@ def paired_status():
                 if u['id'] in history and history[u['id']]['phase']=='archived':
                     conflicts.add(u['id'])
                 if u['id'] in ids:
-                    lte[u['id']]={'active':u['active'],'confirmed':lte_ok and bundle_ok,'kid':key_id(u['key'])}
+                    binding=ledger.get(u['id'],{}).get('lte')
+                    conflict=u['owner'] or bool(binding and binding!=paired_access.digest(u['key']))
+                    if conflict:conflicts.add(u['id'])
+                    lte[u['id']]={'active':u['active'],'confirmed':lte_ok and bundle_ok and not conflict,'kid':key_id(u['key']),'conflict':conflict}
     except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):pass
     with SNAPSHOT_LOCK: snap=SNAPSHOT
     reserve=snap[3] if snap and time.monotonic()-snap[0]<=SNAPSHOT_MAX_AGE else None
     if snap and time.monotonic()-snap[0]<=SNAPSHOT_MAX_AGE:
         for row in lte.values():
             row['mts_traffic']=key_traffic(snap[1],row['kid']);row['ktalk_traffic']=key_traffic((reserve or {}).get('stats'),row['kid'])
-    try:wifi=awg_manager.Manager(STATE).probe()
+    try:wifi=awg_manager.Manager(STATE).probe(bindings=ledger)
     except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):wifi={'ready':False,'rows':[],'prior':[]}
     try:live_reserve=reserve_snapshot() if lte and bundle_ok else reserve
     except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError):live_reserve=None
     for w in wifi.get('rows',[]):
-        if history.get(w['id'],{}).get('phase')=='archived':
+        if w.get('status')=='conflict' or history.get(w['id'],{}).get('phase')=='archived':
             conflicts.add(w['id'])
     if before!=versions():raise paired_access.PairError('Список изменился. Обновите его.')
     return {'lte_read':lte_read,'conflicts':sorted(conflicts),'users':links,'archived':archived,'lte':lte,'lte_ready':lte_ok and bundle_ok,'ktalk_sync':(live_reserve or {}).get('sync'),'ktalk_proof':reserve_proof_code(live_reserve),'wifi':wifi,'migration_ready':paired_access.migration_gate(STATE) and (not any(r['owner'] for r in links) or any(r['owner'] and r['tested'] and lte.get(r['id'],{}).get('active') and lte.get(r['id'],{}).get('confirmed') and (live_reserve or {}).get('sync') is True and any(w['id']==r['id'] and w['active'] for w in wifi.get('rows',[])) for r in links))}
@@ -2001,7 +2021,7 @@ class Handler(BaseHTTPRequestHandler):
             try:self.send(200,json.dumps(awg_manager.Manager(STATE).template_receipt(request_id)),content_type='application/json; charset=utf-8')
             except (OSError,ValueError,TypeError,KeyError):self.send(400,json.dumps({'error':'Результат сохранения не подтверждён.'},ensure_ascii=False),content_type='application/json; charset=utf-8')
         elif self.path=='/?view=awg-status':
-            try: self.send(200,json.dumps(awg_manager.Manager(STATE).probe(),ensure_ascii=False),content_type='application/json; charset=utf-8')
+            try: self.send(200,json.dumps(awg_manager.Manager(STATE).probe(bindings=paired_access.receipts(STATE)),ensure_ascii=False),content_type='application/json; charset=utf-8')
             except awg_manager.AwgError as e: self.send(503,json.dumps({'ready':False,'error':str(e)},ensure_ascii=False),content_type='application/json; charset=utf-8')
             except (OSError,ValueError,TypeError,KeyError,subprocess.SubprocessError): self.send(503,json.dumps({'ready':False,'error':'Проверка AmneziaWG не завершена.'},ensure_ascii=False),content_type='application/json; charset=utf-8')
         elif self.path=='/?view=flow-core':
@@ -2072,11 +2092,15 @@ class Handler(BaseHTTPRequestHandler):
                 if self.headers.get('Accept')!=('image/png' if action=='awg_qr' else 'application/json'): raise ValueError('Invalid request')
                 try:
                     uid=fields.get('id',[''])[0]
-                    with paired_side_guard(uid):
-                        if action in ('awg_revoke','awg_delete') and uid in paired_access.records(STATE):
-                            raise paired_access.PairError('Для парного доступа используйте «Удалить пользователя».')
-                        if action in ('awg_revoke','awg_delete','awg_block','awg_unblock') and (paired_access.protected(STATE,fields['id'][0]) or paired_access.pending(STATE,fields['id'][0],'wifi')):raise awg_manager.AwgError('Доступ владельца защищён или выпуск ещё не завершён.')
-                        if action in ('awg_revoke_existing','awg_revoke','awg_delete') and fields['id'][0] not in paired_access.records(STATE) and not paired_registry().migration_allowed():raise awg_manager.AwgError('Сначала подтвердите проверку обоих новых профилей владельца.')
+                    if action in ('awg_revoke','awg_delete'):
+                        result=paired_registry().delete(uid,legacy_side='wifi')
+                        self.send(200 if result['ok'] else 202,json.dumps(result,ensure_ascii=False),content_type='application/json; charset=utf-8')
+                        return
+                    with paired_side_guard(uid,'wifi'):
+                        if action=='awg_revoke_existing' and any(v.get('wifi')==uid for v in paired_access.receipts(STATE).values()):
+                            raise paired_access.PairError('Профиль принадлежит пользователю. Проверьте его карточку.')
+                        if action in ('awg_block','awg_unblock') and (paired_access.protected(STATE,fields['id'][0]) or paired_access.pending(STATE,fields['id'][0],'wifi')):raise awg_manager.AwgError('Доступ владельца защищён или выпуск ещё не завершён.')
+                        if action=='awg_revoke_existing' and fields['id'][0] not in paired_access.records(STATE) and not paired_registry().migration_allowed():raise awg_manager.AwgError('Сначала подтвердите проверку обоих новых профилей владельца.')
                         if action=='awg_create' and fields['id'][0] in paired_access.records(STATE):raise awg_manager.AwgError('Продолжите выпуск в карточке пользователя.')
                         awg=awg_manager.Manager(STATE)
                         if action=='awg_template': awg.template(fields['config'][0],fields.get('id',[None])[0]); result={'ok':True}
@@ -2086,7 +2110,6 @@ class Handler(BaseHTTPRequestHandler):
                         elif action=='awg_qr': self.send(200,awg.qr(fields['id'][0]),content_type='image/png'); return
                         elif action=='awg_revoke_existing': awg.revoke_existing(fields['id'][0]); result={'ok':True}
                         elif action in ('awg_block','awg_unblock'): awg.set_access(fields['id'][0],action=='awg_unblock'); result={'ok':True}
-                        elif action in ('awg_revoke','awg_delete'): awg.revoke(fields['id'][0]); result={'ok':True}
                         else: raise ValueError('Invalid request')
                     self.send(200,json.dumps(result,ensure_ascii=False),content_type='application/json; charset=utf-8')
                 except (awg_manager.AwgError,paired_access.PairError) as e: self.send(400,json.dumps({'error':str(e)},ensure_ascii=False),content_type='application/json; charset=utf-8')
@@ -2118,11 +2141,16 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 if action not in ('block','enable','rotate','delete','sync'):raise ValueError('Invalid action')
                 uid=fields.get('id',[''])[0]
+                if action=='delete':
+                    result=paired_registry().delete(uid,legacy_side='lte')
+                    if self.headers.get('Accept')=='application/json':
+                        self.send(200 if result['ok'] else 202,json.dumps(result,ensure_ascii=False),content_type='application/json; charset=utf-8')
+                    else:self.send(303,headers=[('Location','/#access')])
+                    return
                 with paired_side_guard(uid):
-                    if action in ('create','rotate','delete') and uid in paired_access.records(STATE):
+                    if action=='rotate' and uid in paired_access.records(STATE):
                         raise paired_access.PairError('Для парного доступа используйте «Удалить пользователя».')
-                    if action in ('block','enable','rotate','delete') and (paired_access.protected(STATE,uid) or paired_access.pending(STATE,uid,'lte')):raise ValueError('Доступ владельца защищён или выпуск ещё не завершён.')
-                    if action=='delete' and uid not in paired_access.records(STATE) and not paired_registry().migration_allowed():raise ValueError('Сначала проверьте оба профиля владельца.')
+                    if action in ('block','enable','rotate') and (paired_access.protected(STATE,uid) or paired_access.pending(STATE,uid,'lte')):raise ValueError('Доступ владельца защищён или выпуск ещё не завершён.')
                     mutate(action,uid,fields.get('name',[''])[0])
                 if self.headers.get('Accept')=='application/json':
                     self.send(200,json.dumps({'ok':True}),content_type='application/json; charset=utf-8');return
