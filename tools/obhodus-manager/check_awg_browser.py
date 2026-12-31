@@ -22,7 +22,7 @@ def assert_stale_bulk():
     except m.paired_access.PairError:return
     raise AssertionError('stale preview accepted')
 
-def main():
+def main(scenario=None):
     with tempfile.TemporaryDirectory() as d:
         state=Path(d); room=state/'ktalk.room'
         room.write_text('https://fixture.ktalk.ru/test-room'); room.chmod(0o600)
@@ -65,6 +65,13 @@ def main():
                     browser=p.chromium.launch(headless=True,executable_path=os.environ.get('CHROMIUM_PATH') or None,args=['--no-sandbox','--disable-dev-shm-usage','--disable-gpu'])
                     fake=Fake(); original=awg.Manager; awgobj=original(state,fake)
                     with patch.object(m.awg_manager,'Manager',return_value=awgobj):
+                        if scenario:
+                            with browser.new_context(viewport={'width':390,'height':844},http_credentials={'username':'admin','password':srv.password},permissions=['clipboard-read','clipboard-write']) as context:
+                                page=context.new_page();errors=[]
+                                page.on('pageerror',lambda error:errors.append(str(error)))
+                                scenario(page,context,locals())
+                            browser.close()
+                            return
                         for width,height in [(320,700),(390,844),(1280,900)]:
                             context=browser.new_context(viewport={'width':width,'height':height},http_credentials={'username':'admin','password':'fixture'})
                             page=context.new_page(); errors=[]; seen=[]
