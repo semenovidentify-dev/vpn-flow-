@@ -61,12 +61,15 @@ class LTESyncTests(unittest.TestCase):
         self.assertEqual(m.reserve_proof_code(m.reserve_snapshot()),'CONFIRMED')
         self.assertTrue(m.paired_registry().unified(self.uid).startswith('obhodus://import/v1/'))
         self.stats['ring_key_ids']=[m.key_id(self.owner['key'])]
-        with self.assertRaises(p.PairError):m.paired_registry().unified(self.uid)
+        self.assertTrue(m.paired_registry().unified(self.uid).startswith('obhodus://import/v1/'))
+        with self.assertRaises(p.PairError):m.paired_registry().attest(self.uid)
     def test_mismatch_and_old_core_no_restart(self):
         self.stats['ring_key_ids']=[m.key_id(self.owner['key'])]
         before=self.ring.read_bytes()
         with self.assertRaisesRegex(p.PairError,'не подтвердил'):m.sync_paired_lte(self.uid,0)
-        with self.assertRaisesRegex(p.PairError,'не совпадают'):m.paired_registry().unified(self.uid)
+        exported=m.paired_registry().unified(self.uid)
+        self.assertIn('lte',json.loads(base64.urlsafe_b64decode(exported.split('/')[-1]+'===')))
+        with self.assertRaises(p.PairError):m.paired_registry().attest(self.uid)
         self.assertEqual(self.ring.read_bytes(),before);self.signal.assert_not_called()
     def test_nonexistent_or_blocked_key_no_signal(self):
         with self.assertRaises(p.PairError):m.sync_paired_lte('4'*32,0)

@@ -7,7 +7,7 @@ def flow(page,ctx,env):
     reserve.update(sync=True,proof_link='up')
     env["awgobj"].template(PROFILE)
     page.set_default_timeout(4500)
-    page.goto('http://127.0.0.1:8790/#access')
+    page.goto('http://127.0.0.1:8790/'+('#access' if old else ''))
     expect(page.locator('#pair-list')).not_to_be_empty()
     def create(name,mode='both',i=16):
         fake.new_private=key(i);fake.new_public=key(i+1)
@@ -34,13 +34,44 @@ def flow(page,ctx,env):
             shoot(screen,width)
         page.locator("#pair-open").click();shoot("create",width);page.locator("#pair-cancel").click()
     page.set_viewport_size(dict(width=390,height=844))
+    if not old:
+        import io,zxingcpp
+        from PIL import Image
+        uri=reg.unified(uid)
+        other={u:reg.unified(u) for u in m.paired_access.records(m.STATE) if u!=uid}
+        card.locator('.pair-key-actions .pair-primary').click()
+        expect(page.locator('#pair-feedback')).to_contain_text('Ключ скопирован')
+        assert page.evaluate('navigator.clipboard.readText()')==uri
+        with page.expect_response(lambda r:r.request.method=='POST' and 'action=pair_qr' in (r.request.post_data or '')) as qr:
+            card.locator('.pair-key-actions .pair-qr-btn').click()
+        expect(page.locator('#pair-qr-image')).to_be_visible()
+        assert zxingcpp.read_barcode(Image.open(io.BytesIO(qr.value.body()))).bytes==uri.encode()
+        page.locator('#pair-close').click()
+        assert page.locator('#pair-secret').input_value()=='' and not page.locator('#pair-qr-image').get_attribute('src')
+        card.locator('.pair-more summary').click()
+        for idx,remaining in [(0,'wifi'),(1,'lte')]:
+            side=card.locator('.pair-line').nth(idx)
+            page.once('dialog',lambda dialog:dialog.accept())
+            side.get_by_role('button',name='Блокировать',exact=True).click()
+            expect(side).to_contain_text("Заблокирован")
+            assert reg.unified(uid,remaining).startswith('obhodus://import/v1/')
+            side.get_by_role('button',name='Разблокировать',exact=True).click()
+            expect(side.get_by_role('button',name='Блокировать',exact=True)).to_be_visible()
+            assert reg.unified(uid)==uri
+        card.locator('.pair-delete-user').click()
+        page.locator('#confirm-cancel').click()
+        expect(card.locator('.pair-delete-user')).to_be_enabled()
+        assert reg.unified(uid)==uri
+        card.locator('.pair-more summary').click()
     reserve['sync']=None
     card.locator('.pair-more summary').first.click()
     if old:page.once('dialog',lambda dialog:dialog.accept())
     card.locator('.pair-delete-user').click()
     if not old:
         page.screenshot(path=str(out/'after-confirm-390.png'))
-        page.locator('#confirm-remove').click()
+        with page.expect_response(lambda r:r.request.method=='POST' and 'action=pair_delete' in (r.request.post_data or '')) as op:
+            page.locator('#confirm-remove').click()
+        assert op.value.status==202 and not op.value.json()['ok']
     if old:
         expect(card).to_have_count(0)
         print("1.3.32",page.locator("#pair-feedback").inner_text())
@@ -51,6 +82,20 @@ def flow(page,ctx,env):
     else:
         expect(card.locator('.pair-delete-user')).to_have_text('Повторить удаление')
         shoot('unverified',390)
+        page.reload();expect(card).to_contain_text('Толк · нет подтверждения')
+        assert not env['awgobj'].has_client(uid) and not reg.lte.has(uid)
+        reserve['sync']=True
+        card.locator('.pair-delete-user').click();page.locator('#confirm-remove').click()
+        expect(card).to_have_count(0)
+        assert uid not in m.paired_access.records(m.STATE)
+        new=create('Анна',i=38).get_attribute('data-uid')
+        assert new!=uid and reg.unified(new)!=uri
+        before=reg.unified(new)
+        assert reg.delete(uid)['archived'] and reg.unified(new)==before
+        assert all(reg.unified(u)==v for u,v in other.items())
+        assert all(any(u['id']==env[n]['id'] and u['key']==env[n]['key'] and u['active'] for u in m.load()['users']) for n in ('guest','owner'))
+        assert uri not in page.content()
+        print('Lifecycle / clipboard / decoded PNG / both block cycles / cancel / pending / reload / retry / same name / replay / isolation PASS')
     assert not env['errors'],env['errors']
 
 if __name__=="__main__":main(flow)

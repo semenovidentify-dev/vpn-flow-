@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Execute from a checksum-verified reviewed 1.3.32 source package.
+# Execute from a checksum-verified reviewed 1.3.33 source package.
 # Only replaces Manager code; never restarts AWG or the RTC services.
 set -Eeuo pipefail
 umask 077
+unset PYTHONOPTIMIZE PYTHONPATH PYTHONHOME
 cd -- "$(dirname -- "$0")"
 APP=/opt/obhodus-manager
 STATE=/var/lib/obhodus-manager
@@ -51,6 +52,11 @@ EXPECTED_PANEL31='b1c3babbe0c4a38c065a0fd74b3eb29ce7b25b45cfbae260eaadf423293219
 EXPECTED_BACKEND31='922eb348faba7064c53f8df3666b6cc164643a062ba540054cf1738a5121b9cc'
 EXPECTED_PAIRACCESS31='05a7d88e9e90089a49c02751500c3297657090f0511826859a9dccffa7e08d5c'
 EXPECTED_PAIRPANEL31='f3ee75c41d011a80e45b24c4bbe61828496e805ed097108d667af71a2cc89633'
+EXPECTED_BASE32='e07266747ad7b907a9b176b47e45cb81e96b30fb26a90081e9f03edcfb99fbf8'
+EXPECTED_PANEL32='b1c3babbe0c4a38c065a0fd74b3eb29ce7b25b45cfbae260eaadf423293219d4'
+EXPECTED_BACKEND32='2d1904861da0f844ddf92c08aec810b4ff24afc7d384534afce5746c12d584f7'
+EXPECTED_PAIRACCESS32='10402e026a22d357b6340442379d3676320af5f1098810374c1242799d65b3a7'
+EXPECTED_PAIRPANEL32='ebbddc5d2f75d779b2e2ff9f066adea2f6ddd4978017e1d3cad9d9cabd166d5d'
 [[ $EUID -eq 0 ]] || { echo 'Run as root'; exit 1; }
 [[ -d "$APP" && ! -L "$APP" && -d "$STATE" && ! -L "$STATE" ]] || { echo 'Existing Manager not found'; exit 1; }
 [[ -f "$APP/manager.py" && ! -L "$APP/manager.py" && -f "$STATE/password" && ! -L "$STATE/password" ]] || exit 1
@@ -68,16 +74,17 @@ base_version() {
     elif [[ "$m" == "$EXPECTED_BASE29" && "$p" == "$EXPECTED_PANEL29" && "$b" == "$EXPECTED_BACKEND29" && "$pa" == "$EXPECTED_PAIRACCESS29" && "$pp" == "$EXPECTED_PAIRPANEL29" ]]; then echo 1.3.29
     elif [[ "$m" == "$EXPECTED_BASE30" && "$p" == "$EXPECTED_PANEL30" && "$b" == "$EXPECTED_BACKEND30" && "$pa" == "$EXPECTED_PAIRACCESS30" && "$pp" == "$EXPECTED_PAIRPANEL30" ]]; then echo 1.3.30
     elif [[ "$m" == "$EXPECTED_BASE31" && "$p" == "$EXPECTED_PANEL31" && "$b" == "$EXPECTED_BACKEND31" && "$pa" == "$EXPECTED_PAIRACCESS31" && "$pp" == "$EXPECTED_PAIRPANEL31" ]]; then echo 1.3.31
+    elif [[ "$m" == "$EXPECTED_BASE32" && "$p" == "$EXPECTED_PANEL32" && "$b" == "$EXPECTED_BACKEND32" && "$pa" == "$EXPECTED_PAIRACCESS32" && "$pp" == "$EXPECTED_PAIRPANEL32" ]]; then echo 1.3.32
     else return 1; fi
 }
 sha256sum -c SHA256SUMS.txt
 if (cd "$APP"; sha256sum --quiet -c -) < SHA256SUMS.txt 2>/dev/null; then
     systemctl is-active --quiet "$UNIT"
-    echo "MANAGER 1.3.32 READY (уже установлен)"
+    echo "MANAGER 1.3.33 READY (уже установлен)"
     exit 0
 fi
-BASE_VERSION=$(base_version) || { echo 'STOP: установленная версия не совпадает с проверенной 1.3.23, 1.3.24, 1.3.25, 1.3.26, 1.3.27, 1.3.28, 1.3.29, 1.3.30 или 1.3.31; изменений нет'; exit 1; }
-echo "Обновление Manager $BASE_VERSION → 1.3.32"
+BASE_VERSION=$(base_version) || { echo 'STOP: установленная версия не совпадает с проверенной 1.3.23, 1.3.24, 1.3.25, 1.3.26, 1.3.27, 1.3.28, 1.3.29, 1.3.30, 1.3.31 или 1.3.32; изменений нет'; exit 1; }
+echo "Обновление Manager $BASE_VERSION → 1.3.33"
 # Only this offline package's reviewed source files may be replaced.
 sha256sum -c SHA256SUMS.txt
 # Read-only live compatibility: no private keys or peer configuration are printed.
@@ -127,6 +134,7 @@ flock -w 15 -x 10
 CLIENT_SHA=$(file_sha "$STATE/awg-manager/clients.json")
 PAIR_SHA=$(file_sha "$STATE/paired-users.json")
 DELETE_SHA=$(file_sha "$STATE/paired-deletions.json")
+RECEIPT_SHA=$(file_sha "$STATE/paired-receipts.json")
 # No in-flight peer transaction can now survive the service stop.
 docker exec amnezia-awg2 test ! -d /opt/amnezia/awg/.obhodus-manager-lock
 [[ "$(docker exec amnezia-awg2 sha256sum /opt/amnezia/awg/awg0.conf | cut -d' ' -f1)" == "$AWG_SHA" ]] || { echo 'STOP: AWG configuration changed before upgrade'; exit 1; }
@@ -138,6 +146,87 @@ for f in "${FILES[@]}"; do
         cp -a -- "$APP/$f" "$BACKUP/$f"
     fi
 done
+# Offline, root-only backup. Never replay a credential snapshot automatically.
+mkdir -m 700 "$BACKUP/state"
+for name in keys.txt apply.json paired-users.json paired-deletions.json paired-receipts.json awg-manager/clients.json; do
+    [[ ! -L "$STATE/$name" ]] || exit 1
+    if [[ -f "$STATE/$name" ]]; then
+        install -D -m 0600 "$STATE/$name" "$BACKUP/state/$name"
+    fi
+done
+(cd "$BACKUP"; sha256sum ./*.py > previous.sha256)
+cp "$STAGE/checksums" "$BACKUP/installed.sha256"
+cat > "$BACKUP/rollback.sh" <<'UNDO'
+#!/usr/bin/env bash
+# Restore exactly the previous Manager executable files. Keep all current access state.
+set -Eeuo pipefail
+umask 077
+unset PYTHONOPTIMIZE PYTHONPATH PYTHONHOME
+cd -- "$(dirname -- "$0")"
+[[ $EUID -eq 0 ]] || exit 1
+APP=/opt/obhodus-manager
+STATE=/var/lib/obhodus-manager
+UNIT=obhodus-manager.service
+FILES=(manager.py awg_panel.py awg_manager.py paired_access.py paired_panel.py)
+[[ -d "$APP" && ! -L "$APP" && -d "$STATE" && ! -L "$STATE" && ! -L "$STATE/awg-manager" ]] || exit 1
+for f in awg-manager/upgrade.lock core-operation.lock awg-manager/lock; do [[ -f "$STATE/$f" && ! -L "$STATE/$f" ]] || exit 1; done
+exec 11>>"$STATE/awg-manager/upgrade.lock"; flock -w 15 -x 11
+exec 9>>"$STATE/core-operation.lock"; flock -w 15 -x 9
+exec 10>>"$STATE/awg-manager/lock"; flock -w 15 -x 10
+[[ ! -e "$STATE/core-trial.json" ]] || exit 1
+sha256sum --quiet -c previous.sha256
+(cd "$APP"; sha256sum --quiet -c -) < installed.sha256 || { echo 'STOP: версия панели уже изменилась'; exit 1; }
+for f in "${FILES[@]}"; do [[ ! -L "$f" && ! -L "$APP/$f" ]] || exit 1; done
+if [[ ! -f paired_access.py && -e "$STATE/paired-users.json" ]] || { [[ -e "$STATE/paired-deletions.json" ]] && ! grep -q '^def deletions(' paired_access.py; }; then
+    echo 'STOP: старая панель не поддерживает новые записи'; exit 1
+fi
+saved=$(mktemp -d)
+for f in "${FILES[@]}"; do cp -a -- "$APP/$f" "$saved/$f"; done
+restore_current() {
+    rc=$?
+    trap - EXIT INT TERM HUP
+    if (( rc != 0 )); then
+        systemctl stop "$UNIT" || true
+        for f in "${FILES[@]}"; do cp -a -- "$saved/$f" "$APP/$f"; done
+        systemctl restart "$UNIT" || true
+        echo 'Откат не прошёл. Возвращены файлы новой версии.' >&2
+    fi
+    rm -rf -- "$saved"
+    exit "$rc"
+}
+trap restore_current EXIT
+trap 'exit 1' INT TERM HUP
+systemctl stop "$UNIT"
+for f in "${FILES[@]}"; do
+    if [[ -f "$f" ]]; then
+        tmp=$(mktemp "$APP/.manager-rollback.XXXXXX")
+        cp -a -- "$f" "$tmp"; mv -T -- "$tmp" "$APP/$f"
+    else
+        rm -f -- "$APP/$f"
+    fi
+done
+(cd "$APP"; sha256sum --quiet -c -) < previous.sha256
+flock -u 10
+systemctl restart "$UNIT"
+systemctl is-active --quiet "$UNIT"
+python3 - <<'PY'
+import base64,json,time,urllib.request
+from pathlib import Path
+token=base64.b64encode(('admin:'+Path('/var/lib/obhodus-manager/password').read_text().strip()).encode()).decode()
+opener=urllib.request.build_opener(urllib.request.ProxyHandler({}))
+req=urllib.request.Request('http://127.0.0.1:8790/',headers={'Authorization':'Basic '+token})
+for attempt in range(10):
+    try:
+        with opener.open(req,timeout=10) as res:
+            if 'Обходус Manager'.encode() in res.read():break
+    except OSError:pass
+    time.sleep(1)
+else:raise SystemExit('Проверка отката не пройдена')
+PY
+echo 'Предыдущая версия Manager запущена. Доступы не изменены.'
+UNDO
+chmod 0700 "$BACKUP/rollback.sh"
+bash -n "$BACKUP/rollback.sh"
 rollback() {
     rc=$?
     trap - EXIT HUP INT TERM
@@ -169,6 +258,7 @@ done
 flock -u 10
 exec 10>&-
 systemctl restart "$UNIT"
+systemctl is-active --quiet "$UNIT"
 python3 - <<'PY'
 import base64,json,time,urllib.request
 from pathlib import Path
@@ -179,7 +269,7 @@ def fetch(path):
     with opener.open(req,timeout=12) as r: return r.read()
 for attempt in range(10):
     try:
-        assert 'Manager 1.3.32 · МТС / Толк / AmneziaWG'.encode() in fetch('')
+        assert 'Manager 1.3.33 · МТС / Толк / AmneziaWG'.encode() in fetch('')
         assert json.loads(fetch('?view=manifest'))['display']=='standalone'
         snapshot=json.loads(fetch('?view=snapshot'))
         assert 'transports' in snapshot['live'] and 'widths' in snapshot['history']
@@ -202,10 +292,11 @@ fi
 [[ "$(docker inspect --format '{{.Id}} {{.State.StartedAt}}' amnezia-awg2)" == "$AWG_ID" ]]
 [[ "$(docker exec amnezia-awg2 sha256sum /opt/amnezia/awg/awg0.conf | cut -d' ' -f1)" == "$AWG_SHA" ]]
 (cd "$APP"; sha256sum -c "$STAGE/checksums")
-[[ "$(file_sha "$STATE/awg-manager/clients.json")" == "$CLIENT_SHA" && "$(file_sha "$STATE/paired-users.json")" == "$PAIR_SHA" && "$(file_sha "$STATE/paired-deletions.json")" == "$DELETE_SHA" ]] || { echo 'STOP: состояние пользователей изменилось во время проверки'; exit 1; }
+[[ "$(file_sha "$STATE/awg-manager/clients.json")" == "$CLIENT_SHA" && "$(file_sha "$STATE/paired-users.json")" == "$PAIR_SHA" && "$(file_sha "$STATE/paired-deletions.json")" == "$DELETE_SHA" && "$(file_sha "$STATE/paired-receipts.json")" == "$RECEIPT_SHA" ]] || { echo 'STOP: состояние пользователей изменилось во время проверки'; exit 1; }
 trap - EXIT HUP INT TERM
 flock -u 11
 exec 11>&-
 rm -rf "$STAGE"
-echo "MANAGER 1.3.32 READY; backup: $BACKUP"
+echo "MANAGER 1.3.33 READY; backup: $BACKUP"
+printf 'Откат Manager при необходимости — bash %q\n' "$BACKUP/rollback.sh"
 echo 'AWG, RTC, existing configuration and access keys were not changed.'

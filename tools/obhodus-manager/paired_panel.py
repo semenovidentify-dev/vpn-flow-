@@ -3,7 +3,7 @@ import html
 
 def panel(csrf,request):
  return '''<div id="paired-users"><div class="people-head"><h2 class="screen-title">Пользователи <span id="pair-count"></span></h2><button id="pair-open" class="pair-primary" type="button" aria-label="Добавить пользователя"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>Добавить</button></div>
-<dialog id="pair-confirm" aria-labelledby="confirm-title"><h2 id="confirm-title"></h2><p id="confirm-note"></p><form method="dialog" data-managed-submit="true"><button value="cancel" autofocus>Отмена</button><button value="delete" id="confirm-remove">Удалить</button></form></dialog>
+<dialog id="pair-confirm" aria-labelledby="confirm-title"><h2 id="confirm-title"></h2><p id="confirm-note"></p><div class="confirm-actions"><button type="button" id="confirm-cancel" autofocus>Отмена</button><button type="button" id="confirm-remove">Удалить</button></div></dialog>
 <p id="pair-feedback" class="muted" role="status" aria-live="polite"></p><section id="pair-form-card" hidden><form id="pair-form" data-managed-submit="true"><label>Имя пользователя<input name="name" required maxlength="80" placeholder="Например, Pixel 10" autocomplete="off"></label><fieldset><legend>Тип доступа</legend><label><input type="radio" name="mode" value="both" checked> LTE + Wi-Fi</label><label><input type="radio" name="mode" value="lte"> Только LTE</label><label><input type="radio" name="mode" value="wifi"> Только Wi-Fi</label></fieldset><label class="pair-owner"><input type="checkbox" name="owner"> Для себя (владелец)</label><p id="pair-setup" class="muted" hidden>Для выпуска Wi-Fi сначала настройте подключение сервера. <button id="pair-template-open" class="pair-secondary" type="button">Настроить Wi-Fi</button></p><button class="pair-primary" type="submit">Создать ключ</button><button type="button" class="pair-secondary" id="pair-cancel">Отмена</button></form></section>
 <div id="pair-template-host" hidden></div><p id="pair-conflicts" hidden role="alert"></p><div id="pair-list" aria-busy="false"></div><button id="pair-retry-list" type="button" class="pair-secondary" hidden>Повторить загрузку списка</button><dialog id="pair-export" hidden aria-labelledby="pair-export-title"><h2 id="pair-export-title">Ключ</h2><p class="muted">Передайте только владельцу устройства.</p><div class="actions"><button id="pair-copy" type="button">Копировать</button><button id="pair-save" type="button" hidden>Скачать .conf</button><button id="pair-qr" type="button" hidden>QR-код</button></div><p id="pair-local-feedback" role="status" aria-live="polite"></p><textarea id="pair-secret" readonly rows="5" autocomplete="off" spellcheck="false" aria-label="Конфигурация"></textarea><img id="pair-qr-image" hidden alt="QR-код конфигурации"><button id="pair-close" class="pair-secondary" type="button">Закрыть</button></dialog>
 <details class="pair-legacy" id="pair-global-more"><summary>Дополнительно</summary><section id="pair-migration"><details><summary>Переход со старых ключей</summary><p>Сначала выпустите доступ «Для себя», установите оба новых профиля и отдельно проверьте интернет по LTE и Wi-Fi. Подтвердите проверку в карточке. После этого удаляйте только ненужные старые ключи по одному. Исходные защищённые ключи остаются резервом.</p><button id="pair-legacy-revoke" type="button" class="pair-secondary">Отозвать все старые ключи LTE</button></details></section><details class="pair-legacy"><summary>Ранее созданные Wi-Fi-ключи</summary><div id="pair-old-wifi"></div></details><div id="pair-old-lte"></div><details id="pair-archive" hidden><summary>Удалённые пользователи</summary><div id="pair-archive-list"></div></details><button id="pair-refresh" type="button" class="pair-secondary">Обновить список</button></details><input id="pair-csrf" type="hidden" value="'''+html.escape(csrf,quote=True)+'''"><input id="pair-request" type="hidden" value="'''+html.escape(request,quote=True)+'''"></div>'''
@@ -36,7 +36,7 @@ function reveal(){
 $("pair-export").addEventListener("cancel",clearExport)
 function clearExport(){if($("pair-export").open)$("pair-export").close();epoch++;secret="";secretType="";secretId="";secretName="";$("pair-secret").value="";$("pair-local-feedback").textContent="";$("pair-qr-image").hidden=true;$("pair-qr-image").removeAttribute("src");$("pair-export").hidden=true;if(url){URL.revokeObjectURL(url);url=""}}
 function newId(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join("")}
-async function fetchBound(url,opts={},ms=45000,format="json"){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),ms);try{opts.signal?.addEventListener("abort",()=>controller.abort(),{once:true});const r=await fetch(url,{...opts,cache:"no-store",credentials:"same-origin",signal:controller.signal});if(!r.ok){let msg="Действие не подтверждено.";try{msg=(await r.json()).error||msg}catch(_){}throw Error(msg)}return format==="qr"?await r.blob():await r.json()}catch(e){if(e.name==="AbortError"||e instanceof TypeError)throw Error("Ответ не получен. Проверьте карточку; повтор по тому же запросу не создаёт лишний ключ.");throw e}finally{clearTimeout(timer)}}
+async function fetchBound(url,opts={},ms=45000,format="json"){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),ms);try{opts.signal?.addEventListener("abort",()=>controller.abort(),{once:true});const r=await fetch(url,{...opts,cache:"no-store",credentials:"same-origin",signal:controller.signal});if(!r.ok){let msg="Действие не подтверждено.";try{msg=(await r.json()).error||msg}catch(_){}throw Error(msg)}return format==="qr"?await r.blob():await r.json()}catch(e){if(e.name==="AbortError"||e instanceof TypeError)throw Error("Ответ не получен. Проверьте карточку. Повтор по тому же запросу не создаёт лишний ключ.");throw e}finally{clearTimeout(timer)}}
 async function post(action,fields={},format="json"){return fetchBound("/",{method:"POST",headers:{Accept:format==="qr"?"image/png":"application/json","Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({csrf,action,...fields})},45000,format)}
 function show(id,name,type,value){if(!active())return;clearExport();secretId=id;secretName=name;secretType=type;secret=value;$("pair-export-title").textContent=(type==="pair"?"Ключ · ":type==="pair_wifi"?"Только Wi-Fi · ":type==="pair_lte"?"Только LTE · ":type==="lte"?"LTE: ":"Wi-Fi: ")+name;$("pair-secret").value=value;$("pair-secret").hidden=false;$("pair-save").hidden=type!=="wifi";$("pair-qr").hidden=type==="wifi"&&!state?.wifi?.qr;reveal()}
 function selected(v){const t=$("pair-secret");t.hidden=false;t.value=v;t.focus({preventScroll:true});t.setSelectionRange(0,v.length);try{const copied=document.execCommand("copy");if(copied){say("Ключ скопирован.");$("pair-local-feedback").textContent="Скопировано.";return true}}catch(_){}$("pair-local-feedback").textContent="Автокопирование недоступно. Нажмите и удерживайте текст, затем выберите «Копировать».";say("Ключ готов к ручному копированию.");return false}
@@ -48,6 +48,8 @@ $("pair-copy").addEventListener("click",async()=>{try{const v=secret||await ensu
 function bytes(n){if(typeof n!=="number"||!Number.isFinite(n)||n<0)return "—";const units=["Б","КБ","МБ","ГБ","ТБ","ПБ","ЭБ"];let i=0;while(n>=1024&&i<units.length-1){n/=1024;i++}return n.toLocaleString("ru-RU",{maximumFractionDigits:i===0?0:1})+" "+units[i]}
 function traffic(row){return el("small",row?.traffic?"Счётчик: ↓ "+bytes(row.traffic.download)+" · ↑ "+bytes(row.traffic.upload):"Трафик: недоступно","muted")}
 async function action(op,id,name,confirmText){if(working)return;if(confirmText&&!confirm(confirmText))return;working=true;clearExport();try{const result=await post(op,{id});if(active()){say(result.lte==="pending"||result.wifi==="pending"?"Выпуск пока не завершён.":result.message||"");await refresh()}}catch(e){if(active()){say(e.message);await refresh()}}finally{working=false}}
+$("confirm-cancel").onclick=()=>$("pair-confirm").close("cancel");
+$("confirm-remove").onclick=()=>$("pair-confirm").close("delete");
 function confirmRemoval(u){
  const box=$("pair-confirm"), retry=!!u.deletion;
  $("confirm-title").textContent=retry?"Повторить удаление?":"Удалить «"+u.name+"»?";
@@ -103,7 +105,7 @@ function render(d){
  const combinedRow=el("div",undefined,"actions pair-key-actions");combined(combinedRow,u,u.name);if(combinedRow.children.length)c.append(combinedRow);
  const more=el("details",undefined,"pair-more");more.open=open.has(u.id);const summary=el("summary");summary.append(icon("more"));summary.setAttribute("aria-label","Управление · "+u.name);summary.title="Управление";more.append(summary);if(u.lte!=="not_requested")more.append(lteRow(u,l));if(u.wifi!=="not_requested")more.append(wifiRow(u.id,u.name,w,u.owner||u.wifi==="pending"));
  if(u.lte==="pending"||u.wifi==="pending"){c.append(el("p","Не все ключи созданы. Готовый доступ сохранён.","pair-warning"));c.append(button("Повторить выпуск",()=>action("pair_retry",u.id,u.name),"pair-secondary"));more.append(el("small","Если существующий LTE-ключ не подтверждён, сначала синхронизируйте LTE."))}
- if(u.owner){more.append(el("small",u.tested?"Профили проверены владельцем. Старые защищённые ключи сохранены.":"Новый доступ защищён от удаления. Проверьте два профиля на телефоне; перед отзывом старых ключей нужна проверка обоих LTE-транспортов."));
+ if(u.owner){more.append(el("small",u.tested?"Профили проверены владельцем. Старые защищённые ключи сохранены.":"Новый доступ защищён от удаления. Проверьте два профиля на телефоне. Перед отзывом старых ключей нужна проверка обоих LTE-транспортов."));
  if(!u.tested&&u.lte==="ready"&&u.wifi==="ready"&&l?.active&&l.confirmed&&state.ktalk_sync===true&&w?.active)c.append(button("Я проверил LTE и Wi-Fi",async()=>{if(!confirm("Подтверждаете, что оба новых профиля установлены и реально работают на вашем устройстве? Старые ключи пока останутся."))return;try{await post("pair_attest",{id:u.id,proof:"tested_both"});say("Проверка владельца сохранена.");await refresh()}catch(e){say(e.message)}},"pair-owner-check"))}
  if(!u.owner){const del=button("Удалить пользователя",()=>deleteUser(u),"pair-secondary pair-delete-user");
  const noTrackedKeys=(u.lte==="not_requested"||(!l&&state.lte_ready))&&(u.wifi==="not_requested"||(!w&&state.wifi?.ready));
@@ -159,9 +161,9 @@ function combined(a,d,name){
  const btn=button("Синхронизировать LTE",()=>syncLTE(d.id),"pair-sync-btn");
  btn.title="Подтвердить текущий список LTE-ключей. Новые ключи не создаются.";
  a.append(btn);
- if(wifiReady&&wantsWifi)a.append(button("Копировать только Wi-Fi",()=>copyUnified(d.id,name,"wifi"),"pair-wifi-only-btn"));
+ if(wifiReady&&wantsWifi)a.append(button("Копировать только Wi-Fi",()=>copyUnified(d.id,name,"wifi"),"pair-wifi-only-btn"),button("QR только Wi-Fi",()=>qr(d.id,name,"pair_wifi"),"pair-qr-btn"));
  return}
- if(wifiReady&&wantsLTE&&wantsWifi){a.classList.add("pair-recovery-actions");a.append(button("Копировать только Wi-Fi",()=>copyUnified(d.id,name,"wifi"),"pair-wifi-only-btn"));return}
+ if(wifiReady&&wantsLTE&&wantsWifi){a.classList.add("pair-recovery-actions");a.append(button("Копировать только Wi-Fi",()=>copyUnified(d.id,name,"wifi"),"pair-wifi-only-btn"),button("QR только Wi-Fi",()=>qr(d.id,name,"pair_wifi"),"pair-qr-btn"));return}
 
 }
 window.addEventListener("pagehide",clearExport)
@@ -194,7 +196,7 @@ main :is(button,summary,a):active{opacity:.76}
 #home [data-live].good,#home [data-live=state].good,#home [data-live=ktalk_state].good,main #awg-status.good{color:var(--good)}
 #home .tile strong[data-live=user_count]{font-size:26px;letter-spacing:-.04em}
 #dock .manager-nav a[aria-current]{color:#171b17}
-#dock .manager-nav .nav-selection{background:var(--lime)}
+#dock .manager-nav .nav-selection:before{background:var(--lime)}
 #dock .manager-nav a{min-height:44px}
 main .flow-core-detail-box{margin-top:5px}
 main .flow-core-detail-box summary{min-height:44px;font-size:14px;color:var(--muted)}
@@ -282,7 +284,7 @@ main #awg-template-section textarea{font-size:16px}
 body:has(#paired-users dialog[open]){overflow:hidden}
 #paired-users dialog h2{font-size:21px;letter-spacing:-.03em;line-height:1.25}
 #paired-users dialog p{color:#555f56;font-size:14px}
-#pair-confirm form{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#pair-confirm .confirm-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 #paired-users #confirm-remove{background:#bc292a;color:white}
 #pair-export textarea{width:100%;background:#f7f8f7;color:#2c3729;border:1px solid var(--edge);border-radius:12px;padding:10px;resize:vertical;font:15px ui-monospace,monospace;overflow-wrap:anywhere;margin-top:10px}
 #paired-users #pair-copy{background:var(--lime)}

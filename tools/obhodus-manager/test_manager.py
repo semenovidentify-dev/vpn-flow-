@@ -444,7 +444,7 @@ class ManagerTests(unittest.TestCase):
     def test_dashboard_navigation_and_pending_feedback(self):
         with patch.object(m,'diagnostic',return_value={'vpn_active':True,'old_manager_active':True}), patch.object(m,'read_stats',return_value=None):
             page=m.page('csrf')
-        for fragment in ('1.3.32 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
+        for fragment in ('1.3.33 ·','href="#home"','href="#access"','href="#traffic"','href="#system"','Выполняется…','Отпечаток:'):
             self.assertIn(fragment,page)
         self.assertNotIn(self.owner['key'],page)
 
@@ -671,7 +671,7 @@ class ManagerTests(unittest.TestCase):
 
     def test_manifest_stays_same_origin(self):
         manifest=m.app_manifest()
-        self.assertEqual(manifest['start_url'],'/')
+        self.assertEqual(manifest['start_url'],'/#access')
         self.assertEqual(manifest['scope'],'/')
         self.assertEqual(manifest['display'],'standalone')
         self.assertEqual(manifest['background_color'],'#f6f6f6')
@@ -1035,7 +1035,7 @@ class ManagerTests(unittest.TestCase):
             page=m.page('csrf')
         self.assertNotIn('<header>',page)
         self.assertNotIn('id="theme-toggle"',page)
-        self.assertIn('Manager 1.3.32 · МТС / Толк',page)
+        self.assertIn('Manager 1.3.33 · МТС / Толк',page)
         self.assertIn('class="home-traffic"',page)
         self.assertNotIn('class="today-card"',page)
         self.assertIn('data-live="hist1"',m.today_panel())
