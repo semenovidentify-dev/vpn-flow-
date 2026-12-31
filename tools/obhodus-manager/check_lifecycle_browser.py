@@ -35,7 +35,7 @@ def flow(page,ctx,env):
         page.locator("#pair-open").click();shoot("create",width);page.locator("#pair-cancel").click()
     page.set_viewport_size(dict(width=390,height=844))
     if not old:
-        import io,zxingcpp
+        import io,base64,zxingcpp
         from PIL import Image
         uri=reg.unified(uid)
         other={u:reg.unified(u) for u in m.paired_access.records(m.STATE) if u!=uid}
@@ -45,7 +45,15 @@ def flow(page,ctx,env):
         with page.expect_response(lambda r:r.request.method=='POST' and 'action=pair_qr' in (r.request.post_data or '')) as qr:
             card.locator('.pair-key-actions .pair-qr-btn').click()
         expect(page.locator('#pair-qr-image')).to_be_visible()
-        assert zxingcpp.read_barcode(Image.open(io.BytesIO(qr.value.body()))).bytes==uri.encode()
+        assert qr.value.status==200 and qr.value.headers['content-type']=='image/png'
+        assert qr.value.headers['cache-control']=='no-store'
+        # Decode the exact image shown by Chromium, without writing the secret to disk.
+        payload=page.locator('#pair-qr-image').evaluate('''async img=>{
+          await img.decode();const c=document.createElement("canvas");
+          c.width=img.naturalWidth;c.height=img.naturalHeight;
+          c.getContext("2d").drawImage(img,0,0);return c.toDataURL().split(",")[1]}''')
+        assert zxingcpp.read_barcode(Image.open(io.BytesIO(base64.b64decode(payload)))).bytes==uri.encode()
+        print('Key clipboard and visible QR match',flush=True)
         page.locator('#pair-close').click()
         assert page.locator('#pair-secret').input_value()=='' and not page.locator('#pair-qr-image').get_attribute('src')
         card.locator('.pair-more summary').click()
@@ -96,6 +104,10 @@ def flow(page,ctx,env):
         assert all(any(u['id']==env[n]['id'] and u['key']==env[n]['key'] and u['active'] for u in m.load()['users']) for n in ('guest','owner'))
         assert uri not in page.content()
         print('Lifecycle / clipboard / decoded PNG / both block cycles / cancel / pending / reload / retry / same name / replay / isolation PASS')
+        health=Path('deploy_awg_manager.sh').read_text().split("python3 - <<'PY'")[-1].split('\nPY\n')[0]
+        m.atomic(m.STATE/'password',env['srv'].password)
+        exec(compile(health.replace('/var/lib/obhodus-manager/password',str(m.STATE/'password')),'install-health','exec'),{})
+        print('Authenticated install health via real HTTP PASS')
     assert not env['errors'],env['errors']
 
 if __name__=="__main__":main(flow)

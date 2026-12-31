@@ -38,13 +38,6 @@ elif [ "$3" = awg ]; then echo test-version
 fi
 exit 0
 '''
-        python='''#!/bin/sh
-if [ "$1" = "-" ] && [ "$#" = 1 ]; then
-  read -r line || true
-  if echo "$line" | grep -q '^import base64'; then cat >/dev/null; exit "$HEALTH_FAILURE";fi
-fi
-exec "$REAL_PYTHON" "$@"
-'''
         # For this fixture use real Python for package validation but mock only the HTTP health invocation.
         # Avoid consuming the first line of vendored QR smoke by invoking shell wrapper with explicit helper.
         python='''#!/bin/sh
@@ -57,10 +50,10 @@ exec "$REAL_PYTHON" "$@"
 '''
         for name,body in [('systemctl',sy),('docker',docker),('python3',python)]:
             p=self.fake/name;p.write_text(body);p.chmod(0o755)
-    def deploy(self,fail=0):
+    def deploy(self,fail=0,script=None):
         import sys
         env=dict(os.environ,PATH=str(self.fake)+':'+os.environ['PATH'],TEST_LOG=str(self.root/'calls'),HEALTH_FAILURE=str(fail),REAL_PYTHON=sys.executable)
-        return subprocess.run(['bash',str(self.source/'deploy_awg_manager.sh')],env=env,capture_output=True,text=True,timeout=25)
+        return subprocess.run(['bash',str(script or self.source/'deploy_awg_manager.sh')],env=env,capture_output=True,text=True,timeout=25)
     def test_success_and_unchanged_core(self):
         r=self.deploy();self.assertEqual(r.returncode,0,r.stderr);self.assertIn('MANAGER 1.3.33 READY',r.stdout)
         self.assertIn('import awg_manager', (self.app/'manager.py').read_text())
@@ -124,7 +117,7 @@ exec "$REAL_PYTHON" "$@"
         self.assertEqual({name:(self.app/name).read_text() for name in old},old)
         self.assertEqual((self.state/'keys.txt').read_text(),'untouched')
         self.assertEqual((self.state/'paired-users.json').read_text(),'existing paired state')
-    def test_actual_32_archive_install_and_idempotent_rerun(self):
+    def prepare_32_archive(self):
         import tarfile,re
         root=pathlib.Path(__file__).resolve().parent
         archive=root.parent.parent/'release-bundles'/'Obhodus-Manager-1.3.32.tar.gz'
@@ -141,6 +134,9 @@ exec "$REAL_PYTHON" "$@"
                 (self.app/name).write_bytes(data)
         (self.source/'deploy_awg_manager.sh').write_text(fixture)
         (self.state/'paired-users.json').write_text('existing paired state')
+        return constants
+    def test_actual_32_archive_install_and_idempotent_rerun(self):
+        constants=self.prepare_32_archive()
         r=self.deploy();self.assertEqual(r.returncode,0,r.stderr);self.assertIn('1.3.32 → 1.3.33',r.stdout)
         for name in constants.values():self.assertEqual((self.app/name).read_bytes(),(self.source/name).read_bytes())
         calls=(self.root/'calls').read_text();backups=sorted(self.root.glob('backup.*'))
@@ -149,6 +145,41 @@ exec "$REAL_PYTHON" "$@"
         self.assertEqual((self.root/'calls').read_text()[len(calls):],'systemctl is-active --quiet obhodus-manager.service\n')
         self.assertEqual((self.state/'keys.txt').read_text(),'untouched')
         self.assertEqual((self.state/'paired-users.json').read_text(),'existing paired state')
+    def test_actual_32_both_rollbacks_preserve_live_state_and_intervening_changes(self):
+        files=self.prepare_32_archive()
+        def code():return {f:(self.app/f).read_bytes() for f in files.values()}
+        before=code()
+        for f in ['apply.json','paired-deletions.json','paired-receipts.json']:
+            (self.state/f).write_text('{}')
+        state={f:(self.state/f).read_bytes() for f in ('apply.json','paired-users.json','paired-deletions.json','paired-receipts.json','keys.txt','awg-manager/clients.json')}
+        r=self.deploy(1)
+        self.assertNotEqual(r.returncode,0)
+        self.assertEqual(code(),before)
+        self.assertTrue(all((self.state/f).read_bytes()==v for f,v in state.items()))
+        pre=set(self.root.glob('backup.*'))
+        r=self.deploy();self.assertEqual(r.returncode,0,r.stderr)
+        backup,=set(self.root.glob('backup.*'))-pre
+        self.assertEqual(backup.stat().st_mode&0o077,0)
+        for f,v in state.items():
+            copy=backup/'state'/f
+            self.assertEqual(copy.read_bytes(),v)
+            self.assertEqual(copy.stat().st_mode&0o077,0)
+        current=code(); self.assertNotEqual(current,before)
+        for f in ('keys.txt','paired-users.json','awg-manager/clients.json'):
+            state[f]=b'changed since deployment'
+            (self.state/f).write_bytes(state[f])
+        rollback=backup/'rollback.sh'
+        r=self.deploy(1,rollback)
+        self.assertNotEqual(r.returncode,0)
+        self.assertEqual(code(),current)
+        r=self.deploy(0,rollback);self.assertEqual(r.returncode,0,r.stderr)
+        self.assertEqual(code(),before)
+        self.assertTrue(all((self.state/f).read_bytes()==v for f,v in state.items()))
+        self.assertNotEqual(self.deploy(0,rollback).returncode,0)
+        for line in (self.root/'calls').read_text().splitlines():
+            if line.startswith(('systemctl stop','systemctl restart')):
+                self.assertEqual(line.split()[-1],'obhodus-manager.service')
+            self.assertFalse(line.startswith(('docker restart','docker stop')))
     def test_actual_31_archive_install_and_idempotent_rerun(self):
         import tarfile,re
         root=pathlib.Path(__file__).resolve().parent
