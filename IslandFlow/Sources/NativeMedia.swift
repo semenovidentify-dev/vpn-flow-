@@ -84,6 +84,46 @@ final class AppleEventMediaAccess: NativeMediaAccess {
             DispatchQueue.main.async { completion(result) }
         }
     }
+    // Send user-visible metadata as Apple event descriptors, never as script source.
+    func seek(_ source:MediaSource,track:MusicTrack,position:Double,completion:@escaping (Bool)->Void) {
+        queue.async { [weak self] in
+            let ok=self?.performSeek(source,track:track,position:position) ?? false
+            DispatchQueue.main.async{completion(ok)}
+        }
+    }
+    private func performSeek(_ source:MediaSource,track:MusicTrack,position:Double)->Bool {
+        guard let id=source.bundleID, running(source),let title=track.title,
+              position.isFinite,position>=0,position<360000 else{return false}
+        let target=NSAppleEventDescriptor(bundleIdentifier:id)
+        guard AEDeterminePermissionToAutomateTarget(target.aeDesc,AEEventClass(typeWildCard),AEEventID(typeWildCard),false)==noErr else{return false}
+        let body="""
+        on moveplayback(wantTitle, wantArtist, newPos)
+          if application id "\(id)" is not running then return false
+          with timeout of 2 seconds
+            tell application id "\(id)"
+              set t to current track
+              if (name of t as text) is not wantTitle then return false
+              if (artist of t as text) is not wantArtist then return false
+              set player position to newPos
+              return true
+            end tell
+          end timeout
+        end moveplayback
+        """
+        let key=source.rawValue+"seek"
+        guard let script=scripts[key] ?? NSAppleScript(source:body) else{return false}
+        scripts[key]=script
+        let event=NSAppleEventDescriptor(eventClass:AEEventClass(kASAppleScriptSuite),eventID:AEEventID(kASSubroutineEvent),targetDescriptor:nil,returnID:AEReturnID(kAutoGenerateReturnID),transactionID:AETransactionID(kAnyTransactionID))
+        event.setParam(NSAppleEventDescriptor(string:"moveplayback"),forKeyword:AEKeyword(keyASSubroutineName))
+        let args=NSAppleEventDescriptor.list()
+        args.insert(NSAppleEventDescriptor(string:title),at:1)
+        args.insert(NSAppleEventDescriptor(string:track.artist ?? ""),at:2)
+        args.insert(NSAppleEventDescriptor(double:position),at:3)
+        event.setParam(args,forKeyword:AEKeyword(keyDirectObject))
+        var error:NSDictionary?
+        let result=script.executeAppleEvent(event,error:&error)
+        return error==nil && result.booleanValue
+    }
     private func execute(_ source: MediaSource, ask: Bool, action: MusicAction?) -> NativeRead {
         guard let id=source.bundleID, running(source), let body=Self.script(source,action:action) else {return .unavailable("Открой плеер")}
         let target=NSAppleEventDescriptor(bundleIdentifier:id)
@@ -121,6 +161,7 @@ final class NativeMediaRemote: ObservableObject {
     private var generation=0
     private var deferredAsk=false
     private var queuedAction:MusicAction?
+    private var queuedSeek:(MusicTrack,Double)?
     private var timer:Timer?
     private var observers:[NSObjectProtocol]=[]
     init(access: NativeMediaAccess = AppleEventMediaAccess(), observe:Bool=true) {
@@ -140,7 +181,7 @@ final class NativeMediaRemote: ObservableObject {
     var canControl:Bool {visible && !suspended && online && !pending && status?.state?.track != nil}
     private func publish(_ value:MusicStatus?) {if status != value {status=value}}
     private func msg(_ value:String){if message != value{message=value}}
-    private func invalidate(){generation += 1;timer?.invalidate();timer=nil;deferredAsk=false;queuedAction=nil;publish(nil);pending=false}
+    private func invalidate(){generation += 1;timer?.invalidate();timer=nil;deferredAsk=false;queuedAction=nil;queuedSeek=nil;publish(nil);pending=false}
     func select(_ value:MediaSource, ask:Bool=false) {
         source=value;blocked=false;invalidate()
         refresh(ask:ask)
@@ -150,6 +191,18 @@ final class NativeMediaRemote: ObservableObject {
     func setExpanded(_ value:Bool){guard expanded != value else{return};expanded=value;timer?.invalidate();timer=nil;schedule()}
     func authorize(){blocked=false;invalidate();refresh(ask:true)}
     func send(_ action:MusicAction){guard canControl else{return};if busy {queuedAction=action;pending=true;msg("Выполняется…")} else {refresh(action:action)}}
+    func seek(_ position:Double){
+        guard canControl, let concrete=access as? AppleEventMediaAccess,let track=status?.state?.track else{return}
+        if busy {queuedSeek=(track,position);pending=true;return}
+        let epoch=generation
+        timer?.invalidate();timer=nil;busy=true;pending=true
+        concrete.seek(source,track:track,position:position){[weak self] ok in
+            guard let self else{return}
+            self.busy=false
+            if self.generation==epoch {self.pending=false;if !ok{self.msg("Нет подтверждения")}}
+            self.refresh(ask:self.deferredAsk)
+        }
+    }
     private func refresh(ask:Bool=false, action:MusicAction?=nil) {
         guard visible && !suspended && !blocked && source.bundleID != nil else{return}
         if busy {if ask {deferredAsk=true};return}
@@ -169,6 +222,10 @@ final class NativeMediaRemote: ObservableObject {
             case .consentRequired:self.publish(nil);self.blocked=true;self.msg("Разреши управление")
             case .denied:self.publish(nil);self.blocked=true;self.msg("Нет разрешения")
             case .unavailable(let reason):self.publish(nil);self.msg(reason)
+            }
+            if let (expected,pos)=self.queuedSeek {
+                self.queuedSeek=nil
+                if self.canControl && self.status?.state?.track==expected {self.seek(pos);return}
             }
             if let queued=self.queuedAction {self.queuedAction=nil;if self.online && !self.blocked {self.refresh(action:queued);return}}
             self.schedule()
@@ -208,6 +265,7 @@ final class MediaHub: ObservableObject {
         chrome.$status.sink{[weak self] value in guard let self,self.source == .chromeYandex else{return};self.setStatus(value)}.store(in:&cancellables)
         chrome.$message.sink{[weak self] value in guard let self,self.source == .chromeYandex else{return};self.setMessage(value)}.store(in:&cancellables)
         chrome.$pending.sink{[weak self] value in guard let self,self.source == .chromeYandex else{return};self.pending=value}.store(in:&cancellables)
+        chrome.$seekable.sink{[weak self] _ in guard let self,self.source == .chromeYandex else{return};self.objectWillChange.send()}.store(in:&cancellables)
         chrome.$supported.sink{[weak self] _ in guard let self,self.source == .chromeYandex else{return};self.objectWillChange.send()}.store(in:&cancellables)
     }
     private(set) var artwork:NSImage?
@@ -219,6 +277,20 @@ final class MediaHub: ObservableObject {
         }
         sampledAt=Date()
         status=value
+    }
+    var playbackID:String {
+        [source.rawValue,source == .chromeYandex ? chrome.session ?? "" : "",trackTitle ?? "",artist ?? ""].joined(separator:"\u{0}")
+    }
+    var canSeek:Bool {
+        guard online,let duration=status?.state?.duration,duration>0,duration.isFinite,
+              duration<360000,status?.state?.progress != nil else{return false}
+        return source == .chromeYandex ? chrome.seekable : source.bundleID != nil
+    }
+    func seek(_ value:Double,for id:String) {
+        guard id==playbackID,canSeek,visible,!suspended,!pending,value.isFinite,
+              let duration=status?.state?.duration else{return}
+        let seconds=min(max(0,duration-0.15),max(0,value))
+        if source == .chromeYandex {chrome.seek(seconds)} else {native.seek(seconds)}
     }
     func supports(_ action:MusicAction)->Bool {
         source != .chromeYandex || chrome.supported.contains(action)

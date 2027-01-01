@@ -6,12 +6,12 @@ const allowed=["https://music.yandex.ru","https://music.yandex.com"];
 const text=x=>typeof x==="string"?x.trim().slice(0,250):"";
 const num=x=>typeof x==="number"&&Number.isFinite(x)&&x>=0?x:null;
 const empty=()=>({type:"state",title:"",artist:"",playing:false,position:null,duration:null,canToggle:false});
-const actions={toggle:"canToggle",previous:"canPrevious",next:"canNext"};
+const actions={toggle:"canToggle",seek:"canSeek",previous:"canPrevious",next:"canNext"};
 function sanitize(m){
   if(!m||m.type!=="state")return null;
   const v={type:"state",title:text(m.title),artist:text(m.artist),playing:m.playing===true,
     position:num(m.position),duration:num(m.duration),canToggle:m.canToggle===true,
-    canPrevious:m.canPrevious===true,canNext:m.canNext===true};
+    canSeek:m.canSeek===true&&num(m.duration)>0,canPrevious:m.canPrevious===true,canNext:m.canNext===true};
   if(typeof m.art==="string" && m.art.length<=2800 && /^\/9j\/[A-Za-z0-9+/]+=*$/.test(m.art)) v.art=m.art;
   if(m.reply&&typeof m.reply.id==="string"&&m.reply.id.length<=64&&typeof m.reply.ok==="boolean")
     v.reply={id:m.reply.id,ok:m.reply.ok};
@@ -28,9 +28,10 @@ function route(connected,m){
   const item=states.get(active);
   const reject=()=>{if(port===connected)post({...current(),reply:{id:m.id,ok:false}})};
   if(!item || m.session!==item.session || !item.value[actions[m.action]] || Date.now()-item.time>15000){reject();return}
+  if(m.action==="seek"&&(num(m.position)===null||m.position>=item.value.duration)){reject();return}
   // Pin to one top-level document. Reused tab IDs must never receive a late command.
   const target=item.doc?{documentId:item.doc}:{frameId:0};
-  chrome.tabs.sendMessage(active,{action:m.action,id:m.id,title:item.value.title,artist:item.value.artist},target).catch(reject);
+  chrome.tabs.sendMessage(active,{action:m.action,id:m.id,position:m.action==="seek"?m.position:undefined,title:item.value.title,artist:item.value.artist},target).catch(reject);
 }
 function post(value){
   if(!port&&value.title&&Date.now()-lastAttempt>=retryMs){
@@ -66,6 +67,7 @@ chrome.runtime.onMessage.addListener((m,sender)=>{
   if(sender.id!==chrome.runtime.id||sender.frameId!==0||!sender.tab||!Number.isInteger(sender.tab.id))return;
   let url;try{url=new URL(sender.url)}catch{return}
   if(!allowed.includes(url.origin))return;
+  if(sender.documentLifecycle && sender.documentLifecycle!=="active")return;
   const value=sanitize(m);if(!value)return;
   const reply=value.reply;delete value.reply;
   const id=sender.tab.id, doc=sender.documentId, old=states.get(id);

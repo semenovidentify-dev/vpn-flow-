@@ -128,6 +128,7 @@ struct ChromeSnapshot:Decodable {
     let canToggle:Bool
     let canNext:Bool?
     let canPrevious:Bool?
+    let canSeek:Bool?
     let session:String?
     let art:String?
     struct Reply:Decodable{let id:String;let ok:Bool}
@@ -156,7 +157,8 @@ final class ChromeMediaRemote:ObservableObject{
     @Published private(set) var message="Открой Яндекс Музыку"
     @Published private(set) var pending=false
     @Published private(set) var supported=Set<MusicAction>()
-    private var session:String?
+    private(set) var session:String?
+    @Published private(set) var seekable=false
     private var listener:DispatchSourceRead?
     private let acceptQueue=DispatchQueue(label:"IslandFlow.chrome.accept",qos:.utility)
     private var generation=0
@@ -219,7 +221,7 @@ final class ChromeMediaRemote:ObservableObject{
     }
     private func clear(){
         expiry?.invalidate();expiry=nil;commandTimer?.invalidate();commandTimer=nil;commandID=nil
-        session=nil;show(nil);if pending{pending=false};if !supported.isEmpty{supported=[]};msg("Открой Яндекс Музыку")
+        session=nil;if seekable{seekable=false};show(nil);if pending{pending=false};if !supported.isEmpty{supported=[]};msg("Открой Яндекс Музыку")
     }
     private func receive(_ v:ChromeSnapshot){
         guard !v.title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{clear();return}
@@ -229,6 +231,8 @@ final class ChromeMediaRemote:ObservableObject{
                 commandTimer?.invalidate();commandTimer=nil;commandID=nil;pending=false
             }
         }
+        let permitsSeek=v.session != nil && v.canSeek==true && (v.duration ?? 0)>0 && v.position != nil
+        if permitsSeek != seekable {seekable=permitsSeek}
         var allowed=Set<MusicAction>()
         if v.canToggle { allowed.insert(.toggle) }
         if v.session != nil && v.canNext == true { allowed.insert(.next) }
@@ -244,9 +248,18 @@ final class ChromeMediaRemote:ObservableObject{
         let t=Timer(timeInterval:13,repeats:false){[weak self] _ in self?.clear()};t.tolerance=1;expiry=t;RunLoop.main.add(t,forMode:.common)
     }
     func send(_ action:MusicAction){
-        guard canControl(action),let c=connection else{return}
+        guard canControl(action) else{return}
+        sendCommand(action.rawValue,position:nil)
+    }
+    func seek(_ seconds:Double){
+        guard seekable,visible,!suspended,online,!pending,seconds.isFinite,seconds>=0,
+              let duration=status?.state?.duration,seconds<duration else{return}
+        sendCommand("seek",position:seconds)
+    }
+    private func sendCommand(_ verb:String,position:Double?){
+        guard let c=connection else{return}
         let id=UUID().uuidString;commandID=id;pending=true;msg("Выполняется…")
-        var request=["action":action.rawValue,"id":id];request["session"]=session
+        var request:[String:Any]=["action":verb,"id":id];request["session"]=session;request["position"]=position
         guard let data=try? JSONSerialization.data(withJSONObject:request) else{clear();return}
         DispatchQueue.global(qos:.utility).async{[weak self] in if !c.send(data){DispatchQueue.main.async{[weak self] in guard self?.commandID==id else{return};self?.clear()}}}
         let t=Timer(timeInterval:4,repeats:false){[weak self] _ in guard let self,self.commandID==id else{return};self.pending=false;self.commandID=nil;self.msg("Нет подтверждения")};commandTimer=t;RunLoop.main.add(t,forMode:.common)

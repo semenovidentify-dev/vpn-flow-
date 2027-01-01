@@ -9,9 +9,9 @@
   chrome.runtime.onMessage.addListener((m,sender)=>{
     if(sender.id!==chrome.runtime.id||!m)return;
     if(m.action==="refresh"){window.dispatchEvent(new Event("islandflow:refresh:0"));return}
-    if(!["toggle","next","previous"].includes(m.action)||typeof m.id!=="string"||m.id.length>64)return;
-    const {id,action,title,artist}=m;
-    window.dispatchEvent(new CustomEvent("islandflow:command:0",{detail:JSON.stringify({id,action,title,artist})}));
+    if(!["toggle","next","previous","seek"].includes(m.action)||typeof m.id!=="string"||m.id.length>64)return;
+    const {id,action,title,artist,position}=m;
+    window.dispatchEvent(new CustomEvent("islandflow:command:0",{detail:JSON.stringify({id,action,title,artist,position})}));
   });
   window.dispatchEvent(new Event("islandflow:refresh:0"));
 })();
