@@ -1,0 +1,54 @@
+name: Island Flow • 0.3.6
+on:
+  push:
+    branches: [dynamic-flow]
+    paths: ['IslandFlow/**','.github/workflows/island-flow-036.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+defaults:
+  run:
+    working-directory: IslandFlow
+jobs:
+  baseline:
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: IslandFlow
+          persist-credentials: false
+      - run: |
+          sw_vers; xcodebuild -version
+          test "$(uname -m)" = arm64
+          bash build.sh
+          shasum -a 256 dist/IslandFlow.app/Contents/MacOS/IslandFlow
+          cd dist; shasum -a 256 IslandFlow-0.3.5-arm64.* > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Baseline-0.3.5
+          path: |
+            IslandFlow/dist/IslandFlow-0.3.5-arm64.*
+            IslandFlow/dist/SHA256SUMS
+          retention-days: 7
+  sdk:
+    runs-on: xcode-27
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: IslandFlow
+          persist-credentials: false
+      - run: |
+          bash Tests/sdk.sh
+          root="$(xcrun --show-sdk-path)/System/Library/Frameworks"
+          cd "$root"
+          for path in Intents.framework/Headers/INFocusStatus*.h AppKit.framework/Headers/NSGlassEffect*.h AppKit.framework/Headers/NSWorkspace.h UserNotifications.framework/Headers/UNUserNotificationCenter.h; do
+            echo "$path"
+            grep -iE "NSGlass|tintColor|FocusStatus|isFocused|sessionDid|deliver|screenIs|NSDisplay|maximum|enabled|systemWide" "$path" |cut -c1-210 || true
+          done
+          for name in ActivityKit NowPlaying;do
+            p=$(find -L "$name.framework/Modules" -name 'arm64*-apple-macos.swiftinterface'|head -1)
+            grep -E "public (final )?(class|actor|struct|protocol|enum|static (var|func|let))" "$p" | grep -Ei 'Activity<|activities|currentItem|currentSession|nowPlaying(session|model|item|info)|systemPlayer|shared' |cut -c1-220|head -40 || true
+          done

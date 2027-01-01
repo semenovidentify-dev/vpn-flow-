@@ -1,0 +1,112 @@
+const {chromium}=require(process.env.RUNNER_TEMP+"/island-playwright/node_modules/playwright");
+const fs=require("fs"),cp=require("child_process"),path=require("path"),assert=require("assert");
+const {E,APP,PID,probe,RUNNER_TEMP}=process.env;
+const ext=path.join(APP,"Contents/Resources/ChromeExtension");
+function run(...args){return cp.execFileSync(probe,args,{encoding:"utf8"}).trim()}
+function panel(){return run("window",PID).split("\n").map(v=>v.split(" ").map(Number)).find(r=>r.length===4 && Math.abs(r[0]+r[2]/2-960)<8 && r[1]>=25 && r[2]<=360 && r[3]<=216)||[]}
+function screenshot(name){let a=panel();if(a.length===4)cp.execFileSync("screencapture",["-x","-R",a.map(Math.floor).join(","),path.join(E,name+".png")])}
+async function waitFor(fn,timeout=15000){const t=Date.now();while(Date.now()-t<timeout){if(await fn())return;await new Promise(r=>setTimeout(r,60))}throw Error("Timed out waiting for expected UI")}
+function clicks(x,y){run("click",String(x),String(y))}
+function rect(){const r=panel();return r.length===4?r:null}
+const delay=ms=>new Promise(r=>setTimeout(r,ms));
+function stats(){
+ const ids=cp.execFileSync("pgrep",["-x","IslandFlow"],{encoding:"utf8"}).trim().split(/\s+/);
+ const data=cp.execFileSync("ps",["-p",ids.join(","),"-o","pid=,time=,rss="],{encoding:"utf8"});
+ return data.trim().split("\n").map(line=>{const [pid,time,rss]=line.trim().split(/\s+/); const cpu=time.split(":").reduce((a,b)=>a*60+Number(b),0);return {pid,cpu,rss:Number(rss)/1024}})
+}
+async function measure(label,seconds=12){
+ const start=stats(),t=Date.now();await delay(seconds*1000);const end=stats(),elapsed=(Date.now()-t)/1000;
+ const metrics=end.map(e=>{const a=start.find(s=>s.pid===e.pid);return {pid:e.pid,role:e.pid===PID?"app":"nativeHost",cpuPercent:a?((e.cpu-a.cpu)*100/elapsed):null,rssMiB:e.rss}});
+ console.log("METRIC",label,JSON.stringify(metrics));fs.appendFileSync(path.join(E,"metrics.jsonl"),JSON.stringify({label,seconds:elapsed,metrics})+"\n");
+}
+function wav(){const samples=8000*180,b=Buffer.alloc(44+samples*2);b.write("RIFF",0);b.writeUInt32LE(b.length-8,4);b.write("WAVEfmt ",8);b.writeUInt32LE(16,16);b.writeUInt16LE(1,20);b.writeUInt16LE(1,22);b.writeUInt32LE(8000,24);b.writeUInt32LE(16000,28);b.writeUInt16LE(2,32);b.writeUInt16LE(16,34);b.write("data",36);b.writeUInt32LE(samples*2,40);return b.toString("base64")}
+const sound=wav();
+function html(withControls,title){
+ return '<!doctype html><meta charset="utf-8"><button id="go">Play test audio</button>'+
+ '<img id="picture" src="/art.jpg"><audio id="audio" loop src="data:audio/wav;base64,'+sound+'"></audio>'+
+ '<button aria-label="Следующий трек" onclick="window.decoy++">Decoy</button>'+
+ (withControls?'<section aria-labelledby="player-label"><h3 id="player-label">Плеер</h3><button aria-label="Предыдущая песня" onclick="skip(-1)">Back</button><button aria-label="Следующая песня" onclick="skip(1)">Next</button></section>':'')+
+ '<script>window.count=1;window.decoy=0;window.ticks=0;window.swaps=0;window.addEventListener("islandflow:media:0",()=>ticks++);'+
+ 'const initial='+JSON.stringify(title)+';function skip(n){window.count+=n;if(n)swaps++;navigator.mediaSession.metadata=new MediaMetadata({title:initial+" "+window.count,artist:"Chrome · тестовый плеер",artwork:[{src:location.origin+"/art.jpg",sizes:"100x100",type:"image/jpeg"}]})}'+
+ 'skip(0);go.onclick=async()=>{await audio.play();navigator.mediaSession.playbackState="playing"};audio.onpause=()=>navigator.mediaSession.playbackState="paused";audio.onplay=()=>navigator.mediaSession.playbackState="playing";</script>';
+}
+const compact=()=>rect()?.[3]===36;
+const expanded=()=>rect()?.[3]===216;
+function clickAt(x,y){const r=rect();clicks(r[0]+x,r[1]+y)}
+async function expand(){await waitFor(compact);clickAt(100,16);await waitFor(expanded);await delay(220)}
+async function collapse(){await waitFor(expanded);clickAt(328,38);await waitFor(compact);await delay(170)}
+function screen(name){cp.execFileSync("screencapture",["-x",path.join(E,name+".png")])}
+(async()=>{
+ await measure("selected_chrome_idle");
+ const context=await chromium.launchPersistentContext(path.join(RUNNER_TEMP,"iflow-chrome-profile"),{channel:"chromium",headless:false,ignoreDefaultArgs:["--disable-extensions"],args:["--window-size=980,650","--disable-extensions-except="+ext,"--load-extension="+ext,"--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost"]});
+ const worker=()=>context.serviceWorkers().find(w=>w.url().includes("amdcpdjaeefeanbfhldhmngcadeijgne"));
+ const ready=async()=>worker()&&await worker().evaluate(()=>!!port&&ready);
+ const live=async()=>worker().evaluate(()=>current());
+ const socket="/tmp/islandflow-chrome-"+process.getuid()+"/media.sock";
+ try{
+  await context.route("https://music.yandex.ru/**",route=>{
+    const loc=new URL(route.request().url());
+    if(loc.pathname==="/art.jpg")return route.fulfill({contentType:"image/jpeg",body:fs.readFileSync(path.join(E,"art.jpg"))});
+    return route.fulfill({contentType:"text/html",body:html(loc.pathname==="/controls",loc.pathname==="/controls"?"Северное сияние":"Тест без переключения")});
+  });
+  await context.route("https://example.test/**",r=>r.fulfill({contentType:"text/html",body:html(false,"Forbidden")}));
+  const other=await context.newPage();await other.goto("https://example.test/mock");await other.click("#go");await delay(1600);assert(!rect());await other.close();
+  console.log("PASS unrelated site did not show the island");
+  const page=await context.newPage();await page.goto("https://music.yandex.ru/mock");await page.click("#go");await waitFor(ready);await waitFor(compact);await delay(500);
+  const a=await live();console.log("Initial state",a.title,a.canToggle,a.canPrevious,a.canNext,a.art?.length);assert(a.canToggle&&!a.canNext&&!a.canPrevious);
+  const before=await page.evaluate(()=>ticks);screenshot("chrome-compact");await measure("playing_compact",24);
+  console.log("SNAPSHOTS in 24 s",await page.evaluate(()=>ticks)-before);
+  const host=stats().find(s=>s.pid!==PID).pid;
+  for(let i=0;i<20;i++){await expand();await collapse();assert.equal(stats().find(s=>s.pid!==PID).pid,host)}
+  console.log("PASS 20 expand/collapse, same native host");
+  await expand();clickAt(120,122);clickAt(240,122);await delay(400);
+  assert(await page.evaluate(()=>decoy===0&&!audio.paused));
+  clickAt(180,122);await waitFor(()=>page.evaluate(()=>audio.paused));await delay(400);
+  console.log("PASS disabled previous and next, decoy ignored, app pause over Native Messaging");
+  await page.evaluate(()=>{window.ticks=0});
+  const q=await context.newPage();await q.goto("https://music.yandex.ru/controls");await q.click("#go");
+  await waitFor(async()=> (await live()).title.startsWith("Север") && !!(await live()).art);
+  await page.close();await delay(600);assert(expanded());
+  assert((await live()).canNext && (await live()).canPrevious);
+  screenshot("chrome-expanded");console.log("PASS switch to playing tab, embedded cover", (await live()).art.length);
+  await measure("playing_expanded");
+  let latencies=[];
+  for(let i=0;i<24;i++){
+    const t=Date.now(),expected=i%2===0;
+    clickAt(180,122);
+    await waitFor(()=>q.evaluate(v=>audio.paused===v,expected),4500);
+    latencies.push(Date.now()-t);
+    await delay(240);
+  }
+  console.log("PASS 24 consecutive play/pause, observed ms including probe startup + pointer dwell",JSON.stringify(latencies));
+  for(let i=0;i<12;i++){
+    const expected=i%2===0?2:1;
+    clickAt(i%2===0?240:120,122);
+    await waitFor(async()=>await q.evaluate(n=>window.count===n,expected)&&(await live()).title.endsWith(" "+expected),4500);
+    await delay(300);
+  }
+  assert(await q.evaluate(()=>swaps===12&&decoy===0));console.log("PASS 12 previous/next commands confirmed by real DOM change on isolated synthetic page");
+  await collapse();
+  process.kill(Number(PID),"SIGSTOP");await delay(4000);process.kill(Number(PID),"SIGCONT");await delay(1200);
+  assert(compact());console.log("PASS process pause/resume (not physical sleep)");
+  let assisted=0;
+  for(let attempt=1;attempt<=3;attempt++){
+  cp.execFileSync("open",["-a","Finder"]);await delay(600);run("context",PID,"Скрыть и приостановить опрос");
+  await waitFor(()=>!rect()&&!fs.existsSync(socket)&&stats().every(x=>x.pid===PID));await measure("explicit_hidden",12);
+  screen("hidden-toolbar");
+  const started=Date.now();run("status",PID);await waitFor(expanded);await delay(250);await q.bringToFront();await delay(450);screen("active-toolbar");
+  if(!await ready()){
+    try{
+      console.log("PRE_ACTION",await worker().evaluate(()=>[retryMs,Date.now()-lastAttempt,ready]));console.log(run("chrome-ui","Extensions"));await delay(300);screen("extensions");
+      if(!await ready()){const tap=Date.now();console.log(run("chrome-ui","Island Flow"));await waitFor(ready,4000);assisted++;console.log("TOOLBAR_READY",Date.now()-tap,"ms from manual toolbar action")}
+    }catch(error){console.log("Toolbar result UNVERIFIED",String(error.stdout||""));screen("toolbar-unverified")}
+  }
+  await waitFor(ready,48000);console.log("REVEAL_MS",Date.now()-started);await delay(450);screenshot("chrome-restored-"+attempt);await collapse();
+  }
+  console.log("USER_INITIATED_RECONNECTS",assisted);
+  await q.close();await waitFor(()=>!rect()&&stats().every(x=>x.pid===PID));console.log("PASS closing tab clears island and helper");
+ }catch(error){
+  screen("browser-error");console.log("PANEL",rect(),"WORKER",worker()&&await worker().evaluate(()=>[active,ready,retryMs,[...states].map(([k,s])=>[k,s.value.title,s.value.playing,s.value.canNext,s.value.canPrevious,s.value.art?.length])]));
+  throw error;
+ }finally{await context.close()}
+})().catch(err=>{console.error(err);process.exit(1)});

@@ -1,0 +1,87 @@
+"use strict";
+const HOST = "media.semenov.islandflow.chrome";
+let port=null, ready=false, active=null, lastAttempt=0, retryMs=2000;
+const states=new Map();
+const allowed=["https://music.yandex.ru","https://music.yandex.com"];
+const text=x=>typeof x==="string"?x.trim().slice(0,250):"";
+const num=x=>typeof x==="number"&&Number.isFinite(x)&&x>=0?x:null;
+const empty=()=>({type:"state",title:"",artist:"",playing:false,position:null,duration:null,canToggle:false});
+const actions={toggle:"canToggle",previous:"canPrevious",next:"canNext"};
+function sanitize(m){
+  if(!m||m.type!=="state")return null;
+  const v={type:"state",title:text(m.title),artist:text(m.artist),playing:m.playing===true,
+    position:num(m.position),duration:num(m.duration),canToggle:m.canToggle===true,
+    canPrevious:m.canPrevious===true,canNext:m.canNext===true};
+  if(typeof m.art==="string" && m.art.length<=2800 && /^\/9j\/[A-Za-z0-9+/]+=*$/.test(m.art)) v.art=m.art;
+  if(m.reply&&typeof m.reply.id==="string"&&m.reply.id.length<=64&&typeof m.reply.ok==="boolean")
+    v.reply={id:m.reply.id,ok:m.reply.ok};
+  return v;
+}
+function current(){
+  const item=states.get(active);
+  return item?{...item.value,session:item.session}:empty();
+}
+function route(connected,m){
+  if(port!==connected)return;
+  if(m?.type==="ready"){retryMs=2000;ready=true;return}
+  if(!m || !Object.hasOwn(actions,m.action) || typeof m.id!=="string" || m.id.length>64)return;
+  const item=states.get(active);
+  const reject=()=>{if(port===connected)post({...current(),reply:{id:m.id,ok:false}})};
+  if(!item || m.session!==item.session || !item.value[actions[m.action]] || Date.now()-item.time>15000){reject();return}
+  // Pin to one top-level document. Reused tab IDs must never receive a late command.
+  const target=item.doc?{documentId:item.doc}:{frameId:0};
+  chrome.tabs.sendMessage(active,{action:m.action,id:m.id,title:item.value.title,artist:item.value.artist},target).catch(reject);
+}
+function post(value){
+  if(!port&&value.title&&Date.now()-lastAttempt>=retryMs){
+    lastAttempt=Date.now();
+    try{
+      const connected=chrome.runtime.connectNative(HOST);port=connected;ready=false;
+      connected.onDisconnect.addListener(()=>{
+        void chrome.runtime.lastError;
+        if(port===connected){port=null;ready=false;retryMs=Math.min(30000,retryMs*2)}
+      });
+      connected.onMessage.addListener(m=>route(connected,m));
+    }catch{port=null;ready=false;retryMs=Math.min(30000,retryMs*2)}
+  }
+  if(!port)return;
+  // Bound UTF-8 bytes, not JS characters. Never send a URL or fetch a cover.
+  if(value.art&&new TextEncoder().encode(JSON.stringify(value)).length>4096)delete value.art;
+  try{port.postMessage(value)}catch{port=null;ready=false;return}
+  if(!value.title){const old=port;port=null;ready=false;retryMs=2000;lastAttempt=0;old.disconnect()}
+}
+function select(replyTab=null,reply=null,force=false){
+  const now=Date.now();
+  for(const [id,s] of states)if(now-s.time>15000)states.delete(id);
+  const prior=states.get(active);
+  const best=[...states.entries()].sort((a,b)=>Number(b[1].value.playing)-Number(a[1].value.playing)||b[1].changed-a[1].changed)[0];
+  const previous=active;
+  if(!prior||(!prior.value.playing&&best?.[1].value.playing))active=best?.[0]??null;
+  if(!force&&previous===active&&replyTab!==active&&port)return;
+  const value=current();
+  if(reply&&active===replyTab)value.reply=reply;
+  post(value);
+}
+chrome.runtime.onMessage.addListener((m,sender)=>{
+  if(sender.id!==chrome.runtime.id||sender.frameId!==0||!sender.tab||!Number.isInteger(sender.tab.id))return;
+  let url;try{url=new URL(sender.url)}catch{return}
+  if(!allowed.includes(url.origin))return;
+  const value=sanitize(m);if(!value)return;
+  const reply=value.reply;delete value.reply;
+  const id=sender.tab.id, doc=sender.documentId, old=states.get(id);
+  const same=old && doc===old.doc && value.title===old.value.title && value.artist===old.value.artist;
+  if(value.title)states.set(id,{value,doc,time:Date.now(),session:same?old.session:crypto.randomUUID(),
+    changed:same&&old.value.playing===value.playing?old.changed:Date.now()});
+  else if(old?.doc===doc)states.delete(id);
+  select(id,reply);
+});
+chrome.tabs.onRemoved.addListener(id=>{if(states.delete(id))select()});
+chrome.tabs.onUpdated.addListener((id,change)=>{if((change.status==="loading"||change.discarded)&&states.delete(id))select()});
+// A user can request one fresh reading while the normal reconnect is backed off.
+// Chrome starts the host, never the other way round. No timer or extra permission.
+chrome.action?.onClicked.addListener(tab=>{
+  const item=states.get(tab.id);
+  if(!item||port)return;
+  lastAttempt=0;
+  chrome.tabs.sendMessage(tab.id,{action:"refresh"},item.doc?{documentId:item.doc}:{frameId:0}).catch(()=>{});
+});
