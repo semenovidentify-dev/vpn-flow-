@@ -2,7 +2,7 @@ name: Island Flow • 0.3.7 alternate compiler
 on:
   push:
     branches: [dynamic-flow-0.3.7]
-    paths: ['.github/workflows/island-flow-037-fallback.yml']
+    paths: ['IslandFlow/**','.github/workflows/island-flow-037-fallback.yml']
   workflow_dispatch:
 permissions:
   contents: read
