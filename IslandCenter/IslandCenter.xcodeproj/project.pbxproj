@@ -1,0 +1,38 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ classes = {};
+ objectVersion = 56;
+ objects = {
+  000000000000000000000071 = {isa = PBXFileReference; lastKnownFileType = image.icns; path = "AppIcon.icns"; sourceTree = "<group>"; };
+  000000000000000000000072 = {isa = PBXBuildFile; fileRef = 000000000000000000000071; };
+  000000000000000000000073 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (000000000000000000000072, ); runOnlyForDeploymentPostprocessing = 0; };
+  000000000000000000000064 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/Alignment.swift"; sourceTree = "<group>"; };
+  0000000000000000000000C8 = {isa = PBXBuildFile; fileRef = 000000000000000000000064; };
+  000000000000000000000065 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/ApplePill.swift"; sourceTree = "<group>"; };
+  0000000000000000000000C9 = {isa = PBXBuildFile; fileRef = 000000000000000000000065; };
+  000000000000000000000066 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/Glass.swift"; sourceTree = "<group>"; };
+  0000000000000000000000CA = {isa = PBXBuildFile; fileRef = 000000000000000000000066; };
+  000000000000000000000067 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/QuotaReader.swift"; sourceTree = "<group>"; };
+  0000000000000000000000CB = {isa = PBXBuildFile; fileRef = 000000000000000000000067; };
+  000000000000000000000068 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/Model.swift"; sourceTree = "<group>"; };
+  0000000000000000000000CC = {isa = PBXBuildFile; fileRef = 000000000000000000000068; };
+  000000000000000000000069 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Sources/Interface.swift"; sourceTree = "<group>"; };
+  0000000000000000000000CD = {isa = PBXBuildFile; fileRef = 000000000000000000000069; };
+  000000000000000000000001 = {isa = PBXProject; attributes = {LastUpgradeCheck = 2600; }; buildConfigurationList = 000000000000000000000002; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base, ); mainGroup = 000000000000000000000003; productRefGroup = 000000000000000000000004; projectDirPath = ""; projectRoot = ""; targets = (000000000000000000000005, ); };
+  000000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (000000000000000000000006, 000000000000000000000007, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+  000000000000000000000003 = {isa = PBXGroup; children = (000000000000000000000064, 000000000000000000000065, 000000000000000000000066, 000000000000000000000067, 000000000000000000000068, 000000000000000000000069, 000000000000000000000071, 000000000000000000000004, ); sourceTree = "<group>"; };
+  000000000000000000000004 = {isa = PBXGroup; children = (000000000000000000000008, ); name = Products; sourceTree = "<group>"; };
+  000000000000000000000005 = {isa = PBXNativeTarget; buildConfigurationList = 000000000000000000000009; buildPhases = (00000000000000000000000A, 00000000000000000000000B, 000000000000000000000073, ); buildRules = (); dependencies = (); name = IslandCenter; productName = IslandCenter; productReference = 000000000000000000000008; productType = "com.apple.product-type.application"; };
+  000000000000000000000008 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = IslandCenter.app; sourceTree = BUILT_PRODUCTS_DIR; };
+  000000000000000000000009 = {isa = XCConfigurationList; buildConfigurations = (00000000000000000000000C,00000000000000000000000D, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+  00000000000000000000000A = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (0000000000000000000000C8, 0000000000000000000000C9, 0000000000000000000000CA, 0000000000000000000000CB, 0000000000000000000000CC, 0000000000000000000000CD, ); runOnlyForDeploymentPostprocessing = 0; };
+  00000000000000000000000B = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  000000000000000000000006 = {isa = XCBuildConfiguration; buildSettings = { SDKROOT = macosx; MACOSX_DEPLOYMENT_TARGET = 27.3; SWIFT_VERSION = 5.0; CLANG_ENABLE_MODULES = YES; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; name = Debug; };
+  00000000000000000000000C = {isa = XCBuildConfiguration; buildSettings = { CODE_SIGN_IDENTITY = "-"; CODE_SIGN_STYLE = Manual; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = Info.plist; PRODUCT_BUNDLE_IDENTIFIER = media.semenov.islandcenter; PRODUCT_NAME = IslandCenter; ENABLE_APP_SANDBOX = NO; }; name = Debug; };
+  000000000000000000000007 = {isa = XCBuildConfiguration; buildSettings = { SDKROOT = macosx; MACOSX_DEPLOYMENT_TARGET = 27.3; SWIFT_VERSION = 5.0; CLANG_ENABLE_MODULES = YES; SWIFT_OPTIMIZATION_LEVEL = "-O"; }; name = Release; };
+  00000000000000000000000D = {isa = XCBuildConfiguration; buildSettings = { CODE_SIGN_IDENTITY = "-"; CODE_SIGN_STYLE = Manual; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = Info.plist; PRODUCT_BUNDLE_IDENTIFIER = media.semenov.islandcenter; PRODUCT_NAME = IslandCenter; ENABLE_APP_SANDBOX = NO; }; name = Release; };
+ };
+ rootObject = 000000000000000000000001;
+}
+
