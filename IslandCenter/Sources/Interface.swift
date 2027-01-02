@@ -40,11 +40,7 @@ struct Usage: View {
         }.padding(18).frame(width:model.quotaWidth,height:142)
         .glassEffect(.regular,in:RoundedRectangle(cornerRadius:24,style:.continuous))
         .preferredColorScheme(.dark)
-        .contextMenu {
-            Button("Настройки"){model.displaySettings?()}
-            Button("Обновить лимиты"){model.loadQuota()}
-            Button("Завершить Island Center"){ NSApp.terminate(nil) }
-        }
+
     }
 }
 
@@ -180,6 +176,13 @@ struct Setup: View {
         w.center()
         window = w
         model.displaySettings = { [weak self] in self?.show() }
+#if TESTING
+        // The click-through test must not click our Settings toggles behind
+        // the overlay. Place the actual settings window clear of the test card.
+        if CommandLine.arguments.contains("--no-ax-popup-fixture-ci") {
+            w.setFrameOrigin(NSPoint(x:80,y:100))
+        }
+#endif
         model.start()
 #if TESTING
         if CommandLine.arguments.contains("--gate-ci") {print("MODEL_STARTED");fflush(stdout)}
