@@ -5,7 +5,7 @@ out="${1:-$PWD/dist}"; mkdir -p "$out"; out="$(cd "$out" && pwd)"
 app="$out/Center Test.app"; mkdir -p "$app/Contents/MacOS"
 cp Info.plist "$app/Contents/Info.plist"
 for arch in arm64 x86_64; do
-  xcrun swiftc -swift-version 5 -parse-as-library -O -target "$arch-apple-macos15.0" -framework Security CenterTest.swift -o "$out/center-$arch"
+  xcrun swiftc -swift-version 5 -parse-as-library -O -target "$arch-apple-macos15.0" -framework Security -framework ApplicationServices CenterTest.swift LayoutRead.swift -o "$out/center-$arch"
 done
 lipo -create "$out/center-arm64" "$out/center-x86_64" -output "$app/Contents/MacOS/CenterTest"
 codesign --force --sign - "$app"

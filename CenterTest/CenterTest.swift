@@ -4,6 +4,8 @@ import Foundation
 import Darwin
 import CryptoKit
 import Security
+import ApplicationServices
+import UniformTypeIdentifiers
 
 enum Compatibility {
     private static let testedBuild = "26C5035r"
@@ -93,6 +95,7 @@ enum Compatibility {
     @Published var showHandle=true { didSet { update() } }
     @Published var report="Нажмите «Проверить совместимость»."
     @Published var checking=false
+    @Published var layoutReport="Таблица не выбрана."
     private var item: NSStatusItem?
     private var visibility: NSKeyValueObservation?
     var actualWidth: CGFloat { item?.button?.frame.width ?? 0 }
@@ -122,6 +125,33 @@ enum Compatibility {
         visibility?.invalidate();visibility=nil
         if let item { NSStatusBar.system.removeStatusItem(item) }
         item=nil;active=false
+    }
+    func chooseLayout() {
+        let panel=NSOpenPanel()
+        panel.directoryURL=LayoutRead.expected.deletingLastPathComponent()
+        panel.title="Выбрать только com.apple.MenuBar.plist"
+        panel.message="Только чтение. Никаких записей, Full Disk Access или изменений."
+        panel.allowedContentTypes=[.propertyList]
+        panel.canChooseFiles=true;panel.canChooseDirectories=false;panel.allowsMultipleSelection=false
+        panel.begin{[weak self] response in
+            guard response == .OK,let url=panel.url else{return}
+            Task { @MainActor in
+                let result=await Task.detached(priority:.utility){LayoutRead.readSelected(url)}.value
+                self?.layoutReport=result
+            }
+        }
+    }
+    func inspectPills() {
+        guard AXIsProcessTrusted() else {
+            let opts=[kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String:true] as CFDictionary
+            _ = AXIsProcessTrustedWithOptions(opts)
+            layoutReport="Если разрешите «Универсальный доступ», повторите проверку. Читаются только идентификаторы и рамки системных pills."
+            return
+        }
+        Task {
+            let result=await Task.detached(priority:.utility){LayoutRead.inspectVisiblePills()}.value
+            layoutReport=result
+        }
     }
     func check() {
         guard !checking else{return}
@@ -169,6 +199,11 @@ struct CenterView: View {
                 Button("Проверить совместимость") { model.check() }.disabled(model.checking).controlSize(.large)
                 if model.checking { ProgressView().controlSize(.small) }
                 Text(model.report).font(.body).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
+                Divider()
+                Text("Таблица позиций MenuBarAgent").font(.headline)
+                Button("Выбрать com.apple.MenuBar.plist (только чтение)") {model.chooseLayout()}.controlSize(.large)
+                Button("Проверить видимые Live Activities через Accessibility") {model.inspectPills()}.controlSize(.large)
+                Text(model.layoutReport).font(.body).textSelection(.enabled).fixedSize(horizontal:false,vertical:true)
                 Button("Убрать разделитель и выйти") { model.remove();NSApp.terminate(nil) }.controlSize(.large)
             }.padding(24).frame(maxWidth:.infinity,alignment:.leading)
         }.frame(minWidth:560,minHeight:510).task{await model.fixture()}
@@ -176,7 +211,7 @@ struct CenterView: View {
 }
 @main struct CenterTestApp: App {
     init() {
-        if CommandLine.arguments.contains("--self-test") { Compatibility.selfTest();exit(0) }
+        if CommandLine.arguments.contains("--self-test") { Compatibility.selfTest();try! LayoutRead.selfTest();exit(0) }
     }
     var body: some Scene {
         WindowGroup("Center Test"){CenterView()}.defaultSize(width:660,height:760)
