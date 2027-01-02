@@ -35,10 +35,8 @@ final class Overlay: NSPanel {
     }
     override func orderOut(_ sender: Any?) {
         // Close synchronously, with no deferred completion that can reopen.
+        guard isVisible else {return}
         super.orderOut(sender)
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0
-            animator().alphaValue = 1
-        }
+        alphaValue = 1
     }
 }

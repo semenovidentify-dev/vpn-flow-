@@ -494,6 +494,9 @@ struct Monitor {
             let liveAnchor = current?.insetBy(dx:-1,dy:-1).contains(q) == true
             let inside = liveAnchor || (click.armed && sessionAnchor?.insetBy(dx:-1,dy:-1).contains(q) == true) ||
                 (releasedLeft && pendingAnchor?.insetBy(dx:-1,dy:-1).contains(q) == true)
+#if TESTING
+            if fixtureMode {print("FIXTURE_EDGE down=\(newLeft) up=\(releasedLeft) inside=\(inside) armed=\(click.armed) anchor=\(current != nil)");fflush(stdout)}
+#endif
             let inPanel = sessionAnchor.map { PopupHitRegion.contains(q,actual:popupRect,anchor:$0,display:d.bounds) } ?? false
             if newLeft && inside && !click.armed {
                 // If a *previously stable* Apple window still exists now,
