@@ -54,7 +54,9 @@ struct InstancePolicy {
         }
     }
     private var verificationFailure = "не удалось определить версию"
+    private var verificationRetryable = false
     private func verifiedOld(_ app:NSRunningApplication) -> String? {
+        verificationRetryable = false
         guard app.bundleIdentifier == InstancePolicy.id, let root = app.bundleURL?.resolvingSymlinksInPath(),
               let executable = app.executableURL?.resolvingSymlinksInPath() else {
             verificationFailure = "не совпадает идентификатор или путь";return nil
@@ -80,6 +82,7 @@ struct InstancePolicy {
         let requirement = "identifier \"media.semenov.islandcenter\""
         let guestStatus = SecCodeCopyGuestWithAttributes(nil,attrs,flags,&code)
         guard guestStatus == errSecSuccess, let code else {
+            verificationRetryable = true
             verificationFailure = "сведения о подписи процесса недоступны (\(guestStatus))";return nil
         }
         let reqStatus = SecRequirementCreateWithString(requirement as CFString,flags,&req)
@@ -130,7 +133,8 @@ struct InstancePolicy {
         let deadline = Date().addingTimeInterval(10)
         var requested = Set<pid_t>()
         var versions = Set<String>()
-        while Date() < deadline {
+        var firstVerificationFailure: [pid_t:Date] = [:]
+        upgradeLoop: while Date() < deadline {
             let existing = peers()
             if existing.isEmpty {
                 if runtimeDescriptor < 0 {
@@ -152,8 +156,18 @@ struct InstancePolicy {
                 if app.isTerminated {continue}
                 guard let version = verifiedOld(app) else {
                     if app.isTerminated {continue}
+                    // Process identity may not yet be published just after
+                    // launch. Retry only an unavailable guest lookup, never
+                    // a failed signature or mismatched metadata.
+                    let first = firstVerificationFailure[app.processIdentifier] ?? Date()
+                    firstVerificationFailure[app.processIdentifier] = first
+                    if verificationRetryable && Date().timeIntervalSince(first) < 2.5 {
+                        try? await Task.sleep(nanoseconds:220_000_000)
+                        continue upgradeLoop
+                    }
                     return .blocked("Не удалось подтвердить старую копию Island Center: \(verificationFailure). Она не будет завершена. Новая копия не запущена.")
                 }
+                firstVerificationFailure.removeValue(forKey:app.processIdentifier)
                 validated.append((app,version))
             }
             for (app,version) in validated where !requested.contains(app.processIdentifier) {
