@@ -259,21 +259,28 @@ struct IslandView: View {
     private func player(_ size:CGSize,_ t:CGFloat)->some View {
         let compactSide:CGFloat=min(24,max(15,size.height-7))
         let side:CGFloat=compactSide+104*t
-        let left:CGFloat=7+9*t
-        let titleX:CGFloat=left+side+10+4*t
-        let secondary:CGFloat=min(1,max(0,(t-0.31)/0.42))
         let title:String=music.trackTitle ?? "Музыка"
+        let artInset:CGFloat=(hasTrack && music.artwork != nil) ? compactSide+7 : 0
+        let measured:CGFloat=ceil((title as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:13,weight:.semibold)]).width)+1
+        let compactTitleWidth:CGFloat=max(1,min(measured,size.width-12-artInset))
+        let groupWidth:CGFloat=compactTitleWidth+artInset
+        let compactLeft:CGFloat=max(6,(size.width-groupWidth)/2)
+        let expandedLeft:CGFloat=16
+        let expandedTitleX:CGFloat=158
+        let left:CGFloat=compactLeft*(1-t)+expandedLeft*t
+        let titleX:CGFloat=(compactLeft+artInset)*(1-t)+expandedTitleX*t
+        let titleWidth:CGFloat=compactTitleWidth*(1-t)+max(1,size.width-expandedTitleX-16)*t
+        let secondary:CGFloat=min(1,max(0,(t-0.31)/0.42))
         return ZStack(alignment:.topLeading) {
-            trackHeader(size:size,t:t,side:side,left:left,titleX:titleX,secondary:secondary,title:title)
+            trackHeader(size:size,t:t,side:side,left:left,titleX:titleX,titleWidth:titleWidth,secondary:secondary,title:title)
             if t<0.7 { compactInteraction(size:size,t:t,title:title) }
             if t>0.38 { expandedInteraction(size:size,t:t,titleX:titleX,secondary:secondary) }
         }.frame(width:size.width,height:size.height,alignment:.topLeading)
     }
-    private func trackHeader(size:CGSize,t:CGFloat,side:CGFloat,left:CGFloat,titleX:CGFloat,
+    private func trackHeader(size:CGSize,t:CGFloat,side:CGFloat,left:CGFloat,titleX:CGFloat,titleWidth:CGFloat,
                              secondary:CGFloat,title:String)->some View {
         let imageY:CGFloat=max(1,(size.height-side)/2)*(1-t)+26*t
         let titleY:CGFloat=max(0,(size.height-22)/2)*(1-t)+26*t
-        let titleWidth:CGFloat=max(1,size.width-titleX-(36-20*t))
         let artistWidth:CGFloat=max(1,size.width-titleX-15)
         let fontSize:CGFloat=13+3*t
         let artistY:CGFloat=23+27*t
@@ -283,6 +290,7 @@ struct IslandView: View {
                 .id(artID).transition(.opacity)
                 .animation(dissolve,value:music.playbackID)
                 .offset(x:left,y:imageY)
+                .opacity(music.artwork == nil ? Double(t):1)
             Text(title).lineLimit(1).truncationMode(.tail)
                 .font(.system(size:fontSize,weight:.semibold))
                 .foregroundStyle(.primary)
@@ -298,21 +306,13 @@ struct IslandView: View {
         }.frame(width:size.width,height:size.height,alignment:.topLeading)
     }
     private func compactInteraction(size:CGSize,t:CGFloat,title:String)->some View {
-        let waveHeight:CGFloat=min(24,size.height)
-        let waveY:CGFloat=max(0,(size.height-24)/2)
-        let fade:Double=Double(max(0,1-t*2))
-        let hitWidth:CGFloat=max(1,size.width)
-        return ZStack(alignment:.topLeading) {
-            Image(systemName:"waveform").font(.system(size:13,weight:.medium))
-                .foregroundStyle(muted)
-                .frame(width:18,height:waveHeight).offset(x:size.width-26,y:waveY)
-                .opacity(fade).accessibilityHidden(true)
-            Color.clear.frame(width:hitWidth,height:size.height)
-                .contentShape(Rectangle()).onTapGesture{model.setExpanded(true)}
-                .accessibilityElement(children:.ignore).accessibilityLabel(title)
-                .accessibilityHint("Нажми, чтобы раскрыть")
-                .accessibilityAddTraits(.isButton).accessibilityAction {model.setExpanded(true)}
-        }.frame(width:size.width,height:size.height,alignment:.topLeading)
+        // Only actual cover + title are visible in the compact row; even when
+        // artwork is unavailable, no waveform or generic music-note icon.
+        Color.clear.frame(width:size.width,height:size.height)
+            .contentShape(Rectangle()).onTapGesture{model.setExpanded(true)}
+            .accessibilityElement(children:.ignore).accessibilityLabel(title)
+            .accessibilityHint("Нажми, чтобы раскрыть")
+            .accessibilityAddTraits(.isButton).accessibilityAction {model.setExpanded(true)}
     }
     private func expandedInteraction(size:CGSize,t:CGFloat,titleX:CGFloat,secondary:CGFloat)->some View {
         let origin:CGFloat=max(6,titleX)
@@ -350,11 +350,8 @@ struct IslandView: View {
                 .frame(width:side,height:side).clipShape(shape)
                 .accessibilityHidden(true)
         } else {
-            Image(systemName:"music.note")
-                .font(.system(size:side * 0.38,weight:.medium))
-                .foregroundStyle(.secondary)
-                .frame(width:side,height:side)
-                .background(side<28 ? Color.clear : Color.primary.opacity(0.07),in:shape).accessibilityHidden(true)
+            shape.fill(side<28 ? Color.clear : Color.primary.opacity(0.05))
+                .frame(width:side,height:side).accessibilityHidden(true)
         }
     }
 
