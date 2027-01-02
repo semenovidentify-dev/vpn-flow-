@@ -1,0 +1,186 @@
+import Foundation
+
+// Positions are in Quartz points, including on scaled external displays.
+struct Alignment {
+    enum Step: Equatable {case width(CGFloat), centered, wait, unsupported}
+    private(set) var space: CGFloat = 0
+    private var lastMid: CGFloat?
+    private var previousSpace: CGFloat = 0
+    private var attempts = 0, stable = 0, noMovement = 0, outside = 0
+    private(set) var locked = false
+
+    mutating func update(x: CGFloat, target: CGFloat, width: CGFloat, scale: CGFloat) -> Step {
+        guard x.isFinite, target.isFinite, width >= 480, scale > 0 else {return .unsupported}
+        let delta = x - target
+        if abs(delta) <= max(0.5, 1 / scale) {
+            outside = 0
+            if locked { return .centered }
+            stable += 1
+            if stable < 2 { return .wait }
+            locked = true
+            attempts = 0
+            noMovement = 0
+            lastMid = nil
+            return .centered
+        }
+        stable = 0
+        if locked {
+            outside += 1
+            if outside < 2 {return .wait}
+            locked = false
+            outside = 0
+        }
+        if let prior = lastMid {
+            let shift = prior - x
+            let expected = space - previousSpace
+            if abs(shift) < 0.4 && abs(expected) >= 1 {
+                noMovement += 1
+                return noMovement < 3 ? .wait : .unsupported
+            }
+            if abs(expected) > 10 && shift * expected < -10 {return .unsupported}
+        }
+        noMovement = 0
+        let maxLength = min(1050, width * 0.47)
+        guard attempts < 7, space + delta > 0, space + delta <= maxLength else {return .unsupported}
+        let initial = space == 0 ? min(delta, 42) : space + delta
+        let newWidth = (initial * scale).rounded() / scale
+        guard newWidth >= 1, newWidth != space else {return .unsupported}
+        previousSpace = space
+        lastMid = x
+        space = newWidth
+        attempts += 1
+        return .width(space)
+    }
+}
+
+struct MenuSample {
+    struct Item {
+        let id: String
+        let box: CGRect
+        var protected: Bool {id.contains("AXVisualSupportAgent") || id.hasPrefix("av-module-pill-")}
+        var live: Bool {
+            if protected {return false}
+            return id.hasPrefix("live-activity-pill-") || id == "live-activity-pill"
+                || id.hasPrefix("live-activity-stack-")
+        }
+    }
+    var trace = ""
+    var denied = false
+    var musicPill: CGRect?
+    var liveItems: [Item] = []
+    var musicPopup: CGRect?
+    var popupEvidence = ""
+    var companions: [Item] = []
+    var group: CGRect?
+    var count: Int = 0
+    var neighbors: [Item] = []
+    var valid = true
+
+    init(_ items:[Item], bounds: CGRect) {
+        let visible = items.filter {
+            $0.box.width >= 6 && $0.box.width <= 480 && $0.box.height >= 8 && $0.box.height <= 64 &&
+            bounds.contains(CGPoint(x:$0.box.midX, y:$0.box.midY)) && $0.box.midY - bounds.minY < 41
+        }
+        let targets = visible.filter(\.live)
+        liveItems = targets
+        let rects = targets.map(\.box)
+        for rect in rects {
+            group = group.map { $0.union(rect) } ?? rect
+        }
+        count = targets.count
+        guard let group else {return}
+        // The temporary screen-sharing pill is attached to Live Activities
+        // by MenuBarAgent. It must remain visible, but is not part of the target.
+        companions = visible.filter(\.protected)
+        neighbors = visible.filter {
+            !$0.live && !$0.protected && !$0.id.contains("IslandCenter.gap.") && $0.box.intersection(group).isEmpty
+        }
+        // Never center a range containing a non-activity status icon.
+        let spansIcon = visible.contains { item in
+            !item.live && group.contains(CGPoint(x:item.box.midX,y:item.box.midY)) &&
+            !rects.contains(where: { $0.contains(CGPoint(x:item.box.midX,y:item.box.midY)) })
+        }
+        valid = !spansIcon && group.width <= min(500, bounds.width * 0.4)
+    }
+    // Compare the original extras with the next settled layout, without retaining titles.
+    func keptNeighbors(from baseline: MenuSample, tolerance: CGFloat = 2) -> Bool {
+        guard !baseline.neighbors.isEmpty else {return false}
+        for old in baseline.companions {
+            if !companions.contains(where: { $0.id == old.id }) {return false}
+        }
+        var remaining = neighbors
+        for old in baseline.neighbors {
+            guard let idx = remaining.firstIndex(where: { other in
+                old.id == other.id && abs(old.box.midX - other.box.midX) <= tolerance &&
+                abs(old.box.width - other.box.width) <= tolerance
+            }) else {return false}
+            remaining.remove(at:idx)
+        }
+        return true
+    }
+}
+
+// Quartz coordinates. An unrelated menu item never qualifies on geometry alone:
+// its owner/relationship must first be established by the scoped observer.
+struct MusicPopupPlacement {
+    static func select(pill: CGRect, candidates: [CGRect], display: CGRect) -> CGRect? {
+        let eligible = candidates.filter { p in
+            p.width >= 160 && p.width <= 640 && p.height >= 80 && p.height <= 720 &&
+            p.minY >= pill.minY && p.minY <= pill.maxY + 64 &&
+            p.maxY < display.maxY && p.minX >= display.minX && p.maxX <= display.maxX &&
+            p.minX-24 <= pill.midX && p.maxX+24 >= pill.midX
+        }
+        var unique: [CGRect] = []
+        for r in eligible {
+            if !unique.contains(where: {
+                abs($0.minX-r.minX) <= 3 && abs($0.minY-r.minY) <= 3 &&
+                abs($0.width-r.width) <= 6 && abs($0.height-r.height) <= 6
+            }) { unique.append(r) }
+        }
+        return unique.count == 1 ? unique[0] : nil
+    }
+    static func quotaBelow(popup: CGRect, display: CGRect) -> CGRect? {
+        let height: CGFloat = 142
+        let width = min(420,max(245,popup.width))
+        let x = min(display.maxX-width-4,max(display.minX+4,popup.midX-width/2))
+        let y = popup.maxY+8
+        let r = CGRect(x:x,y:y,width:width,height:height)
+        return display.contains(r) ? r : nil
+    }
+}
+
+struct PopupClickState {
+    private(set) var armed = false
+    private(set) var openedAt: Date?
+    func elapsed(_ now: Date) -> TimeInterval { openedAt.map {now.timeIntervalSince($0)} ?? .infinity }
+    mutating func click(anchor: Bool, withinPanel: Bool, now: Date) {
+        if anchor { if armed {close()} else {armed = true; openedAt = now} }
+        else if !withinPanel {close()}
+    }
+    mutating func close() {armed = false; openedAt = nil}
+    func estimateAllowed(now: Date, enabled: Bool, actualWasSeen: Bool) -> Bool {
+        armed && enabled && !actualWasSeen && elapsed(now) >= 0.22 && elapsed(now) < 12
+    }
+}
+
+struct MousePressDeduper {
+    private var last: (CGPoint,Bool,Date)?
+    mutating func accept(point: CGPoint,left: Bool,now: Date) -> Bool {
+        if let old = last, old.1 == left, now.timeIntervalSince(old.2) >= 0,
+           now.timeIntervalSince(old.2) < 0.13,
+           hypot(point.x-old.0.x,point.y-old.0.y) < 5 { return false }
+        last = (point,left,now)
+        return true
+    }
+}
+enum DisplayConversion {
+    static func quartzPoint(_ point: CGPoint, appKit: CGRect, quartz: CGRect) -> CGPoint {
+        CGPoint(x:quartz.minX+(point.x-appKit.minX)*quartz.width/appKit.width,
+                y:quartz.minY+(appKit.maxY-point.y)*quartz.height/appKit.height)
+    }
+    static func appKitRect(_ rect: CGRect, appKit: CGRect, quartz: CGRect) -> CGRect {
+        CGRect(x:appKit.minX+(rect.minX-quartz.minX)*appKit.width/quartz.width,
+               y:appKit.maxY-(rect.maxY-quartz.minY)*appKit.height/quartz.height,
+               width:rect.width*appKit.width/quartz.width,height:rect.height*appKit.height/quartz.height)
+    }
+}

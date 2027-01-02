@@ -18,8 +18,9 @@ jobs:
       - name: Compile production and hosted fixture, original 1.3 and test app
         run: |
           set -euo pipefail
-          mkdir -p /tmp/center-upgrade/{old,new,unknown,refusal}
+          mkdir -p /tmp/center-upgrade/{old,old18,new,unknown,refusal}
           OLD="/tmp/center-upgrade/old/Island Center.app"
+          OLD18="/tmp/center-upgrade/old18/IslandCenter.app"
           NEW="/tmp/center-upgrade/new/IslandCenter.app"
           REFUSAL="/tmp/center-upgrade/refusal/Island Center.app"
           make_bundle() {
@@ -28,22 +29,28 @@ jobs:
             cp "$src/Info.plist" "$app/Contents/Info.plist"
             /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion 26.0" "$app/Contents/Info.plist"
           }
-          mkdir -p /tmp/upgrade-old-sources /tmp/upgrade-new-sources
+          mkdir -p /tmp/upgrade-old-sources /tmp/upgrade-old18-sources /tmp/upgrade-new-sources
           cp Old13/Sources/*.swift /tmp/upgrade-old-sources/
+          cp Old18/Sources/*.swift /tmp/upgrade-old18-sources/
           cp IslandCenter/Sources/*.swift /tmp/upgrade-new-sources/
           sed -i '' '/kAXTrustedCheckOptionTargetBundleIdentifier as String:owner,/d' /tmp/upgrade-old-sources/ApplePill.swift
+          sed -i '' '/kAXTrustedCheckOptionTargetBundleIdentifier as String:owner,/d' /tmp/upgrade-old18-sources/ApplePill.swift
           sed -i '' '/kAXTrustedCheckOptionTargetBundleIdentifier as String:owner,/d' /tmp/upgrade-new-sources/ApplePill.swift
           make_bundle Old13 "$OLD"
+          make_bundle Old18 "$OLD18"
           make_bundle IslandCenter "$NEW"
           make_bundle Old13 "$REFUSAL"
           xcrun swiftc -swift-version 5 -parse-as-library /tmp/upgrade-old-sources/*.swift -o "$OLD/Contents/MacOS/IslandCenter"
+          xcrun swiftc -swift-version 5 -parse-as-library /tmp/upgrade-old18-sources/*.swift -o "$OLD18/Contents/MacOS/IslandCenter"
           xcrun swiftc -swift-version 5 -parse-as-library /tmp/upgrade-new-sources/*.swift -o /tmp/production-check
           xcrun swiftc -swift-version 5 -D TESTING -parse-as-library /tmp/upgrade-new-sources/*.swift -o "$NEW/Contents/MacOS/IslandCenter"
           xcrun swiftc -parse-as-library RefusingOld.swift -o "$REFUSAL/Contents/MacOS/IslandCenter"
           codesign --force -s - "$OLD"
+          codesign --force -s - "$OLD18"
           codesign --force -s - "$NEW"
           codesign --force -s - "$REFUSAL"
           codesign --verify --strict "$OLD"
+          codesign --verify --strict "$OLD18"
           codesign --verify --strict "$NEW"
           xcrun swiftc AuditInstances.swift -o /tmp/audit-instances
           xcrun swiftc IslandCenter/Tests/PopupClickProbe.swift -o /tmp/popup-click
@@ -98,6 +105,7 @@ jobs:
         run: |
           set -euo pipefail
           OLD="/tmp/center-upgrade/old/Island Center.app"
+          OLD18="/tmp/center-upgrade/old18/IslandCenter.app"
           NEW="/tmp/center-upgrade/new/IslandCenter.app"
           UNKNOWN="/tmp/center-upgrade/unknown/Island Center.app"
           REFUSAL="/tmp/center-upgrade/refusal/Island Center.app"
@@ -133,6 +141,22 @@ jobs:
           ! grep -q MODEL_STARTED /tmp/lock.log
           cat /tmp/lock.log
           echo "PASS: second 1.9 cannot create another model"
+          /tmp/audit-instances --quit
+          wait_count 0
+          open "$OLD18"
+          wait_count 1
+          sleep 1
+          /tmp/audit-instances | tee /tmp/upgrade18-before.txt
+          grep -q 'INSTANCE version=1.8' /tmp/upgrade18-before.txt
+          "$NEW/Contents/MacOS/IslandCenter" --gate-ci >/tmp/replace18.log 2>&1 &
+          wait_log /tmp/replace18.log 'GATE_READY replaced=1.8'
+          wait_log /tmp/replace18.log MODEL_STARTED
+          wait_count 1
+          /tmp/audit-instances | tee /tmp/upgrade18-after.txt
+          grep -q 'INSTANCE version=1.9' /tmp/upgrade18-after.txt
+          ! grep -q 'INSTANCE version=1.8' /tmp/upgrade18-after.txt
+          cat /tmp/replace18.log
+          echo "PASS: actual 1.8 released runtime lock before 1.9 startup"
           /tmp/audit-instances --quit
           wait_count 0
           ditto "$OLD" "$UNKNOWN"
@@ -171,6 +195,9 @@ jobs:
             /tmp/popup-fixture.log
             /tmp/upgrade-before.txt
             /tmp/upgrade-after.txt
+            /tmp/upgrade18-before.txt
+            /tmp/upgrade18-after.txt
+            /tmp/replace18.log
             /tmp/replace.log
             /tmp/lock.log
             /tmp/unknown.log
