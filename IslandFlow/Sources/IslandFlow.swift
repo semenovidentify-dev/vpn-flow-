@@ -108,7 +108,7 @@ final class IslandModel: ObservableObject {
             self.setExpanded(false)
         }
         hoverCollapse=work
-        DispatchQueue.main.asyncAfter(deadline:.now()+.milliseconds(240),execute:work)
+        DispatchQueue.main.asyncAfter(deadline:.now() + .milliseconds(240),execute:work)
     }
     func setExpanded(_ value: Bool) {
         hoverCollapse?.cancel(); hoverCollapse = nil
