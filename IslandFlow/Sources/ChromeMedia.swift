@@ -132,9 +132,12 @@ struct ChromeSnapshot:Decodable {
     let session:String?
     let art:String?
     let artStatus:String?
+    let artOrigin:String?
+    let artPathClass:String?
     struct Reply:Decodable{let id:String;let ok:Bool}
     let reply:Reply?
     private static let artworkCodes:Set<String> = ["ready-page","metadata-cdn","player-cdn","local-unavailable","unsupported-source","no-current-cover","ready-cdn","cdn-unavailable","decode-failed","cover-too-large","frame-limit"]
+    private static let artworkPathClasses:Set<String> = ["local-data","local-blob","unsupported-scheme","music-cdn","music-cdn-unrecognized","yandex-image-proxy","music-other","other-path","unparseable"]
     static func parse(_ data:Data)->ChromeSnapshot? {
         guard data.count<=4096,let v=try? JSONDecoder().decode(Self.self,from:data),
               v.type=="state",v.title.count<=250,v.artist.count<=250,
@@ -143,6 +146,8 @@ struct ChromeSnapshot:Decodable {
               v.session.map({$0.utf8.count<=64}) ?? true,
               v.art.map({$0.utf8.count<=2800}) ?? true,
               v.artStatus.map({artworkCodes.contains($0)}) ?? true,
+              v.artOrigin.map({$0.range(of:"^[a-z0-9.-]{1,100}$",options:.regularExpression) != nil}) ?? true,
+              v.artPathClass.map({artworkPathClasses.contains($0)}) ?? true,
               v.reply.map({$0.id.count<=64}) ?? true else{return nil};return v
     }
 }
@@ -163,6 +168,8 @@ final class ChromeMediaRemote:ObservableObject{
     private(set) var session:String?
     @Published private(set) var seekable=false
     private(set) var artworkStatus="no-track"
+    private(set) var artworkOrigin:String?
+    private(set) var artworkPathClass:String?
     private var listener:DispatchSourceRead?
     private let acceptQueue=DispatchQueue(label:"IslandFlow.chrome.accept",qos:.utility)
     private var generation=0
@@ -225,7 +232,7 @@ final class ChromeMediaRemote:ObservableObject{
     }
     private func clear(){
         expiry?.invalidate();expiry=nil;commandTimer?.invalidate();commandTimer=nil;commandID=nil
-        session=nil;artworkStatus="no-track";if seekable{seekable=false};show(nil);if pending{pending=false};if !supported.isEmpty{supported=[]};msg("Открой Яндекс Музыку")
+        session=nil;artworkStatus="no-track";artworkOrigin=nil;artworkPathClass=nil;if seekable{seekable=false};show(nil);if pending{pending=false};if !supported.isEmpty{supported=[]};msg("Открой Яндекс Музыку")
     }
     private func receive(_ v:ChromeSnapshot){
         guard !v.title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else{clear();return}
@@ -244,6 +251,7 @@ final class ChromeMediaRemote:ObservableObject{
         if allowed != supported {supported=allowed}
         let image=v.art.flatMap { Data(base64Encoded:$0) }
         artworkStatus=v.artStatus ?? (image != nil ? "ready-page" : "no-diagnostic")
+        artworkOrigin=v.artOrigin;artworkPathClass=v.artPathClass
         let track=MusicTrack(title:v.title,artist:v.artist,artwork:image)
         let state=MusicState(track:track,playing:v.playing,progress:v.position,duration:v.duration,volume:nil)
         show(MusicStatus(online:true,state:state,result:nil))

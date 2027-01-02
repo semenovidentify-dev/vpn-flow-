@@ -59,8 +59,8 @@ function screen(name){cp.execFileSync("screencapture",["-x",path.join(E,name+".p
   const page=await context.newPage();await page.goto("https://music.yandex.ru/mock");await page.click("#go");await waitFor(ready);await waitFor(compact);await delay(500);
   const a=await live();console.log("Initial state",a.title,a.canToggle,a.canPrevious,a.canNext,a.art?.length);assert(a.canToggle&&!a.canNext&&!a.canPrevious);assert(a.position!=null&&a.duration>0&&a.canSeek);console.log("PASS detached actual Audio position and seek capability");
   const coverFixture=fs.readFileSync(path.join(E,"art.jpg")).toString("base64");
-  const cover=await worker().evaluate(async b64=>{const original=globalThis.fetch;try{globalThis.fetch=async (url,options)=>{if(options.credentials!=="omit"||options.redirect!=="error"||options.referrerPolicy!=="no-referrer")throw Error("privacy");return new Response(Uint8Array.from(atob(b64),c=>c.charCodeAt(0)),{headers:{"content-type":"image/jpeg"}})};const result=await loadCover("https://avatars.yandex.net/get-music-content/1/test/200x200");return {allowed:result.art,status:result.status,normalized:safeCoverURL("https://avatars.yandex.net/get-music-content/1/test/m1000x1000?tracking=bad#xx"),evil:safeCoverURL("https://avatars.yandex.net.evil.example/get-music-content/x"),path:safeCoverURL("https://avatars.yandex.net/other"),private:safeCoverURL("https://user@avatars.yandex.net/get-music-content/x")}}finally{globalThis.fetch=original}},coverFixture);
-  assert(cover.allowed&&cover.allowed.startsWith("/9j/")&&cover.status==="ready-cdn"&&cover.normalized==="https://avatars.yandex.net/get-music-content/1/test/200x200"&&!cover.evil&&!cover.path&&!cover.private);console.log("PASS isolated CDN decode fixture, bounded JPEG and no arbitrary URL");
+  const cover=await worker().evaluate(async b64=>{const original=globalThis.fetch;try{globalThis.fetch=async (url,options)=>{if(options.credentials!=="omit"||options.redirect!=="error"||options.referrerPolicy!=="no-referrer")throw Error("privacy");return new Response(Uint8Array.from(atob(b64),c=>c.charCodeAt(0)),{headers:{"content-type":"image/jpeg"}})};const result=await loadCover("https://avatars.yandex.net/get-music-content/1/test/200x200");return {allowed:result.art,status:result.status,normalized:safeCoverURL("https://avatars.yandex.net/get-music-content/1/test/m1000x1000?tracking=bad#xx"),legacy:safeCoverURL("http://avatars.yandex.net/get-music-content/1/test/400x400/yandexMusic?token=bad"),evil:safeCoverURL("https://avatars.yandex.net.evil.example/get-music-content/x"),path:safeCoverURL("https://avatars.yandex.net/other"),private:safeCoverURL("https://user@avatars.yandex.net/get-music-content/x")}}finally{globalThis.fetch=original}},coverFixture);
+  assert(cover.allowed&&cover.allowed.startsWith("/9j/")&&cover.status==="ready-cdn"&&cover.normalized==="https://avatars.yandex.net/get-music-content/1/test/200x200"&&cover.legacy===cover.normalized&&!cover.evil&&!cover.path&&!cover.private);console.log("PASS isolated CDN decode fixture, bounded JPEG and no arbitrary URL");
   const strip=rect();assert(strip&&strip[1]<=2&&Math.abs(strip[0]+strip[2]/2-center)<2,"compact not flush centred in menu strip");
   const tileTop=strip[1]+strip[3]+8;
   console.log("PASS actual compact menu strip frame",JSON.stringify(strip));
@@ -91,11 +91,11 @@ function screen(name){cp.execFileSync("screencapture",["-x",path.join(E,name+".p
   screenshot("chrome-expanded");console.log("PASS switch to playing tab, embedded cover and unchanged top", (await live()).art.length);
   // A real Chromium DOM fixture for the modern player-bar fallback. Only a
   // title+artist matched player cover may be fetched. Requests stay isolated.
-  await context.route("https://avatars.yandex.net/get-music-content/**",r=>r.fulfill({contentType:"image/jpeg",body:fs.readFileSync(path.join(E,"art.jpg"))}));
+  await context.route("https://music-avatars.music.yandex.net/get-music-content/**",r=>r.fulfill({contentType:"image/jpeg",body:fs.readFileSync(path.join(E,"art.jpg"))}));
   await worker().evaluate(b64=>{
     globalThis.__ciOriginalFetch=globalThis.fetch;
     globalThis.fetch=async (u,o)=>{
-      if(u!=="https://avatars.yandex.net/get-music-content/123/test.a.1/200x200"||o.credentials!=="omit"||o.redirect!=="error")throw Error("unexpected cover request");
+      if(u!=="https://music-avatars.music.yandex.net/get-music-content/123/test.a.1/200x200"||o.credentials!=="omit"||o.redirect!=="error")throw Error("unexpected cover request");
       return new Response(Uint8Array.from(atob(b64),c=>c.charCodeAt(0)),{headers:{"content-type":"image/jpeg"}});
     };
   },coverFixture);
@@ -105,7 +105,7 @@ function screen(name){cp.execFileSync("screencapture",["-x",path.join(E,name+".p
     const title=document.createElement("span");title.id="fixture-title";title.setAttribute("data-test-id","TRACK_TITLE");title.textContent=navigator.mediaSession.metadata.title;
     const artist=document.createElement("span");artist.setAttribute("data-test-id","ARTIST_NAME");artist.textContent=navigator.mediaSession.metadata.artist;
     const wrap=document.createElement("div");wrap.setAttribute("data-test-id","PLAYERBAR_COVER");
-    const img=new Image(40,40);img.src="https://avatars.yandex.net/get-music-content/123/test.a.1/m1000x1000?tracking=private";wrap.append(img);
+    const img=new Image(40,40);img.src="https://music-avatars.music.yandex.net/get-music-content/123/test.a.1/m1000x1000?tracking=private";wrap.append(img);
     root.append(title,artist,wrap);
     const m=navigator.mediaSession.metadata;navigator.mediaSession.metadata=new MediaMetadata({title:m.title,artist:m.artist,artwork:[]});
     window.dispatchEvent(new Event("islandflow:refresh:0"));

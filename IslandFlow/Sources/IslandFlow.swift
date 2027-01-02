@@ -668,6 +668,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var screenObserver: NSObjectProtocol?
     private var hoverPoll:Timer?
     private var hoverInside:Bool?
+    private var hoverInterval:TimeInterval=0
     private var activityCancellable: AnyCancellable?
     private var eventItem:NSMenuItem!
     private var userSuppressed=UserDefaults.standard.bool(forKey:"IslandFlow.activityHidden")
@@ -824,14 +825,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     private func syncHoverPolling(_ visible:Bool){
         guard visible,model.hoverExpansion,!blocked else{
-            hoverPoll?.invalidate();hoverPoll=nil;hoverInside=nil;return
+            hoverPoll?.invalidate();hoverPoll=nil;hoverInside=nil;hoverInterval=0;return
         }
-        if hoverPoll != nil{return}
-        hoverInside=nil
+        let interval:TimeInterval=model.expanded || model.events.current != nil ? 0.12:0.25
+        if hoverPoll != nil && hoverInterval==interval{return}
+        hoverPoll?.invalidate();hoverInterval=interval
         // Native transparent windows may not issue onHover for empty pixels
         // (e.g. between letters). Read only current pointer coordinates, without
         // registering a global event tap or requesting Input Monitoring.
-        let timer=Timer(timeInterval:0.12,repeats:true){[weak self] _ in
+        let timer=Timer(timeInterval:interval,repeats:true){[weak self] _ in
             guard let self else{return}
             let inside=self.pointerZone()?.contains(NSEvent.mouseLocation) ?? false
             if self.hoverInside != inside {
@@ -839,7 +841,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.model.pointerEntered(inside)
             }
         }
-        timer.tolerance=0.035
+        timer.tolerance=interval*0.25
         hoverPoll=timer;RunLoop.main.add(timer,forMode:.common)
     }
     private func mouseInsideMenuStripCorridor()->Bool {

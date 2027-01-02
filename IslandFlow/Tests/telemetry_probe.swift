@@ -60,11 +60,13 @@ func statusAction(_ pid:Int,right:Bool)->Bool {
 }
 func contextAction(_ pid:Int,_ title:String)->Bool {
     guard statusAction(pid,right:true) else{return false}
-    usleep(350_000)
     let app=AXUIElementCreateApplication(pid_t(pid))
-    if AXIsProcessTrusted(),let menu=findMenu(app,title,7),AXUIElementPerformAction(menu,kAXPressAction as CFString) == .success {
-        print("AX context menu action: \(title)");return true
-    }
+    if AXIsProcessTrusted(){for _ in 0..<15 {
+        let extra=elem(attr(app,kAXExtrasMenuBarAttribute as String))
+        let menu=findMenu(app,title,12) ?? extra.flatMap{findMenu($0,title,10)}
+        if let menu,AXUIElementPerformAction(menu,kAXPressAction as CFString) == .success {print("AX context menu action: \(title)");return true}
+        usleep(100_000)
+    }}
     // Same exact app menu; if the runner hides its AX tree, report rather than assume.
     print("Could not identify menu item: \(title)")
     info(pid,onlyPanel:false)

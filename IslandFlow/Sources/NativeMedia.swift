@@ -299,6 +299,11 @@ final class MediaHub: ObservableObject {
     var selectedPort:Int {flow.selectedPort}
     var online:Bool {status?.online==true}
     var coverDiagnostic:String {
+        let summary=coverDiagnosticMessage
+        guard source == .chromeYandex,artwork==nil,let kind=chrome.artworkPathClass else{return summary}
+        return summary+"\nИсточник: "+(chrome.artworkOrigin ?? "локальный")+" · тип пути: "+kind
+    }
+    private var coverDiagnosticMessage:String {
         if artwork != nil {return "Обложка загружена и декодирована из текущего плеера."}
         if source != .chromeYandex {return "Текущий источник не передал доступную обложку."}
         if status?.state?.track?.artwork != nil {return "Изображение передано, но не распознано как допустимая обложка."}

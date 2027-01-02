@@ -8,7 +8,11 @@
   // The actual Media Session position is supplied by the site itself, including
   // detached audio elements / WebAudio. Wrap only documented MediaSession
   // methods at document_start. Preserve original receiver, errors and return.
-  let sessionPosition=null;
+  let sessionPosition=null,positionRefresh=null;
+  function queuePositionRefresh(){
+    if(hidden||positionRefresh!==null)return;
+    positionRefresh=setTimeout(()=>{positionRefresh=null;send()},2000);
+  }
   const handlers=new Map();
   const native=navigator.mediaSession;
   try {
@@ -23,7 +27,7 @@
             sessionPosition={duration:state.duration,position:state.position??0,rate:state.playbackRate??1,
               at:performance.now(),title:clean(native.metadata?.title),artist:clean(native.metadata?.artist),playing:native.playbackState==="playing"};
           } else sessionPosition=null;
-          queueMicrotask(()=>send());
+          queuePositionRefresh();
         }
         return result;
       };
@@ -128,16 +132,37 @@
   // Match a public Yandex album-cover asset, not a search, playlist, arbitrary
   // image or account endpoint. Canonicalize resolution (including mNNNxNNN)
   // and strip optional query/fragment so no tracking parameters leave the page.
-  function coverURL(source){
-    if(typeof source!=="string"||source.length>2048)return null;
+  function coverURL(source,depth=0){
+    if(typeof source!=="string"||source.length>2048||depth>1)return null;
     try{
-      const normalized=/^(avatars\.yandex\.net|avatars\.mds\.yandex\.net)\//i.test(source)?"https://"+source:source;
+      const normalized=/^(avatars\.yandex\.net|avatars\.mds\.yandex\.net|music-avatars\.music\.yandex\.net)\//i.test(source)?"https://"+source:source;
       const u=new URL(normalized,location.href);
-      if(u.protocol!=="https:"||!["avatars.yandex.net","avatars.mds.yandex.net"].includes(u.hostname)||u.username||u.password||u.port)return null;
-      const p=u.pathname.match(/^\/get-music-content\/(\d{1,15})\/([A-Za-z0-9._-]{1,160})\/(?:m?\d{1,4}x\d{1,4}|orig|%{1,2}|%25(?:%25)?)\/?$/);
+      if(u.username||u.password||u.port)return null;
+      // The exact Next.js image proxy can embed a public artwork URL. Parse
+      // only that one field locally, never request the proxy or its query.
+      if(depth===0 && u.protocol==="https:"&&["music.yandex.ru","music.yandex.com"].includes(u.hostname)&&u.pathname==="/_next/image"){
+        return coverURL(u.searchParams.get("url"),1);
+      }
+      if(!["https:","http:"].includes(u.protocol)||!["avatars.yandex.net","avatars.mds.yandex.net","music-avatars.music.yandex.net"].includes(u.hostname))return null;
+      const p=u.pathname.match(/^\/get-music-content\/(\d{1,15})\/([A-Za-z0-9._-]{1,160})\/(?:m?\d{1,4}x\d{1,4}|orig|%{1,2}|%25(?:%25)?)(?:\/yandexMusic)?\/?$/);
       if(!p||p[2]==="."||p[2]==="..")return null;
+      // Historical HTTP references are UPGRADED; requests are HTTPS only.
       return "https://"+u.hostname+"/get-music-content/"+p[1]+"/"+p[2]+"/200x200";
     }catch{return null}
+  }
+  function coverProbe(source){
+    if(typeof source!=="string")return {};
+    if(source.startsWith("data:"))return {artPathClass:"local-data"};
+    try{
+      const u=new URL(/^(avatars\.yandex\.net|avatars\.mds\.yandex\.net|music-avatars\.music\.yandex\.net)\//i.test(source)?"https://"+source:source,location.href);
+      if(u.protocol==="blob:")return {artPathClass:"local-blob"};
+      if(!["http:","https:"].includes(u.protocol))return {artPathClass:"unsupported-scheme"};
+      const host=/^[a-z0-9.-]{1,100}$/i.test(u.hostname)?u.hostname.toLowerCase():undefined;
+      const p=u.pathname;
+      const kind=p.startsWith("/get-music-content/")?(coverURL(source)?"music-cdn":"music-cdn-unrecognized"):
+        p==="/_next/image"?"yandex-image-proxy":p.startsWith("/get-music/")?"music-other":"other-path";
+      return {artOrigin:host,artPathClass:kind};
+    }catch{return {artPathClass:"unparseable"}}
   }
   const coverKey=u=>coverURL(u)?.replace(/^https:\/\/[^/]+/,"")??null;
   const normalizedText=x=>clean(x).normalize("NFKC").toLowerCase().replace(/\s+/g," ");
@@ -161,11 +186,16 @@
       if(!values(titleElements).includes(wantedTitle))continue;
       const artists=values(artistElements),parts=wantedArtist.split(/\s*[,;·]\s*/).filter(Boolean);
       if(!artists.includes(wantedArtist)&&(!parts.length||!parts.every(p=>artists.includes(p))))continue;
-      const images=[...new Set(coverElements)].map(img=>({img,url:coverURL(img.currentSrc||img.src)})).filter(x=>x.url);
-      const keys=new Set(images.map(x=>coverKey(x.url)));
-      if(keys.size===1&&images.length)matches.push(images[0]);
+      const images=[...new Set(coverElements)].map(img=>({img,source:img.currentSrc||img.src,url:coverURL(img.currentSrc||img.src)})).filter(x=>x.source);
+      const allowed=images.filter(x=>x.url);
+      const keys=new Set(allowed.map(x=>coverKey(x.url)));
+      if(keys.size===1&&allowed.length)matches.push(allowed[0]);
+      // An already-decoded, origin-clean image from the exact current player
+      // can be encoded locally even if its address is not a requestable CDN.
+      // No new request is made for such a source.
+      else if(!allowed.length&&images.length===1&&images[0].img.complete&&images[0].img.naturalWidth)matches.push(images[0]);
     }
-    const keys=new Set(matches.map(x=>coverKey(x.url)));
+    const keys=new Set(matches.map(x=>x.url?coverKey(x.url):x.source));
     return keys.size===1&&matches.length?matches[0]:null;
   }
   let cachedImage=null,cachedSrc="",cachedCover=null;
@@ -212,8 +242,12 @@
     image.src=url;
     return item.art;
   }
+  let artworkSnapshot=null;
   function artwork(meta,title,artist){
     const srcs=meta?.artwork?.slice(0,8).map(a=>a.src).filter(s=>typeof s==="string")??[];
+    const signature=JSON.stringify([title,artist,srcs]);
+    if(artworkSnapshot&&artworkSnapshot.signature===signature&&Date.now()-artworkSnapshot.at<5000)return artworkSnapshot.value;
+    const save=value=>{artworkSnapshot={signature,at:Date.now(),value};return value};
     const targets=srcs.map(coverURL).filter(Boolean);
     const target=targets[0]??null;
     const asset=coverKey(target);
@@ -223,6 +257,7 @@
     // different resolution; only a verified current-player identity is used
     // as fallback if metadata lacks a usable URL.
     const expected=target??dom?.url;
+    const probe=coverProbe(srcs[0]??dom?.source);
     let image=null;
     if(asset||srcs.length){
       image=Array.from(document.images).find(i=>i.complete&&i.naturalWidth&&
@@ -232,14 +267,14 @@
     if(image){
       const src=image.currentSrc||image.src;
       if(cachedImage!==image||cachedSrc!==src){cachedImage=image;cachedSrc=src;cachedCover=encodeImage(image)}
-      if(cachedCover)return {art:cachedCover,artStatus:"ready-page"};
+      if(cachedCover)return save({...probe,art:cachedCover,artStatus:"ready-page"});
     }
     if(local){
       const art=localArtwork(local,title,artist);
-      if(art)return {art,artStatus:"ready-page"};
+      if(art)return save({...probe,art,artStatus:"ready-page"});
     } else {localImage=null}
-    if(expected)return {artURL:expected,artStatus:target?"metadata-cdn":"player-cdn"};
-    return {artStatus:local?"local-unavailable":srcs.length?"unsupported-source":"no-current-cover"};
+    if(expected)return save({...probe,artURL:expected,artStatus:target?"metadata-cdn":"player-cdn"});
+    return save({...probe,artStatus:local?"local-unavailable":(srcs.length||dom?.source)?"unsupported-source":"no-current-cover"});
   }
   function state(){
     const session=navigator.mediaSession,meta=session?.metadata,m=media();
@@ -265,7 +300,7 @@
   function send(force=false,reply=null){
     if(hidden)return;
     const {value}=state();if(reply)value.reply=reply;
-    const sig=JSON.stringify([value.title,value.artist,value.playing,value.canToggle,value.canSeek,value.canPrevious,value.canNext,value.duration,value.art,value.artURL,value.artStatus]);
+    const sig=JSON.stringify([value.title,value.artist,value.playing,value.canToggle,value.canSeek,value.canPrevious,value.canNext,value.duration,value.art,value.artURL,value.artStatus,value.artOrigin,value.artPathClass]);
     const now=Date.now();
     if(force||sig!==lastSignature||value.title&&now-lastSent>=7000){
       lastSignature=sig;lastSent=now;
@@ -288,7 +323,7 @@
   document.addEventListener("seeked",()=>{if(Date.now()-lastSent>500)send(true)},true);
   window.addEventListener("pageshow",()=>{hidden=false;send(true)});
   window.addEventListener("pagehide",()=>{
-    hidden=true;finished=null;cachedImage=null;cachedCover=null;cachedSrc="";lastMedia=null;sessionPosition=null;localImage=null;
+    hidden=true;if(positionRefresh!==null){clearTimeout(positionRefresh);positionRefresh=null}finished=null;cachedImage=null;cachedCover=null;cachedSrc="";artworkSnapshot=null;lastMedia=null;sessionPosition=null;localImage=null;
     if(timer){clearTimeout(timer);timer=null}
     window.dispatchEvent(new CustomEvent(E,{detail:JSON.stringify({type:"state",title:"",artist:"",playing:false,position:null,duration:null,canToggle:false})}));
   });

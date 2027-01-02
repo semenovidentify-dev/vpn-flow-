@@ -8,13 +8,14 @@ const num=x=>typeof x==="number"&&Number.isFinite(x)&&x>=0?x:null;
 const empty=()=>({type:"state",title:"",artist:"",playing:false,position:null,duration:null,canToggle:false});
 const actions={toggle:"canToggle",seek:"canSeek",previous:"canPrevious",next:"canNext"};
 const covers=new Map();
+const pathClasses=new Set(["local-data","local-blob","unsupported-scheme","music-cdn","music-cdn-unrecognized","yandex-image-proxy","music-other","other-path","unparseable"]);
 const artStatuses=new Set(["ready-page","metadata-cdn","player-cdn","local-unavailable","unsupported-source","no-current-cover","ready-cdn","cdn-unavailable","decode-failed","cover-too-large","frame-limit"]);
 function safeCoverURL(value){
   if(typeof value!=="string"||value.length>1024)return null;
   try {
     const u=new URL(value);
-    if(u.protocol!=="https:"||!["avatars.yandex.net","avatars.mds.yandex.net"].includes(u.hostname)||u.username||u.password||u.port)return null;
-    const p=u.pathname.match(/^\/get-music-content\/(\d{1,15})\/([A-Za-z0-9._-]{1,160})\/(?:m?\d{1,4}x\d{1,4}|orig|%{1,2}|%25(?:%25)?)\/?$/);
+    if(!["https:","http:"].includes(u.protocol)||!["avatars.yandex.net","avatars.mds.yandex.net","music-avatars.music.yandex.net"].includes(u.hostname)||u.username||u.password||u.port)return null;
+    const p=u.pathname.match(/^\/get-music-content\/(\d{1,15})\/([A-Za-z0-9._-]{1,160})\/(?:m?\d{1,4}x\d{1,4}|orig|%{1,2}|%25(?:%25)?)(?:\/yandexMusic)?\/?$/);
     if(!p||p[2]==="."||p[2]==="..")return null;
     return "https://"+u.hostname+"/get-music-content/"+p[1]+"/"+p[2]+"/200x200";
   }catch{return null}
@@ -24,7 +25,7 @@ async function loadCover(url){
   if(!source)return {art:null,status:"unsupported-source"};
   const other=source.includes("://avatars.yandex.net/")?source.replace("://avatars.yandex.net/","://avatars.mds.yandex.net/"):source.replace("://avatars.mds.yandex.net/","://avatars.yandex.net/");
   let failure="cdn-unavailable";
-  for(const candidate of [source,other]){
+  for(const candidate of new Set([source,other])){
     const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),3000);
     let image;
     try{
@@ -88,6 +89,8 @@ function sanitize(m){
   if(typeof m.art==="string" && m.art.length<=2800 && /^\/9j\/[A-Za-z0-9+/]+=*$/.test(m.art)) v.art=m.art;
   const artURL=safeCoverURL(m.artURL);if(artURL)v.artURL=artURL;
   if(artStatuses.has(m.artStatus))v.artStatus=m.artStatus;
+  if(typeof m.artOrigin==="string"&&/^[a-z0-9.-]{1,100}$/i.test(m.artOrigin))v.artOrigin=m.artOrigin.toLowerCase();
+  if(pathClasses.has(m.artPathClass))v.artPathClass=m.artPathClass;
   if(m.reply&&typeof m.reply.id==="string"&&m.reply.id.length<=64&&typeof m.reply.ok==="boolean")
     v.reply={id:m.reply.id,ok:m.reply.ok};
   return v;

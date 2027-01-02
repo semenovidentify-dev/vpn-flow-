@@ -38,13 +38,11 @@ for _ in {1..30}; do PID="$(pgrep -x IslandFlow|head -1||true)";[[ -n "$PID" ]]&
 [[ -n "$PID" ]];sleep 2
 [[ -z "$("$probe" window "$PID")" ]]
 report "PASS: copied app actual entrypoint launches unobtrusively"
-"$probe" status "$PID";sleep 1
 "${probe}" context "$PID" "Источник музыки…";sleep .4
 screencapture -x "$E/source-chooser.png"
 "$probe" ax "$PID" "Яндекс Музыка · Chrome";sleep .4
 "$probe" ax "$PID" "Отмена";sleep .4
 [[ ! -e "$MANIFEST" ]];report "PASS: Chrome setup cancel leaves no registration"
-"$probe" status "$PID";sleep .6
 "${probe}" context "$PID" "Источник музыки…";sleep .4
 "$probe" ax "$PID" "Яндекс Музыка · Chrome";sleep .4
 "$probe" ax "$PID" "Настроить";sleep .4
@@ -75,7 +73,7 @@ python3 - "$APP" "$MANIFEST" <<'PY'
 import json,sys,pathlib
 app=pathlib.Path(sys.argv[1]);m=json.loads((app/'Contents/Resources/ChromeExtension/manifest.json').read_text())
 assert m['permissions']==['nativeMessaging']
-assert m['host_permissions']==['https://music.yandex.ru/*','https://music.yandex.com/*','https://avatars.yandex.net/get-music-content/*','https://avatars.mds.yandex.net/get-music-content/*']
+assert m['host_permissions']==['https://music.yandex.ru/*','https://music.yandex.com/*','https://avatars.yandex.net/get-music-content/*','https://avatars.mds.yandex.net/get-music-content/*','https://music-avatars.music.yandex.net/get-music-content/*']
 assert all(c['matches']==m['host_permissions'][:2] for c in m['content_scripts'])
 assert 'externally_connectable' not in m
 host=json.load(open(sys.argv[2]));assert host['allowed_origins']==['chrome-extension://amdcpdjaeefeanbfhldhmngcadeijgne/']
