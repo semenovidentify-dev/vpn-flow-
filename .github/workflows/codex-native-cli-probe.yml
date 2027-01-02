@@ -1,0 +1,18 @@
+name: Codex Live CLI-only compile and fixture
+on:
+  push:
+    branches: [codex-native-cli-probe]
+permissions: { contents: read }
+jobs:
+  reader:
+    runs-on: macos-26-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sw_vers
+          xcrun swiftc --version
+          cp CodexLive/codex-rpc-fixture.py "$RUNNER_TEMP/island-codex-rpc-fixture"
+          chmod +x "$RUNNER_TEMP/island-codex-rpc-fixture"
+          xcrun swiftc -swift-version 5 -parse-as-library -framework Security CodexLive/QuotaReader.swift CodexLive/ReaderFixtureMain.swift -o "$RUNNER_TEMP/codex-live-reader-tests"
+          "$RUNNER_TEMP/codex-live-reader-tests"
