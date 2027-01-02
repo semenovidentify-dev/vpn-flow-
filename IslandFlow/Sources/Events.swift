@@ -84,6 +84,10 @@ struct EventQueue {
         if waiting.count>6 {waiting.removeLast()}
         return true
     }
+    mutating func remove(_ id:UUID){waiting.removeAll{$0.id==id}}
+    mutating func removeBanners(bundle:String?=nil){
+        waiting.removeAll{$0.kind == .banner && (bundle==nil || $0.bundle==bundle)}
+    }
     mutating func pop()->IslandEvent? {
         waiting.removeAll{Date().timeIntervalSince($0.time)>120}
         return waiting.isEmpty ? nil : waiting.removeFirst()
@@ -91,6 +95,52 @@ struct EventQueue {
     mutating func putBack(_ e:IslandEvent){
         let i=waiting.firstIndex{$0.kind.priority<=e.kind.priority} ?? waiting.endIndex
         waiting.insert(e,at:i);if waiting.count>6 {waiting.removeLast()}
+    }
+}
+// Session-only feed. It deliberately does not represent the Notification
+// Center history or clear another app's notification. Nothing is serialized.
+struct ObservedBannerFeed {
+    static let limit=20
+    static let lifetime:TimeInterval=2*60*60
+    private(set) var items=[IslandEvent]()
+    mutating func prune(now:Date=Date()){
+        items.removeAll{now.timeIntervalSince($0.time)>Self.lifetime}
+    }
+    mutating func insert(_ event:IslandEvent,now:Date=Date()){
+        prune(now:now)
+        guard event.kind == .banner,!items.contains(where:{$0.id==event.id}) else{return}
+        items.insert(event,at:0)
+        if items.count>Self.limit{items.removeLast(items.count-Self.limit)}
+    }
+    mutating func remove(_ id:UUID){items.removeAll{$0.id==id}}
+    mutating func remove(bundle:String){items.removeAll{$0.bundle==bundle}}
+    mutating func clear(){items.removeAll()}
+    static func selfTest(){
+        var f=ObservedBannerFeed()
+        let test=IslandEvent(kind:.test,title:"fixture",detail:"not a real banner")
+        f.insert(test);precondition(f.items.isEmpty)
+        let example=IslandEvent(kind:.banner,title:"fixture",detail:"synthetic",bundle:"test.example")
+        f.insert(example);f.insert(example);precondition(f.items.count==1)
+        for n in 0...25{f.insert(IslandEvent(kind:.banner,title:String(n),detail:"synthetic",bundle:n%2==0 ? "test.example":nil))}
+        precondition(f.items.count==limit)
+        f.remove(bundle:"test.example");precondition(f.items.allSatisfy{$0.bundle != "test.example"})
+        if let id=f.items.first?.id{f.remove(id);precondition(!f.items.contains{$0.id==id})}
+        f.clear();precondition(f.items.isEmpty)
+        f.insert(example);f.prune(now:Date().addingTimeInterval(lifetime+1));precondition(f.items.isEmpty)
+        print("PASS bounded, ephemeral observed notification feed, identity grouping and local-only dismissal")
+    }
+}
+struct NotificationFeedGroup:Identifiable {
+    let id:String
+    let bundle:String?
+    var entries:[IslandEvent]
+    var applicationName:String? {
+        guard let bundle,let url=NSWorkspace.shared.urlForApplication(withBundleIdentifier:bundle),
+              let b=Bundle(url:url),b.bundleIdentifier==bundle else{return nil}
+        return (b.localizedInfoDictionary?["CFBundleDisplayName"] as? String) ??
+               (b.localizedInfoDictionary?["CFBundleName"] as? String) ??
+               (b.object(forInfoDictionaryKey:"CFBundleDisplayName") as? String) ??
+               (b.object(forInfoDictionaryKey:"CFBundleName") as? String)
     }
 }
 final class IslandEvents:NSObject,ObservableObject {
@@ -103,6 +153,8 @@ final class IslandEvents:NSObject,ObservableObject {
     @Published private(set) var current:IslandEvent?
     @Published private(set) var count=0
     @Published private(set) var detailed=false
+    @Published private(set) var feedItems=[IslandEvent]()
+    private var feed=ObservedBannerFeed()
     var onChange:(()->Void)?
     var onCount:((Int)->Void)?
     private let prefs=UserDefaults.standard
@@ -150,10 +202,12 @@ final class IslandEvents:NSObject,ObservableObject {
     }
     func clear(){
         expiry?.invalidate();expiry=nil;queue=EventQueue();lastTrack=nil
+        feed.clear();publishFeed()
         current=nil;manual=false;detailed=false;updateCount();onChange?()
     }
     func post(_ e:IslandEvent){
         guard !suspended,enabled(e.kind),queue.insert(e) else{return}
+        if e.kind == .banner && mode == .cards {feed.insert(e);publishFeed();onChange?()}
         if mode == .system {
             guard let msg=queue.pop(),msg.kind != .banner else{return}
             let content=UNMutableNotificationContent()
@@ -171,6 +225,58 @@ final class IslandEvents:NSObject,ObservableObject {
         }
         updateCount();present()
         if mode == .quiet {armExpiry(120)}
+    }
+    private func publishFeed(){
+        if feedItems.map(\.id) != feed.items.map(\.id) {feedItems=feed.items}
+    }
+    func pruneFeed(){feed.prune();publishFeed()}
+    var displayedFeed:[IslandEvent] {
+        // Device/own test events are transient only; they are never retained
+        // in the feed of observed external banners.
+        if let current,current.kind != .banner{return [current]+feedItems}
+        return feedItems
+    }
+    var feedGroups:[NotificationFeedGroup] {
+        var groups=[NotificationFeedGroup]()
+        for event in displayedFeed {
+            let bundle=event.kind == .banner ? event.bundle:nil
+            if let bundle,let i=groups.firstIndex(where:{$0.bundle==bundle}) {groups[i].entries.append(event)}
+            else{groups.append(NotificationFeedGroup(id:bundle.map{"app:"+$0} ?? event.id.uuidString,bundle:bundle,entries:[event]))}
+        }
+        return groups
+    }
+    var feedHeight:CGFloat {
+        guard !displayedFeed.isEmpty else{return 0}
+        let rows=displayedFeed.count
+        let groupHeaders=feedGroups.filter{$0.entries.count>1}.count
+        return 34+min(252,CGFloat(rows*64+groupHeaders*24))+12
+    }
+    func dismissFeed(_ id:UUID){
+        feed.remove(id);publishFeed();queue.remove(id)
+        if current?.id==id {dismiss()} else {updateCount();onChange?()}
+    }
+    func dismissFeedGroup(_ bundle:String){
+        feed.remove(bundle:bundle);publishFeed();queue.removeBanners(bundle:bundle)
+        if current?.kind == .banner && current?.bundle==bundle {dismiss()} else{updateCount();onChange?()}
+    }
+    func clearFeed(){
+        feed.clear();publishFeed();queue.removeBanners()
+        if current?.kind == .banner {dismiss()} else{updateCount();onChange?()}
+    }
+    func seedFeedFixtureForHostedCI(){
+        guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"]=="true",
+              ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"]=="github-hosted",
+              CommandLine.arguments.contains("--feed-fixture-ci") else{return}
+        // Dedicated visual test fixture, never a production data source and
+        // never presented as proof of real AX delivery.
+        feed.clear()
+        for event in [
+            IslandEvent(kind:.banner,title:"Synthetic A",detail:"Hosted CI visual test"),
+            IslandEvent(kind:.banner,title:"Synthetic B",detail:"Hosted CI visual test"),
+            IslandEvent(kind:.banner,title:"Synthetic group message 1",detail:"Hosted CI visual test",bundle:"test.local.feedfixture"),
+            IslandEvent(kind:.banner,title:"Synthetic group message 2",detail:"Hosted CI visual test",bundle:"test.local.feedfixture")
+        ] {feed.insert(event)}
+        publishFeed()
     }
     private func hold(_ e:IslandEvent){
         guard !suspended else{return};queue.putBack(e);updateCount();armExpiry(120)

@@ -38,7 +38,7 @@ enum IslandPlacement: String, CaseIterable {
 struct IslandLayout: Equatable {
     let compact: CGSize
     let expanded: CGSize
-    static let standard = IslandLayout(compact: CGSize(width: 208, height: 36), expanded: CGSize(width: 360, height: 174))
+    static let standard = IslandLayout(compact: CGSize(width: 208, height: 36), expanded: CGSize(width: 320, height: 154))
     static func forVisibleFrame(_ visible: CGRect) -> IslandLayout {
         func fit(_ size: CGSize) -> CGSize {
             CGSize(width: min(size.width, max(1, visible.width - 16)),
@@ -68,6 +68,7 @@ final class IslandModel: ObservableObject {
     let music = MediaHub()
     private var hoverCollapse: DispatchWorkItem?
     private var pointerHasEnteredExpanded=false
+    private var openedByHover=false
     var hoverCorridorContainsMouse:(()->Bool)?
     private var hoverOpen: DispatchWorkItem?
     var onResize: ((Bool) -> Void)?
@@ -84,24 +85,24 @@ final class IslandModel: ObservableObject {
     func pointerEntered(_ inside: Bool) {
         hoverCollapse?.cancel(); hoverCollapse = nil
         hoverOpen?.cancel(); hoverOpen = nil
-        guard !quiet,!manipulating,events.current==nil else{return}
+        guard !quiet,!manipulating else{return}
         if inside {
             if expanded {pointerHasEnteredExpanded=true}
             // Mac activity details open on click by default; optional hover requires a deliberate dwell.
             if hoverExpansion && !expanded {
-                let work = DispatchWorkItem { [weak self] in self?.setExpanded(true) }
+                let work = DispatchWorkItem { [weak self] in self?.setExpanded(true,fromHover:true) }
                 hoverOpen = work
                 DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(160), execute: work)
             }
             return
         }
-        guard expanded && (hoverExpansion || pointerHasEnteredExpanded) else { return }
+        guard expanded && (openedByHover || pointerHasEnteredExpanded) else { return }
         scheduleHoverCollapse()
     }
     private func scheduleHoverCollapse(){
         hoverCollapse?.cancel()
         let work=DispatchWorkItem{[weak self] in
-            guard let self,self.expanded,!self.quiet,!self.manipulating,self.events.current==nil else{return}
+            guard let self,self.expanded,!self.quiet,!self.manipulating else{return}
             // A stationary pointer in the compact menu-strip, or moving from
             // that strip into the larger card, is not an intent to dismiss.
             if self.hoverCorridorContainsMouse?() == true {self.scheduleHoverCollapse();return}
@@ -110,12 +111,13 @@ final class IslandModel: ObservableObject {
         hoverCollapse=work
         DispatchQueue.main.asyncAfter(deadline:.now() + .milliseconds(240),execute:work)
     }
-    func setExpanded(_ value: Bool) {
+    func setExpanded(_ value: Bool,fromHover:Bool=false) {
         hoverCollapse?.cancel(); hoverCollapse = nil
         hoverOpen?.cancel(); hoverOpen = nil
         guard expanded != value else { return }
         expanded=value
-        pointerHasEnteredExpanded=false
+        if value {events.pruneFeed()}
+        pointerHasEnteredExpanded=false;openedByHover=value && fromHover
         music.setExpanded(value)
         onResize?(value)
     }
@@ -172,17 +174,15 @@ struct IslandView: View {
     @ObservedObject var music: MediaHub
     @ObservedObject var events:IslandEvents
     let onCollapse: () -> Void
-    let onMusicSettings: () -> Void
     private var accent: Color { .accentColor }
     private var muted: Color { .secondary }
     private var dissolve:Animation? {reduced ? nil : .easeInOut(duration:0.16)}
     var body:some View {
         GeometryReader { geo in
             let size=geo.size
-            let t:CGFloat=min(1,max(0,(size.height-36)/138))
-            let radius:CGFloat=min(size.height/2,18+10*t)
-            let shape=UnevenRoundedRectangle(topLeadingRadius:0,bottomLeadingRadius:radius,
-                                              bottomTrailingRadius:radius,topTrailingRadius:0,style:.continuous)
+            let t:CGFloat=min(1,max(0,(size.height-36)/118))
+            let radius:CGFloat=min(size.height/2,22+4*t)
+            let shape=RoundedRectangle(cornerRadius:radius,style:.continuous)
             glassSurface(content(size:size,t:t).foregroundStyle(.primary),shape:shape,showGlass:size.height>36 || events.current != nil)
                 .contentShape(shape)
                 .onHover { inside in model.pointerEntered(inside) }
@@ -190,36 +190,53 @@ struct IslandView: View {
     }
     private func content(size:CGSize,t:CGFloat)->some View {
         ZStack(alignment:.topLeading){
-            if let event=events.current {
+            if let event=events.current,!model.expanded {
                 card(event,size).id(event.id).transition(.opacity)
             } else {
-                player(size,t).transition(.opacity)
+                sheet(size:size,t:t).transition(.opacity)
             }
         }
         .animation(dissolve,value:events.current?.id)
         .frame(width:size.width,height:size.height,alignment:.topLeading)
     }
-    @ViewBuilder private func glassSurface<V:View>(_ content:V,shape:UnevenRoundedRectangle,showGlass:Bool)->some View {
+    private func sheet(size:CGSize,t:CGFloat)->some View {
+        let playerHeight=min(size.height,IslandLayout.standard.expanded.height)
+        let feedHeight=max(0,size.height-playerHeight)
+        return VStack(spacing:0){
+            player(CGSize(width:size.width,height:playerHeight),t)
+            if feedHeight>1,!events.displayedFeed.isEmpty {
+                NotificationFeedView(events:events)
+                    .frame(width:size.width,height:feedHeight,alignment:.top)
+                    .opacity(Double(min(1,feedHeight/34)))
+                    .allowsHitTesting(model.expanded)
+                    .transition(.opacity)
+            }
+        }.frame(width:size.width,height:size.height,alignment:.topLeading)
+    }
+    @ViewBuilder private func glassSurface<V:View>(_ content:V,shape:RoundedRectangle,showGlass:Bool)->some View {
         if reduceTransparency {
             content.background(showGlass ? Color(nsColor:.windowBackgroundColor):Color.clear).clipShape(shape)
         } else {
             #if compiler(>=6.2)
             if #available(macOS 26,*) {
                 // Apple SwiftUI Liquid Glass, applied to the content and its
-                // actual custom shape (square top corners, rounded bottom).
-                content.clipShape(shape).glassEffect(showGlass ? .regular : .identity,in:shape)
+                // actual fully rounded separate tile. Clear is system-provided,
+                // not a hand-drawn blur. Increased Contrast uses regular glass.
+                let glass:Glass=showGlass ? (contrast == .increased ? .regular : .clear) : .identity
+                content.clipShape(shape).glassEffect(glass,in:shape)
+                    .animation(reduced ? nil : .easeInOut(duration:0.16),value:showGlass)
             } else {
                 content.background {if showGlass {IslandGlass().allowsHitTesting(false)} else {Color.clear}}.clipShape(shape)
             }
             #else
-            content.background{IslandGlass().allowsHitTesting(false)}.clipShape(shape)
+            content.background {if showGlass {IslandGlass().allowsHitTesting(false)} else {Color.clear}}.clipShape(shape)
             #endif
         }
     }
     private func card(_ event:IslandEvent,_ size:CGSize)->some View {
         VStack(spacing:4) {
             HStack(spacing:10) {
-                Button(action:events.expand){
+                Button(action:{if event.kind == .banner {model.setExpanded(true)} else {events.expand()}}){
                     HStack(spacing:10){
                         if let avatar=event.senderAvatar {
                             ZStack(alignment:.bottomTrailing) {
@@ -239,7 +256,7 @@ struct IslandView: View {
                             Text(event.detail).font(.system(size:12.5)).foregroundStyle(muted).lineLimit(events.detailed && event.kind == .banner ? 3 : 1)
                         }.frame(maxWidth:.infinity,alignment:.leading)
                     }.contentShape(Rectangle())
-                }.buttonStyle(TouchStyle()).accessibilityHint(events.detailed ? "Свернуть" : "Подробнее")
+                }.buttonStyle(TouchStyle()).accessibilityHint(event.kind == .banner ? "Открыть музыку и уведомления" : (events.detailed ? "Свернуть" : "Подробнее"))
                 if events.count>1 {Text("+\(events.count-1)").font(.caption).foregroundStyle(muted)}
                 roundButton("xmark","Закрыть событие"){events.dismiss()}
             }.frame(height:events.detailed && event.kind == .banner ? 75 : 44)
@@ -258,7 +275,7 @@ struct IslandView: View {
     }
     private func player(_ size:CGSize,_ t:CGFloat)->some View {
         let compactSide:CGFloat=min(24,max(15,size.height-7))
-        let side:CGFloat=compactSide+104*t
+        let side:CGFloat=compactSide+(44-compactSide)*t
         let title:String=music.trackTitle ?? "Музыка"
         let artInset:CGFloat=(hasTrack && music.artwork != nil) ? compactSide+7 : 0
         let measured:CGFloat=ceil((title as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:13,weight:.semibold)]).width)+1
@@ -266,7 +283,7 @@ struct IslandView: View {
         let groupWidth:CGFloat=compactTitleWidth+artInset
         let compactLeft:CGFloat=max(6,(size.width-groupWidth)/2)
         let expandedLeft:CGFloat=16
-        let expandedTitleX:CGFloat=158
+        let expandedTitleX:CGFloat=72
         let left:CGFloat=compactLeft*(1-t)+expandedLeft*t
         let titleX:CGFloat=(compactLeft+artInset)*(1-t)+expandedTitleX*t
         let titleWidth:CGFloat=compactTitleWidth*(1-t)+max(1,size.width-expandedTitleX-16)*t
@@ -279,11 +296,11 @@ struct IslandView: View {
     }
     private func trackHeader(size:CGSize,t:CGFloat,side:CGFloat,left:CGFloat,titleX:CGFloat,titleWidth:CGFloat,
                              secondary:CGFloat,title:String)->some View {
-        let imageY:CGFloat=max(1,(size.height-side)/2)*(1-t)+26*t
-        let titleY:CGFloat=max(0,(size.height-22)/2)*(1-t)+26*t
-        let artistWidth:CGFloat=max(1,size.width-titleX-15)
-        let fontSize:CGFloat=13+3*t
-        let artistY:CGFloat=23+27*t
+        let imageY:CGFloat=max(1,(size.height-side)/2)*(1-t)+14*t
+        let titleY:CGFloat=max(0,(size.height-22)/2)*(1-t)+14*t
+        let artistWidth:CGFloat=max(1,size.width-titleX-16)
+        let fontSize:CGFloat=13+2*t
+        let artistY:CGFloat=23+13*t
         let artID:String=music.playbackID+(music.artwork==nil ? "0":"1")
         return ZStack(alignment:.topLeading) {
             artwork(side)
@@ -291,12 +308,14 @@ struct IslandView: View {
                 .animation(dissolve,value:music.playbackID)
                 .offset(x:left,y:imageY)
                 .opacity(music.artwork == nil ? Double(t):1)
+                .contentShape(Rectangle()).onTapGesture{if t>0.97 {onCollapse()}}
             Text(title).lineLimit(1).truncationMode(.tail)
                 .font(.system(size:fontSize,weight:.semibold))
                 .foregroundStyle(.primary)
                 .frame(width:titleWidth,height:22,alignment:.leading)
                 .id(music.playbackID).transition(.opacity).animation(dissolve,value:music.playbackID)
                 .offset(x:titleX,y:titleY)
+                .contentShape(Rectangle()).onTapGesture{if t>0.97 {onCollapse()}}
             if secondary>0,let artist=music.artist,!artist.isEmpty {
                 Text(artist)
                     .font(.system(size:13)).foregroundStyle(muted).lineLimit(1)
@@ -315,24 +334,18 @@ struct IslandView: View {
             .accessibilityAddTraits(.isButton).accessibilityAction {model.setExpanded(true)}
     }
     private func expandedInteraction(size:CGSize,t:CGFloat,titleX:CGFloat,secondary:CGFloat)->some View {
-        let origin:CGFloat=max(6,titleX)
-        let width:CGFloat=max(1,size.width-origin-16)
+        let origin:CGFloat=16
+        let width:CGFloat=max(1,size.width-32)
         let reveal:Double=Double(min(1,max(0,(t-0.48)/0.48)))
         return ZStack(alignment:.topLeading) {
-            HStack(spacing:4) {
-                roundButton("gearshape","Выбрать источник музыки",onMusicSettings)
-                roundButton("chevron.up","Свернуть островок",onCollapse)
-            }.offset(x:size.width-73,y:5).opacity(Double(secondary))
-                .allowsHitTesting(t>0.96)
-            VStack(spacing:7) {
-                controls
-                currentTimeline
-            }
-            .frame(width:width,height:88,alignment:.top)
-            .offset(x:origin,y:77)
-            .opacity(reveal)
-            .allowsHitTesting(t>0.97).accessibilityHidden(t<0.97)
+            currentTimeline
+                .frame(width:width,height:24,alignment:.center)
+                .offset(x:origin,y:67)
+            controls
+                .frame(width:width,height:39,alignment:.center)
+                .offset(x:origin,y:103)
         }.frame(width:size.width,height:size.height,alignment:.topLeading)
+         .opacity(reveal).allowsHitTesting(t>0.97).accessibilityHidden(t<0.97)
     }
     @ViewBuilder private var currentTimeline:some View {
         if hasTrack, music.progressFraction != nil, let state=music.status?.state,
@@ -364,7 +377,7 @@ struct IslandView: View {
     var controls: some View {
         Group {
             if hasTrack && MusicAction.allCases.contains(where:music.supports) {
-                HStack(spacing:5) {
+                HStack(spacing:18) {
                     musicButton(.previous, icon:"backward.fill", label:"Предыдущий")
                     musicButton(.toggle, icon:music.playing ? "pause.fill" : "play.fill",
                                 label:music.playing ? "Пауза" : "Воспроизвести")
@@ -380,10 +393,7 @@ struct IslandView: View {
             } else if hasTrack {
                 Label("Только информация",systemImage:"info.circle").foregroundStyle(muted).font(.callout)
             } else {
-                Button(action:onMusicSettings) {
-                    Text("Выбрать плеер").font(.system(size:13,weight:.medium))
-                        .frame(maxWidth:.infinity,minHeight:38).modifier(HoverSurface(radius:19))
-                }.buttonStyle(TouchStyle()).accessibilityHint("Подключить плеер с разрешения владельца")
+                Text("Нет воспроизведения").font(.system(size:13)).foregroundStyle(muted)
             }
         }.frame(height:39)
     }
@@ -400,6 +410,100 @@ struct IslandView: View {
     }
 }
 
+// A single glass sheet owns the material. The rows have no separate glass
+// backgrounds, and lifetime/clearing is local to this process.
+private struct NotificationFeedView:View {
+    @ObservedObject var events:IslandEvents
+    var body:some View {
+        VStack(spacing:0){
+            header
+            Divider().overlay(Color.primary.opacity(0.03))
+            ScrollView {
+                LazyVStack(spacing:0) {
+                    ForEach(events.feedGroups){group in
+                        groupView(group)
+                    }
+                }
+            }
+        }
+        .padding(.horizontal,16)
+        .padding(.bottom,12)
+        .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
+    }
+    private var header:some View {
+        HStack(spacing:8) {
+            Text("Уведомления").font(.system(size:12.5,weight:.semibold)).foregroundStyle(.secondary)
+            Spacer()
+            if !events.feedItems.isEmpty {
+                Button(action:events.clearFeed) {
+                    Text("Очистить").font(.system(size:11.5,weight:.medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal,6).padding(.vertical,4)
+                }.buttonStyle(TouchStyle()).help("Очистить только этот список. Системные уведомления останутся.")
+                    .accessibilityLabel("Очистить местные уведомления")
+            }
+        }.frame(height:34)
+    }
+    private func groupView(_ group:NotificationFeedGroup)->some View {
+        VStack(spacing:0){
+            if group.entries.count>1,let bundle=group.bundle {
+                HStack {
+                    Text(group.applicationName ?? "Группа").font(.system(size:11.5,weight:.semibold)).foregroundStyle(.secondary).lineLimit(1)
+                    Text("\(group.entries.count)").font(.system(size:10.5,weight:.medium)).foregroundStyle(.secondary)
+                    Spacer()
+                    Button(action:{events.dismissFeedGroup(bundle)}) {
+                        Image(systemName:"xmark").font(.system(size:10,weight:.semibold)).foregroundStyle(.secondary).frame(width:24,height:22)
+                    }.buttonStyle(TouchStyle()).help("Скрыть группу только в Island Flow")
+                        .accessibilityLabel("Скрыть группу в Island Flow")
+                }.frame(height:24)
+            }
+            ForEach(group.entries){event in
+                NotificationFeedRow(event:event,onDismiss:{events.dismissFeed(event.id)})
+                Divider().overlay(Color.primary.opacity(0.03))
+            }
+        }
+    }
+}
+private struct NotificationFeedRow:View {
+    let event:IslandEvent
+    let onDismiss:()->Void
+    @State private var hovering=false
+    var body:some View {
+        HStack(alignment:.center,spacing:10) {
+            icon
+            VStack(alignment:.leading,spacing:3) {
+                Text(event.title).font(.system(size:12.5,weight:.semibold)).lineLimit(1)
+                Text(event.detail).font(.system(size:12)).foregroundStyle(.secondary).lineLimit(2)
+            }.frame(maxWidth:.infinity,alignment:.leading)
+            VStack(alignment:.trailing,spacing:4){
+                Text(event.time,style:.time).font(.system(size:10)).monospacedDigit().foregroundStyle(.tertiary)
+                Button(action:onDismiss) {
+                    Image(systemName:"xmark").font(.system(size:10,weight:.semibold)).foregroundStyle(.secondary).frame(width:22,height:20)
+                }.buttonStyle(TouchStyle()).help("Скрыть только здесь")
+                    .accessibilityLabel("Скрыть уведомление в Island Flow")
+            }
+        }
+        .frame(height:63)
+        .padding(.horizontal,3)
+        .background(hovering ? Color.primary.opacity(0.035):Color.clear,in:RoundedRectangle(cornerRadius:8,style:.continuous))
+        .onHover{hovering=$0}
+    }
+    @ViewBuilder private var icon:some View {
+        if let avatar=event.senderAvatar {
+            ZStack(alignment:.bottomTrailing){
+                Image(nsImage:avatar).resizable().scaledToFill().frame(width:34,height:34)
+                    .clipShape(RoundedRectangle(cornerRadius:8,style:.continuous))
+                if let app=event.icon {Image(nsImage:app).resizable().scaledToFit().frame(width:15,height:15)}
+            }.frame(width:34,height:34)
+        } else if let app=event.icon {
+            Image(nsImage:app).resizable().scaledToFit().frame(width:34,height:34)
+        } else {
+            Image(systemName:"bell").font(.system(size:18,weight:.medium)).foregroundStyle(.secondary)
+                .frame(width:34,height:34)
+        }
+    }
+}
+
 // One small timeline only while detail is visible and audio is playing.
 // No display link, progress poll, or timer in the compact presentation.
 private struct PlaybackProgress: View {
@@ -411,6 +515,7 @@ private struct PlaybackProgress: View {
     @State private var preview:Double?
     @State private var draggingID:String?
     @State private var editing=false
+    @State private var directSeek:DispatchWorkItem?
     private func stamp(_ value:Double)->String {
         let s=Int(min(359999,max(0,value)))
         return s<3600 ? String(format:"%d:%02d",s/60,s%60) : String(format:"%d:%02d:%02d",s/3600,(s/60)%60,s%60)
@@ -426,7 +531,7 @@ private struct PlaybackProgress: View {
         .onChange(of:music.pending){_,pending in
             if !pending && !editing {preview=nil}
         }
-        .onDisappear{preview=nil;draggingID=nil;editing=false}
+        .onDisappear{directSeek?.cancel();directSeek=nil;preview=nil;draggingID=nil;editing=false}
     }
     private func commit(_ seconds:Double,_ id:String){
         guard music.canSeek,!music.pending,id==music.playbackID else{preview=nil;return}
@@ -439,17 +544,29 @@ private struct PlaybackProgress: View {
         Binding(get:{max(0,min(duration,preview ?? elapsed))},set:{ value in
             guard music.canSeek,!music.pending else{return}
             if editing {preview=value}
-            else {commit(value,music.playbackID)} // accessibility or keyboard adjustment, no synthetic gesture
+            else {
+                // AppKit/SwiftUI may deliver a value just before its editing
+                // callback. Coalesce keyboard/AX/tap changes and let an actual
+                // drag take ownership before sending a single acknowledged seek.
+                preview=value;directSeek?.cancel()
+                let id=music.playbackID
+                let work=DispatchWorkItem {
+                    if !editing {commit(value,id)}
+                }
+                directSeek=work
+                DispatchQueue.main.asyncAfter(deadline:.now() + .milliseconds(90),execute:work)
+            }
         })
     }
     private func changeEditing(_ value:Bool,_ displayed:Double){
         if value {
             guard music.canSeek,!music.pending else{return}
-            editing=true;draggingID=music.playbackID;preview=displayed
+            directSeek?.cancel();directSeek=nil
+            editing=true;draggingID=music.playbackID;preview=preview ?? displayed
         } else {
             guard editing else{return}
             let id=draggingID,target=preview
-            editing=false;draggingID=nil
+            directSeek?.cancel();directSeek=nil;editing=false;draggingID=nil
             if let id,let target {commit(target,id)} else {preview=nil}
         }
     }
@@ -477,13 +594,10 @@ private struct PlaybackProgress: View {
     }
     private func bar(_ elapsed:Double)->some View {
         let displayed=max(0,min(duration,preview ?? elapsed))
-        return VStack(spacing:0){
-            slider(elapsed,displayed).frame(height:22)
-            HStack {
-                Text(stamp(displayed)).fixedSize()
-                Spacer()
-                Text("−"+stamp(max(0,duration-displayed))).fixedSize()
-            }.font(.system(size:11,weight:.medium)).monospacedDigit().foregroundStyle(.secondary)
+        return HStack(spacing:8){
+            Text(stamp(displayed)).fixedSize().font(.system(size:11,weight:.medium)).monospacedDigit().foregroundStyle(.secondary)
+            slider(elapsed,displayed).frame(maxWidth:.infinity).frame(height:22)
+            Text("−"+stamp(max(0,duration-displayed))).fixedSize().font(.system(size:11,weight:.medium)).monospacedDigit().foregroundStyle(.secondary)
         }
     }
 }
@@ -503,6 +617,7 @@ struct UpwardSwipe {
 }
 final class IslandPanel: NSPanel {
     var collapse:(()->Void)?
+    var collapseSwipeAt:((CGPoint)->Bool)?
     var grab:((CGPoint)->Bool)?
     var drag:((CGPoint,Bool)->Void)?
     var reverse:(()->Bool)?
@@ -534,6 +649,7 @@ final class IslandPanel: NSPanel {
             return
         }
         if event.type == .scrollWheel && event.hasPreciseScrollingDeltas && event.momentumPhase.isEmpty {
+            if collapseSwipeAt?(event.locationInWindow)==false {swipe=UpwardSwipe();super.sendEvent(event);return}
             if swipe.feed(dx:event.scrollingDeltaX,dy:event.scrollingDeltaY * (event.isDirectionInvertedFromDevice ? 1 : -1),phase:event.phase) {
                 collapse?();return
             }
@@ -550,6 +666,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var actionMenu: NSMenu!
     private var hoverMenuItem: NSMenuItem!
     private var screenObserver: NSObjectProtocol?
+    private var hoverPoll:Timer?
+    private var hoverInside:Bool?
     private var activityCancellable: AnyCancellable?
     private var eventItem:NSMenuItem!
     private var userSuppressed=UserDefaults.standard.bool(forKey:"IslandFlow.activityHidden")
@@ -565,15 +683,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.isReleasedWhenClosed = false
         panel.collapse = { [weak self] in
             guard let self else{return}
-            if self.model.events.current != nil {self.model.events.dismiss()}
-            else {self.model.setExpanded(false)}
+            if self.model.expanded {self.model.setExpanded(false)}
+            else if self.model.events.current != nil {self.model.events.dismiss()}
+        }
+        panel.collapseSwipeAt={ [weak self] point in
+            guard let self else{return true}
+            return !(self.model.expanded && !self.model.events.displayedFeed.isEmpty && point.y<max(0,self.panel.frame.height-IslandLayout.standard.expanded.height))
         }
         panel.interaction={ [weak self] pressed in
             self?.model.manipulating=pressed
             self?.model.events.setBusy(pressed)
         }
         panel.reverse={ [weak self] in
-            guard let self,self.motion.resizing,self.model.events.current==nil else{return false}
+            guard let self,self.motion.resizing,self.panel.frame.height<IslandLayout.standard.expanded.height,self.model.events.current==nil else{return false}
             self.model.setExpanded(!self.model.expanded);return true
         }
         panel.context = { [weak self] event in
@@ -582,8 +704,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSMenu.popUpContextMenu(self.actionMenu,with:event,for:view)
         }
         let hosting=NSHostingView(rootView:IslandView(model:model,music:model.music,events:model.events,
-            onCollapse:{[weak self] in self?.model.setExpanded(false)},
-            onMusicSettings:{[weak self] in self?.chooseMediaSource()}))
+            onCollapse:{[weak self] in self?.model.setExpanded(false)}))
         hosting.sizingOptions=[]
         panel.contentView=hosting
         model.onResize={ [weak self] _ in self?.refreshPanel() }
@@ -624,7 +745,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.image=NSImage(systemSymbolName:n>0 ? "bell.badge.fill" : "capsule.fill",accessibilityDescription:n>0 ? "Island Flow, есть события" : "Island Flow")
             button.image?.isTemplate=true
         }
-        model.events.onChange={ [weak self] in self?.model.cancelHover();self?.refreshPanel() }
+        model.events.onChange={ [weak self] in
+            guard let self else{return}
+            if !self.model.expanded {self.model.cancelHover()}
+            self.refreshPanel()
+        }
         activityCancellable=model.music.$status
             .receive(on:DispatchQueue.main).sink { [weak self] _ in
                 guard let self else{return}
@@ -635,6 +760,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !blocked {model.events.prepare()}
         model.music.restore()
         model.music.setVisible(!userSuppressed)
+        if CommandLine.arguments.contains("--feed-fixture-ci"),ProcessInfo.processInfo.environment["GITHUB_ACTIONS"]=="true",ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"]=="github-hosted" {
+            model.events.seedFeedFixtureForHostedCI();model.setExpanded(true);refreshPanel(animated:false)
+        }
         observeSleep()
         workspaceObservers.append(NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.didActivateApplicationNotification,object:nil,queue:.main){[weak self] _ in self?.refreshPanel(animated:false)})
         workspaceObservers.append(NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.activeSpaceDidChangeNotification,object:nil,queue:.main){[weak self] _ in self?.model.setExpanded(false);self?.refreshPanel(animated:false)})
@@ -677,20 +805,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     static func anchoredFrame(strip:CGRect,size:CGSize)->CGRect {
         CGRect(x:strip.midX-size.width/2,y:strip.maxY-size.height,width:size.width,height:size.height)
     }
+    static func sheetFrame(strip:CGRect,visible:CGRect,size:CGSize)->CGRect {
+        // A separate Control Center-style tile, centred immediately below
+        // the REAL menu bar. A small gap is part of the hover corridor.
+        let top=min(strip.minY,visible.maxY)-8
+        return CGRect(x:strip.midX-size.width/2,y:top-size.height,width:size.width,height:size.height)
+    }
+    private func pointerZone()->CGRect? {
+        guard let screen=currentScreen(),let strip=Self.menuStripFrame(screen:screen.frame,visible:screen.visibleFrame,width:208) else{return nil}
+        if model.expanded {
+            let layout=IslandLayout.forVisibleFrame(screen.visibleFrame)
+            let tileSize=CGSize(width:layout.expanded.width,height:min(screen.visibleFrame.height-16,layout.expanded.height+model.events.feedHeight))
+            let tile=Self.sheetFrame(strip:strip,visible:screen.visibleFrame,size:tileSize)
+            return strip.union(tile).insetBy(dx:-6,dy:-6)
+        }
+        if model.events.current != nil {return strip.union(panel.frame).insetBy(dx:-6,dy:-6)}
+        return strip
+    }
+    private func syncHoverPolling(_ visible:Bool){
+        guard visible,model.hoverExpansion,!blocked else{
+            hoverPoll?.invalidate();hoverPoll=nil;hoverInside=nil;return
+        }
+        if hoverPoll != nil{return}
+        hoverInside=nil
+        // Native transparent windows may not issue onHover for empty pixels
+        // (e.g. between letters). Read only current pointer coordinates, without
+        // registering a global event tap or requesting Input Monitoring.
+        let timer=Timer(timeInterval:0.12,repeats:true){[weak self] _ in
+            guard let self else{return}
+            let inside=self.pointerZone()?.contains(NSEvent.mouseLocation) ?? false
+            if self.hoverInside != inside {
+                self.hoverInside=inside
+                self.model.pointerEntered(inside)
+            }
+        }
+        timer.tolerance=0.035
+        hoverPoll=timer;RunLoop.main.add(timer,forMode:.common)
+    }
     private func mouseInsideMenuStripCorridor()->Bool {
-        guard model.expanded,let screen=currentScreen(),
-              let strip=Self.menuStripFrame(screen:screen.frame,visible:screen.visibleFrame,width:208) else{return false}
-        let expanded=Self.anchoredFrame(strip:strip,size:IslandLayout.forVisibleFrame(screen.visibleFrame).expanded)
-        // The small overlap includes the strip and a movement corridor. The
-        // actual expanded controls also keep the pointer inside via onHover.
-        let corridor=CGRect(x:expanded.minX,y:expanded.minY,width:expanded.width,height:expanded.height).insetBy(dx:-7,dy:-7)
-        return corridor.contains(NSEvent.mouseLocation)
+        guard model.expanded else{return false}
+        return pointerZone()?.contains(NSEvent.mouseLocation) ?? false
     }
     private func refreshPanel(animated:Bool=true){
-        guard let screen=currentScreen() else{motion.stop();panel.orderOut(nil);return}
-        let event=model.events.current != nil
+        guard let screen=currentScreen() else{syncHoverPolling(false);motion.stop();panel.orderOut(nil);return}
+        let event=model.events.current != nil && !model.expanded
         let needed=(!blocked && (model.expanded || model.music.playing || event))
         if !needed {
+            syncHoverPolling(false)
             if !panel.isVisible {motion.stop();return}
             motion.go(panel,to:panel.frame,on:screen,visible:false,animated:animated && sleepReasons.isEmpty,allowedBounds:screen.frame)
             return
@@ -703,28 +864,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // fullscreen apps. A deliberate status-menu click can still show the player.
         guard let strip=nativeStrip ?? (model.expanded && !event
             ? CGRect(x:screen.frame.midX-layout.compact.width/2,y:screen.frame.maxY-22,width:layout.compact.width,height:22) : nil) else {
+            syncHoverPolling(false)
             if panel.isVisible {motion.go(panel,to:panel.frame,on:screen,visible:false,animated:animated,allowedBounds:screen.frame)} else {motion.stop()}
             return
         }
         let size:CGSize
         if event { size=model.events.detailed ? CGSize(width:350,height:112) : CGSize(width:316,height:72) }
-        else { size=model.expanded ? layout.expanded : strip.size }
-        var frame=Self.anchoredFrame(strip:strip,size:size)
+        else if model.expanded {size=CGSize(width:layout.expanded.width,height:min(screen.visibleFrame.height-16,layout.expanded.height+model.events.feedHeight))}
+        else {size=strip.size}
+        var frame=(model.expanded || event) ? Self.sheetFrame(strip:strip,visible:bounds,size:size) : Self.anchoredFrame(strip:strip,size:size)
         frame.origin.x=frame.origin.x.rounded();frame.origin.y=frame.origin.y.rounded()
-        // All three states have identical top Y and centre X. No level change
-        // on status updates or track switches, and no work-area clamping.
+        // Compact stays fixed in the strip. Expanded and live cards share the
+        // same separate tile anchor, so track/event changes never drift.
         panel.level = .statusBar
         // The idle transparent row adopts the same system appearance as the
         // real menu-bar button; the expanded glass inherits normal system appearance.
         panel.appearance = !model.expanded && !event ? menuItem?.button?.effectiveAppearance : nil
         motion.go(panel,to:frame,on:screen,visible:true,animated:animated && panel.screen==screen,allowedBounds:screen.frame)
+        syncHoverPolling(true)
     }
     @objc private func statusClicked(_ sender: NSStatusBarButton) {
         if NSApp.currentEvent?.type == .rightMouseUp || NSApp.currentEvent?.modifierFlags.contains(.control) == true {
             updateMenuState()
             actionMenu.popUp(positioning: nil, at: NSPoint(x: 0, y: 0), in: sender)
-        } else if model.events.current != nil { model.events.dismiss() }
-        else if panel.isVisible && model.expanded { model.setExpanded(false) }
+        } else if panel.isVisible && model.expanded { model.setExpanded(false) }
         else { showDetails() }
     }
     @objc private func showDetails() {
@@ -745,7 +908,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         eventItem.title=model.events.count>0 ? "События (\(model.events.count))" : "События"
         hoverMenuItem.state = model.hoverExpansion ? .on : .off
     }
-    @objc private func toggleHover() { model.toggleHoverExpansion() }
+    @objc private func toggleHover() { model.toggleHoverExpansion();refreshPanel(animated:false) }
     @objc private func chooseMediaSource() {
         model.setExpanded(false)
         NSApplication.shared.activate(ignoringOtherApps: true)
@@ -849,7 +1012,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         if let observer = screenObserver { NotificationCenter.default.removeObserver(observer) }
         for observer in workspaceObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
-        motion.stop();activityCancellable?.cancel()
+        syncHoverPolling(false);motion.stop();activityCancellable?.cancel()
         model.music.setVisible(false)
     }
 }
@@ -919,7 +1082,7 @@ private enum SingleInstance {
             for visible in [CGRect(x:0,y:0,width:1920,height:1055), CGRect(x:0,y:0,width:2560,height:1415), CGRect(x:-1920,y:0,width:1920,height:1055)] {
                 let layout = IslandLayout.forVisibleFrame(visible)
                 let frame = layout.frame(in: visible, expanded: true)
-                precondition(frame.midX == visible.midX && frame.maxY == visible.maxY && frame.width == 360 && frame.height == 174)
+                precondition(frame.midX == visible.midX && frame.maxY == visible.maxY && frame.width == 320 && frame.height == 154)
                 for placement in IslandPlacement.allCases {
                     let small=layout.frame(in:visible,expanded:false,placement:placement)
                     let large=layout.frame(in:visible,expanded:true,placement:placement)
@@ -932,9 +1095,10 @@ private enum SingleInstance {
             let strip=AppDelegate.menuStripFrame(screen:display,visible:visible,width:208,centerFraction:0.5)!
             precondition(strip.midX==960 && strip.minY>=visible.maxY && strip.maxY==display.maxY && strip.height==25 )
             precondition(AppDelegate.menuStripFrame(screen:display,visible:display,width:208,centerFraction:0.5)==nil)
-            let big=AppDelegate.anchoredFrame(strip:strip,size:CGSize(width:360,height:174))
-            let card=AppDelegate.anchoredFrame(strip:strip,size:CGSize(width:316,height:72))
-            precondition(big.midX==strip.midX && big.maxY==strip.maxY && card.midX==strip.midX && card.maxY==strip.maxY)
+            let big=AppDelegate.sheetFrame(strip:strip,visible:visible,size:CGSize(width:360,height:154))
+            let card=AppDelegate.sheetFrame(strip:strip,visible:visible,size:CGSize(width:316,height:72))
+            precondition(big.midX==strip.midX && big.maxY==visible.maxY-8 && card.midX==strip.midX && card.maxY==big.maxY)
+            precondition(strip.union(big).contains(CGPoint(x:strip.midX,y:visible.maxY-4)))
             print("Bridge decode, hover grace, intentional click, native menu-strip geometry: PASS")
             for area in [CGRect(x:-1920,y:0,width:1920,height:1010),CGRect(x:0,y:-1080,width:1440,height:870)] {
                 for dx in stride(from:-200,through:2000,by:17) {
@@ -951,10 +1115,10 @@ private enum SingleInstance {
             }
             var spring=WindowSpring(value:36)
             for i in 0..<90 {
-                spring.step(to:i<6 || i>=10 ? 174 : 36,dt:1.0/60)
+                spring.step(to:i<6 || i>=10 ? 154 : 36,dt:1.0/60)
                 precondition(spring.value>30 && spring.value<220)
             }
-            precondition(spring.value==174 && spring.speed==0)
+            precondition(spring.value==154 && spring.speed==0)
             var q=EventQueue()
             let t=IslandEvent(kind:.test,title:"Island Flow",detail:"Тест")
             for n in 0...8 {_ = q.insert(IslandEvent(kind:.launch,title:String(n),detail:"Started"))}
@@ -967,6 +1131,7 @@ private enum SingleInstance {
             NativeMediaSelfTests.run()
             ChromeMediaSelfTests.run()
             VisibleBannerSource.selfTest()
+            ObservedBannerFeed.selfTest()
             return
         }
         guard SingleInstance.acquire() else { return }

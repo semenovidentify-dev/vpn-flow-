@@ -4,7 +4,7 @@ const {E,APP,PID,probe,RUNNER_TEMP}=process.env;
 const ext=path.join(APP,"Contents/Resources/ChromeExtension");
 function run(...args){return cp.execFileSync(probe,args,{encoding:"utf8"}).trim()}
 const points=run("permissions").match(/screen_points=\([^,]+,[^,]+, ([\d.]+),/);const center=points?Number(points[1])/2:512;
-function panel(){return run("window",PID).split("\n").map(v=>v.split(" ").map(Number)).find(r=>r.length===4 && Math.abs(r[0]+r[2]/2-center)<8 && r[1]>=0 && r[2]<=360 && r[3]<=174 && r[3]>=16)||[]}
+function panel(){return run("window",PID).split("\n").map(v=>v.split(" ").map(Number)).find(r=>r.length===4 && Math.abs(r[0]+r[2]/2-center)<8 && r[1]>=0 && r[2]<=360 && r[3]<=154 && r[3]>=16)||[]}
 function screenshot(name){let a=panel();if(a.length===4)cp.execFileSync("screencapture",["-x","-R",a.map(Math.floor).join(","),path.join(E,name+".png")])}
 async function waitFor(fn,timeout=15000){const t=Date.now();while(Date.now()-t<timeout){if(await fn())return;await new Promise(r=>setTimeout(r,60))}throw Error("Timed out waiting for expected UI")}
 function clicks(x,y){run("click",String(x),String(y))}
@@ -32,10 +32,10 @@ function html(withControls,title){
  'skip(0);go.onclick=async()=>{await audio.play();navigator.mediaSession.playbackState="playing"};audio.onpause=()=>navigator.mediaSession.playbackState="paused";audio.onplay=()=>navigator.mediaSession.playbackState="playing";</script>';
 }
 const compact=()=>{const r=rect();return r&&r[3]>=16&&r[3]<=36};
-const expanded=()=>rect()?.[3]===174;
+const expanded=()=>rect()?.[3]===154;
 function clickAt(x,y){const r=rect();clicks(r[0]+x,r[1]+y)}
 async function expand(){await waitFor(compact);clickAt(100,Math.floor(rect()[3]/2));await waitFor(expanded);await delay(220)}
-async function collapse(){await waitFor(expanded);clickAt(338,18);await waitFor(compact);await delay(170)}
+async function collapse(){await waitFor(expanded);clickAt(38,36);await waitFor(compact);await delay(170)}
 function screen(name){cp.execFileSync("screencapture",["-x",path.join(E,name+".png")])}
 (async()=>{
  await measure("selected_chrome_idle");
@@ -62,31 +62,32 @@ function screen(name){cp.execFileSync("screencapture",["-x",path.join(E,name+".p
   const cover=await worker().evaluate(async b64=>{const original=globalThis.fetch;try{globalThis.fetch=async (url,options)=>{if(options.credentials!=="omit"||options.redirect!=="error"||options.referrerPolicy!=="no-referrer")throw Error("privacy");return new Response(Uint8Array.from(atob(b64),c=>c.charCodeAt(0)),{headers:{"content-type":"image/jpeg"}})};const result=await loadCover("https://avatars.yandex.net/get-music-content/1/test/200x200");return {allowed:result.art,status:result.status,normalized:safeCoverURL("https://avatars.yandex.net/get-music-content/1/test/m1000x1000?tracking=bad#xx"),evil:safeCoverURL("https://avatars.yandex.net.evil.example/get-music-content/x"),path:safeCoverURL("https://avatars.yandex.net/other"),private:safeCoverURL("https://user@avatars.yandex.net/get-music-content/x")}}finally{globalThis.fetch=original}},coverFixture);
   assert(cover.allowed&&cover.allowed.startsWith("/9j/")&&cover.status==="ready-cdn"&&cover.normalized==="https://avatars.yandex.net/get-music-content/1/test/200x200"&&!cover.evil&&!cover.path&&!cover.private);console.log("PASS isolated CDN decode fixture, bounded JPEG and no arbitrary URL");
   const strip=rect();assert(strip&&strip[1]<=2&&Math.abs(strip[0]+strip[2]/2-center)<2,"compact not flush centred in menu strip");
+  const tileTop=strip[1]+strip[3]+8;
   console.log("PASS actual compact menu strip frame",JSON.stringify(strip));
   run("context",PID,"Раскрывать при наведении");
   run("move",String(strip[0]+100),String(strip[1]+strip[3]/2));
   await waitFor(expanded);await delay(850);
-  assert(expanded()&&Math.abs(rect()[1]-strip[1])<=1,"stationary hover changed top or collapsed");
-  let h=rect();run("move",String(h[0]+251),String(h[1]+96));await delay(550);
-  assert(expanded()&&Math.abs(rect()[1]-strip[1])<=1,"move into controls collapsed");
+  assert(expanded()&&Math.abs(rect()[1]-tileTop)<=2,"stationary hover changed rounded tile anchor or collapsed");
+  let h=rect();run("move",String(h[0]+160),String(h[1]+122));await delay(550);
+  assert(expanded()&&Math.abs(rect()[1]-tileTop)<=2,"move into controls collapsed");
   run("move","15","400");await waitFor(compact);
   run("context",PID,"Раскрывать при наведении");
-  console.log("PASS stationary hover, same top edge, down into controls and leave after grace");
+  console.log("PASS stationary hover, separate tile gap, down into controls and leave after grace");
   const before=await page.evaluate(()=>ticks);screenshot("chrome-compact");await measure("playing_compact",24);
   console.log("SNAPSHOTS in 24 s",await page.evaluate(()=>ticks)-before);
   const host=stats().find(s=>s.pid!==PID).pid;
   for(let i=0;i<20;i++){await expand();await collapse();assert.equal(stats().find(s=>s.pid!==PID).pid,host)}
   console.log("PASS 20 expand/collapse, same native host");
-  await expand();clickAt(202,96);clickAt(300,96);await delay(400);
+  await expand();clickAt(98,122);clickAt(222,122);await delay(400);
   assert(await page.evaluate(()=>decoy===0&&!audio.paused));
-  clickAt(251,96);await waitFor(()=>page.evaluate(()=>audio.paused));await delay(400);
+  clickAt(160,122);await waitFor(()=>page.evaluate(()=>audio.paused));await delay(400);
   console.log("PASS disabled previous and next, decoy ignored, app pause over Native Messaging");
   await page.evaluate(()=>{window.ticks=0});
   const q=await context.newPage();await q.goto("https://music.yandex.ru/controls");await q.click("#go");
   await waitFor(async()=> (await live()).title.startsWith("Север") && !!(await live()).art);
   await page.close();await delay(600);assert(expanded());
   assert((await live()).canNext && (await live()).canPrevious);
-  assert(Math.abs(rect()[1]-strip[1])<=1,"track change moved expanded top");
+  assert(Math.abs(rect()[1]-tileTop)<=2,"track change moved expanded top");
   screenshot("chrome-expanded");console.log("PASS switch to playing tab, embedded cover and unchanged top", (await live()).art.length);
   // A real Chromium DOM fixture for the modern player-bar fallback. Only a
   // title+artist matched player cover may be fetched. Requests stay isolated.
@@ -120,14 +121,14 @@ function screen(name){cp.execFileSync("screencapture",["-x",path.join(E,name+".p
   const at=rect();
   assert((await live()).canSeek,"HTMLAudioElement seekable ranges missing");
   const seekBefore=await q.evaluate(()=>audio.currentTime);
-  run("drag",String(at[0]+166),String(at[1]+134),String(at[0]+292),String(at[1]+134));
-  await waitFor(()=>q.evaluate(()=>audio.currentTime>120 && audio.currentTime<146),3500);
+  run("drag",String(at[0]+64),String(at[1]+79),String(at[0]+210),String(at[1]+79));
+  await waitFor(()=>q.evaluate(()=>audio.currentTime>110 && audio.currentTime<150),3500);
   console.log("PASS pointer scrub verified on HTMLAudioElement",seekBefore,"=>",await q.evaluate(()=>audio.currentTime));
   await delay(500);
   let latencies=[];
   for(let i=0;i<24;i++){
     const t=Date.now(),expected=i%2===0;
-    clickAt(251,96);
+    clickAt(160,122);
     await waitFor(()=>q.evaluate(v=>audio.paused===v,expected),4500);
     latencies.push(Date.now()-t);
     await delay(240);
@@ -135,14 +136,14 @@ function screen(name){cp.execFileSync("screencapture",["-x",path.join(E,name+".p
   console.log("PASS 24 consecutive play/pause, observed ms including probe startup + pointer dwell",JSON.stringify(latencies));
   for(let i=0;i<12;i++){
     const expected=i%2===0?2:1;
-    clickAt(i%2===0?300:202,96);
+    clickAt(i%2===0?222:98,122);
     await waitFor(async()=>await q.evaluate(n=>window.count===n,expected)&&(await live()).title.endsWith(" "+expected),4500);
     await delay(300);
   }
   assert(await q.evaluate(()=>swaps===12&&decoy===0));console.log("PASS 12 previous/next commands confirmed by real DOM change on isolated synthetic page");
   const previous=await q.evaluate(()=>audio.currentTime);
   await q.evaluate(()=>document.querySelector('[aria-label="Предыдущая песня"]').onclick=()=>audio.currentTime=0);
-  clickAt(202,96);
+  clickAt(98,122);
   await waitFor(()=>q.evaluate(()=>audio.currentTime<4),3000);
   assert(previous>10 && await q.evaluate(()=>count===1));
   console.log("PASS previous restarted the current track",previous,"=>",await q.evaluate(()=>audio.currentTime));

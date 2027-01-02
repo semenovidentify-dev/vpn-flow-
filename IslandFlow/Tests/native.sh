@@ -6,7 +6,7 @@ E="$PWD/telemetry-evidence";APP="$PWD/telemetry-dist/IslandFlow.app";PID="";MUSI
 cleanup(){ if [[ -n "${modePID:-}" ]];then kill "$modePID" 2>/dev/null||true;fi;if [[ -n "$PID" ]];then kill "$PID" 2>/dev/null||true;fi;if [[ -n "$MUSIC" ]];then kill "$MUSIC" 2>/dev/null||true;fi; }
 trap cleanup EXIT
 MOUNT="$RUNNER_TEMP/iflow-native";mkdir -p "$MOUNT"
-hdiutil attach telemetry-dist/IslandFlow-0.3.8-arm64.dmg -readonly -nobrowse -mountpoint "$MOUNT" -quiet
+hdiutil attach telemetry-dist/IslandFlow-0.4.0-arm64.dmg -readonly -nobrowse -mountpoint "$MOUNT" -quiet
 ditto "$MOUNT/IslandFlow.app" "$APP"
 hdiutil detach "$MOUNT" -quiet
 codesign --verify --strict "$APP"
@@ -64,8 +64,7 @@ sleep 5
 screencapture -x "$E/player.png"
 "$probe" status "$PID";sleep 1
 xy="$("$probe" window "$PID"|head -1)";read -r x y w h <<<"$xy"
-read -r px py <<<"$(python3 -c 'import sys;x,y=map(float,sys.argv[1:]);print(x+302,y+18)' "$x" "$y")"
-"$probe" click "$px" "$py";sleep .4
+"$probe" context "$PID" "Источник музыки…";sleep .4
 "$probe" ax "$PID" "$choice";sleep 2
 screencapture -x "$E/automation-consent.png"
 # Exercise only this test prompt through standard accessibility, in an isolated
@@ -80,20 +79,20 @@ if "$probe" consent "$1" "$2" |tee -a "$E/result.txt";then
       "$probe" click 960 52;sleep .7
     else "$probe" status "$PID";sleep .8;fi
     read -r x y w h <<<"$("$probe" window "$PID"|head -1)"
-    [[ "$h" == "174.0" ]]
+    [[ "$h" == "154.0" ]]
     screencapture -x "$E/before-pause.png"
     if [[ "${3:-}" == album ]];then screencapture -x -R 700,0,520,296 "$E/island.png";fi
-    read -r px py <<<"$(python3 -c 'import sys;x,y=map(float,sys.argv[1:]);print(x+251,y+96)' "$x" "$y")"
+    read -r px py <<<"$(python3 -c 'import sys;x,y=map(float,sys.argv[1:]);print(x+160,y+122)' "$x" "$y")"
     if [[ "${3:-}" == album ]];then
-      "$probe" drag "$(python3 -c 'import sys;print(float(sys.argv[1])+166)' "$x")" "$(python3 -c 'import sys;print(float(sys.argv[1])+134)' "$y")" "$(python3 -c 'import sys;print(float(sys.argv[1])+292)' "$x")" "$(python3 -c 'import sys;print(float(sys.argv[1])+134)' "$y")"
+      "$probe" drag "$(python3 -c 'import sys;print(float(sys.argv[1])+64)' "$x")" "$(python3 -c 'import sys;print(float(sys.argv[1])+79)' "$y")" "$(python3 -c 'import sys;print(float(sys.argv[1])+220)' "$x")" "$(python3 -c 'import sys;print(float(sys.argv[1])+79)' "$y")"
       sleep 1.8;screencapture -x "$E/seek.png"
     fi
     "$probe" click "$px" "$py";sleep 2;screencapture -x "$E/paused.png"
     "$probe" click "$px" "$py";sleep 2;screencapture -x "$E/resumed.png"
     if [[ "${3:-}" == album ]];then
-      xx="$(python3 -c 'import sys;print(float(sys.argv[1])+300)' "$x")"
+      xx="$(python3 -c 'import sys;print(float(sys.argv[1])+222)' "$x")"
       "$probe" click "$xx" "$py";sleep 1.4;screencapture -x "$E/next.png"
-      xx="$(python3 -c 'import sys;print(float(sys.argv[1])+202)' "$x")"
+      xx="$(python3 -c 'import sys;print(float(sys.argv[1])+98)' "$x")"
       # Only use Previous if this exact player actually offers it.
       if [[ "${4:-}" == queue ]];then
         "$probe" click "$xx" "$py";sleep 1.4;screencapture -x "$E/previous.png"

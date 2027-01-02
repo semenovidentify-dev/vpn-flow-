@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p telemetry-evidence
 E="$PWD/telemetry-evidence"
-DMG="$PWD/telemetry-dist/IslandFlow-0.3.8-arm64.dmg";ZIP="$PWD/telemetry-dist/IslandFlow-0.3.8-arm64.zip"
+DMG="$PWD/telemetry-dist/IslandFlow-0.4.0-arm64.dmg";ZIP="$PWD/telemetry-dist/IslandFlow-0.4.0-arm64.zip"
 MOUNT="$RUNNER_TEMP/iflow-dmg";INSTALL="$RUNNER_TEMP/iflow-install/Applications";APP="$INSTALL/IslandFlow.app";PID=""
 MANIFEST="$HOME/Library/Application Support/Google/Chrome/NativeMessagingHosts/media.semenov.islandflow.chrome.json"
 CHROMIUM_MANIFEST="$HOME/Library/Application Support/Chromium/NativeMessagingHosts/media.semenov.islandflow.chrome.json"
@@ -39,17 +39,13 @@ for _ in {1..30}; do PID="$(pgrep -x IslandFlow|head -1||true)";[[ -n "$PID" ]]&
 [[ -z "$("$probe" window "$PID")" ]]
 report "PASS: copied app actual entrypoint launches unobtrusively"
 "$probe" status "$PID";sleep 1
-xy="$("$probe" window "$PID"|head -1)";read -r x y w h <<<"$xy"
-read -r px py <<<"$(python3 -c 'import sys;x,y=map(float,sys.argv[1:]);print(x+302,y+18)' "$x" "$y")"
-"$probe" click "$px" "$py";sleep .4
+"${probe}" context "$PID" "Источник музыки…";sleep .4
 screencapture -x "$E/source-chooser.png"
 "$probe" ax "$PID" "Яндекс Музыка · Chrome";sleep .4
 "$probe" ax "$PID" "Отмена";sleep .4
 [[ ! -e "$MANIFEST" ]];report "PASS: Chrome setup cancel leaves no registration"
 "$probe" status "$PID";sleep .6
-xy="$("$probe" window "$PID"|head -1)";read -r x y w h <<<"$xy"
-read -r px py <<<"$(python3 -c 'import sys;x,y=map(float,sys.argv[1:]);print(x+302,y+18)' "$x" "$y")"
-"$probe" click "$px" "$py";sleep .4
+"${probe}" context "$PID" "Источник музыки…";sleep .4
 "$probe" ax "$PID" "Яндекс Музыка · Chrome";sleep .4
 "$probe" ax "$PID" "Настроить";sleep .4
 screencapture -x "$E/chrome-guide.png"
