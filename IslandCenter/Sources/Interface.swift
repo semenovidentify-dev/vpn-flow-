@@ -23,36 +23,30 @@ struct Usage: View {
     }
     var body: some View {
         let windows: [CodexWindowQuota] = model.expired ? [] : (model.snapshot?.windows ?? [])
-        VStack(spacing:11) {
+        VStack(alignment:.leading,spacing:10) {
             HStack {
-                Text("Codex · остаток").font(.headline)
+                Text("Codex").font(.system(size:15,weight:.semibold))
                 Spacer()
-                Button(action:model.loadQuota){Image(systemName:"arrow.clockwise")}.disabled(model.reading).help("Обновить лимиты")
+                Button(action:model.loadQuota){Image(systemName:"arrow.clockwise").font(.system(size:12,weight:.medium))}.disabled(model.reading).help("Обновить лимиты")
             }.buttonStyle(.plain)
             if windows.isEmpty {
-                Text(model.error ?? (model.reading ? "Запрашиваю данные…" : "Лимиты пока недоступны")).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                Text(model.error ?? (model.reading ? "Запрашиваю данные…" : "Лимиты пока недоступны")).font(.system(size:13)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             } else {
-                ForEach(windows.indices,id:\.self){ i in
-                    let w = windows[i]
-                    HStack(spacing:8) {
-                        ring(w)
-                        Text(w.windowName)
-                        Text("\(w.remaining)%").fontWeight(.semibold).monospacedDigit()
-                        Spacer()
-                        Text(reset(w)).foregroundStyle(.secondary)
-                    }.font(.system(size:12))
+                HStack(alignment:.top,spacing:18) {
+                    ForEach(windows.indices,id:\.self) { i in
+                        let w = windows[i]
+                        VStack(alignment:.leading,spacing:4) {
+                            Text(w.windowName).font(.system(size:11,weight:.medium)).foregroundStyle(.secondary)
+                            Text("\(w.remaining)%").font(.system(size:24,weight:.semibold,design:.rounded)).monospacedDigit()
+                            ProgressView(value:Double(w.remaining),total:100).tint(tint(w)).controlSize(.small)
+                            Text(reset(w)).font(.system(size:11)).foregroundStyle(.secondary).lineLimit(1)
+                        }.frame(maxWidth:.infinity,alignment:.leading)
+                    }
                 }
             }
             Spacer(minLength:0)
-            if let sample = model.sampled, !windows.isEmpty {
-                HStack(spacing:3) {
-                    Text(model.error == nil ? "Остаток на" : "Последние данные на")
-                    Text(sample,style:.time)
-                    Spacer()
-                }.font(.system(size:10)).foregroundStyle(.secondary)
-            }
-        }.padding(16).frame(width:model.quotaWidth,height:142)
-        .glassEffect(.regular.tint(.black.opacity(0.4)),in:RoundedRectangle(cornerRadius:24,style:.continuous))
+        }.padding(16).frame(width:model.quotaWidth,height:142,alignment:.topLeading)
+        .glassEffect(.regular,in:RoundedRectangle(cornerRadius:24,style:.continuous))
         .preferredColorScheme(.dark)
         .contextMenu {
             Button("Настройки"){model.displaySettings?()}
@@ -118,7 +112,19 @@ struct Setup: View {
                     Spacer()
                     Button(action:model.loadQuota){Image(systemName:"arrow.clockwise")}.disabled(model.reading).help("Обновить")
                 }
-                Text(model.popupStatus).font(.caption).foregroundStyle(.secondary)
+                Text(model.popupStatus).font(.system(size:12)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                HStack {
+                    Button(model.choosingMusic ? "Выберите капсулу" : "Выбрать музыкальную капсулу",action:model.beginChoosingMusic)
+                    Spacer()
+                    Toggle("Показ по нажатию",isOn:$model.estimatedFallback).toggleStyle(.switch)
+                }.font(.caption)
+                if model.estimatedFallback {
+                    HStack {
+                        Text("Отступ сверху, пт")
+                        Slider(value:$model.fallbackOffset,in:170...360,step:2)
+                        Text("\(Int(model.fallbackOffset))").monospacedDigit()
+                    }.font(.caption).foregroundStyle(.secondary)
+                }
                 if let snapshot = model.snapshot, !model.expired {
                     Text(snapshot.windows.map { $0.windowName + "  " + String($0.remaining) + "%" }.joined(separator:"    ·    ")).font(.callout.monospacedDigit())
                 }
@@ -129,7 +135,7 @@ struct Setup: View {
                 Spacer()
                 Button("Свернуть"){ NSApp.keyWindow?.orderOut(nil) }.keyboardShortcut(.defaultAction)
             }
-        }.padding(24).frame(width:468,height:542,alignment:.topLeading)
+        }.padding(24).frame(width:468,height:622,alignment:.topLeading)
     }
 }
 
@@ -155,13 +161,13 @@ struct Setup: View {
         submenu.addItem(withTitle:"Завершить Island Center",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         main.submenu = submenu
         NSApp.mainMenu = menu
-        let w = NSWindow(contentRect:.init(x:0,y:0,width:468,height:542),styleMask:[.titled,.closable,.miniaturizable,.fullSizeContentView],backing:.buffered,defer:false)
+        let w = NSWindow(contentRect:.init(x:0,y:0,width:468,height:622),styleMask:[.titled,.closable,.miniaturizable,.fullSizeContentView],backing:.buffered,defer:false)
         w.title = "Island Center"
         w.titleVisibility = .hidden
         w.isReleasedWhenClosed = false
         w.titlebarAppearsTransparent = true
         w.contentView = NSHostingView(rootView:Setup(model:model).padding(.top,22))
-        w.setContentSize(NSSize(width:468,height:564))
+        w.setContentSize(NSSize(width:468,height:644))
         w.center()
         window = w
         model.displaySettings = { [weak self] in self?.show() }

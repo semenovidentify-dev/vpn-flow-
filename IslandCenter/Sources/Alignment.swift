@@ -67,6 +67,7 @@ struct MenuSample {
     var trace = ""
     var denied = false
     var musicPill: CGRect?
+    var liveItems: [Item] = []
     var musicPopup: CGRect?
     var popupEvidence = ""
     var companions: [Item] = []
@@ -81,6 +82,7 @@ struct MenuSample {
             bounds.contains(CGPoint(x:$0.box.midX, y:$0.box.midY)) && $0.box.midY - bounds.minY < 41
         }
         let targets = visible.filter(\.live)
+        liveItems = targets
         let rects = targets.map(\.box)
         for rect in rects {
             group = group.map { $0.union(rect) } ?? rect
@@ -144,5 +146,19 @@ struct MusicPopupPlacement {
         let y = popup.maxY+8
         let r = CGRect(x:x,y:y,width:width,height:height)
         return display.contains(r) ? r : nil
+    }
+}
+
+struct PopupClickState {
+    private(set) var armed = false
+    private(set) var openedAt: Date?
+    func elapsed(_ now: Date) -> TimeInterval { openedAt.map {now.timeIntervalSince($0)} ?? .infinity }
+    mutating func click(anchor: Bool, withinPanel: Bool, now: Date) {
+        if anchor { if armed {close()} else {armed = true; openedAt = now} }
+        else if !withinPanel {close()}
+    }
+    mutating func close() {armed = false; openedAt = nil}
+    func estimateAllowed(now: Date, enabled: Bool, actualWasSeen: Bool) -> Bool {
+        armed && enabled && !actualWasSeen && elapsed(now) >= 0.22 && elapsed(now) < 12
     }
 }

@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import Security
 
 enum ApplePill {
     static let owner = "com.apple.MenuBarAgent"
@@ -105,9 +106,15 @@ extension ApplePill {
                 else {liveFrames.append("нет рамки")}
             }
             guard let box = frame else {return false}
-            if id == "live-activity-pill-com.apple.MediaRemoteUIService" || id.hasPrefix("live-activity-pill-com.apple.MediaRemoteUIService-") {
-                musicNode = node; musicBox = box
+            let lower = id.lowercased()
+            let exactNames = ["now playing","исполняется","сейчас играет","воспроизводится"]
+            let isMusicID = lower.hasPrefix("live-activity-pill-") &&
+                (lower.contains("mediaremote") || lower.contains("now-playing") || lower.contains("nowplaying"))
+            let isMusicLabel = live && [kAXDescriptionAttribute,kAXTitleAttribute].contains { key in
+                guard let label = attr(node,key) as? String else {return false}
+                return exactNames.contains(label.lowercased().trimmingCharacters(in:.whitespacesAndNewlines))
             }
+            if isMusicID || isMusicLabel { musicNode = node; musicBox = box }
             let entry = MenuSample.Item(id:id,box:box)
             guard !live || entry.live || entry.protected else {return false}
             if !items.contains(where:{$0.id == entry.id && $0.box == entry.box}) {items.append(entry)}
@@ -219,5 +226,44 @@ final class PillReader {
             let result = ApplePill.scan(pid,bounds)
             DispatchQueue.main.async { [self] in busy = false; done(result) }
         }
+    }
+}
+
+// The differential path examines only geometry, IDs and code identity of
+// nearby Apple-owned windows. It never requests screen recording or titles.
+@MainActor final class SystemPopupWindows {
+    private var verified: [pid_t: Bool] = [:]
+    private var checkedAt = Date.distantPast
+    private func appleSystemProcess(_ pid: pid_t) -> Bool {
+        if Date().timeIntervalSince(checkedAt) > 20 {verified.removeAll();checkedAt = Date()}
+        if let result = verified[pid] {return result}
+        guard let app = NSRunningApplication(processIdentifier:pid),
+              let path = app.executableURL?.path,
+              path.hasPrefix("/System/Library/") || path.hasPrefix("/System/Applications/") || path.hasPrefix("/usr/libexec/") else {
+            verified[pid] = false;return false
+        }
+        var guest: SecCode?
+        var req: SecRequirement?
+        let attrs = [kSecGuestAttributePid as String:NSNumber(value:pid)] as CFDictionary
+        let valid = SecCodeCopyGuestWithAttributes(nil,attrs,SecCSFlags(),&guest) == errSecSuccess &&
+            SecRequirementCreateWithString("anchor apple" as CFString,SecCSFlags(),&req) == errSecSuccess &&
+            guest.map {SecCodeCheckValidity($0,SecCSFlags(),req) == errSecSuccess} == true
+        verified[pid] = valid
+        return valid
+    }
+    func snapshot(anchor: CGRect, display: CGRect) -> [CGWindowID:CGRect] {
+        var result: [CGWindowID:CGRect] = [:]
+        guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],kCGNullWindowID) as? [[String:Any]] else {return result}
+        for w in windows {
+            guard let owner = w[kCGWindowOwnerPID as String] as? NSNumber,
+                  let id = w[kCGWindowNumber as String] as? NSNumber,
+                  ((w[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1) > 0,
+                  let bounds = w[kCGWindowBounds as String] as? NSDictionary,
+                  let r = CGRect(dictionaryRepresentation:bounds as CFDictionary),
+                  MusicPopupPlacement.select(pill:anchor,candidates:[r],display:display) != nil,
+                  appleSystemProcess(owner.int32Value) else {continue}
+            result[id.uint32Value] = r
+        }
+        return result
     }
 }

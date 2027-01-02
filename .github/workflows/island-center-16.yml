@@ -1,7 +1,7 @@
-name: Island Center 1.5 popup quota and Xcode
+name: Island Center 1.6 click fallback and Xcode
 on:
   push:
-    branches: [island-center-1.5-popup-quota]
+    branches: [island-center-1.6-popup-click]
 jobs:
   geometry:
     runs-on: macos-26-intel
@@ -34,5 +34,5 @@ jobs:
           CI=true bash build.command
       - uses: actions/upload-artifact@v4
         with:
-          name: IslandCenter-1.5-arm64
-          path: IslandCenter/Build-*/IslandCenter-1.5-arm64.zip
+          name: IslandCenter-1.6-arm64
+          path: IslandCenter/Build-*/IslandCenter-1.6-arm64.zip

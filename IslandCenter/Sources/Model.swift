@@ -38,6 +38,24 @@ struct Monitor {
     @Published var detail = false {didSet {place()}}
     @Published var quotaWidth: CGFloat = 294
     @Published var popupStatus = "Откройте системный плеер Apple"
+    @Published var estimatedFallback = UserDefaults.standard.object(forKey:"estimatedPopup") as? Bool ?? true {
+        didSet {UserDefaults.standard.set(estimatedFallback,forKey:"estimatedPopup")}
+    }
+    @Published var fallbackOffset = UserDefaults.standard.object(forKey:"estimatedOffset") as? Double ?? 222 {
+        didSet {UserDefaults.standard.set(fallbackOffset,forKey:"estimatedOffset")}
+    }
+    @Published var choosingMusic = false
+    private var chosenMusicID: String?
+    private var clickState = PopupClickState()
+    private var nativeMusic: CGRect?
+    private var observedLive: [MenuSample.Item] = []
+    private var anchorSampled = Date.distantPast
+    private let systemWindows = SystemPopupWindows()
+    private var lastWindows: [CGWindowID:CGRect] = [:]
+    private var beforeClick: [CGWindowID:CGRect] = [:]
+    private var sawActualWindow = false
+    private var mouseGlobal: Any?
+    private var mouseLocal: Any?
     private var nativePopup: CGRect?
     var displaySettings: (() -> Void)?
     private let reader = PillReader()
@@ -60,7 +78,18 @@ struct Monitor {
         host.sizingOptions = []
         tile.contentView = host
         tile.appearance = NSAppearance(named:.darkAqua)
+        mouseGlobal = NSEvent.addGlobalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown]) { [weak self] event in
+            let point = NSEvent.mouseLocation
+            let left = event.type == .leftMouseDown
+            Task { @MainActor in self?.mouseDown(point,left:left) }
+        }
+        mouseLocal = NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown]) { [weak self] event in
+            let point = NSEvent.mouseLocation
+            self?.mouseDown(point,left:event.type == .leftMouseDown)
+            return event
+        }
         let nc = NSWorkspace.shared.notificationCenter
+        nc.addObserver(self,selector:#selector(focusNotice(_:)),name:NSWorkspace.didActivateApplicationNotification,object:nil)
         for n in [NSWorkspace.willSleepNotification,NSWorkspace.screensDidSleepNotification,NSWorkspace.sessionDidResignActiveNotification] {
             nc.addObserver(self,selector:#selector(sleepNotice(_:)),name:n,object:nil)
         }
@@ -78,6 +107,9 @@ struct Monitor {
         reset()
         if quotas {loadQuota()}
     }
+    @objc func focusNotice(_ note:Notification) {
+        if clickState.armed && clickState.elapsed(Date()) > 0.35 { closePopup() }
+    }
     @objc func screenNotice(_ note:Notification) {reset()}
     @objc func sleepNotice(_ note:Notification) {paused = true; reset()}
     @objc func wakeNotice(_ note:Notification) {paused = false; reset();checkQuota()}
@@ -85,12 +117,54 @@ struct Monitor {
         epoch += 1
         timer?.invalidate()
         quotaTimer?.invalidate()
+        if let m = mouseGlobal {NSEvent.removeMonitor(m)}
+        if let m = mouseLocal {NSEvent.removeMonitor(m)}
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         NotificationCenter.default.removeObserver(self)
         balance.clear()
         baseline = nil
         transient = 0
         tile.orderOut(nil)
+    }
+    private func closePopup() {
+        clickState.close()
+        sawActualWindow = false
+        beforeClick.removeAll()
+        hideQuota()
+    }
+    func beginChoosingMusic() {
+        choosingMusic = true
+        closePopup()
+        popupStatus = "Нажмите именно музыкальную капсулу Apple"
+    }
+    private func mouseDown(_ p: CGPoint,left: Bool) {
+        guard quotas, !paused, let d = Monitor.current else {return}
+        let q = CGPoint(x:d.bounds.minX+p.x-d.screen.frame.minX,
+                        y:d.bounds.minY+d.screen.frame.maxY-p.y)
+        let fresh = Date().timeIntervalSince(anchorSampled) < 2.5
+        if choosingMusic && fresh && left {
+            let hits = observedLive.filter { $0.box.insetBy(dx:-1,dy:-1).contains(q) && !$0.id.isEmpty }
+            if hits.count == 1, let hit = hits.first {
+                chosenMusicID = hit.id
+                nativeMusic = hit.box
+                choosingMusic = false
+            } else {return}
+        }
+        let anchor = left && fresh && nativeMusic?.insetBy(dx:-1,dy:-1).contains(q) == true
+        let inPanel = nativePopup.map { r in
+            r.insetBy(dx:-2,dy:-2).contains(q) ||
+                MusicPopupPlacement.quotaBelow(popup:r,display:d.bounds)?.contains(q) == true
+        } ?? false
+        if anchor {
+            if nativePopup != nil && !clickState.armed {closePopup();return}
+            let wasArmed = clickState.armed
+            clickState.click(anchor:true,withinPanel:false,now:Date())
+            if wasArmed {closePopup();return}
+            beforeClick = lastWindows
+            sawActualWindow = false
+            popupStatus = "Нажатие на музыку распознано · ищу окно"
+            nextSample = Date()
+        } else if clickState.armed && !inPanel {closePopup()}
     }
     func hideQuota() {
         nativePopup = nil
@@ -200,7 +274,10 @@ struct Monitor {
 
     func reset() {
         epoch += 1
-        hideQuota()
+        closePopup()
+        nativeMusic = nil
+        observedLive = []
+        lastWindows.removeAll()
         balance.clear()
         baseline = nil
         transient = 0
@@ -220,7 +297,10 @@ struct Monitor {
     }
     private func fail(_ reason:String) {
         epoch += 1
-        hideQuota()
+        closePopup()
+        nativeMusic = nil
+        observedLive = []
+        lastWindows.removeAll()
         balance.clear()
         baseline = nil
         transient = 0
@@ -293,7 +373,7 @@ struct Monitor {
             return
         }
         missing = 0
-        if quotas && report.musicPopup != nil {nextSample = Date().addingTimeInterval(0.35);return}
+        if quotas && (report.musicPopup != nil || clickState.armed) {nextSample = Date().addingTimeInterval(0.35);return}
         guard report.valid else {fail("Между активностями есть другие значки. Отступ убран."); return}
         let delta = rect.midX - d.bounds.midX
         let stats = String(format: "Live Activities  %d    ·    X  %.1f    ·    Центр  %.1f    ·    Значков  %d",report.count,rect.midX,d.bounds.midX,report.neighbors.count)
@@ -329,17 +409,55 @@ struct Monitor {
         }
     }
     private func observePopup(_ report: MenuSample?, _ d: Monitor) {
-        guard quotas, let r = report, let popup = r.musicPopup,
-              MusicPopupPlacement.quotaBelow(popup:popup,display:d.bounds) != nil else {
-            if popupStatus != "Откройте системный плеер Apple" {popupStatus = "Откройте системный плеер Apple"}
-            hideQuota()
+        guard quotas, let r = report, !r.denied else {
+            closePopup()
+            nativeMusic = nil
+            observedLive = []
+            if !choosingMusic {popupStatus = "Нет доступных координат Apple"}
+            return
+        }
+        observedLive = r.liveItems
+        anchorSampled = Date()
+        nativeMusic = r.musicPill ?? r.liveItems.first(where:{ $0.id == chosenMusicID })?.box
+        guard let anchor = nativeMusic else {
+            closePopup()
+            if !choosingMusic {popupStatus = "Музыкальная капсула не распознана · выберите её вручную"}
+            return
+        }
+        var popup = r.musicPopup
+        var evidence = r.popupEvidence
+        let current = systemWindows.snapshot(anchor:anchor,display:d.bounds)
+        if clickState.armed && popup == nil {
+            let changed = current.filter { key, rect in beforeClick[key].map { $0 != rect } ?? true }
+            if let detected = MusicPopupPlacement.select(pill:anchor,candidates:Array(changed.values),display:d.bounds) {
+                popup = detected
+                evidence = "Подтверждённое новое окно Apple"
+            }
+        }
+        if !clickState.armed {lastWindows = current}
+        if popup != nil {sawActualWindow = true}
+        if popup == nil && sawActualWindow {closePopup()}
+        if popup == nil && clickState.estimateAllowed(now:Date(),enabled:estimatedFallback,actualWasSeen:sawActualWindow) {
+            let offset = CGFloat(min(360,max(170,fallbackOffset)))
+            let top = max(d.bounds.minY+30,anchor.maxY+4)
+            let h = max(80,d.bounds.minY+offset-top-8)
+            let w: CGFloat = 306
+            let x = min(d.bounds.maxX-w-4,max(d.bounds.minX+4,anchor.midX-w/2))
+            popup = CGRect(x:x,y:top,width:w,height:h)
+            evidence = "Показ по нажатию · рамка не доступна (расчёт)"
+        }
+        guard let panel = popup, let quota = MusicPopupPlacement.quotaBelow(popup:panel,display:d.bounds) else {
+            if clickState.armed && clickState.elapsed(Date()) >= 12 {closePopup()}
+            else {hideQuota()}
+            if !choosingMusic {
+                popupStatus = clickState.armed ? "Нажатие распознано · окно не подтверждено" : "Музыкальная капсула найдена · откройте плеер"
+            }
             return
         }
         let wasHidden = nativePopup == nil
-        nativePopup = popup
-        let width = MusicPopupPlacement.quotaBelow(popup:popup,display:d.bounds)?.width ?? 294
-        if quotaWidth != width {quotaWidth = width}
-        if popupStatus != r.popupEvidence {popupStatus = r.popupEvidence}
+        nativePopup = panel
+        if quotaWidth != quota.width {quotaWidth = quota.width}
+        if popupStatus != evidence {popupStatus = evidence}
         if !detail {detail = true} else {place()}
         if wasHidden {checkQuota()}
     }
