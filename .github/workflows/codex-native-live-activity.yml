@@ -1,0 +1,41 @@
+name: Codex native Live Activity prototype
+on:
+  push:
+    branches: [codex-native-live-activity]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - name: SDK and runner
+        run: |
+          sw_vers
+          uname -m
+          xcodebuild -version
+          xcrun --sdk macosx --show-sdk-version
+      - name: Test official CLI read protocol (synthetic)
+        run: |
+          cp CodexLive/codex-rpc-fixture.py "$RUNNER_TEMP/island-codex-rpc-fixture"
+          chmod +x "$RUNNER_TEMP/island-codex-rpc-fixture"
+          xcrun swiftc -swift-version 5 -parse-as-library CodexLive/QuotaReader.swift CodexLive/ReaderFixtureMain.swift -o "$RUNNER_TEMP/codex-live-reader-tests"
+          "$RUNNER_TEMP/codex-live-reader-tests"
+      - name: Compile and verify app and widget
+        run: bash CodexLive/build.sh "$RUNNER_TEMP/codex-live"
+      - name: Actual system API runtime fixture when supported
+        continue-on-error: true
+        run: |
+          if ! python3 -c 'import platform,sys;sys.exit(0 if tuple(map(int, platform.mac_ver()[0].split(".")[:2])) >= (27,3) else 1)'; then echo "UNVERIFIED runtime: hosted OS older than macOS 27.3"; exit 0; fi
+          python3 -c 'import subprocess,sys; sys.exit(subprocess.run([sys.argv[1],"--activity-fixture-ci"],timeout=60).returncode)' "$RUNNER_TEMP/codex-live/Codex Live.app/Contents/MacOS/CodexLive"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: codex-live-developer-test-arm64
+          path: |
+            ${{ runner.temp }}/codex-live/*.dmg
+            ${{ runner.temp }}/codex-live/SHA256.txt
+          retention-days: 7

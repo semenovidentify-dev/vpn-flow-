@@ -1,0 +1,10 @@
+# Codex Live — development prototype
+Native Apple ActivityKit / WidgetKit application, not an overlay and not a modified system component. macOS 27.3+ and Apple Silicon. On a notchless Mac, Apple decides Live Activity position in the menu bar, not the center. Only supported Dynamic Island Macs receive the system notch placement.
+Run with Xcode 27.3 SDK: `bash CodexLive/build.sh`. The app and its embedded widget extension receive **ad hoc development signatures**, not Developer ID or notarization. Local extension registration and ActivityKit authorization may require normal Xcode development signing; the build does not waive Gatekeeper or modify security settings. For distribution use standard developer signing and notarization.
+Open the app and click Show Live Activity. No login prompts, Google permissions, accessibility, private frameworks, model requests, raw account/session files, or account state modifications. It reads only the installed, already-authorized Codex CLI's official app-server rate limit RPC. Auto-refresh is optional at ten-minute intervals while host is running; last confirmed data is marked stale after 15 min. The system can terminate activities. Quit/disable refresh if desired.
+References:
+- https://developer.apple.com/videos/play/tech-talks/111467/
+- https://developer.apple.com/documentation/widgetkit/developing-a-widgetkit-strategy/
+- https://developer.apple.com/documentation/activitykit/displaying-live-data-with-live-activities
+- https://developer.apple.com/documentation/xcode/creating-distribution-signed-code-for-the-mac
+- https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md
