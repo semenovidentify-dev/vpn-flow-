@@ -59,12 +59,12 @@ struct IslandLayout: Equatable {
 }
 final class IslandModel: ObservableObject {
     @Published private(set) var expanded = false
-    @Published private(set) var displayedExpanded = false
-    @Published private(set) var contentVisible = true
     @Published var remaining: Int = 0
     @Published var running = false
     @Published private(set) var paused = false
-    @Published private(set) var bridge: BridgeStatus?
+    let events=IslandEvents()
+    private var quiet=false
+    var manipulating=false
     @Published private(set) var hoverExpansion: Bool
     @Published private(set) var layout = IslandLayout.standard
     @Published private(set) var placement = IslandPlacement(rawValue: UserDefaults.standard.string(forKey: "IslandFlow.placement") ?? "") ?? .topCenter
@@ -78,10 +78,6 @@ final class IslandModel: ObservableObject {
     private var hoverCollapse: DispatchWorkItem?
     private var hoverOpen: DispatchWorkItem?
     var onResize: ((Bool) -> Void)?
-    private var watch: DispatchSourceFileSystemObject?
-    private let folder = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Application Support/IslandFlow", isDirectory: true)
-
     private static let hoverPreference = "IslandFlow.hoverExpansion"
     init(hoverExpansion: Bool? = nil) {
         self.hoverExpansion = hoverExpansion ?? UserDefaults.standard.bool(forKey: Self.hoverPreference)
@@ -95,6 +91,7 @@ final class IslandModel: ObservableObject {
     func pointerEntered(_ inside: Bool) {
         hoverCollapse?.cancel(); hoverCollapse = nil
         hoverOpen?.cancel(); hoverOpen = nil
+        guard !quiet,!manipulating,events.current==nil else{return}
         if inside {
             // Mac activity details open on click by default; optional hover requires a deliberate dwell.
             if hoverExpansion && !expanded {
@@ -113,32 +110,43 @@ final class IslandModel: ObservableObject {
         hoverCollapse?.cancel(); hoverCollapse = nil
         hoverOpen?.cancel(); hoverOpen = nil
         guard expanded != value else { return }
-        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if reduced { expanded = value }
-        else { withAnimation(.easeInOut(duration: 0.24)) { expanded = value } }
+        expanded=value
         music.setExpanded(value)
         onResize?(value)
     }
-    func presentContent(_ expanded: Bool, visible: Bool) {
-        displayedExpanded = expanded; contentVisible = visible
+    func setQuiet(_ value:Bool) {
+        guard quiet != value else{return}
+        quiet=value;events.setSuspended(value)
+        if value {cancelHover()}
+        if !value {tick()}
+        reschedule()
     }
-    func fadeContent(_ visible: Bool, duration: Double) {
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || duration == 0 { contentVisible = visible }
-        else { withAnimation(.easeInOut(duration: duration)) { contentVisible = visible } }
+    func cancelHover(){
+        hoverCollapse?.cancel();hoverCollapse=nil
+        hoverOpen?.cancel();hoverOpen=nil
+    }
+    private func reschedule(){
+        ticker?.invalidate();ticker=nil
+        guard let deadline,!paused,!quiet else{return}
+        let next=Timer(timeInterval:min(1,max(0.01,deadline.timeIntervalSinceNow)),repeats:false){[weak self] _ in
+            self?.tick();self?.reschedule()
+        }
+        next.tolerance=0.03;ticker=next;RunLoop.main.add(next,forMode:.common)
     }
     func start(_ seconds: Int) {
         guard seconds > 0 else { return }
         ticker?.invalidate()
         paused = false; remaining = seconds; deadline = Date().addingTimeInterval(Double(seconds)); running = true
-        let next = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
-        next.tolerance = 0.08; ticker = next
-        RunLoop.main.add(next, forMode: .common)
+        reschedule()
     }
     private func tick() {
         guard let deadline else { return }
         let seconds = max(0, Int(ceil(deadline.timeIntervalSinceNow)))
         if remaining != seconds { remaining = seconds }
-        if seconds == 0 { stop(); NSSound.beep() }
+        if seconds == 0 {
+            events.post(IslandEvent(kind:.timer,title:"Время вышло",detail:"Таймер завершён"))
+            stop()
+        }
     }
     func toggleTimer() {
         guard running else {return}
@@ -151,30 +159,7 @@ final class IslandModel: ObservableObject {
     }
     func stop() { paused = false; ticker?.invalidate(); ticker = nil; deadline = nil; running = false; remaining = 0 }
     var timeText: String { String(format: "%02d:%02d", remaining / 60, remaining % 60) }
-    func startBridge() {
-        do { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) } catch { return }
-        // A status file from an earlier login is not evidence of a current session.
-        // Wait for a new atomic write from Home Flow.
-        let fd = open(folder.path, O_EVTONLY)
-        guard fd >= 0 else { return }
-        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .delete], queue: .main)
-        source.setEventHandler { [weak self] in self?.readBridge() }
-        source.setCancelHandler { close(fd) }
-        watch = source; source.resume()
-    }
-    private let bridgeStart=Date()
-    private func readBridge() {
-        let url = folder.appendingPathComponent("status.json")
-        guard let attributes=try? url.resourceValues(forKeys:[.fileSizeKey,.contentModificationDateKey,.isRegularFileKey,.isSymbolicLinkKey]),
-              attributes.isRegularFile==true,attributes.isSymbolicLink != true,
-              let modified=attributes.contentModificationDate,modified>=bridgeStart,
-              let size=attributes.fileSize,
-              size <= 16384, let data = try? Data(contentsOf: url),
-              let value = try? JSONDecoder().decode(BridgeStatus.self, from: data),
-              !value.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { if bridge != nil { bridge = nil }; return }
-        if bridge != value { bridge = value }
-    }
-    deinit { ticker?.invalidate(); hoverCollapse?.cancel(); hoverOpen?.cancel(); watch?.cancel() }
+    deinit { ticker?.invalidate(); cancelHover() }
 }
 // A restrained hover response, with the entire visible surface clickable.
 private struct HoverSurface: ViewModifier {
@@ -189,53 +174,186 @@ private struct HoverSurface: ViewModifier {
             .onHover { hovering = $0 }
     }
 }
-private struct IslandGlass: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
+private struct IslandGlass:NSViewRepresentable {
+    var radius:CGFloat
+    func makeNSView(context:Context)->NSView {
+        #if compiler(>=6.2)
+        if #available(macOS 26,*) {
+            let view=NSGlassEffectView()
+            view.cornerRadius=radius
+            view.appearance=NSAppearance(named:.darkAqua)
+            return view
+        }
+        #endif
+        let view=NSVisualEffectView()
         view.material = .hudWindow
         view.blendingMode = .behindWindow
         view.state = .active
-        view.appearance = NSAppearance(named: .darkAqua)
+        view.appearance=NSAppearance(named:.darkAqua)
         return view
     }
-    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
+    func updateNSView(_ view:NSView,context:Context){
+        #if compiler(>=6.2)
+        if #available(macOS 26,*),let glass=view as? NSGlassEffectView {glass.cornerRadius=radius}
+        #endif
+    }
+}
+
+private struct TouchStyle:ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) var reduced
+    func makeBody(configuration:Configuration)->some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.72 : 1)
+            .scaleEffect(configuration.isPressed && !reduced ? 0.93 : 1)
+            .animation(reduced ? nil : .spring(response:0.19,dampingFraction:0.84),value:configuration.isPressed)
+    }
+}
+private struct Handle:View {
+    @State private var over=false
+    let side:Bool
+    var body:some View {
+        Group {
+            if side {
+                Image(systemName:"ellipsis").font(.system(size:12,weight:.bold))
+                    .frame(width:30,height:32)
+            } else {
+                Capsule().frame(width:36,height:3).frame(width:76,height:14)
+            }
+        }.foregroundStyle(.white.opacity(over ? 0.92 : 0.44))
+            .contentShape(Rectangle()).onHover{over=$0}
+            .accessibilityLabel("Перетянуть островок")
+            .accessibilityHint("Положение также можно выбрать в меню Island Flow")
+    }
 }
 struct IslandView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.colorSchemeContrast) private var contrast
     @ObservedObject var model: IslandModel
     @ObservedObject var music: MediaHub
+    @ObservedObject var events:IslandEvents
     let onCollapse: () -> Void
     let onMusicSettings: () -> Void
-    private var accent: Color { Color(red: 0.51, green: 0.78, blue: 1) }
-    private var muted: Color { .white.opacity(0.70) }
-    var body: some View {
+    private var accent: Color { Color(red: 0.55, green: 0.81, blue: 1) }
+    private var muted: Color { .white.opacity(contrast == .increased ? 0.96 : 0.76) }
+    private var dissolve:Animation? {reduced ? nil : .easeInOut(duration:0.16)}
+    var body:some View {
         GeometryReader { geo in
-            ZStack(alignment: model.placement.alignment) {
-                if model.displayedExpanded {
-                    largePanel.frame(width: model.layout.expanded.width, height: model.layout.expanded.height)
+            let size=geo.size
+            let t=min(1,max(0,(size.height-36)/180))
+            let radius=min(size.height/2,18+10*t)
+            let shape=RoundedRectangle(cornerRadius:radius,style:.continuous)
+            ZStack(alignment:.topLeading){
+                if let event=events.current {
+                    card(event,size)
+                        .id(event.id).transition(.opacity)
                 } else {
-                    smallPanel.frame(width: model.layout.compact.width, height: model.layout.compact.height)
+                    player(size,t).transition(.opacity)
                 }
             }
-            .frame(width: geo.size.width, height: geo.size.height, alignment: model.placement.alignment)
-            .opacity(model.contentVisible ? 1 : 0)
-            .allowsHitTesting(model.contentVisible)
-        }
-        .background {
-            if reduceTransparency { Color(red: 0.075, green: 0.085, blue: 0.10) }
-            else {
-                IslandGlass()
-                    .overlay(Color(red: 0.035, green: 0.045, blue: 0.065).opacity(0.42))
-                    .overlay(LinearGradient(colors:[.white.opacity(0.09),.clear],startPoint:.topLeading,endPoint:.bottomTrailing))
+            .animation(dissolve,value:events.current?.id)
+            .frame(width:size.width,height:size.height,alignment:.topLeading)
+            .background {
+                if reduceTransparency {
+                    Color(red:0.063,green:0.074,blue:0.092)
+                } else {
+                    IslandGlass(radius:radius)
+                        .overlay(Color(red:0.008,green:0.014,blue:0.033).opacity(contrast == .increased ? 0.70 : 0.34))
+                        .overlay(LinearGradient(colors:[.white.opacity(0.085),.clear,.black.opacity(0.065)],
+                                                startPoint:.topLeading,endPoint:.bottomTrailing))
+                        .allowsHitTesting(false)
+                }
             }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: model.expanded ? 28 : 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: model.expanded ? 28 : 20, style: .continuous).strokeBorder(.white.opacity(0.19), lineWidth: 0.8).allowsHitTesting(false))
-        .foregroundStyle(.white)
-        .contentShape(RoundedRectangle(cornerRadius: model.expanded ? 28 : 20, style: .continuous))
-        .onHover { inside in model.pointerEntered(inside) }
-        .onTapGesture { if !model.expanded { model.setExpanded(true) } }
-        .preferredColorScheme(.dark)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(LinearGradient(colors:[.white.opacity(0.43),.white.opacity(0.10),.white.opacity(0.20)],
+                                                      startPoint:.topLeading,endPoint:.bottomTrailing),lineWidth:0.8).allowsHitTesting(false))
+            .foregroundStyle(.white)
+            .contentShape(shape)
+            .onHover { inside in model.pointerEntered(inside) }
+        }.preferredColorScheme(.dark)
+    }
+    private func card(_ event:IslandEvent,_ size:CGSize)->some View {
+        VStack(spacing:4) {
+            HStack(spacing:10) {
+                Button(action:events.expand){
+                    HStack(spacing:10){
+                        if let icon=event.icon {
+                            Image(nsImage:icon).resizable().scaledToFit().frame(width:36,height:36)
+                        } else {
+                            Image(systemName:"bell.fill").font(.title2).frame(width:36,height:36)
+                        }
+                        VStack(alignment:.leading,spacing:3){
+                            Text(event.title).font(.system(size:14,weight:.semibold)).lineLimit(1)
+                            Text(event.detail).font(.system(size:12.5)).foregroundStyle(muted).lineLimit(1)
+                        }.frame(maxWidth:.infinity,alignment:.leading)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(TouchStyle()).accessibilityHint(events.detailed ? "Свернуть" : "Подробнее")
+                if events.count>1 {Text("+\(events.count-1)").font(.caption).foregroundStyle(muted)}
+                roundButton("xmark","Закрыть событие"){events.dismiss()}
+            }.frame(height:44)
+            if events.detailed && size.height>=100 {
+                HStack {
+                    Text(event.time,style:.time).monospacedDigit().foregroundStyle(muted)
+                    Spacer()
+                    if let id=event.bundle,event.kind != .quit,
+                        !NSRunningApplication.runningApplications(withBundleIdentifier:id).isEmpty {
+                        Button("Открыть",action:events.openSource).buttonStyle(.bordered)
+                    } else {Text(event.kind.title).foregroundStyle(muted).lineLimit(1)}
+                }.font(.callout).frame(height:32).transition(.opacity)
+            }
+        }.padding(.horizontal,15).padding(.top,16)
+            .frame(width:size.width,height:size.height,alignment:.topLeading)
+            .overlay(alignment:.top){Handle(side:false)}
+    }
+    private func player(_ size:CGSize,_ t:CGFloat)->some View {
+        let side=24+24*t, left=7+9*t
+        let textX=left+side+8+2*t
+        let secondary=min(1,max(0,(t-0.31)/0.42))
+        let trailing=52+40*t
+        let title=music.trackTitle ?? (model.running ? model.timeText : music.source.name)
+        return ZStack(alignment:.topLeading) {
+            artwork(side)
+                .id(music.playbackID + (music.artwork==nil ? "0":"1")).transition(.opacity)
+                .animation(dissolve,value:music.playbackID)
+                .offset(x:left,y:6+8*t)
+            Text(title).lineLimit(1).truncationMode(.tail)
+                .font(.system(size:13+2*t,weight:.semibold))
+                .monospacedDigit().foregroundStyle(!hasTrack && model.running ? timerColor : .white)
+                .frame(width:max(1,size.width-textX-trailing),height:20,alignment:.leading)
+                .id(music.playbackID).transition(.opacity).animation(dissolve,value:music.playbackID)
+                .offset(x:textX,y:8+10*t)
+            if secondary>0 {
+                Text(hasTrack ? ((music.artist?.isEmpty == false ? music.artist : nil) ?? music.source.name) : music.message)
+                    .font(.system(size:12.5)).foregroundStyle(muted).lineLimit(1)
+                    .frame(width:max(1,size.width-textX-trailing),height:18,alignment:.leading)
+                    .offset(x:textX,y:23+16*t).opacity(secondary)
+            }
+            if t<0.7 {
+                Image(systemName:model.running ? (model.paused ? "pause.fill":"timer") : "waveform")
+                    .font(.system(size:13,weight:.medium)).foregroundStyle(model.running ? timerColor : accent)
+                    .frame(width:18,height:24).offset(x:size.width-49,y:6)
+                    .opacity(max(0,1-t*2)).accessibilityHidden(true)
+                Handle(side:true).offset(x:size.width-30,y:2).opacity(max(0,1-t*2))
+                Color.clear.frame(width:max(1,size.width-30),height:size.height)
+                    .contentShape(Rectangle()).onTapGesture{model.setExpanded(true)}
+                    .accessibilityElement(children:.ignore).accessibilityLabel(title)
+                    .accessibilityHint("Нажми, чтобы раскрыть")
+                    .accessibilityAddTraits(.isButton).accessibilityAction {model.setExpanded(true)}
+            }
+            if t>0.38 {
+                HStack(spacing:10) {
+                    roundButton("gearshape","Выбрать источник музыки",onMusicSettings)
+                    roundButton("chevron.up","Свернуть островок",onCollapse)
+                }.offset(x:size.width-90,y:22).opacity(secondary)
+                    .allowsHitTesting(t>0.96)
+                Handle(side:false).offset(x:size.width/2-38).opacity(secondary)
+                controls.frame(width:max(0,size.width-32),height:132,alignment:.top)
+                    .scaleEffect(x:1,y:min(1,max(0,(size.height-76)/139)),anchor:.top)
+                    .offset(x:16,y:72)
+                    .opacity(min(1,max(0,(t-0.48)/0.48)))
+                    .allowsHitTesting(t>0.97).accessibilityHidden(t<0.97)
+            }
+        }.frame(width:size.width,height:size.height,alignment:.topLeading)
     }
     private var hasTrack: Bool { music.trackTitle != nil }
     private var timerColor: Color { Color(red: 1, green: 0.67, blue: 0.24) }
@@ -256,51 +374,18 @@ struct IslandView: View {
         }
     }
 
-    var smallPanel: some View {
-        HStack(spacing: 8) {
-            artwork(24)
-            if model.running {
-                Text(model.timeText).font(.system(size:14, weight:.semibold,design:.rounded))
-                    .monospacedDigit().foregroundStyle(timerColor)
-                    .accessibilityLabel("Таймер " + model.timeText)
-                Spacer(minLength:0)
-                Image(systemName:model.paused ? "pause.fill" : "timer").foregroundStyle(timerColor)
-            } else {
-                Text(music.trackTitle ?? model.bridge?.title ?? "")
-                    .font(.system(size:13,weight:.medium)).lineLimit(1).truncationMode(.tail)
-                Spacer(minLength:0)
-                Image(systemName: hasTrack ? "waveform" : "chevron.down")
-                    .foregroundStyle(hasTrack ? accent : muted).accessibilityHidden(true)
-            }
-        }
-        .padding(.leading,7).padding(.trailing,14)
-        .accessibilityElement(children:.combine).accessibilityAddTraits(.isButton)
-        .accessibilityHint("Нажми, чтобы раскрыть")
-        .accessibilityAction { model.setExpanded(true) }
-    }
     private func roundButton(_ icon:String, _ label:String, _ action:@escaping ()->Void) -> some View {
         Button(action:action) {
             Image(systemName:icon).font(.system(size:14,weight:.semibold))
                 .foregroundStyle(muted).frame(width:32,height:32).modifier(HoverSurface(radius:16))
-        }.buttonStyle(.plain).accessibilityLabel(label)
+        }.buttonStyle(TouchStyle()).accessibilityLabel(label)
     }
-    var largePanel: some View {
+    var controls: some View {
         VStack(spacing:10) {
-            HStack(spacing:10) {
-                artwork(48)
-                VStack(alignment:.leading,spacing:4) {
-                    Text(music.trackTitle ?? model.bridge?.title ?? music.source.name)
-                        .font(.system(size:15,weight:.semibold)).lineLimit(1)
-                    Text(hasTrack ? ((music.artist?.isEmpty == false ? music.artist : nil) ?? music.source.name) : (model.bridge?.detail ?? music.message))
-                        .font(.system(size:12.5)).foregroundStyle(muted).lineLimit(1)
-                }.frame(maxWidth:.infinity,alignment:.leading)
-                roundButton("gearshape","Выбрать источник музыки",onMusicSettings)
-                roundButton("chevron.up","Свернуть островок",onCollapse)
-            }.frame(height:48)
             Group {
                 if hasTrack, music.progressFraction != nil, let state=music.status?.state,
                    let position=state.progress, let duration=state.duration {
-                    PlaybackProgress(position:position,duration:duration,playing:music.playing,sampledAt:music.sampledAt)
+                    PlaybackProgress(position:position,duration:duration,playing:music.playing,sampledAt:music.sampledAt,music:music).id(music.playbackID)
                 } else if hasTrack {
                     Text(music.source.name).font(.caption).foregroundStyle(muted).lineLimit(1)
                 } else {
@@ -328,7 +413,7 @@ struct IslandView: View {
                     Button(action:onMusicSettings) {
                         Text("Выбрать источник музыки").font(.system(size:13,weight:.medium))
                             .frame(maxWidth:.infinity,minHeight:38).modifier(HoverSurface(radius:19))
-                    }.buttonStyle(.plain).accessibilityHint("Подключить плеер с разрешения владельца")
+                    }.buttonStyle(TouchStyle()).accessibilityHint("Подключить плеер с разрешения владельца")
                 }
             }.frame(height:44)
             Rectangle().fill(.white.opacity(0.12)).frame(height:1)
@@ -346,11 +431,11 @@ struct IslandView: View {
                         Button(action:{model.start(minute*60)}) {
                             Text("\(minute) мин").font(.system(size:13,weight:.medium)).lineLimit(1)
                                 .frame(maxWidth:.infinity,minHeight:32).modifier(HoverSurface(radius:16))
-                        }.buttonStyle(.plain).accessibilityLabel("Таймер на \(minute) мин")
+                        }.buttonStyle(TouchStyle()).accessibilityLabel("Таймер на \(minute) мин")
                     }
                 }
             }.frame(height:37)
-        }.padding(.horizontal,16).padding(.vertical,14)
+        }
     }
     private func musicButton(_ action: MusicAction, icon:String, label:String) -> some View {
         let central=action == .toggle
@@ -361,7 +446,7 @@ struct IslandView: View {
                 .background(central ? Color.white : Color.clear,in:Circle())
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain).disabled(!music.canControl(action))
+        .buttonStyle(TouchStyle()).disabled(!music.canControl(action))
         .opacity(!music.supports(action) ? 0 : (music.canControl(action) || music.pending ? 1 : 0.4))
         .accessibilityHidden(!music.supports(action)).accessibilityLabel(label)
     }
@@ -374,6 +459,9 @@ private struct PlaybackProgress: View {
     let duration:Double
     let playing:Bool
     let sampledAt:Date
+    @ObservedObject var music:MediaHub
+    @State private var preview:Double?
+    @State private var draggingID:String?
     private func stamp(_ value:Double)->String {
         let s=Int(min(359999,max(0,value)))
         return s<3600 ? String(format:"%d:%02d",s/60,s%60) : String(format:"%d:%02d:%02d",s/3600,(s/60)%60,s%60)
@@ -386,17 +474,40 @@ private struct PlaybackProgress: View {
         } else { bar(min(duration,position)) }
     }
     private func bar(_ elapsed:Double)->some View {
-        HStack(spacing:9) {
-            Text(stamp(elapsed))
+        let displayed=preview ?? elapsed
+        let seekable=music.canSeek && !music.pending
+        return HStack(spacing:9) {
+            Text(stamp(displayed)).fixedSize()
             GeometryReader { geo in
-                Capsule().fill(.white.opacity(0.17)).overlay(alignment:.leading) {
-                    Capsule().fill(.white.opacity(0.85)).frame(width:geo.size.width*min(1,max(0,elapsed/duration)))
-                }
-            }.frame(height:4)
-            Text("−"+stamp(duration-elapsed))
-        }.font(.system(size:11,weight:.medium)).monospacedDigit().foregroundStyle(.white.opacity(0.7))
+                let w=max(1,geo.size.width)
+                let offset=w*min(1,max(0,displayed/duration))
+                ZStack(alignment:.leading){
+                    Capsule().fill(.white.opacity(0.22)).frame(height:4)
+                    Capsule().fill(.white.opacity(0.90)).frame(width:offset,height:4)
+                    if seekable {
+                        Circle().fill(.white).frame(width:preview==nil ? 7 : 11)
+                            .offset(x:offset-(preview==nil ? 3.5 : 5.5))
+                    }
+                }.frame(width:w,height:24,alignment:.leading)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance:0)
+                        .onChanged{ v in
+                            guard seekable else{return}
+                            if draggingID==nil {draggingID=music.playbackID}
+                            preview=duration*min(1,max(0,v.location.x/w))
+                        }
+                        .onEnded{ v in
+                            if let id=draggingID,seekable {music.seek(duration*min(1,max(0,v.location.x/w)),for:id)}
+                            preview=nil;draggingID=nil
+                        }).allowsHitTesting(seekable)
+            }.frame(height:24)
+            Text(stamp(duration)).fixedSize()
+        }.font(.system(size:11,weight:.medium)).monospacedDigit().foregroundStyle(.white.opacity(0.78))
             .accessibilityElement(children:.ignore).accessibilityLabel("Ход воспроизведения")
-            .accessibilityValue(stamp(elapsed)+" из "+stamp(duration))
+            .accessibilityValue(stamp(displayed)+" из "+stamp(duration))
+            .accessibilityAdjustableAction{ direction in
+                if seekable {music.seek(elapsed+(direction == .increment ? 10 : -10),for:music.playbackID)}
+            }
     }
 }
 
@@ -415,11 +526,34 @@ struct UpwardSwipe {
 }
 final class IslandPanel: NSPanel {
     var collapse:(()->Void)?
+    var grab:((CGPoint)->Bool)?
+    var drag:((CGPoint,Bool)->Void)?
+    var reverse:(()->Bool)?
+    var interaction:((Bool)->Void)?
+    private var moving=false,intercepted=false
+    func resetTracking(){moving=false;intercepted=false;interaction?(false)}
     var context:((NSEvent)->Void)?
     private var swipe=UpwardSwipe()
     override func sendEvent(_ event:NSEvent) {
         if event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control)) {
             context?(event);return
+        }
+        if event.type == .leftMouseDown {
+            interaction?(true)
+            moving=grab?(event.locationInWindow) == true
+            intercepted=moving || reverse?() == true
+            if intercepted{return}
+        }
+        if event.type == .leftMouseDragged && intercepted {
+            if moving {drag?(NSEvent.mouseLocation,false)}
+            return
+        }
+        if event.type == .leftMouseUp {
+            let consumed=intercepted
+            if moving {drag?(NSEvent.mouseLocation,true)}
+            if !consumed {super.sendEvent(event)}
+            resetTracking()
+            return
         }
         if event.type == .scrollWheel && event.hasPreciseScrollingDeltas && event.momentumPhase.isEmpty {
             if swipe.feed(dx:event.scrollingDeltaX,dy:event.scrollingDeltaY * (event.isDirectionInvertedFromDevice ? 1 : -1),phase:event.phase) {
@@ -440,11 +574,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var placementMenu: NSMenu!
     private var screenObserver: NSObjectProtocol?
     private var activityCancellable: AnyCancellable?
-    private var hasActivity = false
-    private var userSuppressed = UserDefaults.standard.bool(forKey: "IslandFlow.activityHidden")
-    private var visibilityEpoch = 0
-    private var resizeEpoch = 0
-    private var dismissing = false
+    private var eventItem:NSMenuItem!
+    private var userSuppressed=UserDefaults.standard.bool(forKey:"IslandFlow.activityHidden")
+    private let motion=WindowMotion()
+    private var startMouse=CGPoint.zero,startFrame=CGRect.zero
+    private var blocked:Bool {userSuppressed || !sleepReasons.isEmpty}
     private var workspaceObservers: [NSObjectProtocol] = []
     private var sleepReasons = Set<String>()
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -453,14 +587,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.level = .floating; panel.hidesOnDeactivate = false; panel.isMovable = false
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary]
         panel.isReleasedWhenClosed = false
-        panel.collapse = { [weak self] in self?.model.setExpanded(false) }
+        panel.collapse = { [weak self] in
+            guard let self else{return}
+            if self.model.events.current != nil {self.model.events.dismiss()}
+            else {self.model.setExpanded(false)}
+        }
+        panel.interaction={ [weak self] pressed in
+            self?.model.manipulating=pressed
+            self?.model.events.setBusy(pressed)
+        }
+        panel.grab={ [weak self] point in self?.beginDrag(point) ?? false }
+        panel.drag={ [weak self] point,done in self?.move(point,done:done) }
+        panel.reverse={ [weak self] in
+            guard let self,self.motion.resizing,self.model.events.current==nil else{return false}
+            self.model.setExpanded(!self.model.expanded);return true
+        }
         panel.context = { [weak self] event in
             guard let self,let view=self.panel.contentView else{return}
             self.updateMenuState()
             NSMenu.popUpContextMenu(self.actionMenu,with:event,for:view)
         }
-        panel.contentView = NSHostingView(rootView: IslandView(model: model, music: model.music, onCollapse: { [weak self] in self?.model.setExpanded(false) }, onMusicSettings: { [weak self] in self?.chooseMediaSource() }))
-        model.onResize = { [weak self] expanded in self?.resizeForState(expanded) }
+        let hosting=NSHostingView(rootView:IslandView(model:model,music:model.music,events:model.events,
+            onCollapse:{[weak self] in self?.model.setExpanded(false)},
+            onMusicSettings:{[weak self] in self?.chooseMediaSource()}))
+        hosting.sizingOptions=[]
+        panel.contentView=hosting
+        model.onResize={ [weak self] _ in self?.refreshPanel() }
         menuItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = menuItem.button {
             button.image = NSImage(systemSymbolName: "capsule.fill", accessibilityDescription: "Island Flow")
@@ -489,22 +641,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         disconnect.target = self; actionMenu.addItem(disconnect)
         let chrome = NSMenuItem(title: "Chrome: отключить связь", action: #selector(disconnectChrome), keyEquivalent: "")
         chrome.target=self;actionMenu.addItem(chrome);actionMenu.addItem(.separator())
+        eventItem=NSMenuItem(title:"События",action:nil,keyEquivalent:"")
+        actionMenu.addItem(eventItem)
         let quit = NSMenuItem(title: "Выйти", action: #selector(quitApp), keyEquivalent: "q")
         quit.target = self; actionMenu.addItem(quit)
-        activityCancellable = Publishers.CombineLatest3(model.$running, model.$bridge, model.music.$status)
-            .map { running, bridge, music in
-                running || bridge != nil || (music?.online == true && music?.state?.playing == true)
-            }.removeDuplicates().receive(on: DispatchQueue.main)
-            .sink { [weak self] active in self?.activityChanged(active) }
-        model.startBridge()
+        model.events.onCount={ [weak self] n in
+            guard let self,let button=self.menuItem.button else{return}
+            button.image=NSImage(systemSymbolName:n>0 ? "bell.badge.fill" : "capsule.fill",accessibilityDescription:n>0 ? "Island Flow, есть события" : "Island Flow")
+            button.image?.isTemplate=true
+        }
+        model.events.onChange={ [weak self] in self?.model.cancelHover();self?.refreshPanel() }
+        activityCancellable=Publishers.CombineLatest(model.$running,model.music.$status)
+            .receive(on:DispatchQueue.main).sink { [weak self] _,_ in
+                guard let self else{return}
+                self.model.events.music(self.model.music.status,source:self.model.music.source)
+                self.refreshPanel()
+            }
+        model.setQuiet(blocked)
+        if !blocked {model.events.prepare()}
         model.music.restore()
-        // The menu-bar anchor is visible; a configured idle endpoint can be checked slowly.
-        // Explicit Hide suspends all requests. No floating panel at rest without an activity.
         model.music.setVisible(!userSuppressed)
-        position(false, animated: false)
         observeSleep()
         screenObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
-            guard let self else { return }; self.resizeEpoch += 1; self.model.presentContent(self.model.expanded, visible: true); self.position(self.model.expanded, animated: false)
+            self?.refreshPanel(animated:false)
         }
     }
     private func observeSleep() {
@@ -512,117 +671,99 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for (name, reason, asleep) in [(NSWorkspace.willSleepNotification, "system", true),
                                       (NSWorkspace.didWakeNotification, "system", false),
                                       (NSWorkspace.screensDidSleepNotification, "screen", true),
-                                      (NSWorkspace.screensDidWakeNotification, "screen", false)] {
+                                      (NSWorkspace.screensDidWakeNotification, "screen", false),
+                                      (NSWorkspace.sessionDidResignActiveNotification,"session",true),
+                                      (NSWorkspace.sessionDidBecomeActiveNotification,"session",false)] {
             workspaceObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 guard let self else { return }
                 if asleep { self.sleepReasons.insert(reason) } else { self.sleepReasons.remove(reason) }
+                if asleep {
+                    self.panel.resetTracking();self.model.setExpanded(false)
+                }
+                self.model.setQuiet(self.blocked)
                 self.model.music.setSuspended(!self.sleepReasons.isEmpty)
+                self.refreshPanel(animated:false)
             })
         }
     }
-    private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-    private func position(_ expanded: Bool, animated: Bool, duration: Double = 0.22, completion: (() -> Void)? = nil) {
-        guard let screen = menuItem?.button?.window?.screen ?? NSScreen.screens.first ?? NSScreen.main else { completion?(); return }
-        let visible = screen.visibleFrame // logical points, not physical display pixels
-        let layout = IslandLayout.forVisibleFrame(visible)
-        model.setLayout(layout)
-        let frame = layout.frame(in: visible, expanded: expanded, placement: model.placement)
-        if animated && !reduceMotion && panel.isVisible {
-            NSAnimationContext.runAnimationGroup({ context in
-                context.duration = duration
-                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                panel.animator().setFrame(frame, display: true)
-            }, completionHandler: { completion?() })
-        } else { panel.setFrame(frame, display: true, animate: false); completion?() }
+    private func screenForAnchor(_ saved:FloatingAnchor?)->NSScreen? {
+        if let saved,let matching=NSScreen.screens.first(where:{$0.anchorID==saved.display}){return matching}
+        return menuItem?.button?.window?.screen ?? NSScreen.screens.first ?? NSScreen.main
     }
-    private func resizeForState(_ expanded: Bool) {
-        resizeEpoch += 1
-        let epoch = resizeEpoch
-        if !expanded && (userSuppressed || !hasActivity) {
-            dismissPanel(); return
-        }
-        // Never render old detail inside a shrinking clip, or crossfade two sets of labels.
-        // On regular motion, only the shell morphs; content is switched once the frame is ready.
-        if reduceMotion || !panel.isVisible {
-            model.presentContent(expanded, visible: true)
-            position(expanded, animated: false)
+    private func refreshPanel(animated:Bool=true){
+        let anchor=FloatingAnchor.saved
+        guard let screen=screenForAnchor(anchor) else{motion.stop();panel.orderOut(nil);return}
+        let event=model.events.current != nil
+        let needed=(!blocked && (model.expanded || model.running || model.music.playing || event))
+        if !needed {
+            if !panel.isVisible {motion.stop();return}
+            motion.go(panel,to:panel.frame,on:screen,visible:false,animated:animated && sleepReasons.isEmpty)
             return
         }
-        // Keep the compact activity visible while its shell grows. On collapse,
-        // swap compact content first so it is never clipped by the shrinking frame.
-        if !expanded { model.presentContent(false,visible:true) }
-        position(expanded, animated:true,duration:expanded ? 0.20 : 0.18) { [weak self] in
-            guard let self,self.resizeEpoch == epoch else {return}
-            self.model.presentContent(expanded,visible:true)
+        if model.manipulating && !model.expanded && !event && !panel.isVisible {return}
+        let bounds=screen.visibleFrame
+        let layout=IslandLayout.forVisibleFrame(bounds)
+        model.setLayout(layout)
+        var frame=layout.frame(in:bounds,expanded:model.expanded,placement:model.placement)
+        if event {
+            let size=model.events.detailed ? CGSize(width:350,height:112) : CGSize(width:316,height:72)
+            frame=IslandLayout(compact:size,expanded:size).frame(in:bounds,expanded:false,placement:model.placement)
         }
+        if let anchor {frame=anchor.frame(frame.size,in:bounds)}
+        frame.origin.x=frame.origin.x.rounded();frame.origin.y=frame.origin.y.rounded()
+        motion.go(panel,to:frame,on:screen,visible:true,animated:animated && panel.screen==screen)
     }
-    private func revealPanel() {
-        visibilityEpoch += 1; resizeEpoch += 1; dismissing = false
-        model.presentContent(model.expanded, visible: true)
-        panel.alphaValue = 1
-        position(model.expanded, animated: false)
-        if !panel.isVisible {
-            if reduceMotion { panel.orderFrontRegardless() }
-            else {
-                panel.alphaValue = 0
-                panel.orderFrontRegardless()
-                NSAnimationContext.runAnimationGroup { context in
-                    context.duration = 0.16; panel.animator().alphaValue = 1
-                }
-            }
+    private func beginDrag(_ p:CGPoint)->Bool {
+        let f=panel.frame
+        let header=f.height>44 && abs(p.x-f.width/2)<=38 && f.height-p.y<=14
+        let side=f.height<=44 && p.x>=f.width-30
+        guard (side || header),!motion.resizing else{return false}
+        model.cancelHover();motion.stop();panel.alphaValue=1
+        startMouse=NSEvent.mouseLocation;startFrame=f
+        return true
+    }
+    private func move(_ point:CGPoint,done:Bool){
+        guard let screen=NSScreen.screens.first(where:{$0.frame.contains(point)}) ?? panel.screen else{return}
+        let dx=point.x-startMouse.x,dy=point.y-startMouse.y
+        let frame=FloatingAnchor.place(startFrame.offsetBy(dx:dx,dy:dy),in:screen.visibleFrame,snap:true)
+        panel.setFrame(frame,display:true)
+        if done {
+            FloatingAnchor.saved=FloatingAnchor(frame,in:screen.visibleFrame,display:screen.anchorID)
+            refreshPanel(animated:false)
         }
-    }
-    private func dismissPanel() {
-        visibilityEpoch += 1; resizeEpoch += 1
-        let epoch = visibilityEpoch
-        guard panel.isVisible else { dismissing = false; panel.alphaValue = 1; return }
-        if reduceMotion { dismissing = false; panel.orderOut(nil); panel.alphaValue = 1; return }
-        dismissing = true
-        NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.14; panel.animator().alphaValue = 0
-        }, completionHandler: { [weak self] in
-            guard let self, self.visibilityEpoch == epoch else { return }
-            self.dismissing = false; self.panel.orderOut(nil); self.panel.alphaValue = 1
-        })
-    }
-    private func activityChanged(_ active: Bool) {
-        hasActivity = active
-        guard !userSuppressed else { return }
-        if active && (!panel.isVisible || dismissing) {
-            model.setExpanded(false)
-            revealPanel()
-        } else if !active && panel.isVisible && !model.expanded { dismissPanel() }
     }
     @objc private func statusClicked(_ sender: NSStatusBarButton) {
         if NSApp.currentEvent?.type == .rightMouseUp || NSApp.currentEvent?.modifierFlags.contains(.control) == true {
             updateMenuState()
             actionMenu.popUp(positioning: nil, at: NSPoint(x: 0, y: 0), in: sender)
-        } else if panel.isVisible && model.expanded { model.setExpanded(false) }
+        } else if model.events.current != nil { model.events.dismiss() }
+        else if panel.isVisible && model.expanded { model.setExpanded(false) }
         else { showDetails() }
     }
     @objc private func showDetails() {
         userSuppressed = false
         UserDefaults.standard.set(false, forKey: "IslandFlow.activityHidden")
-        model.music.setVisible(true)
-        if panel.isVisible && !dismissing { model.setExpanded(true) }
-        else { model.setExpanded(true); revealPanel() }
+        model.setQuiet(blocked);model.music.setVisible(true)
+        model.setExpanded(true);refreshPanel()
     }
     @objc private func hideActivity() {
         userSuppressed = true
         UserDefaults.standard.set(true, forKey: "IslandFlow.activityHidden")
-        model.music.setVisible(false)
-        if model.expanded { model.setExpanded(false) } else { dismissPanel() }
+        panel.resetTracking()
+        model.setQuiet(true);model.music.setVisible(false)
+        model.setExpanded(false);refreshPanel()
     }
     private func updateMenuState() {
+        eventItem.submenu=model.events.makeMenu()
+        eventItem.title=model.events.count>0 ? "События (\(model.events.count))" : "События"
         hoverMenuItem.state = model.hoverExpansion ? .on : .off
-        placementMenu.items.forEach { $0.state = ($0.representedObject as? String) == model.placement.rawValue ? .on : .off }
+        placementMenu.items.forEach { $0.state = FloatingAnchor.saved==nil && ($0.representedObject as? String) == model.placement.rawValue ? .on : .off }
     }
     @objc private func changePlacement(_ sender: NSMenuItem) {
         guard let raw=sender.representedObject as? String,let placement=IslandPlacement(rawValue:raw) else {return}
-        resizeEpoch += 1
+        FloatingAnchor.saved=nil
         model.setPlacement(placement)
-        model.presentContent(model.expanded,visible:true)
-        position(model.expanded,animated:false)
+        refreshPanel(animated:false)
     }
     @objc private func toggleHover() { model.toggleHoverExpansion() }
     @objc private func chooseMediaSource() {
@@ -639,6 +780,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let answer=alert.runModal()
         if answer == .alertSecondButtonReturn || answer == .alertThirdButtonReturn {
             userSuppressed=false; UserDefaults.standard.set(false,forKey:"IslandFlow.activityHidden")
+            model.setQuiet(blocked)
             let selected:MediaSource = answer == .alertSecondButtonReturn ? .appleMusic : .spotify
             let wasHidden = model.music.isHidden
             model.music.select(selected,ask:!wasHidden)
@@ -660,7 +802,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard prompt.runModal() == .alertFirstButtonReturn else{return}
         do {try ChromeSetup.register()}catch{displayMessage("Не удалось подключить Chrome","Перемести приложение в «Программы» и повтори настройку.");return}
         userSuppressed=false;UserDefaults.standard.set(false,forKey:"IslandFlow.activityHidden")
-        model.music.select(.chromeYandex);model.music.setVisible(true)
+        model.setQuiet(blocked);model.music.select(.chromeYandex);model.music.setVisible(true)
         let guide=NSAlert()
         guide.messageText="Один раз установи расширение"
         guide.informativeText="Открой chrome://extensions, включи режим разработчика и нажми «Загрузить распакованное расширение». Выбери папку ChromeExtension, которую сейчас покажу. Можно скопировать путь и вставить его в окне выбора через ⇧⌘G. Затем обнови Яндекс Музыку."
@@ -708,7 +850,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 displayMessage("Не удалось сохранить код", "Проверь доступ к Связке ключей macOS. Настройки не изменены.")
             } else {
                 userSuppressed = false; UserDefaults.standard.set(false, forKey: "IslandFlow.activityHidden")
-                model.music.setVisible(true)
+                model.setQuiet(blocked);model.music.setVisible(true)
             }
         }
     }
@@ -726,7 +868,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         if let observer = screenObserver { NotificationCenter.default.removeObserver(observer) }
         for observer in workspaceObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
-        activityCancellable?.cancel()
+        motion.stop();activityCancellable?.cancel()
         model.music.setVisible(false)
     }
 }

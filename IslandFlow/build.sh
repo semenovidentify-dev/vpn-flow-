@@ -8,7 +8,18 @@ APP="dist/IslandFlow.app"
 mkdir -p dist/AppIcon.iconset
 xcrun swift Tests/Icon.swift dist/AppIcon.iconset
 iconutil -c icns dist/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
-xcrun --sdk macosx swiftc -O -parse-as-library -target arm64-apple-macos14.0 -framework AppKit -framework SwiftUI -framework Security -framework QuartzCore -framework Carbon Sources/*.swift -o "$APP/Contents/MacOS/IslandFlow"
+# Default is a thin native ARM64 image. The dual-architecture CI image
+# also exercises the identical bundle on a standard Intel Mac.
+compile_slice() {
+    xcrun --sdk macosx swiftc -O -parse-as-library -target "$1-apple-macos14.0" -framework AppKit -framework SwiftUI -framework Security -framework QuartzCore -framework Carbon Sources/*.swift -o "dist/IslandFlow-$1"
+}
+compile_slice arm64
+if [[ "${UNIVERSAL:-0}" == 1 ]]; then
+    compile_slice x86_64
+    lipo -create dist/IslandFlow-arm64 dist/IslandFlow-x86_64 -output "$APP/Contents/MacOS/IslandFlow"
+else
+    cp dist/IslandFlow-arm64 "$APP/Contents/MacOS/IslandFlow"
+fi
 cat > "$APP/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -32,7 +43,8 @@ codesign --force --sign - "$APP"
 codesign --verify --strict --verbose=2 "$APP"
 file "$APP/Contents/MacOS/IslandFlow"
 lipo "$APP/Contents/MacOS/IslandFlow" -verify_arch arm64
-if [ "$(uname -m)" = "arm64" ]; then "$APP/Contents/MacOS/IslandFlow" --self-test; else echo "ARM64 execution required on runner" >&2; exit 1; fi
+lipo "$APP/Contents/MacOS/IslandFlow" -verify_arch "$(uname -m)"
+"$APP/Contents/MacOS/IslandFlow" --self-test
 ditto -c -k --sequesterRsrc --keepParent "$APP" dist/IslandFlow-0.3.6-arm64.zip
 shasum -a 256 dist/IslandFlow-0.3.6-arm64.zip
 # User-facing disk image, with familiar drag-to-Applications path.

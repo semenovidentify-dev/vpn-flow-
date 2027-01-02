@@ -11,7 +11,7 @@ defaults:
   run:
     working-directory: IslandFlow
 jobs:
-  cross-check:
+  build:
     runs-on: macos-26-intel
     timeout-minutes: 10
     steps:
@@ -20,11 +20,68 @@ jobs:
           sparse-checkout: IslandFlow
           persist-credentials: false
       - run: |
-          sw_vers; xcodebuild -version; uname -m
-          bash Tests/sdk.sh
-          for arch in arm64 x86_64;do
-            xcrun swiftc -parse-as-library -target "$arch-apple-macos14.0" Sources/*.swift -o "$RUNNER_TEMP/IslandFlow-$arch"
-            file "$RUNNER_TEMP/IslandFlow-$arch"
-          done
-          "$RUNNER_TEMP/IslandFlow-x86_64" --self-test
+          sw_vers; xcodebuild -version
+          uname -m
+          node Tests/paused.cjs
+          node Tests/mock-extension.cjs
+          node Tests/transport.cjs
+          UNIVERSAL=1 bash build.sh
+          cd dist
+          shasum -a 256 IslandFlow.app/Contents/MacOS/IslandFlow
+          shasum -a 256 IslandFlow-0.3.6-arm64.* > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IslandFlow-0.3.6-arm64
+          path: |
+            IslandFlow/dist/IslandFlow-0.3.6-arm64.*
+            IslandFlow/dist/SHA256SUMS
+          retention-days: 10
+  motion:
+    needs: build
+    runs-on: macos-15-intel
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: IslandFlow
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: IslandFlow-0.3.6-arm64
+          path: IslandFlow/telemetry-dist
+      - run: |
+          sw_vers; uname -m
+          cd telemetry-dist && shasum -a 256 -c SHA256SUMS
+      - run: |
+          bash Tests/final-motion.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Evidence-motion
+          path: IslandFlow/telemetry-evidence/
+          retention-days: 7
+  glass:
+    needs: build
+    runs-on: macos-26
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: IslandFlow
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: IslandFlow-0.3.6-arm64
+          path: IslandFlow/telemetry-dist
+      - run: |
+          sw_vers; uname -m
+          cd telemetry-dist && shasum -a 256 -c SHA256SUMS
+      - run: |
+          bash Tests/final-motion.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Evidence-glass
+          path: IslandFlow/telemetry-evidence/
+          retention-days: 7
 

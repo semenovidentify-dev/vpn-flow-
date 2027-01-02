@@ -9,7 +9,7 @@ trap cleanup EXIT
 exec > >(tee "$E/power.txt") 2>&1
 xcrun swiftc Tests/telemetry_probe.swift -o "$RUNNER_TEMP/iflow-probe";probe="$RUNNER_TEMP/iflow-probe"
 xcrun swiftc Tests/display-sleep.swift -o "$RUNNER_TEMP/iflow-watcher"
-hdiutil attach telemetry-dist/IslandFlow-0.3.4-arm64.dmg -readonly -nobrowse -mountpoint "$MOUNT" -quiet
+hdiutil attach telemetry-dist/IslandFlow-0.3.6-arm64.dmg -readonly -nobrowse -mountpoint "$MOUNT" -quiet
 ditto "$MOUNT/IslandFlow.app" "$APP"
 codesign --verify --strict "$APP"
 defaults write media.semenov.islandflow IslandFlow.mediaSource -string chromeYandex

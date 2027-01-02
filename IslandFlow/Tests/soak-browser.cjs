@@ -58,15 +58,15 @@ function html(title){return '<!doctype html><meta charset="utf-8"><button id="go
   await hold(180000); // ~13m stable
   await p.close();await waitFor(()=>!rect()&&stats().every(x=>x.pid===PID));phase="idle";await hold(30000);console.log("PASS soak idle after tab close");
   p=await newPage("Synthetic soak 4");await waitFor(ready);await waitFor(compact);phase="playing";console.log("PASS soak reopen tab");
-  const remaining=1080000-(Date.now()-start);if(remaining>0)await hold(remaining);
+  const remaining=1200000-(Date.now()-start);if(remaining>0)await hold(remaining);
   await p.close();await waitFor(()=>!rect()&&stats().every(x=>x.pid===PID));phase="idle";await hold(15000);
   if(err)throw err;await sample();
   const app=samples.flatMap(x=>x.rates.filter(r=>r.role==="app"));const host=samples.flatMap(x=>x.rates.filter(r=>r.role==="nativeHost"));
   const med=a=>{a=[...a].sort((a,b)=>a-b);return a[Math.floor(a.length/2)]};
   const summary={durationSeconds:(Date.now()-start)/1000,samples:samples.length,hostMax:Math.max(...samples.map(x=>x.hostCount)),appRSS:{first:app[0].rssMiB,last:app.at(-1).rssMiB,median:med(app.map(x=>x.rssMiB)),max:Math.max(...app.map(x=>x.rssMiB))},playingSamples:samples.filter(x=>x.phase==="playing").length,missingPlaying:samples.filter(x=>x.phase==="playing"&&(!x.panel||x.hostCount!==1||!x.socket)).length,appCPUmed:med(app.filter(x=>x.cpuPercent!==null).map(x=>x.cpuPercent)),hostRSSmed:med(host.map(x=>x.rssMiB)),hostCPUmed:med(host.filter(x=>x.cpuPercent!==null).map(x=>x.cpuPercent))};
-  fs.writeFileSync(path.join(E,"soak-summary.json"),JSON.stringify(summary,null,2));assert(summary.durationSeconds>=1080 && summary.samples>=100,"short soak");
+  fs.writeFileSync(path.join(E,"soak-summary.json"),JSON.stringify(summary,null,2));assert(summary.durationSeconds>=1200 && summary.samples>=100,"short soak");
   assert(summary.playingSamples>=80 && !summary.missingPlaying,"incomplete active sample");
   assert(samples.some(s=>s.phase==="hidden")&&samples.some(s=>s.phase==="idle"),"missing phase");
-  console.log("PASS actual 18-minute soak",JSON.stringify(summary));
+  console.log("PASS actual 20-minute soak",JSON.stringify(summary));
  }finally{alive=false;await context.close();await monitor}
 })().catch(err=>{console.error(err);process.exit(1)});

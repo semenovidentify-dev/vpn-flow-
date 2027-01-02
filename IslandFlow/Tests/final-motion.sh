@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/..";mkdir -p telemetry-evidence
 E="$PWD/telemetry-evidence";APP="$PWD/telemetry-dist/IslandFlow.app";PID="";modePID=""
 MOUNT="$RUNNER_TEMP/iflow-motion-mount";mkdir -p "$MOUNT"
-hdiutil attach telemetry-dist/IslandFlow-0.3.4-arm64.dmg -readonly -nobrowse -mountpoint "$MOUNT" -quiet
+hdiutil attach telemetry-dist/IslandFlow-0.3.6-arm64.dmg -readonly -nobrowse -mountpoint "$MOUNT" -quiet
 ditto "$MOUNT/IslandFlow.app" "$APP"
 hdiutil detach "$MOUNT" -quiet
 sips -s format jpeg -s formatOptions 33 -z 48 48 "$APP/Contents/Resources/AppIcon.icns" --out "$E/test-cover.jpg"

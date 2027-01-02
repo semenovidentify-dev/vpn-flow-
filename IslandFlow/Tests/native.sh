@@ -6,7 +6,7 @@ E="$PWD/telemetry-evidence";APP="$PWD/telemetry-dist/IslandFlow.app";PID="";MUSI
 cleanup(){ if [[ -n "${modePID:-}" ]];then kill "$modePID" 2>/dev/null||true;fi;if [[ -n "$PID" ]];then kill "$PID" 2>/dev/null||true;fi;if [[ -n "$MUSIC" ]];then kill "$MUSIC" 2>/dev/null||true;fi; }
 trap cleanup EXIT
 MOUNT="$RUNNER_TEMP/iflow-native";mkdir -p "$MOUNT"
-hdiutil attach telemetry-dist/IslandFlow-0.3.4-arm64.dmg -readonly -nobrowse -mountpoint "$MOUNT" -quiet
+hdiutil attach telemetry-dist/IslandFlow-0.3.6-arm64.dmg -readonly -nobrowse -mountpoint "$MOUNT" -quiet
 ditto "$MOUNT/IslandFlow.app" "$APP"
 hdiutil detach "$MOUNT" -quiet
 codesign --verify --strict "$APP"
