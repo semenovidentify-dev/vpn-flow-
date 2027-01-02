@@ -27,7 +27,8 @@ struct Monitor {
     @Published var quotas = UserDefaults.standard.object(forKey:"showQuota") as? Bool ?? true {
         didSet {
             UserDefaults.standard.set(quotas,forKey:"showQuota")
-            if quotas {loadQuota()} else {snapshot = nil; hideQuota()}
+            if quotas {loadQuota()} else {snapshot = nil; closePopup()}
+            updateMouseObservers()
             place()
         }
     }
@@ -78,16 +79,7 @@ struct Monitor {
         host.sizingOptions = []
         tile.contentView = host
         tile.appearance = NSAppearance(named:.darkAqua)
-        mouseGlobal = NSEvent.addGlobalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown]) { [weak self] event in
-            let point = NSEvent.mouseLocation
-            let left = event.type == .leftMouseDown
-            Task { @MainActor in self?.mouseDown(point,left:left) }
-        }
-        mouseLocal = NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown]) { [weak self] event in
-            let point = NSEvent.mouseLocation
-            self?.mouseDown(point,left:event.type == .leftMouseDown)
-            return event
-        }
+        updateMouseObservers()
         let nc = NSWorkspace.shared.notificationCenter
         nc.addObserver(self,selector:#selector(focusNotice(_:)),name:NSWorkspace.didActivateApplicationNotification,object:nil)
         for n in [NSWorkspace.willSleepNotification,NSWorkspace.screensDidSleepNotification,NSWorkspace.sessionDidResignActiveNotification] {
@@ -106,6 +98,21 @@ struct Monitor {
         quotaTimer = q
         reset()
         if quotas {loadQuota()}
+    }
+    private func updateMouseObservers() {
+        if let m = mouseGlobal {NSEvent.removeMonitor(m);mouseGlobal = nil}
+        if let m = mouseLocal {NSEvent.removeMonitor(m);mouseLocal = nil}
+        guard quotas else {return}
+        mouseGlobal = NSEvent.addGlobalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown]) { [weak self] event in
+            let point = NSEvent.mouseLocation
+            let left = event.type == .leftMouseDown
+            Task { @MainActor in self?.mouseDown(point,left:left) }
+        }
+        mouseLocal = NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown]) { [weak self] event in
+            let point = NSEvent.mouseLocation
+            self?.mouseDown(point,left:event.type == .leftMouseDown)
+            return event
+        }
     }
     @objc func focusNotice(_ note:Notification) {
         if clickState.armed && clickState.elapsed(Date()) > 0.35 { closePopup() }
@@ -144,7 +151,7 @@ struct Monitor {
         let fresh = Date().timeIntervalSince(anchorSampled) < 2.5
         if choosingMusic && fresh && left {
             let hits = observedLive.filter { $0.box.insetBy(dx:-1,dy:-1).contains(q) && !$0.id.isEmpty }
-            if hits.count == 1, let hit = hits.first {
+            if hits.count == 1, let hit = hits.first, observedLive.filter({ $0.id == hit.id }).count == 1 {
                 chosenMusicID = hit.id
                 nativeMusic = hit.box
                 choosingMusic = false
