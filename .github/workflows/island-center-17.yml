@@ -1,0 +1,70 @@
+name: Island Center 1.7 direct popup proof
+on:
+  push:
+    branches: [island-center-1.7-polling-proof]
+jobs:
+  geometry-and-ui:
+    runs-on: macos-26-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cd IslandCenter
+          xcrun swiftc -swift-version 5 -D TESTING -parse-as-library Sources/Alignment.swift Sources/QuotaReader.swift Tests/Tests.swift -o /tmp/check
+          cp Tests/quota.py /tmp/quota
+          chmod 700 /tmp/quota
+          /tmp/check /tmp/quota
+      - name: Compatibility compilation (26 SDK)
+        run: |
+          cd IslandCenter
+          cp -R Sources /tmp/center-sources
+          sed -i '' '/kAXTrustedCheckOptionTargetBundleIdentifier as String:owner,/d' /tmp/center-sources/ApplePill.swift
+          xcrun swiftc -swift-version 5 -parse-as-library /tmp/center-sources/*.swift -o /tmp/compat
+          xcrun swiftc -swift-version 5 -D TESTING -parse-as-library /tmp/center-sources/*.swift -o /tmp/compat-fixture
+          xcrun swiftc Tests/PopupClickProbe.swift -o /tmp/popup-click
+      - name: Actual AppKit popup on input polling with simulated AX timeout
+        run: |
+          set -euo pipefail
+          /tmp/compat-fixture --popup-fixture-ci >/tmp/popup-fixture.log 2>&1 &
+          PID=$!
+          trap 'kill "$PID" 2>/dev/null || true' EXIT
+          wait_for() {
+            for i in {1..50}; do
+              grep -q "$1" /tmp/popup-fixture.log && return 0
+              sleep 0.2
+            done
+            cat /tmp/popup-fixture.log; return 1
+          }
+          wait_for FIXTURE_ANCHOR
+          X=$(awk '/FIXTURE_ANCHOR/ {print $2; exit}' /tmp/popup-fixture.log)
+          Y=$(awk '/FIXTURE_ANCHOR/ {print $3; exit}' /tmp/popup-fixture.log)
+          /tmp/popup-click "$X" "$Y"
+          wait_for 'FIXTURE_CLICK CGEventSource'
+          wait_for 'FIXTURE_AX_TIMEOUT'
+          wait_for 'FIXTURE_PANEL_VISIBLE true'
+          OUTX=$(awk -v x="$X" 'BEGIN {print x+240}')
+          OUTY=$(awk -v y="$Y" 'BEGIN {print y+250}')
+          /tmp/popup-click "$OUTX" "$OUTY"
+          wait_for 'FIXTURE_PANEL_HIDDEN false'
+          cat /tmp/popup-fixture.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: popup-fixture-evidence
+          path: /tmp/popup-fixture.log
+  exact:
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cd IslandCenter
+          mkdir -p /tmp/iconset
+          xcrun swiftc Tests/Icon.swift -o /tmp/icon
+          /tmp/icon /tmp/iconset AppIcon.icns
+          xcodebuild -project IslandCenter.xcodeproj -target IslandCenter -configuration Release -destination 'platform=macOS,arch=arm64' build
+          CI=true bash build.command
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IslandCenter-1.7-arm64
+          path: IslandCenter/Build-*/IslandCenter-1.7-arm64.zip

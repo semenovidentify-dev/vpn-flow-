@@ -113,6 +113,7 @@ struct Setup: View {
                     Button(action:model.loadQuota){Image(systemName:"arrow.clockwise")}.disabled(model.reading).help("Обновить")
                 }
                 Text(model.popupStatus).font(.system(size:12)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                Text(model.inputDiagnostic).font(.system(size:12)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 HStack {
                     Button(model.choosingMusic ? "Выберите капсулу" : "Выбрать музыкальную капсулу",action:model.beginChoosingMusic)
                     Spacer()

@@ -162,3 +162,25 @@ struct PopupClickState {
         armed && enabled && !actualWasSeen && elapsed(now) >= 0.22 && elapsed(now) < 12
     }
 }
+
+struct MousePressDeduper {
+    private var last: (CGPoint,Bool,Date)?
+    mutating func accept(point: CGPoint,left: Bool,now: Date) -> Bool {
+        if let old = last, old.1 == left, now.timeIntervalSince(old.2) >= 0,
+           now.timeIntervalSince(old.2) < 0.13,
+           hypot(point.x-old.0.x,point.y-old.0.y) < 5 { return false }
+        last = (point,left,now)
+        return true
+    }
+}
+enum DisplayConversion {
+    static func quartzPoint(_ point: CGPoint, appKit: CGRect, quartz: CGRect) -> CGPoint {
+        CGPoint(x:quartz.minX+(point.x-appKit.minX)*quartz.width/appKit.width,
+                y:quartz.minY+(appKit.maxY-point.y)*quartz.height/appKit.height)
+    }
+    static func appKitRect(_ rect: CGRect, appKit: CGRect, quartz: CGRect) -> CGRect {
+        CGRect(x:appKit.minX+(rect.minX-quartz.minX)*appKit.width/quartz.width,
+               y:appKit.maxY-(rect.maxY-quartz.minY)*appKit.height/quartz.height,
+               width:rect.width*appKit.width/quartz.width,height:rect.height*appKit.height/quartz.height)
+    }
+}

@@ -55,6 +55,22 @@ struct Monitor {
     private var lastWindows: [CGWindowID:CGRect] = [:]
     private var beforeClick: [CGWindowID:CGRect] = [:]
     private var sawActualWindow = false
+    private var lastActualRect: CGRect?
+    private var lastActualAt = Date.distantPast
+    private var nextPopupPoll = Date.distantPast
+    private var inputTimer: Timer?
+    private var priorLeft = false, priorRight = false
+    private var mouseDeduper = MousePressDeduper()
+    @Published var inputDiagnostic = "Жду координаты капсулы"
+    private var fixtureVisible = false
+    private var fixtureTimeoutLogged = false
+    private var fixtureMode: Bool {
+#if TESTING
+        CommandLine.arguments.contains("--popup-fixture-ci")
+#else
+        false
+#endif
+    }
     private var mouseGlobal: Any?
     private var mouseLocal: Any?
     private var nativePopup: CGRect?
@@ -97,25 +113,69 @@ struct Monitor {
         RunLoop.main.add(q, forMode:.common)
         quotaTimer = q
         reset()
+#if TESTING
+        if fixtureMode, let d = Monitor.current {
+            sampled = Date()
+            snapshot = CodexQuotaSnapshot(windows:[CodexWindowQuota(used:25,minutes:300,reset:nil),CodexWindowQuota(used:60,minutes:10080,reset:nil)],ordinaryUsageAllowed:true)
+            let r = fixtureReport(d)
+            observePopup(r,d)
+            print("FIXTURE_ANCHOR \(r.musicPill!.midX) \(r.musicPill!.midY)")
+            fflush(stdout)
+            return
+        }
+#endif
         if quotas {loadQuota()}
     }
     private func updateMouseObservers() {
         if let m = mouseGlobal {NSEvent.removeMonitor(m);mouseGlobal = nil}
         if let m = mouseLocal {NSEvent.removeMonitor(m);mouseLocal = nil}
+        inputTimer?.invalidate();inputTimer = nil
         guard quotas else {return}
+        priorLeft = CGEventSource.buttonState(.combinedSessionState,button:.left)
+        priorRight = CGEventSource.buttonState(.combinedSessionState,button:.right)
+        let poll = Timer(timeInterval:0.025,repeats:true) { [weak self] _ in
+            Task { @MainActor in self?.pollInput() }
+        }
+        poll.tolerance = 0.004
+        RunLoop.main.add(poll,forMode:.common)
+        inputTimer = poll
+        // The hosted fixture deliberately disables NSEvent callbacks,
+        // so an observed panel proves polling rather than duplicate paths.
+        if fixtureMode {return}
         mouseGlobal = NSEvent.addGlobalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown]) { [weak self] event in
             let point = NSEvent.mouseLocation
             let left = event.type == .leftMouseDown
-            Task { @MainActor in self?.mouseDown(point,left:left) }
+            Task { @MainActor in self?.mouseDown(point,left:left,source:"NSEvent") }
         }
         mouseLocal = NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown]) { [weak self] event in
             let point = NSEvent.mouseLocation
-            self?.mouseDown(point,left:event.type == .leftMouseDown)
+            self?.mouseDown(point,left:event.type == .leftMouseDown,source:"NSEvent local")
             return event
         }
     }
+    private func pollInput() {
+        guard quotas, !paused else {return}
+        // Read only button states, never keys or event contents; no event tap.
+        let left = CGEventSource.buttonState(.combinedSessionState,button:.left)
+        let right = CGEventSource.buttonState(.combinedSessionState,button:.right)
+        let risingLeft = left && !priorLeft, risingRight = right && !priorRight
+        priorLeft = left;priorRight = right
+        if risingLeft || risingRight, nativeMusic != nil || choosingMusic || clickState.armed {
+            mouseDown(NSEvent.mouseLocation,left:risingLeft,source:"CGEventSource")
+        }
+        if clickState.armed && Date() >= nextPopupPoll, let d = Monitor.current {
+            nextPopupPoll = Date().addingTimeInterval(0.20)
+            renderPopup(d,direct:nil,evidence:"",freshReport:false)
+        }
+    }
     @objc func focusNotice(_ note:Notification) {
-        if clickState.armed && clickState.elapsed(Date()) > 0.35 { closePopup() }
+        guard clickState.armed, clickState.elapsed(Date()) > 0.8,
+              let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else {return}
+        // System accessory hosts are part of opening the menu popup, not
+        // evidence of leaving it. Regular app activation still closes.
+        if app.activationPolicy != .regular,
+           let path = app.executableURL?.path, path.hasPrefix("/System/Library/") {return}
+        closePopup()
     }
     @objc func screenNotice(_ note:Notification) {reset()}
     @objc func sleepNotice(_ note:Notification) {paused = true; reset()}
@@ -124,6 +184,7 @@ struct Monitor {
         epoch += 1
         timer?.invalidate()
         quotaTimer?.invalidate()
+        inputTimer?.invalidate()
         if let m = mouseGlobal {NSEvent.removeMonitor(m)}
         if let m = mouseLocal {NSEvent.removeMonitor(m)}
         NSWorkspace.shared.notificationCenter.removeObserver(self)
@@ -136,6 +197,8 @@ struct Monitor {
     private func closePopup() {
         clickState.close()
         sawActualWindow = false
+        lastActualRect = nil
+        lastActualAt = .distantPast
         beforeClick.removeAll()
         hideQuota()
     }
@@ -144,11 +207,16 @@ struct Monitor {
         closePopup()
         popupStatus = "Нажмите именно музыкальную капсулу Apple"
     }
-    private func mouseDown(_ p: CGPoint,left: Bool) {
+    private func mouseDown(_ p: CGPoint,left: Bool,source: String) {
         guard quotas, !paused, let d = Monitor.current else {return}
-        let q = CGPoint(x:d.bounds.minX+p.x-d.screen.frame.minX,
-                        y:d.bounds.minY+d.screen.frame.maxY-p.y)
-        let fresh = Date().timeIntervalSince(anchorSampled) < 2.5
+        let q = DisplayConversion.quartzPoint(p,appKit:d.screen.frame,quartz:d.bounds)
+        let fresh = Date().timeIntervalSince(anchorSampled) < 8
+        // Do not retain coordinates for unrelated clicks. Deduplicate only
+        // relevant clicks seen by both monitor and public button polling.
+        let relevant = clickState.armed || (fresh && (nativeMusic?.insetBy(dx:-1,dy:-1).contains(q) == true ||
+            (choosingMusic && observedLive.contains(where:{$0.box.insetBy(dx:-1,dy:-1).contains(q)}))))
+        guard relevant else {return}
+        guard mouseDeduper.accept(point:q,left:left,now:Date()) else {return}
         if choosingMusic && fresh && left {
             let hits = observedLive.filter { $0.box.insetBy(dx:-1,dy:-1).contains(q) && !$0.id.isEmpty }
             if hits.count == 1, let hit = hits.first, observedLive.filter({ $0.id == hit.id }).count == 1 {
@@ -170,13 +238,21 @@ struct Monitor {
             beforeClick = lastWindows
             sawActualWindow = false
             popupStatus = "Нажатие на музыку распознано · ищу окно"
+            inputDiagnostic = "Нажатие подтверждено: " + source
+            nextPopupPoll = Date().addingTimeInterval(0.22)
             nextSample = Date()
+#if TESTING
+            if fixtureMode {print("FIXTURE_CLICK \(source)");fflush(stdout)}
+#endif
         } else if clickState.armed && !inPanel {closePopup()}
     }
     func hideQuota() {
         nativePopup = nil
         if detail {detail = false}
         tile.orderOut(nil)
+#if TESTING
+        if fixtureMode && fixtureVisible {fixtureVisible = false;print("FIXTURE_PANEL_HIDDEN \(tile.isVisible)");fflush(stdout)}
+#endif
     }
     func checkQuota() {
         guard !paused, quotas else {return}
@@ -189,7 +265,7 @@ struct Monitor {
         return Date().timeIntervalSince(sampled) >= 900 || snapshot?.windows.contains(where:{ ($0.reset ?? .distantFuture) <= Date() }) == true
     }
     func loadQuota() {
-        guard quotas, !paused, !reading else {return}
+        guard quotas, !paused, !reading, !fixtureMode else {return}
         lastRead = Date()
         reading = true
         CodexQuotaReader.read(source:nil) { [weak self] result in
@@ -316,8 +392,25 @@ struct Monitor {
         retry = Date().addingTimeInterval(20)
         status(reason)
     }
+#if TESTING
+    private func fixtureReport(_ d: Monitor) -> MenuSample {
+        let rect = CGRect(x:d.bounds.midX-30,y:d.bounds.minY+3,width:60,height:24)
+        var r = MenuSample([.init(id:"live-activity-pill-com.apple.MediaRemoteUIService",box:rect)],bounds:d.bounds)
+        r.musicPill = rect
+        return r
+    }
+#endif
     private func tick() {
         guard !paused, Date() >= nextSample else {return}
+#if TESTING
+        if fixtureMode, let d = Monitor.current {
+            // Simulate the real failure: expanded system AX tree times out.
+            if clickState.armed && !fixtureTimeoutLogged {fixtureTimeoutLogged = true;print("FIXTURE_AX_TIMEOUT");fflush(stdout)}
+            observePopup(clickState.armed ? nil : fixtureReport(d),d)
+            nextSample = Date().addingTimeInterval(0.32)
+            return
+        }
+#endif
         if mode == .music || mode == .off {
             guard let d = Monitor.current else {hideQuota();return}
             if mode == .music && nativePopup == nil {estimate(d)} else {nextSample = Date().addingTimeInterval(0.35)}
@@ -327,14 +420,14 @@ struct Monitor {
                     guard let self, self.epoch == token else {return}
                     self.observePopup(result,d)
                 }
-            } else {hideQuota()}
+            } else {closePopup();nativeMusic = nil}
             return
         }
         let approved = ApplePill.allowed()
         if trusted != approved {trusted = approved;reset();return}
-        if mode == .size {if !approved {hideQuota()};manualTick();return}
+        if mode == .size {if !approved {closePopup();nativeMusic = nil};manualTick();return}
         guard approved else {
-            hideQuota()
+            closePopup();nativeMusic = nil
             status("Нужен доступ к положению значков в строке меню.")
             nextSample = Date().addingTimeInterval(1)
             return
@@ -362,6 +455,9 @@ struct Monitor {
             nextSample = Date().addingTimeInterval(2)
             return
         }
+        // An open popover can expand the AX tree beyond its bounded scan.
+        // Never shift/remove a proven spacer just because that read timed out.
+        if quotas && (clickState.armed || nativePopup != nil) {nextSample = Date().addingTimeInterval(0.35);return}
         guard let report, let rect = report.group else {
             missing += 1
             if missing < 3 {return}
@@ -415,25 +511,49 @@ struct Monitor {
             fail("macOS не сдвинула Live Activities на нужное расстояние. Отступ убран.")
         }
     }
+    private func setPopupStatus(_ message: String) {
+        if popupStatus != message {popupStatus = message}
+    }
     private func observePopup(_ report: MenuSample?, _ d: Monitor) {
-        guard quotas, let r = report, !r.denied else {
-            closePopup()
-            nativeMusic = nil
-            observedLive = []
-            if !choosingMusic {popupStatus = "Нет доступных координат Apple"}
+        guard quotas else {closePopup();return}
+        if report?.denied == true {
+            closePopup();nativeMusic = nil;observedLive = []
+            inputDiagnostic = "Доступ к координатам Apple отклонён"
+            return
+        }
+        guard let r = report else {
+            // Keep the last exact native frame while a bounded AX scan fails.
+            // Independent button-state timer can now finish the click path.
+            if clickState.armed && nativeMusic != nil {
+                inputDiagnostic = "AX временно недоступен · сохранена рамка музыки"
+                return
+            }
+            if Date().timeIntervalSince(anchorSampled) > 8 {
+                closePopup();nativeMusic = nil;observedLive = []
+                if !choosingMusic {setPopupStatus("Нет доступных координат Apple")}
+            }
             return
         }
         observedLive = r.liveItems
-        anchorSampled = Date()
-        nativeMusic = r.musicPill ?? r.liveItems.first(where:{ $0.id == chosenMusicID })?.box
-        guard let anchor = nativeMusic else {
-            closePopup()
-            if !choosingMusic {popupStatus = "Музыкальная капсула не распознана · выберите её вручную"}
+        let detected = r.musicPill ?? r.liveItems.first(where:{ $0.id == chosenMusicID })?.box
+        if let box = detected {
+            nativeMusic = box
+            anchorSampled = Date()
+            if !clickState.armed {inputDiagnostic = "Рамка музыки: \(Int(box.midX)), \(Int(box.midY))"}
+        } else if Date().timeIntervalSince(anchorSampled) > 2.5 {
+            closePopup();nativeMusic = nil
+        }
+        guard nativeMusic != nil else {
+            if !choosingMusic {setPopupStatus("Музыкальная капсула не распознана · выберите её вручную")}
             return
         }
-        var popup = r.musicPopup
-        var evidence = r.popupEvidence
-        let current = systemWindows.snapshot(anchor:anchor,display:d.bounds)
+        renderPopup(d,direct:r.musicPopup,evidence:r.popupEvidence,freshReport:true)
+    }
+    private func renderPopup(_ d: Monitor,direct: CGRect?, evidence initialEvidence: String,freshReport: Bool) {
+        guard quotas, let anchor = nativeMusic else {return}
+        var popup = direct
+        var evidence = initialEvidence
+        let current = fixtureMode ? [:] : systemWindows.snapshot(anchor:anchor,display:d.bounds)
         if clickState.armed && popup == nil {
             let changed = current.filter { key, rect in beforeClick[key].map { $0 != rect } ?? true }
             if let detected = MusicPopupPlacement.select(pill:anchor,candidates:Array(changed.values),display:d.bounds) {
@@ -442,8 +562,14 @@ struct Monitor {
             }
         }
         if !clickState.armed {lastWindows = current}
-        if popup != nil {sawActualWindow = true}
-        if popup == nil && sawActualWindow {closePopup()}
+        if let actual = popup {
+            sawActualWindow = true;lastActualRect = actual;lastActualAt = Date()
+        } else if sawActualWindow {
+            if Date().timeIntervalSince(lastActualAt) < 1.1 {
+                popup = lastActualRect
+                evidence = "Подтверждённое окно Apple"
+            } else {closePopup()}
+        }
         if popup == nil && clickState.estimateAllowed(now:Date(),enabled:estimatedFallback,actualWasSeen:sawActualWindow) {
             let offset = CGFloat(min(360,max(170,fallbackOffset)))
             let top = max(d.bounds.minY+30,anchor.maxY+4)
@@ -451,20 +577,20 @@ struct Monitor {
             let w: CGFloat = 306
             let x = min(d.bounds.maxX-w-4,max(d.bounds.minX+4,anchor.midX-w/2))
             popup = CGRect(x:x,y:top,width:w,height:h)
-            evidence = "Показ по нажатию · рамка не доступна (расчёт)"
+            evidence = "Показ по нажатию · рамка недоступна (расчёт)"
         }
         guard let panel = popup, let quota = MusicPopupPlacement.quotaBelow(popup:panel,display:d.bounds) else {
             if clickState.armed && clickState.elapsed(Date()) >= 12 {closePopup()}
             else {hideQuota()}
             if !choosingMusic {
-                popupStatus = clickState.armed ? "Нажатие распознано · окно не подтверждено" : "Музыкальная капсула найдена · откройте плеер"
+                setPopupStatus(clickState.armed ? "Нажатие распознано · окно не подтверждено" : "Музыкальная капсула найдена · откройте плеер")
             }
             return
         }
         let wasHidden = nativePopup == nil
         nativePopup = panel
         if quotaWidth != quota.width {quotaWidth = quota.width}
-        if popupStatus != evidence {popupStatus = evidence}
+        if !evidence.isEmpty {setPopupStatus(evidence)}
         if !detail {detail = true} else {place()}
         if wasHidden {checkQuota()}
     }
@@ -472,9 +598,14 @@ struct Monitor {
         guard !paused, quotas, detail, let d = Monitor.current, let popup = nativePopup,
               let r = MusicPopupPlacement.quotaBelow(popup:popup,display:d.bounds) else {tile.orderOut(nil);return}
         let s = d.screen
-        let frame = CGRect(x:s.frame.minX+r.minX-d.bounds.minX,
-                           y:s.frame.maxY-(r.maxY-d.bounds.minY),
-                           width:r.width,height:r.height)
+        let frame = DisplayConversion.appKitRect(r,appKit:s.frame,quartz:d.bounds)
         tile.put(frame)
+#if TESTING
+        if fixtureMode && !fixtureVisible {
+            fixtureVisible = true
+            print("FIXTURE_PANEL_VISIBLE \(tile.isVisible) \(Int(frame.width))x\(Int(frame.height))")
+            fflush(stdout)
+        }
+#endif
     }
 }
