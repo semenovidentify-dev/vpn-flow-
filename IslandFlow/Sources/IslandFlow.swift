@@ -132,6 +132,17 @@ final class IslandModel: ObservableObject {
     }
     deinit { cancelHover() }
 }
+// Public older-system native material fallback only.
+private struct IslandGlass:NSViewRepresentable {
+    func makeNSView(context:Context)->NSView {
+        let view=NSVisualEffectView()
+        view.material = .popover
+        view.blendingMode = .behindWindow
+        view.state = .active
+        return view
+    }
+    func updateNSView(_ view:NSView,context:Context){}
+}
 struct IslandView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -820,7 +831,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     let frame=panel.contentView?.bounds ?? .zero
                     glass=NSGlassEffectView(frame:frame)
                     glass.autoresizingMask=[.width,.height]
-                    glass.cornerRadius=26;glass.tintColor=nil;glass.effectIsInteractive=false
+                    glass.cornerRadius=26;glass.tintColor=nil
                     panel.alphaValue=0
                     panel.contentView=glass
                     hosting.frame=glass.bounds
