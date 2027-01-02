@@ -183,7 +183,7 @@ struct IslandView: View {
             let radius:CGFloat=min(size.height/2,18+10*t)
             let shape=UnevenRoundedRectangle(topLeadingRadius:0,bottomLeadingRadius:radius,
                                               bottomTrailingRadius:radius,topTrailingRadius:0,style:.continuous)
-            glassSurface(content(size:size,t:t).foregroundStyle(.primary),shape:shape)
+            glassSurface(content(size:size,t:t).foregroundStyle(.primary),shape:shape,showGlass:size.height>36 || events.current != nil)
                 .contentShape(shape)
                 .onHover { inside in model.pointerEntered(inside) }
         }
@@ -199,17 +199,17 @@ struct IslandView: View {
         .animation(dissolve,value:events.current?.id)
         .frame(width:size.width,height:size.height,alignment:.topLeading)
     }
-    @ViewBuilder private func glassSurface<V:View>(_ content:V,shape:UnevenRoundedRectangle)->some View {
+    @ViewBuilder private func glassSurface<V:View>(_ content:V,shape:UnevenRoundedRectangle,showGlass:Bool)->some View {
         if reduceTransparency {
-            content.background(Color(nsColor:.windowBackgroundColor)).clipShape(shape)
+            content.background(showGlass ? Color(nsColor:.windowBackgroundColor):Color.clear).clipShape(shape)
         } else {
             #if compiler(>=6.2)
             if #available(macOS 26,*) {
                 // Apple SwiftUI Liquid Glass, applied to the content and its
                 // actual custom shape (square top corners, rounded bottom).
-                content.clipShape(shape).glassEffect(.regular,in:shape)
+                content.clipShape(shape).glassEffect(showGlass ? .regular : .identity,in:shape)
             } else {
-                content.background{IslandGlass().allowsHitTesting(false)}.clipShape(shape)
+                content.background {if showGlass {IslandGlass().allowsHitTesting(false)} else {Color.clear}}.clipShape(shape)
             }
             #else
             content.background{IslandGlass().allowsHitTesting(false)}.clipShape(shape)
@@ -354,7 +354,7 @@ struct IslandView: View {
                 .font(.system(size:side * 0.38,weight:.medium))
                 .foregroundStyle(.secondary)
                 .frame(width:side,height:side)
-                .background(Color.primary.opacity(0.07),in:shape).accessibilityHidden(true)
+                .background(side<28 ? Color.clear : Color.primary.opacity(0.07),in:shape).accessibilityHidden(true)
         }
     }
 
@@ -717,6 +717,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // All three states have identical top Y and centre X. No level change
         // on status updates or track switches, and no work-area clamping.
         panel.level = .statusBar
+        // The idle transparent row adopts the same system appearance as the
+        // real menu-bar button; the expanded glass inherits normal system appearance.
+        panel.appearance = !model.expanded && !event ? menuItem?.button?.effectiveAppearance : nil
         motion.go(panel,to:frame,on:screen,visible:true,animated:animated && panel.screen==screen,allowedBounds:screen.frame)
     }
     @objc private func statusClicked(_ sender: NSStatusBarButton) {
