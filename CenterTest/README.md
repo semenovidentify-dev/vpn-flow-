@@ -1,0 +1,4 @@
+# Center Test — safe read-only and public AppKit experiment
+No external overlay, no Accessibility, no code injection, no SIP change, no network. Press Add spacer, try Command-dragging it to the right of the native Now Playing item, adjust width. Menu bar ordering and exact centering are not guaranteed. Quit or remove returns ordinary status-item layout. The app verifies the Apple system bundle signature, computes local filename-specific SHA256 and UUIDs, compares public beta-only manifest, reads SIP status. It never writes system files or uses private APIs. 
+References: https://developer.apple.com/documentation/appkit/nsstatusitem/length ; https://github.com/habildem/native-mac-island-experiment/blob/main/manifest.json ; https://github.com/ljmng7/DynamicEnabler . 
+Developer test build ad-hoc signature, not notarized. The hosted runner can test own spacer width and removal, not native Mac 27.3.1 Live Activities placement.

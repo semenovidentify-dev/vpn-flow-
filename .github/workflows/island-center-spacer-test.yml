@@ -1,0 +1,23 @@
+name: Center Test public AppKit spacer
+on:
+  push:
+    branches: [island-center-spacer-lab]
+permissions: { contents: read }
+jobs:
+  build:
+    runs-on: macos-26-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash CenterTest/build.sh "$RUNNER_TEMP/center"
+      - name: Real AppKit spacer geometry
+        run: |
+          python3 -c 'import subprocess,sys;sys.exit(subprocess.run([sys.argv[1],"--spacer-fixture"],timeout=30).returncode)' "$RUNNER_TEMP/center/Center Test.app/Contents/MacOS/CenterTest"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: center-test-universal
+          path: |
+            ${{ runner.temp }}/center/*.dmg
+            ${{ runner.temp }}/center/SHA256.txt
+          retention-days: 7
