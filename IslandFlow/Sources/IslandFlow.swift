@@ -143,6 +143,31 @@ private struct IslandGlass:NSViewRepresentable {
     }
     func updateNSView(_ view:NSView,context:Context){}
 }
+// The compact row is a separate, permanent non-opaque menu-strip window.
+// It never migrates into the native glass host during hover.
+private struct CompactRow:View {
+    @ObservedObject var model:IslandModel
+    @ObservedObject var music:MediaHub
+    let toggle:()->Void
+    var body:some View {
+        Button(action:toggle) {
+            GeometryReader { geo in
+                HStack(spacing:7) {
+                    if let image=music.artwork {
+                        Image(nsImage:image).resizable().scaledToFill()
+                            .frame(width:min(21,max(15,geo.size.height-5)),height:min(21,max(15,geo.size.height-5)))
+                            .clipShape(RoundedRectangle(cornerRadius:4,style:.continuous))
+                            .accessibilityHidden(true)
+                    }
+                    Text(music.trackTitle ?? "").font(.system(size:13,weight:.semibold))
+                        .lineLimit(1).truncationMode(.tail).foregroundStyle(.primary)
+                }.padding(.horizontal,6).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.center)
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain)
+        .accessibilityLabel(music.trackTitle ?? "Island Flow")
+        .accessibilityHint("Нажми, чтобы открыть или закрыть плеер")
+    }
+}
 struct IslandView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -150,14 +175,17 @@ struct IslandView: View {
     @ObservedObject var music: MediaHub
     @ObservedObject var events:IslandEvents
     let onCollapse: () -> Void
+    let onMenuInteraction:(Bool)->Void
+    @State private var outputFailure:String?
+    @State private var outputMessageExpiry:DispatchWorkItem?
     private var accent: Color { .accentColor }
     private var muted: Color { .secondary }
     private var dissolve:Animation? {reduced ? nil : .easeInOut(duration:0.16)}
     var body:some View {
         GeometryReader { geo in
             let size=geo.size
-            let t:CGFloat=min(1,max(0,(size.height-36)/118))
-            let radius:CGFloat=min(size.height/2,22+4*t)
+            let t:CGFloat=1
+            let radius:CGFloat=min(size.height/2,26)
             let shape=RoundedRectangle(cornerRadius:radius,style:.continuous)
             glassSurface(content(size:size,t:t).foregroundStyle(.primary),shape:shape,showGlass:size.height>36 || events.current != nil)
                 .contentShape(shape)
@@ -246,84 +274,41 @@ struct IslandView: View {
         }.padding(.horizontal,15).padding(.top,16)
             .frame(width:size.width,height:size.height,alignment:.topLeading)
     }
+    // Standard SwiftUI layout with no per-frame frame interpolation.
     private func player(_ size:CGSize,_ t:CGFloat)->some View {
-        let compactSide:CGFloat=min(24,max(15,size.height-7))
-        let side:CGFloat=compactSide+(44-compactSide)*t
-        let title:String=music.trackTitle ?? "Музыка"
-        let artInset:CGFloat=(hasTrack && music.artwork != nil) ? compactSide+7 : 0
-        let measured:CGFloat=ceil((title as NSString).size(withAttributes:[.font:NSFont.systemFont(ofSize:13,weight:.semibold)]).width)+1
-        let compactTitleWidth:CGFloat=max(1,min(measured,size.width-12-artInset))
-        let groupWidth:CGFloat=compactTitleWidth+artInset
-        let compactLeft:CGFloat=max(6,(size.width-groupWidth)/2)
-        let expandedLeft:CGFloat=16
-        let expandedTitleX:CGFloat=72
-        let left:CGFloat=compactLeft*(1-t)+expandedLeft*t
-        let titleX:CGFloat=(compactLeft+artInset)*(1-t)+expandedTitleX*t
-        let titleWidth:CGFloat=compactTitleWidth*(1-t)+max(1,size.width-expandedTitleX-16)*t
-        let secondary:CGFloat=min(1,max(0,(t-0.31)/0.42))
-        return ZStack(alignment:.topLeading) {
-            trackHeader(size:size,t:t,side:side,left:left,titleX:titleX,titleWidth:titleWidth,secondary:secondary,title:title)
-            if t<0.7 { compactInteraction(size:size,t:t,title:title) }
-            if t>0.38 { expandedInteraction(size:size,t:t,titleX:titleX,secondary:secondary) }
-        }.frame(width:size.width,height:size.height,alignment:.topLeading)
-    }
-    private func trackHeader(size:CGSize,t:CGFloat,side:CGFloat,left:CGFloat,titleX:CGFloat,titleWidth:CGFloat,
-                             secondary:CGFloat,title:String)->some View {
-        let imageY:CGFloat=max(1,(size.height-side)/2)*(1-t)+14*t
-        let titleY:CGFloat=max(0,(size.height-22)/2)*(1-t)+14*t
-        let artistWidth:CGFloat=max(1,size.width-titleX-16)
-        let fontSize:CGFloat=13+2*t
-        let artistY:CGFloat=23+13*t
-        let artID:String=music.playbackID+(music.artwork==nil ? "0":"1")
-        return ZStack(alignment:.topLeading) {
-            artwork(side)
-                .id(artID).transition(.opacity)
-                .animation(dissolve,value:music.playbackID)
-                .offset(x:left,y:imageY)
-                .opacity(music.artwork == nil ? Double(t):1)
-                .contentShape(Rectangle()).onTapGesture{if t>0.97 {onCollapse()}}
-            Text(title).lineLimit(1).truncationMode(.tail)
-                .font(.system(size:fontSize,weight:.semibold))
-                .foregroundStyle(.primary)
-                .frame(width:titleWidth,height:22,alignment:.leading)
-                .id(music.playbackID).transition(.opacity).animation(dissolve,value:music.playbackID)
-                .offset(x:titleX,y:titleY)
-                .contentShape(Rectangle()).onTapGesture{if t>0.97 {onCollapse()}}
-            if secondary>0,let artist=music.artist,!artist.isEmpty {
-                Text(artist)
-                    .font(.system(size:13)).foregroundStyle(muted).lineLimit(1)
-                    .frame(width:artistWidth,height:19,alignment:.leading)
-                    .offset(x:titleX,y:artistY).opacity(Double(secondary))
-            }
-        }.frame(width:size.width,height:size.height,alignment:.topLeading)
-    }
-    private func compactInteraction(size:CGSize,t:CGFloat,title:String)->some View {
-        // Only actual cover + title are visible in the compact row; even when
-        // artwork is unavailable, no waveform or generic music-note icon.
-        Color.clear.frame(width:size.width,height:size.height)
-            .contentShape(Rectangle()).onTapGesture{model.setExpanded(true)}
-            .accessibilityElement(children:.ignore).accessibilityLabel(title)
-            .accessibilityHint("Нажми, чтобы раскрыть")
-            .accessibilityAddTraits(.isButton).accessibilityAction {model.setExpanded(true)}
-    }
-    private func expandedInteraction(size:CGSize,t:CGFloat,titleX:CGFloat,secondary:CGFloat)->some View {
-        let origin:CGFloat=16
-        let width:CGFloat=max(1,size.width-32)
-        let reveal:Double=Double(min(1,max(0,(t-0.48)/0.48)))
-        return ZStack(alignment:.topLeading) {
-            currentTimeline
-                .frame(width:width,height:24,alignment:.center)
-                .offset(x:origin,y:67)
-            controls
-                .frame(width:width,height:39,alignment:.center)
-                .offset(x:origin,y:103)
-        }.frame(width:size.width,height:size.height,alignment:.topLeading)
-         .opacity(reveal).allowsHitTesting(t>0.97).accessibilityHidden(t<0.97)
+        VStack(spacing:8) {
+            HStack(spacing:12) {
+                artwork(44).contentShape(Rectangle()).onTapGesture(perform:onCollapse)
+                VStack(alignment:.leading,spacing:3) {
+                    Text(music.trackTitle ?? "Музыка").font(.system(size:15,weight:.semibold))
+                        .lineLimit(1).truncationMode(.tail)
+                    if let artist=music.artist,!artist.isEmpty {
+                        Text(artist).font(.system(size:13)).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle()).onTapGesture(perform:onCollapse)
+                AudioOutputButton(interaction:onMenuInteraction,result:{failure in
+                    outputMessageExpiry?.cancel();outputFailure=failure
+                    if failure != nil {
+                        let work=DispatchWorkItem{outputFailure=nil};outputMessageExpiry=work
+                        DispatchQueue.main.asyncAfter(deadline:.now()+4,execute:work)
+                    }
+                }).frame(width:26,height:28)
+            }.frame(height:44)
+            currentTimeline.frame(height:24)
+            controls.frame(height:39)
+                .overlay(alignment:.trailing) {
+                    if let failure=outputFailure {
+                        Image(systemName:"exclamationmark.circle").foregroundStyle(.orange).help(failure)
+                            .accessibilityLabel(failure)
+                    }
+                }
+        }.padding(.horizontal,16).padding(.top,14)
+            .frame(width:size.width,height:size.height,alignment:.top)
     }
     @ViewBuilder private var currentTimeline:some View {
         if hasTrack, music.progressFraction != nil, let state=music.status?.state,
            let position=state.progress, let duration=state.duration {
-            PlaybackProgress(position:position,duration:duration,playing:music.playing,sampledAt:music.sampledAt,music:music)
+            PlaybackProgress(position:position,duration:duration,playing:music.playing && model.expanded,sampledAt:music.sampledAt,music:music)
                 .id(music.playbackID)
         }
     }
@@ -633,6 +618,11 @@ final class IslandPanel: NSPanel {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let model = IslandModel()
     private var panel: IslandPanel!
+    private var compactPanel:IslandPanel!
+    private var compactHosting:NSHostingView<CompactRow>!
+    private var cachedPointerZone:CGRect?
+    private var pointerGlobal:Any?,pointerLocal:Any?
+    private var lastPointerSample:TimeInterval=0
     private var hosting: NSHostingView<IslandView>!
     private var menuItem: NSStatusItem!
     private var actionMenu: NSMenu!
@@ -664,9 +654,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return !(self.model.expanded && !self.model.events.displayedFeed.isEmpty && point.y<max(0,self.panel.frame.height-IslandLayout.standard.expanded.height))
         }
         panel.interaction={ [weak self] pressed in
-            self?.model.manipulating=pressed
-            self?.model.events.setBusy(pressed)
-            if !pressed {self?.hoverInside=nil}
+            self?.setPointerInteraction(pressed)
         }
         panel.reverse={false}
         panel.context = { [weak self] event in
@@ -675,9 +663,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSMenu.popUpContextMenu(self.actionMenu,with:event,for:view)
         }
         hosting=NSHostingView(rootView:IslandView(model:model,music:model.music,events:model.events,
-            onCollapse:{[weak self] in self?.model.setExpanded(false)}))
+            onCollapse:{[weak self] in self?.model.setExpanded(false)},onMenuInteraction:{[weak self] in self?.setPointerInteraction($0)}))
         hosting.sizingOptions=[]
         panel.contentView=hosting
+        compactPanel=IslandPanel(contentRect:.zero,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
+        compactPanel.isOpaque=false;compactPanel.backgroundColor = .clear;compactPanel.hasShadow=false
+        compactPanel.level = .statusBar;compactPanel.hidesOnDeactivate=false;compactPanel.isMovable=false
+        compactPanel.collectionBehavior=[.canJoinAllSpaces,.stationary];compactPanel.isReleasedWhenClosed=false
+        compactPanel.context={ [weak self] event in
+            guard let self,let view=self.compactPanel.contentView else{return}
+            self.updateMenuState();NSMenu.popUpContextMenu(self.actionMenu,with:event,for:view)
+        }
+        compactPanel.interaction={ [weak self] pressed in self?.setPointerInteraction(pressed) }
+        compactHosting=NSHostingView(rootView:CompactRow(model:model,music:model.music,toggle:{[weak self] in
+            guard let self else{return};self.model.setExpanded(!self.model.expanded)
+        }))
+        compactHosting.sizingOptions=[];compactPanel.contentView=compactHosting
+        // Build the glass host once. It remains mounted while the window hides.
+        syncNativeGlass(true)
         model.onResize={ [weak self] _ in self?.refreshPanel() }
         model.hoverCorridorContainsMouse={ [weak self] in self?.mouseInsideMenuStripCorridor() ?? false }
         // 0.3.8: permanently centred by the owner\'s explicit preference.
@@ -729,6 +732,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !blocked {model.events.prepare()}
         model.music.restore()
         model.music.setVisible(!userSuppressed)
+        refreshPanel(animated:false)
         if CommandLine.arguments.contains("--feed-fixture-ci"),ProcessInfo.processInfo.environment["GITHUB_ACTIONS"]=="true",ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"]=="github-hosted" {
             model.events.seedFeedFixtureForHostedCI();model.setExpanded(true);refreshPanel(animated:false)
             #if compiler(>=6.2)
@@ -755,7 +759,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard let self else { return }
                 if asleep { self.sleepReasons.insert(reason) } else { self.sleepReasons.remove(reason) }
                 if asleep {
-                    self.panel.resetTracking();self.model.setExpanded(false)
+                    self.panel.resetTracking();self.compactPanel.resetTracking();self.model.setExpanded(false)
                 }
                 self.model.setQuiet(self.blocked)
                 self.model.music.setSuspended(!self.sleepReasons.isEmpty)
@@ -784,41 +788,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let top=min(strip.minY,visible.maxY)-8
         return CGRect(x:strip.midX-size.width/2,y:top-size.height,width:size.width,height:size.height)
     }
-    private func pointerZone()->CGRect? {
-        guard let screen=currentScreen(),let strip=Self.menuStripFrame(screen:screen.frame,visible:screen.visibleFrame,width:208) else{return nil}
-        if model.expanded {
-            let layout=IslandLayout.forVisibleFrame(screen.visibleFrame)
-            let tileSize=CGSize(width:layout.expanded.width,height:min(screen.visibleFrame.height-16,layout.expanded.height+model.events.feedHeight))
-            let tile=Self.sheetFrame(strip:strip,visible:screen.visibleFrame,size:tileSize)
-            return strip.union(tile).insetBy(dx:-6,dy:-6)
+    private func setPointerInteraction(_ pressed:Bool){
+        model.manipulating=pressed;model.events.setBusy(pressed)
+        if !pressed {hoverInside=nil;samplePointer(force:true)}
+    }
+    private func samplePointer(force:Bool=false){
+        guard let zone=cachedPointerZone,!model.manipulating else{return}
+        let now=ProcessInfo.processInfo.systemUptime
+        guard force || now-lastPointerSample>0.025 else{return}
+        lastPointerSample=now
+        let p=NSEvent.mouseLocation
+        let inside=(hoverInside == true ? zone.insetBy(dx:-5,dy:-5):zone).contains(p)
+        if hoverInside != inside {
+            hoverInside=inside
+            model.pointerEntered(inside)
         }
-        if model.events.current != nil {return strip.union(panel.frame).insetBy(dx:-6,dy:-6)}
-        return strip
     }
     private func syncHoverPolling(_ visible:Bool){
         guard visible,model.hoverExpansion,!blocked else{
-            hoverPoll?.invalidate();hoverPoll=nil;hoverInside=nil;hoverInterval=0;return
+            hoverPoll?.invalidate();hoverPoll=nil;hoverInside=nil;hoverInterval=0
+            if let global=pointerGlobal{NSEvent.removeMonitor(global);pointerGlobal=nil}
+            if let local=pointerLocal{NSEvent.removeMonitor(local);pointerLocal=nil}
+            return
         }
-        let interval:TimeInterval=model.expanded || model.events.current != nil ? 0.12:0.25
+        if pointerGlobal==nil {pointerGlobal=NSEvent.addGlobalMonitorForEvents(matching:.mouseMoved){[weak self] _ in
+            DispatchQueue.main.async{[weak self] in self?.samplePointer()}
+        }}
+        if pointerLocal==nil {pointerLocal=NSEvent.addLocalMonitorForEvents(matching:.mouseMoved){[weak self] event in
+            self?.samplePointer();return event
+        }}
+        // Event-based hover with one low-frequency fallback for transparent
+        // areas or systems where the global mouse monitor is unavailable.
+        let interval:TimeInterval=model.expanded || model.events.current != nil ? 0.12:(pointerGlobal==nil ? 0.25:0.65)
         if hoverPoll != nil && hoverInterval==interval{return}
         hoverPoll?.invalidate();hoverInterval=interval
-        // Native transparent windows may not issue onHover for empty pixels
-        // (e.g. between letters). Read only current pointer coordinates, without
-        // registering a global event tap or requesting Input Monitoring.
-        let timer=Timer(timeInterval:interval,repeats:true){[weak self] _ in
-            guard let self,!self.model.manipulating else{return}
-            let inside=self.pointerZone()?.contains(NSEvent.mouseLocation) ?? false
-            if self.hoverInside != inside {
-                self.hoverInside=inside
-                self.model.pointerEntered(inside)
-            }
-        }
+        let timer=Timer(timeInterval:interval,repeats:true){[weak self] _ in self?.samplePointer(force:true)}
         timer.tolerance=interval*0.25
         hoverPoll=timer;RunLoop.main.add(timer,forMode:.common)
+        samplePointer(force:true)
     }
     private func mouseInsideMenuStripCorridor()->Bool {
         guard model.expanded else{return false}
-        return pointerZone()?.contains(NSEvent.mouseLocation) ?? false
+        return cachedPointerZone?.insetBy(dx:-5,dy:-5).contains(NSEvent.mouseLocation) ?? false
     }
     private func syncNativeGlass(_ show:Bool){
         #if compiler(>=6.2)
@@ -832,7 +843,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     glass=NSGlassEffectView(frame:frame)
                     glass.autoresizingMask=[.width,.height]
                     glass.cornerRadius=26;glass.tintColor=nil
-                    panel.alphaValue=0
                     panel.contentView=glass
                     hosting.frame=glass.bounds
                     hosting.autoresizingMask=[.width,.height]
@@ -841,7 +851,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let style:NSGlassEffectView.Style=NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? .regular:.clear
                 if glass.style != style {glass.style=style}
             } else if let old=panel.contentView as? NSGlassEffectView {
-                panel.alphaValue=0;old.contentView=nil
+                old.contentView=nil
                 panel.contentView=hosting
                 hosting.autoresizingMask=[.width,.height]
             }
@@ -849,43 +859,41 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         #endif
     }
     private func refreshPanel(animated:Bool=true){
-        guard let screen=currentScreen() else{syncHoverPolling(false);motion.stop();panel.orderOut(nil);return}
-        let event=model.events.current != nil && !model.expanded
-        let needed=(!blocked && (model.expanded || model.music.trackTitle != nil || event))
-        if !needed {
-            syncHoverPolling(false)
-            if !panel.isVisible {motion.stop();return}
-            motion.go(panel,to:panel.frame,on:screen,visible:false,animated:animated && sleepReasons.isEmpty,allowedBounds:screen.frame)
-            return
+        guard let screen=currentScreen() else{
+            cachedPointerZone=nil;syncHoverPolling(false);motion.stop();panel.orderOut(nil);compactPanel.orderOut(nil);return
         }
-        let bounds=screen.visibleFrame
-        let layout=IslandLayout.forVisibleFrame(bounds)
+        let event=model.events.current != nil && !model.expanded
+        let bounds=screen.visibleFrame,layout=IslandLayout.forVisibleFrame(bounds)
         model.setLayout(layout)
         let nativeStrip=Self.menuStripFrame(screen:screen.frame,visible:bounds,width:layout.compact.width)
-        // When macOS hides its menu bar, do not float a surprise overlay over
-        // fullscreen apps. A deliberate status-menu click can still show the player.
-        guard let strip=nativeStrip ?? (model.expanded && !event
-            ? CGRect(x:screen.frame.midX-layout.compact.width/2,y:screen.frame.maxY-22,width:layout.compact.width,height:22) : nil) else {
-            syncHoverPolling(false)
-            if panel.isVisible {motion.go(panel,to:panel.frame,on:screen,visible:false,animated:animated,allowedBounds:screen.frame)} else {motion.stop()}
-            return
-        }
+        let showCompact=(!blocked && model.music.trackTitle != nil && nativeStrip != nil)
+        if showCompact,let strip=nativeStrip {
+            var frame=strip;frame.origin.x=frame.origin.x.rounded();frame.origin.y=frame.origin.y.rounded()
+            let appearance=menuItem?.button?.effectiveAppearance
+            if compactPanel.appearance?.name != appearance?.name {compactPanel.appearance=appearance}
+            if compactPanel.frame != frame {compactPanel.setFrame(frame,display:true)}
+            if !compactPanel.isVisible {compactPanel.orderFrontRegardless()}
+        } else if compactPanel.isVisible {compactPanel.orderOut(nil)}
+        let strip=nativeStrip ?? CGRect(x:screen.frame.midX-layout.compact.width/2,y:screen.frame.maxY-22,width:layout.compact.width,height:22)
+        let showSheet = !blocked && (model.expanded || (event && nativeStrip != nil))
         let size:CGSize
-        if event { size=model.events.detailed ? CGSize(width:350,height:112) : CGSize(width:316,height:72) }
-        else if model.expanded {size=CGSize(width:layout.expanded.width,height:min(screen.visibleFrame.height-16,layout.expanded.height+model.events.feedHeight))}
-        else {size=strip.size}
-        var frame=(model.expanded || event) ? Self.sheetFrame(strip:strip,visible:bounds,size:size) : Self.anchoredFrame(strip:strip,size:size)
+        if event {size=model.events.detailed ? CGSize(width:350,height:112):CGSize(width:316,height:72)}
+        else {size=CGSize(width:layout.expanded.width,height:min(bounds.height-16,layout.expanded.height+model.events.feedHeight))}
+        var frame=Self.sheetFrame(strip:strip,visible:bounds,size:size)
         frame.origin.x=frame.origin.x.rounded();frame.origin.y=frame.origin.y.rounded()
-        // Compact stays fixed in the strip. Expanded and live cards share the
-        // same separate tile anchor, so track/event changes never drift.
-        panel.level = .statusBar
-        // The idle transparent row adopts the same system appearance as the
-        // real menu-bar button; the expanded glass inherits normal system appearance.
-        let appearance = !model.expanded && !event ? menuItem?.button?.effectiveAppearance : nil
-        if panel.appearance?.name != appearance?.name {panel.appearance=appearance}
-        syncNativeGlass(model.expanded || event)
-        motion.go(panel,to:frame,on:screen,visible:true,animated:animated && panel.screen==screen,allowedBounds:screen.frame)
-        syncHoverPolling(true)
+        cachedPointerZone = nativeStrip.flatMap{base in showSheet ? base.union(frame).insetBy(dx:-5,dy:-5):(showCompact ? base:nil)}
+        syncNativeGlass(true)
+        // Keep both hosting views in place. Changing the content of a visible
+        // sheet never recreates glass or restarts its reveal animation.
+        if showSheet {
+            if !panel.isVisible {hosting.layoutSubtreeIfNeeded()}
+            motion.go(panel,to:frame,on:screen,visible:true,animated:animated && sleepReasons.isEmpty,allowedBounds:screen.frame)
+        } else if panel.isVisible || motion.closing {
+            motion.go(panel,to:panel.frame,on:screen,visible:false,animated:animated && !blocked,allowedBounds:screen.frame)
+        } else if panel.frame != frame {
+            panel.setFrame(frame,display:false);hosting.layoutSubtreeIfNeeded()
+        }
+        syncHoverPolling(cachedPointerZone != nil)
     }
     @objc private func statusClicked(_ sender: NSStatusBarButton) {
         if NSApp.currentEvent?.type == .rightMouseUp || NSApp.currentEvent?.modifierFlags.contains(.control) == true {
@@ -903,7 +911,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func hideActivity() {
         userSuppressed = true
         UserDefaults.standard.set(true, forKey: "IslandFlow.activityHidden")
-        panel.resetTracking()
+        panel.resetTracking();compactPanel.resetTracking()
         model.setQuiet(true);model.music.setVisible(false)
         model.setExpanded(false);refreshPanel()
     }
@@ -1054,6 +1062,7 @@ private enum SingleInstance {
             return
         }
         if CommandLine.arguments.contains("--self-test") {
+            AudioOutputHAL.selfTest()
             let model = IslandModel(hoverExpansion: true)
             var gesture=UpwardSwipe()
             precondition(!gesture.feed(dx:1,dy:10,phase:.began))

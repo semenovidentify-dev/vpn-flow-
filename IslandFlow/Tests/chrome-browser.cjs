@@ -4,7 +4,8 @@ const {E,APP,PID,probe,RUNNER_TEMP}=process.env;
 const ext=path.join(APP,"Contents/Resources/ChromeExtension");
 function run(...args){return cp.execFileSync(probe,args,{encoding:"utf8"}).trim()}
 const points=run("permissions").match(/screen_points=\([^,]+,[^,]+, ([\d.]+),/);const center=points?Number(points[1])/2:512;
-function panel(){return run("window",PID).split("\n").map(v=>v.split(" ").map(Number)).find(r=>r.length===4 && Math.abs(r[0]+r[2]/2-center)<8 && r[1]>=0 && r[2]<=360 && r[3]<=154 && r[3]>=16)||[]}
+function windows(){return run("window",PID).split("\n").map(v=>v.split(" ").map(Number)).filter(r=>r.length===4&&Math.abs(r[0]+r[2]/2-center)<8&&r[1]>=0&&r[2]<=360&&r[3]>=16)}
+function panel(){return windows().sort((a,b)=>b[3]-a[3])[0]||[]}
 function screenshot(name){let a=panel();if(a.length===4)cp.execFileSync("screencapture",["-x","-R",a.map(Math.floor).join(","),path.join(E,name+".png")])}
 async function waitFor(fn,timeout=15000){const t=Date.now();while(Date.now()-t<timeout){if(await fn())return;await new Promise(r=>setTimeout(r,60))}throw Error("Timed out waiting for expected UI")}
 function clicks(x,y){run("click",String(x),String(y))}
@@ -66,7 +67,7 @@ function screen(name){cp.execFileSync("screencapture",["-x",path.join(E,name+".p
   console.log("PASS actual compact menu strip frame",JSON.stringify(strip));
   run("move",String(strip[0]+100),String(strip[1]+strip[3]/2));
   await waitFor(expanded);await delay(850);
-  assert(expanded()&&Math.abs(rect()[1]-tileTop)<=2,"stationary hover changed rounded tile anchor or collapsed");
+  assert(expanded()&&Math.abs(rect()[1]-tileTop)<=2,"stationary hover changed rounded tile anchor or collapsed");assert(windows().some(r=>r[3]<=36&&r[1]<=2),"compact strip moved or disappeared with sheet");
   let h=rect();run("move",String(h[0]+160),String(h[1]+122));await delay(550);
   assert(expanded()&&Math.abs(rect()[1]-tileTop)<=2,"move into controls collapsed");
   run("move","15","400");await waitFor(compact);
@@ -74,7 +75,7 @@ function screen(name){cp.execFileSync("screencapture",["-x",path.join(E,name+".p
   const before=await page.evaluate(()=>ticks);screenshot("chrome-compact");await measure("playing_compact",24);
   console.log("SNAPSHOTS in 24 s",await page.evaluate(()=>ticks)-before);
   const host=stats().find(s=>s.pid!==PID).pid;
-  for(let i=0;i<20;i++){await expand();await collapse();assert.equal(stats().find(s=>s.pid!==PID).pid,host)}
+  for(let i=0;i<20;i++){await expand();assert(windows().some(r=>r[3]<=36&&r[1]<=2));await collapse();assert.equal(stats().find(s=>s.pid!==PID).pid,host)}
   console.log("PASS 20 expand/collapse, same native host");
   await expand();clickAt(98,122);clickAt(222,122);await delay(400);
   assert(await page.evaluate(()=>decoy===0&&!audio.paused));

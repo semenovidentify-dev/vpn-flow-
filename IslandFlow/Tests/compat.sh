@@ -10,11 +10,11 @@ exec > >(tee "$E/compat.txt") 2>&1
 bash Tests/sdk.sh
 xcrun swiftc Tests/telemetry_probe.swift -o "$RUNNER_TEMP/iflow-probe";probe="$RUNNER_TEMP/iflow-probe"
 "$probe" permissions
-hdiutil attach telemetry-dist/IslandFlow-0.4.2-arm64.dmg -readonly -nobrowse -mountpoint "$MOUNT" -quiet
+hdiutil attach telemetry-dist/IslandFlow-0.4.3-arm64.dmg -readonly -nobrowse -mountpoint "$MOUNT" -quiet
 test "$(readlink "$MOUNT/Applications")" = /Applications
 open "$MOUNT";sleep 4;screencapture -x "$E/installer.png"
 ditto "$MOUNT/IslandFlow.app" "$APP"
-ditto -x -k telemetry-dist/IslandFlow-0.4.2-arm64.zip "$RUNNER_TEMP/zip"
+ditto -x -k telemetry-dist/IslandFlow-0.4.3-arm64.zip "$RUNNER_TEMP/zip"
 cmp "$APP/Contents/MacOS/IslandFlow" "$RUNNER_TEMP/zip/IslandFlow.app/Contents/MacOS/IslandFlow"
 shasum -a 256 "$APP/Contents/MacOS/IslandFlow"
 codesign --verify --strict --verbose=2 "$APP"

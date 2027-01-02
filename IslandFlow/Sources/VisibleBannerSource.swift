@@ -71,8 +71,9 @@ final class VisibleBannerSource: IslandEventSource {
         })
         return matched.count==1 ? matched.first:nil
     }
-    private static func sourceMetadata(_ root:AXUIElement,textFields:[String],deadline:Date)->(String?,Data?) {
+    private static func sourceMetadata(_ root:AXUIElement,textFields:[String],explicitHeader:String?,deadline:Date)->(String?,Data?) {
         var identifiers=Set<String>(),labels=Set<String>(),avatar:Data?
+        if let header=explicitHeader,!header.isEmpty{labels.insert(header)}
         let rootID=string(root,kAXIdentifierAttribute as String)
         if !rootID.isEmpty {identifiers.insert(rootID)}
         // A window title distinct from all visible sender/body fields may be
@@ -129,16 +130,18 @@ final class VisibleBannerSource: IslandEventSource {
         guard let roots=attribute(application,kAXWindowsAttribute as String) as? [AXUIElement] else{return []}
         let deadline=Date().addingTimeInterval(0.45)
         var budget=100, result=[(String,String,String?,Data?)]()
-        func collect(_ node:AXUIElement,_ depth:Int,_ fields:inout [String]) {
-            guard budget>0,depth<9,Date()<deadline,fields.count<4 else{return};budget-=1
+        func collect(_ node:AXUIElement,_ depth:Int,_ fields:inout [String],_ named:inout [String:String]) {
+            guard budget>0,depth<9,Date()<deadline,fields.count<8 else{return};budget-=1
             if (attribute(node,"AXHidden") as? Bool)==true {return}
             if string(node,kAXRoleAttribute as String)==kAXStaticTextRole as String, visible(node) {
                 let v=string(node,kAXValueAttribute as String)
                 let t=cleansed(v.isEmpty ? string(node,kAXTitleAttribute as String):v)
                 if !t.isEmpty && !fields.contains(t) {fields.append(t)}
+                let id=string(node,kAXIdentifierAttribute as String).lowercased()
+                if ["header","title","subtitle","body"].contains(id),!t.isEmpty,named[id]==nil {named[id]=t}
                 return
             }
-            for child in children(node){collect(child,depth+1,&fields)}
+            for child in children(node){collect(child,depth+1,&fields,&named)}
         }
         func inspect(_ node:AXUIElement,_ depth:Int) {
             guard budget>0,depth<9,Date()<deadline,result.count<3 else{return};budget-=1
@@ -147,12 +150,17 @@ final class VisibleBannerSource: IslandEventSource {
             if ["AXNotificationCenterNotification","AXNotificationCenterWidget","AXNotificationCenterList","AXNotificationCenterAlertStack"].contains(role) {return}
             if bannerSubrole(role) {
                 guard visible(node),let bounds=frame(node),bounds.height<500,bounds.width<1000 else{return}
-                var fields=[String]();collect(node,0,&fields)
+                var fields=[String](),named=[String:String]();collect(node,0,&fields,&named)
                 guard fields.count>=2 else{return}
-                let name=fields[0], detail=String(fields.dropFirst().joined(separator:" · ").prefix(350))
+                // On OS versions exposing explicit header/title/body semantics,
+                // preserve them instead of misreading an app header as sender.
+                // Otherwise keep the prior working text-only fallback.
+                let explicit = named["header"] != nil && named["title"] != nil && (named["body"] != nil || named["subtitle"] != nil)
+                let name = explicit ? named["title"]! : fields[0]
+                let detail=String((explicit ? [named["subtitle"],named["body"]].compactMap{$0}.joined(separator:" · ") : fields.dropFirst().joined(separator:" · ")).prefix(350))
                 // Text collection remains the original path and has priority.
                 // Do not repeatedly traverse metadata for an unchanged banner.
-                let (bundle,avatar):(String?,Data?)=previous.contains(name+"\n"+detail) ? (nil,nil) : sourceMetadata(node,textFields:fields,deadline:min(deadline,Date().addingTimeInterval(0.18)))
+                let (bundle,avatar):(String?,Data?)=previous.contains(name+"\n"+detail) ? (nil,nil) : sourceMetadata(node,textFields:fields,explicitHeader:explicit ? named["header"]:nil,deadline:min(deadline,Date().addingTimeInterval(0.18)))
                 result.append((name,detail,bundle,avatar));return
             }
             if (attribute(node,"AXHidden") as? Bool)==true {return}

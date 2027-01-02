@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p telemetry-evidence
 E="$PWD/telemetry-evidence"
-DMG="$PWD/telemetry-dist/IslandFlow-0.4.2-arm64.dmg";ZIP="$PWD/telemetry-dist/IslandFlow-0.4.2-arm64.zip"
+DMG="$PWD/telemetry-dist/IslandFlow-0.4.3-arm64.dmg";ZIP="$PWD/telemetry-dist/IslandFlow-0.4.3-arm64.zip"
 MOUNT="$RUNNER_TEMP/iflow-dmg";INSTALL="$RUNNER_TEMP/iflow-install/Applications";APP="$INSTALL/IslandFlow.app";PID=""
 MANIFEST="$HOME/Library/Application Support/Google/Chrome/NativeMessagingHosts/media.semenov.islandflow.chrome.json"
 CHROMIUM_MANIFEST="$HOME/Library/Application Support/Chromium/NativeMessagingHosts/media.semenov.islandflow.chrome.json"
@@ -35,7 +35,7 @@ probe="$RUNNER_TEMP/island-chrome-probe"
 defaults delete media.semenov.islandflow IslandFlow.mediaSource 2>/dev/null||true
 defaults delete media.semenov.islandflow IslandFlow.activityHidden 2>/dev/null||true
 defaults write media.semenov.islandflow IslandFlow.hoverExpansion -bool true
-open -n "$APP"
+"$APP/Contents/MacOS/IslandFlow" --motion-metrics-ci >> "$E/motion.txt" 2>&1 &
 for _ in {1..30}; do PID="$(pgrep -x IslandFlow|head -1||true)";[[ -n "$PID" ]]&&break;sleep .2;done
 [[ -n "$PID" ]];sleep 2
 [[ -z "$("$probe" window "$PID")" ]]
@@ -64,7 +64,7 @@ with open(m,'w') as f:json.dump({'name':'media.semenov.islandflow.chrome','descr
 os.chmod(m,0o600)
 PY
   defaults write media.semenov.islandflow IslandFlow.mediaSource -string chromeYandex
-  open -n "$APP"
+  "$APP/Contents/MacOS/IslandFlow" --motion-metrics-ci >> "$E/motion.txt" 2>&1 &
   for _ in {1..30}; do PID="$(pgrep -x IslandFlow|head -1||true)";[[ -n "$PID" ]]&&break;sleep .2;done
   [[ -n "$PID" ]];sleep 2
 fi
@@ -103,6 +103,7 @@ PY
 cp "$APP/Contents/Resources/ChromeExtension/manifest.json" "$E/extension-manifest.json"
 sips -s format jpeg -s formatOptions 55 -z 100 100 "$APP/Contents/Resources/AppIcon.icns" --out "$E/art.jpg"
 node "Tests/${1:-chrome-browser}.cjs" |tee -a "$E/result.txt"
+if [[ -f "$E/motion.txt" ]];then cat "$E/motion.txt"|grep MOTION_CADENCE || true;fi
 "$probe" move 15 400;sleep .6
 if "$probe" context "$PID" "Chrome: отключить связь";then
  sleep .4;"$probe" ax "$PID" "OK"||true

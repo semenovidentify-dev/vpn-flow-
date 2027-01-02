@@ -8,7 +8,7 @@ PID=""
 cleanup(){ if [[ -n "$PID" ]];then kill "$PID" 2>/dev/null||true;fi;hdiutil detach "$MOUNT" -quiet 2>/dev/null||true;}
 trap cleanup EXIT
 exec > >(tee "$E/feed-result.txt") 2>&1
-hdiutil attach telemetry-dist/IslandFlow-0.4.2-arm64.dmg -readonly -nobrowse -mountpoint "$MOUNT" -quiet
+hdiutil attach telemetry-dist/IslandFlow-0.4.3-arm64.dmg -readonly -nobrowse -mountpoint "$MOUNT" -quiet
 ditto "$MOUNT/IslandFlow.app" "$APP";hdiutil detach "$MOUNT" -quiet
 codesign --verify --strict "$APP"
 xcrun swiftc Tests/telemetry_probe.swift -o "$RUNNER_TEMP/iflow-feed-probe"
