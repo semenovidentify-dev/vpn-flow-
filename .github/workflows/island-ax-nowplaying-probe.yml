@@ -1,0 +1,23 @@
+name: System Now Playing AX read-only hosted probe
+on:
+  push:
+    branches: [island-ax-nowplaying-probe]
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: macos-26-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sw_vers
+          xcrun swiftc AXMediaProbe/Probe.swift -o "$RUNNER_TEMP/ax-media-probe"
+          npm install --prefix "$RUNNER_TEMP/ax-media-playwright" playwright@1.62.1
+          "$RUNNER_TEMP/ax-media-playwright/node_modules/.bin/playwright" install chromium
+          node AXMediaProbe/play.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: AX-now-playing-synthetic-evidence
+          path: ${{ runner.temp }}/ax-media-evidence/
+          retention-days: 7
