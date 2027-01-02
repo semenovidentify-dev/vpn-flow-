@@ -146,7 +146,6 @@ private struct IslandGlass:NSViewRepresentable {
 // The compact row is a separate, permanent non-opaque menu-strip window.
 // It never migrates into the native glass host during hover.
 private struct CompactRow:View {
-    @ObservedObject var model:IslandModel
     @ObservedObject var music:MediaHub
     let toggle:()->Void
     var body:some View {
@@ -622,6 +621,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var compactHosting:NSHostingView<CompactRow>!
     private var cachedPointerZone:CGRect?
     private var pointerGlobal:Any?,pointerLocal:Any?
+    private var suppressUntilExit=false
+    private var resourceInspector:ResourceInspector?
+    private var codexInspector:CodexQuotaInspector?
     private var lastPointerSample:TimeInterval=0
     private var hosting: NSHostingView<IslandView>!
     private var menuItem: NSStatusItem!
@@ -640,7 +642,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var sleepReasons = Set<String>()
     func applicationDidFinishLaunching(_ notification: Notification) {
         panel = IslandPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = false
+        panel.isOpaque = false; panel.backgroundColor = .clear; panel.hasShadow = false;panel.animationBehavior = .none
         panel.level = .statusBar; panel.hidesOnDeactivate = false; panel.isMovable = false
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary]
         panel.isReleasedWhenClosed = false
@@ -667,7 +669,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hosting.sizingOptions=[]
         panel.contentView=hosting
         compactPanel=IslandPanel(contentRect:.zero,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
-        compactPanel.isOpaque=false;compactPanel.backgroundColor = .clear;compactPanel.hasShadow=false
+        compactPanel.isOpaque=false;compactPanel.backgroundColor = .clear;compactPanel.hasShadow=false;compactPanel.animationBehavior = .none
         compactPanel.level = .statusBar;compactPanel.hidesOnDeactivate=false;compactPanel.isMovable=false
         compactPanel.collectionBehavior=[.canJoinAllSpaces,.stationary];compactPanel.isReleasedWhenClosed=false
         compactPanel.context={ [weak self] event in
@@ -675,8 +677,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.updateMenuState();NSMenu.popUpContextMenu(self.actionMenu,with:event,for:view)
         }
         compactPanel.interaction={ [weak self] pressed in self?.setPointerInteraction(pressed) }
-        compactHosting=NSHostingView(rootView:CompactRow(model:model,music:model.music,toggle:{[weak self] in
-            guard let self else{return};self.model.setExpanded(!self.model.expanded)
+        compactHosting=NSHostingView(rootView:CompactRow(music:model.music,toggle:{[weak self] in
+            guard let self else{return};if self.model.expanded{self.suppressUntilExit=true;self.model.setExpanded(false)}else{self.model.setExpanded(true)}
         }))
         compactHosting.sizingOptions=[];compactPanel.contentView=compactHosting
         // Build the glass host once. It remains mounted while the window hides.
@@ -701,6 +703,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hide.target = self; actionMenu.addItem(hide)
         hoverMenuItem = NSMenuItem(title: "Раскрывать при наведении", action: #selector(toggleHover), keyEquivalent: "")
         hoverMenuItem.target = self; actionMenu.addItem(hoverMenuItem)
+        actionMenu.addItem(.separator())
+        let resources=NSMenuItem(title:"Ресурсы Mac…",action:#selector(showResourceInspector),keyEquivalent:"")
+        resources.target=self;actionMenu.addItem(resources)
+        let codex=NSMenuItem(title:"Лимиты Codex…",action:#selector(showCodexInspector),keyEquivalent:"")
+        codex.target=self;actionMenu.addItem(codex)
         actionMenu.addItem(.separator())
         let configure = NSMenuItem(title: "Источник музыки…", action: #selector(chooseMediaSource), keyEquivalent: "")
         configure.target = self; actionMenu.addItem(configure)
@@ -799,6 +806,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         lastPointerSample=now
         let p=NSEvent.mouseLocation
         let inside=(hoverInside == true ? zone.insetBy(dx:-5,dy:-5):zone).contains(p)
+        if suppressUntilExit {
+            if inside{return};suppressUntilExit=false
+        }
         if hoverInside != inside {
             hoverInside=inside
             model.pointerEntered(inside)
@@ -806,7 +816,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     private func syncHoverPolling(_ visible:Bool){
         guard visible,model.hoverExpansion,!blocked else{
-            hoverPoll?.invalidate();hoverPoll=nil;hoverInside=nil;hoverInterval=0
+            hoverPoll?.invalidate();hoverPoll=nil;hoverInside=nil;hoverInterval=0;suppressUntilExit=false
             if let global=pointerGlobal{NSEvent.removeMonitor(global);pointerGlobal=nil}
             if let local=pointerLocal{NSEvent.removeMonitor(local);pointerLocal=nil}
             return
@@ -943,6 +953,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else if answer == .alertFirstButtonReturn { configureChrome() }
         else if answer.rawValue == 1003 { configureMusic() }
     }
+    @objc private func showResourceInspector(){
+        suppressUntilExit=true;model.setExpanded(false)
+        if resourceInspector==nil{resourceInspector=ResourceInspector()}
+        resourceInspector?.show()
+    }
+    @objc private func showCodexInspector(){
+        suppressUntilExit=true;model.setExpanded(false)
+        if codexInspector==nil{codexInspector=CodexQuotaInspector()}
+        codexInspector?.show()
+    }
     @objc private func showCoverDiagnostic(){ displayMessage("Обложка трека",model.music.coverDiagnostic) }
     @objc private func disconnectChrome() {
         do {try ChromeSetup.unregister();if model.music.source == .chromeYandex {model.music.select(.appleMusic)}
@@ -1061,8 +1081,9 @@ private enum SingleInstance {
             print("UNVERIFIED actual banner: OS did not expose synthetic text on AX")
             return
         }
+        if CommandLine.arguments.contains("--codex-fixture-ci"),ProcessInfo.processInfo.environment["GITHUB_ACTIONS"]=="true",ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"]=="github-hosted" {CodexQuotaReader.hostedFixture();return}
         if CommandLine.arguments.contains("--self-test") {
-            AudioOutputHAL.selfTest()
+            AudioOutputHAL.selfTest();MacResources.selfTest();CodexQuotaReader.selfTest();ChromeSnapshot.selfTest()
             let model = IslandModel(hoverExpansion: true)
             var gesture=UpwardSwipe()
             precondition(!gesture.feed(dx:1,dy:10,phase:.began))

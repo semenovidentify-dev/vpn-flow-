@@ -45,6 +45,11 @@ file "$APP/Contents/MacOS/IslandFlow"
 lipo "$APP/Contents/MacOS/IslandFlow" -verify_arch arm64
 lipo "$APP/Contents/MacOS/IslandFlow" -verify_arch "$(uname -m)"
 "$APP/Contents/MacOS/IslandFlow" --self-test
+if [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]];then
+    cp Tests/codex-rpc-fixture.py "$RUNNER_TEMP/island-codex-rpc-fixture"
+    chmod 700 "$RUNNER_TEMP/island-codex-rpc-fixture"
+    "$APP/Contents/MacOS/IslandFlow" --codex-fixture-ci
+fi
 ditto -c -k --sequesterRsrc --keepParent "$APP" dist/IslandFlow-0.4.3-arm64.zip
 shasum -a 256 dist/IslandFlow-0.4.3-arm64.zip
 # User-facing disk image, with familiar drag-to-Applications path.

@@ -12,23 +12,47 @@ private let socketPath=socketDirectory+"/media.sock"
 enum ChromeSetup {
     static var extensionURL:URL? {Bundle.main.resourceURL?.appendingPathComponent("ChromeExtension",isDirectory:true)}
     static var manifest:URL {FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Google/Chrome/NativeMessagingHosts/\(hostName).json")}
-    static func unregister() throws {
-        let m=manifest
-        guard FileManager.default.fileExists(atPath:m.path) else{return}
+    private static func ownedManifest(_ m:URL)throws->[String:Any]? {
+        var st=stat()
+        if lstat(m.path,&st) != 0 {
+            if errno==ENOENT{return nil}
+            throw CocoaError(.fileReadNoPermission)
+        }
+        guard st.st_uid==getuid(),(st.st_mode&S_IFMT)==S_IFREG,st.st_nlink==1,st.st_size<=4096 else{throw CocoaError(.fileWriteNoPermission)}
         let data=try Data(contentsOf:m)
-        guard let value=try JSONSerialization.jsonObject(with:data) as? [String:Any], value["name"] as? String==hostName, value["allowed_origins"] as? [String]==[chromeOrigin] else{throw CocoaError(.fileWriteNoPermission)}
-        try FileManager.default.removeItem(at:m)
+        guard let value=try JSONSerialization.jsonObject(with:data) as? [String:Any],
+              value["name"] as? String==hostName,value["allowed_origins"] as? [String]==[chromeOrigin],
+              value["type"] as? String=="stdio",let path=value["path"] as? String,path.hasPrefix("/") else{throw CocoaError(.fileWriteNoPermission)}
+        return value
     }
-    static func register() throws {
-        guard let executable=Bundle.main.executableURL,let ext=extensionURL,
-              FileManager.default.fileExists(atPath:ext.appendingPathComponent("manifest.json").path) else {throw CocoaError(.fileNoSuchFile)}
-        let m=manifest
+    private static func writeManifest(_ m:URL,executable:URL)throws {
         try FileManager.default.createDirectory(at:m.deletingLastPathComponent(),withIntermediateDirectories:true)
         let data=try JSONSerialization.data(withJSONObject:["name":hostName,"description":"Island Flow local media","path":executable.path,"type":"stdio","allowed_origins":[chromeOrigin]],options:[.prettyPrinted,.sortedKeys])
-        try data.write(to:m,options:.atomic)
-        chmod(m.path,0o600)
+        try data.write(to:m,options:.atomic);chmod(m.path,0o600)
+    }
+    static func unregister()throws {
+        let m=manifest;guard try ownedManifest(m) != nil else{return}
+        try FileManager.default.removeItem(at:m)
+    }
+    static func register()throws {
+        guard let executable=Bundle.main.executableURL,let ext=extensionURL,
+              FileManager.default.fileExists(atPath:ext.appendingPathComponent("manifest.json").path) else{throw CocoaError(.fileNoSuchFile)}
+        let m=manifest
+        // Explicit setup may update the existing own registration, never an
+        // unrelated manifest, symlink or additional extension origins.
+        _ = try ownedManifest(m)
+        try writeManifest(m,executable:executable)
+    }
+    static func repairIfOwned()throws {
+        let m=manifest
+        guard let prior=try ownedManifest(m),let executable=Bundle.main.executableURL,
+              prior["path"] as? String != executable.path else{return}
+        // Existing user-authorized host only. No Chrome extension changes,
+        // new permissions, fresh registration or browser settings edits.
+        try writeManifest(m,executable:executable)
     }
 }
+
 enum ChromeFrame {
     static func encode(_ data:Data)->Data? {
         guard !data.isEmpty,data.count<=4096 else{return nil}
@@ -120,6 +144,7 @@ enum ChromeNativeHost {
 }
 struct ChromeSnapshot:Decodable {
     let type:String
+    let protocolVersion:Int?
     let title:String
     let artist:String
     let playing:Bool
@@ -138,9 +163,18 @@ struct ChromeSnapshot:Decodable {
     let reply:Reply?
     private static let artworkCodes:Set<String> = ["ready-page","metadata-cdn","player-cdn","local-unavailable","unsupported-source","no-current-cover","ready-cdn","cdn-unavailable","decode-failed","cover-too-large","frame-limit"]
     private static let artworkPathClasses:Set<String> = ["local-data","local-blob","unsupported-scheme","music-cdn","music-cdn-unrecognized","yandex-image-proxy","music-other","other-path","unparseable"]
+    static func selfTest(){
+        let old=Data("{\"type\":\"state\",\"title\":\"fixture\",\"artist\":\"fixture\",\"playing\":true,\"canToggle\":true}".utf8)
+        let current=Data("{\"type\":\"state\",\"protocolVersion\":1,\"title\":\"fixture\",\"artist\":\"fixture\",\"playing\":false,\"canToggle\":true,\"canSeek\":true,\"duration\":90,\"position\":30,\"session\":\"fixture\"}".utf8)
+        let future=Data("{\"type\":\"state\",\"protocolVersion\":2,\"title\":\"fixture\",\"artist\":\"fixture\",\"playing\":true,\"canToggle\":true}".utf8)
+        precondition(parse(old)?.title=="fixture")
+        precondition(parse(current)?.canSeek==true)
+        precondition(parse(future)==nil)
+        print("PASS Chrome legacy and version-1 protocol compatibility; unknown future version rejected")
+    }
     static func parse(_ data:Data)->ChromeSnapshot? {
         guard data.count<=4096,let v=try? JSONDecoder().decode(Self.self,from:data),
-              v.type=="state",v.title.count<=250,v.artist.count<=250,
+              v.type=="state",(v.protocolVersion==nil || v.protocolVersion==1),v.title.count<=250,v.artist.count<=250,
               v.position.map({$0.isFinite&&$0>=0}) ?? true,
               v.duration.map({$0.isFinite&&$0>=0}) ?? true,
               v.session.map({$0.utf8.count<=64}) ?? true,
@@ -217,7 +251,7 @@ final class ChromeMediaRemote:ObservableObject{
     }
     private func readConnection(_ c:ChromeConnection,epoch:Int){
         DispatchQueue.global(qos:.utility).async{[weak self] in
-            if c.send(Data("{\"type\":\"ready\"}".utf8)){
+            if c.send(Data("{\"type\":\"ready\",\"protocolVersion\":1}".utf8)){
                 while let data=ChromeFrame.read(c.fd),let v=ChromeSnapshot.parse(data){
                     DispatchQueue.main.async{[weak self] in guard let self,self.generation==epoch,self.connection===c else{return};self.receive(v)}
                 }

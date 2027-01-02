@@ -1,6 +1,6 @@
 const {chromium}=require(process.env.RUNNER_TEMP+"/island-playwright/node_modules/playwright");
 const fs=require("fs"),cp=require("child_process"),path=require("path"),assert=require("assert");
-const {E,APP,PID,probe,RUNNER_TEMP}=process.env;
+const {E,APP,probe,RUNNER_TEMP}=process.env;let PID=process.env.PID;
 const ext=path.join(APP,"Contents/Resources/ChromeExtension");
 function run(...args){return cp.execFileSync(probe,args,{encoding:"utf8"}).trim()}
 const points=run("permissions").match(/screen_points=\([^,]+,[^,]+, ([\d.]+),/);const center=points?Number(points[1])/2:512;
@@ -42,7 +42,7 @@ function screen(name){cp.execFileSync("screencapture",["-x",path.join(E,name+".p
  await measure("selected_chrome_idle");
  const context=await chromium.launchPersistentContext(path.join(RUNNER_TEMP,"iflow-chrome-profile"),{channel:"chromium",headless:false,ignoreDefaultArgs:["--disable-extensions"],args:["--window-size=980,650","--disable-extensions-except="+ext,"--load-extension="+ext,"--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost"]});
  const worker=()=>context.serviceWorkers().find(w=>w.url().includes("amdcpdjaeefeanbfhldhmngcadeijgne"));
- const ready=async()=>worker()&&await worker().evaluate(()=>!!port&&ready);
+ const ready=async()=>{try{return worker()&&await worker().evaluate(()=>!!port&&ready)}catch{return false}};
  const live=async()=>worker().evaluate(()=>current());
  const socket="/tmp/islandflow-chrome-"+process.getuid()+"/media.sock";
  try{
@@ -165,6 +165,32 @@ function screen(name){cp.execFileSync("screencapture",["-x",path.join(E,name+".p
   await waitFor(ready,48000);console.log("REVEAL_MS",Date.now()-started);await delay(450);screenshot("chrome-restored-"+attempt);await collapse();
   }
   console.log("USER_INITIATED_RECONNECTS",assisted);
+  // A compatible application replacement leaves the existing 0.3.4
+  // extension and its document untouched. Re-launch after a paused track,
+  // with an intentionally stale own native host registration to exercise
+  // automatic path repair. No toolbar click, reload or tab refresh allowed.
+  await q.bringToFront();
+  if(!await q.evaluate(()=>audio.paused)){
+    await expand();clickAt(160,122);
+    await waitFor(()=>q.evaluate(()=>audio.paused));await collapse();
+  }
+  await waitFor(ready);await waitFor(compact);
+  const oldOrigin=await q.evaluate(()=>performance.timeOrigin),oldTitle=(await live()).title;
+  const oldPID=Number(PID);
+  process.kill(oldPID,"SIGTERM");
+  await waitFor(()=>{try{process.kill(oldPID,0);return false}catch{return true}},6000);
+  const ownManifest=path.join(process.env.HOME,"Library/Application Support/Google/Chrome/NativeMessagingHosts/media.semenov.islandflow.chrome.json");
+  const own=JSON.parse(fs.readFileSync(ownManifest,"utf8"));
+  own.path="/Applications/IslandFlow-previous.app/Contents/MacOS/IslandFlow";
+  fs.writeFileSync(ownManifest,JSON.stringify(own));
+  const motionFD=fs.openSync(path.join(E,"motion.txt"),"a");
+  const restarted=cp.spawn(path.join(APP,"Contents/MacOS/IslandFlow"),["--motion-metrics-ci"],{stdio:["ignore",motionFD,motionFD],detached:true});
+  fs.closeSync(motionFD);restarted.unref();PID=String(restarted.pid);fs.writeFileSync(path.join(E,"current-pid"),PID);
+  await waitFor(()=>{try{return JSON.parse(fs.readFileSync(ownManifest,"utf8")).path===path.join(APP,"Contents/MacOS/IslandFlow")}catch{return false}},8000);
+  await waitFor(ready,75000);await waitFor(compact,75000);
+  assert(await q.evaluate(()=>performance.timeOrigin)===oldOrigin);
+  assert((await live()).title===oldTitle && !(await live()).playing);
+  console.log("PASS compatible exact app re-launch, repaired own manifest, same already-open paused Chromium document, no Reload/refresh/toolbar action");
   await q.close();await waitFor(()=>!rect()&&stats().every(x=>x.pid===PID));console.log("PASS closing tab clears island and helper");
  }catch(error){
   screen("browser-error");console.log("PANEL",rect(),"WORKER",worker()&&await worker().evaluate(()=>[active,ready,retryMs,[...states].map(([k,s])=>[k,s.value.title,s.value.playing,s.value.canNext,s.value.canPrevious,s.value.art?.length])]));

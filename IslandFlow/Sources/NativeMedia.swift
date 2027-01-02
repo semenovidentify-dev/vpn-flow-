@@ -313,11 +313,11 @@ final class MediaHub: ObservableObject {
         case "unsupported-source":return "Источник обложки не входит в разрешённую область. Чужие адреса не запрашиваются."
         case "local-unavailable":return "Локальное изображение из MediaSession пока недоступно."
         case "metadata-cdn","player-cdn":return "Найден адрес обложки текущего трека. Ожидается ответ CDN Яндекса."
-        case "cdn-unavailable":return "CDN Яндекса не вернул доступное изображение. Проверь разрешения расширения для CDN и обнови вкладку."
+        case "cdn-unavailable":return "CDN Яндекса не вернул доступное изображение. Проверь разрешения установленного расширения на CDN. Обновление вкладки требуется только после новой установки расширения."
         case "decode-failed":return "CDN вернул файл, но браузер не смог декодировать изображение."
         case "cover-too-large","frame-limit":return "Изображение не прошло ограничение размера локального сообщения."
         case "ready-page","ready-cdn":return "Источник сообщал о готовой обложке, но изображения нет в текущем состоянии."
-        default:return "Нет диагностических данных. Обнови расширение и вкладку Яндекс Музыки."
+        default:return "Нет диагностических данных. Дождись автоматического подключения или нажми значок расширения в уже открытой вкладке."
         }
     }
     var trackTitle:String? {online ? status?.state?.track?.title:nil}
@@ -325,7 +325,7 @@ final class MediaHub: ObservableObject {
     var playing:Bool {online && status?.state?.playing==true}
     func canControl(_ action:MusicAction)->Bool {switch source {case .chromeYandex:return chrome.canControl(action);case .musicFlow:return flow.canControl;default:return native.canControl}}
     var progressFraction:Double? {guard online,let p=status?.state?.progress,let d=status?.state?.duration,p.isFinite,d.isFinite,d>0 else{return nil};return min(1,max(0,p/d))}
-    func restore() {if source == .musicFlow{flow.restore()}else if source == .chromeYandex{setMessage(chrome.message)}else{native.select(source)}}
+    func restore() {if source == .musicFlow{flow.restore()}else if source == .chromeYandex{do{try ChromeSetup.repairIfOwned();setMessage(chrome.message)}catch{setMessage("Не удалось восстановить связь Chrome")}}else{native.select(source)}}
     func select(_ value:MediaSource, ask:Bool=false){
         native.setVisible(false);flow.setVisible(false);chrome.setVisible(false)
         source=value;defaults.set(value.rawValue,forKey:Self.key);setStatus(nil);pending=false

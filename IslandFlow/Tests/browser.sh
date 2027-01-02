@@ -10,7 +10,8 @@ MANIFEST="$HOME/Library/Application Support/Google/Chrome/NativeMessagingHosts/m
 CHROMIUM_MANIFEST="$HOME/Library/Application Support/Chromium/NativeMessagingHosts/media.semenov.islandflow.chrome.json"
 TESTING_MANIFEST="$HOME/Library/Application Support/Google/ChromeForTesting/NativeMessagingHosts/media.semenov.islandflow.chrome.json"
 modePID=""
-cleanup() { if [[ -n "$modePID" ]];then kill "$modePID" 2>/dev/null||true;fi
+cleanup() { if [[ -s "$E/current-pid" ]];then PID="$(cat "$E/current-pid")";fi
+  if [[ -n "$modePID" ]];then kill "$modePID" 2>/dev/null||true;fi
   if [[ -n "$PID" ]]; then kill "$PID" 2>/dev/null || true;fi
   rm -f "$MANIFEST" "$CHROMIUM_MANIFEST" "$TESTING_MANIFEST" # isolated CI Mac, no preexisting file (checked)
   defaults delete media.semenov.islandflow IslandFlow.mediaSource 2>/dev/null||true
@@ -103,6 +104,7 @@ PY
 cp "$APP/Contents/Resources/ChromeExtension/manifest.json" "$E/extension-manifest.json"
 sips -s format jpeg -s formatOptions 55 -z 100 100 "$APP/Contents/Resources/AppIcon.icns" --out "$E/art.jpg"
 node "Tests/${1:-chrome-browser}.cjs" |tee -a "$E/result.txt"
+if [[ -s "$E/current-pid" ]];then PID="$(cat "$E/current-pid")";export PID;fi
 if [[ -f "$E/motion.txt" ]];then cat "$E/motion.txt"|grep MOTION_CADENCE || true;fi
 "$probe" move 15 400;sleep .6
 if "$probe" context "$PID" "Chrome: отключить связь";then
