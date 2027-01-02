@@ -1,103 +1,170 @@
 import ActivityKit
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor final class QuotaController: ObservableObject {
     typealias Attributes = CodexQuotaActivityAttributes
     @Published var snapshot: Attributes.ContentState?
-    @Published var status = "Запустите Live Activity после проверки лимита."
+    @Published var status = "Сначала проверим доступность Codex."
+    @Published var isError = false
     @Published var active = false
+    @Published var testActive = false
     @Published var busy = false
     @Published var autoRefresh = true
+    @Published var sourceLabel = "Поиск Codex CLI…"
+    @Published var activityDetails = "Ещё не проверено"
+    private var selectedSource: CodexQuotaReader.Source?
     private var timer: Task<Void, Never>?
 
-    func restore() {
-        let a = Activity<Attributes>.activities.first
-        active = a != nil
-        snapshot = a?.content.state
-        if let a {
-            status = "Live Activity уже запущена."
-            if a.content.state.fixture { status = "Тестовая Live Activity." }
+    func setStatus(_ text: String, error: Bool = false) {
+        status = text; isError = error
+    }
+    func restore() async {
+        readActivityStatus()
+        if let a = Activity<Attributes>.activities.first {
+            active = true
+            testActive = a.content.state.fixture
+            snapshot = testActive ? nil : a.content.state
+            setStatus(testActive ? "Тестовая Live Activity уже запущена." : "Live Activity уже запущена.")
+        }
+        let source = await Task.detached(priority: .utility) { CodexQuotaReader.discover() }.value
+        if selectedSource == nil {
+            selectedSource = source
+            sourceLabel = source?.label ?? "Codex CLI не найден"
         }
         schedule()
     }
+    func chooseCLI() {
+        let picker = NSOpenPanel()
+        picker.title = "Выберите установленный ChatGPT или Codex"
+        picker.message = "Можно выбрать официальное приложение .app либо установленный исполняемый файл codex."
+        picker.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
+        picker.canChooseFiles = true
+        picker.canChooseDirectories = false
+        picker.allowsMultipleSelection = false
+        picker.allowedContentTypes = [.applicationBundle, .unixExecutable, .data]
+        picker.begin { [weak self] response in
+            guard response == .OK, let url = picker.url else { return }
+            Task { @MainActor in
+                guard let self else { return }
+                let candidate = await Task.detached(priority: .utility) { CodexQuotaReader.validateSelected(url) }.value
+                if let candidate {
+                    self.selectedSource = candidate
+                    self.sourceLabel = candidate.label
+                    self.setStatus("Источник выбран. Нажмите «Проверить лимиты».")
+                } else {
+                    self.setStatus("Не найден подходящий Codex CLI в выбранном файле. Выберите официальный ChatGPT/Codex или codex, установленный из официального источника.", error: true)
+                }
+            }
+        }
+    }
+    func readActivityStatus() {
+        let allowed = ActivityAuthorizationInfo().areActivitiesEnabled
+        let widget = Bundle.main.builtInPlugInsURL?.appendingPathComponent("CodexQuotaActivity.appex")
+        let widgetExists = widget.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+        let flag = Bundle.main.object(forInfoDictionaryKey:"NSSupportsLiveActivities") as? Bool ?? false
+        let activities = Activity<Attributes>.activities
+        let state = activities.first.map { String(describing:$0.activityState) } ?? "нет"
+        activityDetails = "Разрешение ActivityKit: \(allowed ? "да" : "нет")\nРасширение WidgetKit: \(widgetExists ? "встроено" : "нет")\nNSSupportsLiveActivities: \(flag ? "да" : "нет")\nАктивностей: \(activities.count); состояние: \(state)"
+        active = !activities.isEmpty
+        testActive = activities.first?.content.state.fixture ?? false
+    }
     func schedule() {
-        timer?.cancel()
-        timer = nil
-        guard active && autoRefresh else { return }
+        timer?.cancel(); timer = nil
+        guard active && !testActive && autoRefresh else { return }
         timer = Task { [weak self] in
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(600)) } catch { return }
-                guard let self, self.active && self.autoRefresh else { return }
+                guard let self, self.active && !self.testActive && self.autoRefresh else { return }
                 guard !Activity<Attributes>.activities.isEmpty else {
                     self.active = false
-                    self.status = "Система завершила Live Activity."
+                    self.setStatus("Система завершила Live Activity.")
                     return
                 }
                 if !self.busy { await self.refresh(start: false) }
             }
         }
     }
+    private func authorizationCheck() -> Bool {
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+            setStatus("macOS не разрешает Live Activities для этого приложения. Проверьте системные настройки Live Activities и подпись приложения.", error: true)
+            readActivityStatus(); return false
+        }
+        return true
+    }
+    private func reportActivityError(_ error: Error) {
+        setStatus("macOS отклонила Live Activity.\n\(error.localizedDescription)\n\(String(describing: error))", error: true)
+        readActivityStatus()
+    }
+    private func show(_ state: Attributes.ContentState, test: Bool) async throws {
+        let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(test ? 300 : 900))
+        // Re-use only this application's activities, and only the one of the
+        // same kind. End any old test before switching to actual quota.
+        for activity in Activity<Attributes>.activities where activity.content.state.fixture != test {
+            await activity.end(nil, dismissalPolicy: .immediate)
+        }
+        if let activity = Activity<Attributes>.activities.first(where: { $0.content.state.fixture == test }) {
+            await activity.update(content)
+        } else {
+            _ = try Activity<Attributes>.request(attributes: .init(name: test ? "Codex · тест" : "Codex"), content: content, pushType: nil)
+        }
+        readActivityStatus()
+        setStatus(test ? "ActivityKit приняла тест. Ищите «Тест» в строке меню macOS. Никаких лимитов не читали." : "ActivityKit приняла реальные лимиты Codex. Ищите активность в строке меню macOS.")
+        schedule()
+    }
+    func testActivity() async {
+        guard !busy, authorizationCheck() else { return }
+        busy = true; defer { busy = false }
+        do {
+            try await show(.init(windows: [], sampledAt: Date(), fixture: true), test: true)
+        } catch { reportActivityError(error) }
+    }
     func refresh(start: Bool) async {
         guard !busy else { return }
-        busy = true
-        defer { busy = false }
+        if start && !authorizationCheck() { return }
+        busy = true; defer { busy = false }
+        setStatus("Проверяю лимиты через официальный Codex CLI…")
+        if selectedSource == nil {
+            selectedSource = await Task.detached(priority: .utility) { CodexQuotaReader.discover() }.value
+            sourceLabel = selectedSource?.label ?? "Codex CLI не найден"
+        }
+        guard let source = selectedSource else {
+            setStatus("Codex CLI не найден. Нажмите «Выбрать приложение или CLI». Тестовая Live Activity работает независимо от Codex.", error: true)
+            return
+        }
         let result: CodexQuotaResult = await withCheckedContinuation { continuation in
-            CodexQuotaReader.read { continuation.resume(returning: $0) }
+            CodexQuotaReader.read(source: source) { continuation.resume(returning: $0) }
         }
         switch result {
         case .unavailable(let reason):
-            status = reason + " Последний снимок не заменён вымышленными цифрами."
+            setStatus(reason + "\nПроверьте авторизацию в официальном Codex. Последний снимок не заменён вымышленными цифрами.", error: true)
         case .available(let s):
             let state = Attributes.ContentState(windows: s.windows.map { .init(remaining: $0.remaining, minutes: $0.minutes, reset: $0.reset) }, sampledAt: Date(), fixture: false)
             snapshot = state
-            do {
-                let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(900))
-                if let activity = Activity<Attributes>.activities.first {
-                    await activity.update(content)
-                    active = true
-                    status = "Лимиты обновлены."
-                } else if start {
-                    guard ActivityAuthorizationInfo().areActivitiesEnabled else {
-                        status = "Live Activities отключены системой."
-                        return
-                    }
-                    _ = try Activity<Attributes>.request(attributes: .init(name: "Codex"), content: content, pushType: nil)
-                    active = true
-                    status = "Системная Live Activity запущена."
-                } else {
-                    active = false
-                    status = "Лимиты получены. Нажмите «Показать Live Activity»."
-                }
-                scheduleIfNeeded()
-            } catch {
-                active = false
-                status = "Система отклонила Live Activity: " + error.localizedDescription
+            if start || Activity<Attributes>.activities.contains(where: { !$0.content.state.fixture }) {
+                do { try await show(state, test: false) } catch { reportActivityError(error) }
+            } else {
+                setStatus("Лимиты получены. Нажмите «Показать лимиты в Live Activity».")
             }
         }
     }
-    private func scheduleIfNeeded() {
-        if timer == nil || !active { schedule() }
-    }
     func stop() async {
-        timer?.cancel()
-        timer = nil
-        for activity in Activity<Attributes>.activities {
-            await activity.end(nil, dismissalPolicy: .immediate)
-        }
-        active = false
-        status = "Live Activity завершена."
+        timer?.cancel(); timer = nil
+        for activity in Activity<Attributes>.activities { await activity.end(nil, dismissalPolicy: .immediate) }
+        readActivityStatus()
+        setStatus("Live Activity завершена.")
     }
     func testFixture() async {
         let env = ProcessInfo.processInfo.environment
         guard env["GITHUB_ACTIONS"] == "true", env["RUNNER_ENVIRONMENT"] == "github-hosted",
               CommandLine.arguments.contains("--activity-fixture-ci") else { return }
         do {
-            let state = Attributes.ContentState(windows: [.init(remaining: 70, minutes: 300, reset: nil), .init(remaining: 40, minutes: 10080, reset: nil)], sampledAt: Date(), fixture: true)
+            let state = Attributes.ContentState(windows: [], sampledAt: Date(), fixture: true)
             let activity = try Activity<Attributes>.request(attributes: .init(name: "Codex · тест"), content: ActivityContent(state: state, staleDate: Date().addingTimeInterval(60)), pushType: nil)
-            await activity.update(ActivityContent(state: .init(windows: [.init(remaining: 60, minutes: 300, reset: nil)], sampledAt: Date(), fixture: true), staleDate: Date().addingTimeInterval(60)))
+            await activity.update(ActivityContent(state: state, staleDate: Date().addingTimeInterval(60)))
             await activity.end(nil, dismissalPolicy: .immediate)
-            print("PASS ActivityKit actual request/update/end, synthetic values only")
+            print("PASS ActivityKit actual request/update/end, no account queried")
             exit(0)
         } catch {
             print("FAIL ActivityKit runtime: \(error.localizedDescription)")
@@ -108,56 +175,71 @@ import SwiftUI
 
 struct HostView: View {
     @StateObject private var quota = QuotaController()
-    @State private var showDiagnostics = false
+    @State private var showDiagnostics = true
     @State private var sipStatus = "Не проверено"
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Label("Codex", systemImage: "gauge.with.dots.needle.67percent").font(.title2.weight(.semibold))
-            Text("Системная Live Activity").font(.headline)
-            if let snapshot = quota.snapshot {
-                ForEach(Array(snapshot.windows.enumerated()), id: \.offset) { _, window in
-                    VStack(alignment: .leading) {
-                        HStack { Text(window.name); Spacer(); Text("\(window.remaining)% осталось").monospacedDigit() }
-                        ProgressView(value: Double(window.remaining), total: 100)
-                        if let reset = window.reset { Text(reset.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary) }
-                    }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Label("Codex Live", systemImage: "gauge.with.dots.needle.67percent").font(.largeTitle.weight(.semibold))
+                Text("Системная Live Activity macOS").font(.title2)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Источник лимитов").font(.headline)
+                    Text(quota.sourceLabel).font(.body).foregroundStyle(.secondary)
+                    Button("Выбрать приложение или CLI…") { quota.chooseCLI() }.disabled(quota.busy)
+                    Link("Официальный Codex CLI", destination: URL(string:"https://developers.openai.com/codex/cli")!)
                 }
-                Text("Снимок: " + snapshot.sampledAt.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
-            }
-            Text(quota.status).font(.callout).foregroundStyle(.secondary)
-            Toggle("Автообновление каждые 10 минут, пока приложение работает", isOn: $quota.autoRefresh)
-                .onChange(of: quota.autoRefresh) { _, _ in quota.schedule() }
-            HStack {
-                Button(quota.active ? "Обновить" : "Показать Live Activity") { Task { await quota.refresh(start: !quota.active) } }
-                    .buttonStyle(.borderedProminent).disabled(quota.busy)
-                Button("Проверить лимиты") { Task { await quota.refresh(start: false) } }.disabled(quota.busy)
-                if quota.active { Button("Завершить") { Task { await quota.stop() } }.disabled(quota.busy) }
-            }
-            DisclosureGroup("Диагностика системы", isExpanded: $showDiagnostics) {
-                VStack(alignment: .leading, spacing: 5) {
-                    Text("macOS " + ProcessInfo.processInfo.operatingSystemVersionString)
-                    #if arch(arm64)
-                    Text("Архитектура приложения: arm64")
-                    #else
-                    Text("Архитектура приложения: x86_64")
-                    #endif
-                    Text("ActivityKit: доступен в SDK 27.3")
-                    Text(ActivityAuthorizationInfo().areActivitiesEnabled ? "Live Activities разрешены системой" : "Live Activities не разрешены системой")
-                    HStack {
-                        Text("SIP: " + sipStatus)
-                        Button("Проверить") {
-                            Task {
-                                let result = await Task.detached(priority: .utility) { SystemDiagnostics.readSIP() }.value
-                                sipStatus = result
+                Divider()
+                if let snapshot = quota.snapshot {
+                    ForEach(Array(snapshot.windows.enumerated()), id: \.offset) { _, window in
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack { Text(window.name); Spacer(); Text("\(window.remaining)% осталось").monospacedDigit().fontWeight(.semibold) }
+                            ProgressView(value: Double(window.remaining), total: 100)
+                            if let reset = window.reset { Text("Сброс: " + reset.formatted(date: .abbreviated, time: .shortened)).foregroundStyle(.secondary) }
+                        }.font(.title3)
+                    }
+                    Text("Снимок: " + snapshot.sampledAt.formatted(date: .abbreviated, time: .shortened)).foregroundStyle(.secondary)
+                }
+                if quota.busy { ProgressView().controlSize(.small) }
+                Label {
+                    Text(quota.status).font(.body.weight(.medium)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                } icon: {
+                    Image(systemName: quota.isError ? "exclamationmark.triangle.fill" : "info.circle")
+                }.foregroundStyle(quota.isError ? Color.red : Color.primary)
+                VStack(alignment: .leading, spacing: 12) {
+                    Button("Проверить лимиты") { Task { await quota.refresh(start: false) } }.disabled(quota.busy)
+                    Button("Показать лимиты в Live Activity") { Task { await quota.refresh(start: true) } }
+                        .buttonStyle(.borderedProminent).disabled(quota.busy)
+                    Button("Проверить системное отображение (тест)") { Task { await quota.testActivity() } }.disabled(quota.busy)
+                    if quota.active { Button("Завершить Live Activity") { Task { await quota.stop() } }.disabled(quota.busy) }
+                }.controlSize(.large).font(.body)
+                Toggle("Обновлять каждые 10 минут, пока приложение работает", isOn: $quota.autoRefresh)
+                    .onChange(of: quota.autoRefresh) { _, _ in quota.schedule() }
+                Divider()
+                DisclosureGroup("Диагностика системы", isExpanded: $showDiagnostics) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(ProcessInfo.processInfo.operatingSystemVersionString)
+                        #if arch(arm64)
+                        Text("Архитектура приложения: arm64")
+                        #else
+                        Text("Архитектура приложения: x86_64")
+                        #endif
+                        Text(quota.activityDetails).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                        Text("На Mac без Dynamic Island Apple размещает Live Activity в строке меню. Подтверждённого публичного API для принудительного центра нет. Для macOS 27.3.1 (26C91) универсальное перемещение в центр не проверено.").fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
+                        Button("Обновить статус ActivityKit") { quota.readActivityStatus() }
+                        HStack {
+                            Text("SIP: " + sipStatus)
+                            Button("Проверить") {
+                                Task {
+                                    sipStatus = await Task.detached(priority: .utility) { SystemDiagnostics.readSIP() }.value
+                                }
                             }
                         }
-                    }
-                    Text("Только чтение. Никаких изменений системных настроек.").foregroundStyle(.secondary)
-                }.font(.caption)
-            }
-            Text("Только локальный авторизованный Codex CLI. Система определяет место и время показа. Без доступа к перепискам, API-ключам или уведомлениям.").font(.caption).foregroundStyle(.secondary)
-        }.padding(24).frame(minWidth: 450, maxWidth: 520)
-            .task { quota.restore(); await quota.testFixture() }
+                        Text("Только чтение. Никаких изменений системных настроек.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }.font(.body).padding(.top,8)
+                }
+                Text("macOS определяет место и время показа. На Mac без Dynamic Island активность появляется в строке меню. Читаем только лимиты авторизованного Codex CLI, без запросов к моделям.").font(.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }.padding(28).frame(maxWidth: .infinity, alignment: .leading)
+        }.frame(minWidth: 530, minHeight: 470).task { await quota.restore(); await quota.testFixture() }
     }
 }
 private enum SystemDiagnostics {
@@ -165,8 +247,7 @@ private enum SystemDiagnostics {
         let p = Process(), pipe = Pipe()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/csrutil")
         p.arguments = ["status"]
-        p.standardOutput = pipe
-        p.standardError = FileHandle.nullDevice
+        p.standardOutput = pipe; p.standardError = FileHandle.nullDevice
         do {
             try p.run()
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
@@ -184,12 +265,10 @@ private enum SystemDiagnostics {
 @main struct CodexLiveApp: App {
     init() {
         if CommandLine.arguments.contains("--self-test") {
-            CodexQuotaReader.selfTest()
-            CodexQuotaReader.hostedFixture()
-            exit(0)
+            CodexQuotaReader.selfTest(); CodexQuotaReader.hostedFixture(); exit(0)
         }
     }
     var body: some Scene {
-        WindowGroup("Codex Live") { HostView() }.windowResizability(.contentSize)
+        WindowGroup("Codex Live") { HostView() }.defaultSize(width: 650, height: 700)
     }
 }

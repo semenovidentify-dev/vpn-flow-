@@ -8,6 +8,7 @@ private struct Detail: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             Label(context.attributes.name, systemImage: "gauge.with.dots.needle.67percent").font(.headline)
+            if context.state.fixture { Text("Тест отображения · без данных о лимитах").font(.caption) }
             ForEach(Array(context.state.windows.enumerated()), id: \.offset) { _, window in
                 VStack(alignment: .leading, spacing: 3) {
                     HStack { Text(window.name); Spacer(); Text("\(window.remaining)%").monospacedDigit().fontWeight(.semibold) }
@@ -26,7 +27,8 @@ private struct CodeMark: View {
 private struct CompactQuota: View {
     let context: ActivityViewContext<Quota>
     var body: some View {
-        if context.isStale { Text("—").accessibilityLabel("Лимит устарел") }
+        if context.state.fixture { Text("Тест").accessibilityLabel("Проверка отображения") }
+        else if context.isStale { Text("—").accessibilityLabel("Лимит устарел") }
         else if let window = context.state.windows.first {
             Text("\(window.remaining)%").monospacedDigit().accessibilityLabel("Осталось \(window.remaining) процентов")
         } else { Text("—") }

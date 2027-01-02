@@ -2,6 +2,8 @@ import AppKit
 import Darwin
 import Foundation
 import CoreFoundation
+import Security
+import UniformTypeIdentifiers
 
 // The installed Codex CLI owns authentication and its service protocol.
 // Only the documented app-server read is sent; no threads, prompts, token
@@ -44,23 +46,71 @@ enum CodexQuotaReader {
         guard !windows.isEmpty else{return nil}
         return CodexQuotaSnapshot(windows:windows,ordinaryUsageAllowed:result["ordinaryUsageAllowed"] as? Bool)
     }
-    private static func executable()->URL? {
-        let home=FileManager.default.homeDirectoryForCurrentUser
-        let paths=[URL(fileURLWithPath:"/Applications/Codex.app/Contents/Resources/codex"),
-                   URL(fileURLWithPath:"/Applications/Codex.app/Contents/Resources/bin/codex"),
-                   URL(fileURLWithPath:"/opt/homebrew/bin/codex"),
-                   URL(fileURLWithPath:"/usr/local/bin/codex"),
-                   home.appendingPathComponent(".local/bin/codex")]
-        return paths.first{FileManager.default.isExecutableFile(atPath:$0.path)}
+    private static let officialBundleID = "com.openai.codex"
+    private static let bundledPaths = ["Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex",
+                                        "Contents/Resources/codex-cli/bin/codex",
+                                        "Contents/Resources/codex",
+                                        "Contents/Resources/bin/codex"]
+    struct Source {
+        let url: URL
+        let label: String
     }
-    static func read(_ completion:@escaping(CodexQuotaResult)->Void){
+    private static func officialSignature(_ url: URL) -> Bool {
+        var code: SecStaticCode?, requirement: SecRequirement?
+        let flags = SecCSFlags(rawValue: 0)
+        guard SecStaticCodeCreateWithPath(url as CFURL, flags, &code) == errSecSuccess,
+              let code,
+              SecRequirementCreateWithString("anchor apple generic and certificate leaf[subject.OU] = \"2DC432GLL2\"" as CFString, flags, &requirement) == errSecSuccess,
+              let requirement else { return false }
+        return SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess
+    }
+    private static func bundledSource(_ app: URL) -> Source? {
+        guard Bundle(url: app)?.bundleIdentifier == officialBundleID,
+              officialSignature(app) else { return nil }
+        for path in bundledPaths {
+            let url = app.appendingPathComponent(path)
+            // App seal plus exact path; only a verified first-party app.
+            guard FileManager.default.isExecutableFile(atPath: url.path) else { continue }
+            let real = url.resolvingSymlinksInPath()
+            guard real.path.hasPrefix(app.resolvingSymlinksInPath().path + "/"),
+                  real.lastPathComponent == "codex" else { continue }
+            return Source(url: url, label: app.deletingPathExtension().lastPathComponent + " · встроенный Codex CLI")
+        }
+        return nil
+    }
+    static func discover() -> Source? {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let standard = [
+            URL(fileURLWithPath:"/Applications/ChatGPT.app"),
+            URL(fileURLWithPath:"/Applications/Codex.app"),
+            home.appendingPathComponent("Applications/ChatGPT.app"),
+            home.appendingPathComponent("Applications/Codex.app")]
+        let registered = NSWorkspace.shared.urlForApplication(withBundleIdentifier: officialBundleID)
+        let apps = (registered.map { [$0] } ?? []) + standard
+        for app in apps { if let source = bundledSource(app) { return source } }
+        let paths=[URL(fileURLWithPath:"/opt/homebrew/bin/codex"),
+                   URL(fileURLWithPath:"/usr/local/bin/codex"),
+                   home.appendingPathComponent(".local/bin/codex"),
+                   home.appendingPathComponent(".codex/bin/codex")]
+        return paths.first { FileManager.default.isExecutableFile(atPath:$0.path) }.map {
+            Source(url: $0, label: "Установленный Codex CLI")
+        }
+    }
+    static func validateSelected(_ url: URL) -> Source? {
+        if url.pathExtension.lowercased() == "app" { return bundledSource(url) }
+        guard url.lastPathComponent == "codex",
+              FileManager.default.isExecutableFile(atPath: url.path) else { return nil }
+        // Explicit user-selected CLI only. Never invoke arbitrary shell commands.
+        return Source(url: url, label: "Выбранный Codex CLI")
+    }
+    static func read(source: Source?, _ completion:@escaping(CodexQuotaResult)->Void){
         queue.async{
-            let result=execute()
+            let result=execute(source: source)
             DispatchQueue.main.async{completion(result)}
         }
     }
-    private static func execute(fixture:URL?=nil)->CodexQuotaResult {
-        guard let exe=fixture ?? executable() else{return .unavailable("Codex CLI не найден на этом Mac. Лимит неизвестен.")}
+    private static func execute(source: Source? = nil, fixture:URL?=nil)->CodexQuotaResult {
+        guard let exe=fixture ?? source?.url else { return .unavailable("Codex CLI не найден. Выберите установленный ChatGPT/Codex в приложениях или официальный codex CLI.") }
         let process=Process(),input=Pipe(),output=Pipe()
         process.executableURL=exe;process.arguments=["app-server","--listen","stdio://"]
         process.currentDirectoryURL=FileManager.default.temporaryDirectory
@@ -82,7 +132,7 @@ enum CodexQuotaReader {
             do {var data=encoded;data.append(10);try input.fileHandleForWriting.write(contentsOf:data);return true}
             catch{return false}
         }
-        let initParams:[String:Any]=["clientInfo":["name":"codex_live","title":"Codex Live","version":"0.1.0"]]
+        let initParams:[String:Any]=["clientInfo":["name":"codex_live","title":"Codex Live","version":"0.1.1"]]
         guard send(["id":1,"method":"initialize","params":initParams]) else{return .unavailable("Не удалось подключиться к Codex CLI.")}
         let until=ProcessInfo.processInfo.systemUptime+12
         let fd=output.fileHandleForReading.fileDescriptor
