@@ -1,0 +1,39 @@
+name: AX system Now Playing own native media fixture
+on:
+  push:
+    branches: [island-ax-nowplaying-native-fixture]
+permissions: { contents: read }
+jobs:
+  probe:
+    runs-on: macos-26-intel
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sw_vers
+          xcrun swiftc AXMediaProbe/Probe.swift -o "$RUNNER_TEMP/ax-media-probe"
+          xcrun swiftc -framework AVFoundation -framework MediaPlayer AXMediaProbe/NativeFixture.swift -o "$RUNNER_TEMP/native-media-fixture"
+          mkdir -p "$RUNNER_TEMP/ax-media-evidence"
+          "$RUNNER_TEMP/native-media-fixture" > "$RUNNER_TEMP/ax-media-evidence/player.txt" 2>&1 &
+          fixture=$!
+          trap 'kill "$fixture" 2>/dev/null || true' EXIT
+          sleep 4
+          "$RUNNER_TEMP/ax-media-probe" scan > "$RUNNER_TEMP/ax-media-evidence/compact.txt" || true
+          "$RUNNER_TEMP/ax-media-probe" now > "$RUNNER_TEMP/ax-media-evidence/open.txt" || true
+          sleep 1
+          "$RUNNER_TEMP/ax-media-probe" scan > "$RUNNER_TEMP/ax-media-evidence/expanded.txt" || true
+          if ! grep -q AX-MEDIA-FIXTURE-ALPHA "$RUNNER_TEMP/ax-media-evidence/expanded.txt"; then
+            "$RUNNER_TEMP/ax-media-probe" control > "$RUNNER_TEMP/ax-media-evidence/control-open.txt" || true
+            sleep 1
+            "$RUNNER_TEMP/ax-media-probe" tile > "$RUNNER_TEMP/ax-media-evidence/tile-open.txt" || true
+            sleep 1
+            "$RUNNER_TEMP/ax-media-probe" scan > "$RUNNER_TEMP/ax-media-evidence/expanded-alternate.txt" || true
+          fi
+          screencapture -x "$RUNNER_TEMP/ax-media-evidence/expanded.png" || true
+          grep -H AX-MEDIA-FIXTURE "$RUNNER_TEMP/ax-media-evidence/"*.txt || echo "UNVERIFIED fixture metadata not exposed"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: AX-own-native-synthetic-evidence
+          path: ${{ runner.temp }}/ax-media-evidence/
+          retention-days: 7

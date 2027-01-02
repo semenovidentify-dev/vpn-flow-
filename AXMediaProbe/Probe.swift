@@ -35,7 +35,10 @@ func visit(_ e:AXUIElement,_ depth:Int){
     var actions:CFArray?
     _ = AXUIElementCopyActionNames(e,&actions)
     let acts=actions as? [String] ?? []
-    print(String(repeating:"  ",count:depth),"role=\(role) title=\(label) desc=\(desc) id=\(identifier) value=\(value) frame=\(frame(e)?.debugDescription ?? "-") actions=\(acts)")
+    var pos=DarwinBoolean(false),sizeSet=DarwinBoolean(false)
+    let posCode=AXUIElementIsAttributeSettable(e,"AXPosition" as CFString,&pos)
+    let sizeCode=AXUIElementIsAttributeSettable(e,"AXSize" as CFString,&sizeSet)
+    print(String(repeating:"  ",count:depth),"role=\(role) title=\(label) desc=\(desc) id=\(identifier) value=\(value) frame=\(frame(e)?.debugDescription ?? "-") actions=\(acts) posSettable=\(posCode == .success && pos.boolValue) sizeSettable=\(sizeCode == .success && sizeSet.boolValue)")
     let all=[label,desc,identifier].joined(separator:" ").lowercased()
     if acts.contains("AXPress"),role=="AXMenuBarItem",all.contains("now playing"){candidates.append(e)}
     if mode=="control",acts.contains("AXPress"),role=="AXMenuBarItem",all.contains("control center"){candidates.append(e)}
