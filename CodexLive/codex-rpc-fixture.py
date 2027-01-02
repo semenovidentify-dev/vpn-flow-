@@ -5,7 +5,7 @@ for method in ("initialize","initialized","account/rateLimits/read"):
     request=json.loads(sys.stdin.readline())
     assert request["method"]==method
     if method=="initialize":
-        assert request["id"]==1 and request["params"]["clientInfo"]["name"]=="island_flow"
+        assert request["id"]==1 and request["params"]["clientInfo"]["name"]=="codex_live"
         print(json.dumps({"id":1,"result":{}}),flush=True)
     elif method=="initialized":
         assert "id" not in request
