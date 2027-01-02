@@ -1,0 +1,137 @@
+name: Island Center 1.10 original centering and no-AX popup
+on:
+  push:
+    branches: [island-center-1.10-original-center]
+jobs:
+  audit:
+    runs-on: macos-26-intel
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Original center source identity and Swift regressions
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          old = Path('Original13/Sources')
+          new = Path('IslandCenter/Sources')
+          assert (old/'Alignment.swift').read_text().split('struct MenuSample')[0] == (new/'Alignment.swift').read_text().split('struct MenuSample')[0]
+          def balance(p):
+              return p.read_text().split('@MainActor final class Balance')[1].split('extension ApplePill')[0]
+          assert balance(old/'ApplePill.swift') == balance(new/'ApplePill.swift')
+          print('PASS: Alignment and Balance implementations byte-for-byte identical to original Work 1.3')
+          PY
+          cd IslandCenter
+          xcrun swiftc -swift-version 5 -D TESTING -parse-as-library Sources/Alignment.swift Sources/QuotaReader.swift Sources/InstanceGate.swift Tests/Tests.swift -o /tmp/check
+          cp Tests/quota.py /tmp/quota
+          chmod 700 /tmp/quota
+          /tmp/check /tmp/quota
+      - name: Build production, no-AX fixture and actual older 1.9
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/center110/{old,new,fixture} /tmp/center110-oldsrc /tmp/center110-newsrc
+          OLD="/tmp/center110/old/IslandCenter.app"
+          NEW="/tmp/center110/new/IslandCenter.app"
+          FIX="/tmp/center110/fixture/IslandCenter.app"
+          cp Old19/Sources/*.swift /tmp/center110-oldsrc/
+          cp IslandCenter/Sources/*.swift /tmp/center110-newsrc/
+          sed -i '' '/kAXTrustedCheckOptionTargetBundleIdentifier as String:owner,/d' /tmp/center110-oldsrc/ApplePill.swift
+          sed -i '' '/kAXTrustedCheckOptionTargetBundleIdentifier as String:owner,/d' /tmp/center110-newsrc/ApplePill.swift
+          for APP in "$OLD" "$NEW" "$FIX"; do mkdir -p "$APP/Contents/MacOS"; done
+          cp Old19/Info.plist "$OLD/Contents/Info.plist"
+          cp IslandCenter/Info.plist "$NEW/Contents/Info.plist"
+          cp IslandCenter/Info.plist "$FIX/Contents/Info.plist"
+          for APP in "$OLD" "$NEW" "$FIX"; do /usr/libexec/PlistBuddy -c 'Set :LSMinimumSystemVersion 26.0' "$APP/Contents/Info.plist"; done
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier media.semenov.islandcenter.fixture.noax' "$FIX/Contents/Info.plist"
+          xcrun swiftc -swift-version 5 -parse-as-library /tmp/center110-oldsrc/*.swift -o "$OLD/Contents/MacOS/IslandCenter"
+          xcrun swiftc -swift-version 5 -parse-as-library /tmp/center110-newsrc/*.swift -o /tmp/production-check
+          xcrun swiftc -swift-version 5 -D TESTING -parse-as-library /tmp/center110-newsrc/*.swift -o "$NEW/Contents/MacOS/IslandCenter"
+          cp "$NEW/Contents/MacOS/IslandCenter" "$FIX/Contents/MacOS/IslandCenter"
+          for APP in "$OLD" "$NEW" "$FIX"; do codesign --force -s - "$APP"; codesign --verify --strict "$APP"; done
+          xcrun swiftc AuditInstances.swift -o /tmp/audit-instances
+          xcrun swiftc IslandCenter/Tests/PopupClickProbe.swift -o /tmp/popup-click
+      - name: Actual no-AX original spacer calibration and click-to-panel test
+        run: |
+          set -euo pipefail
+          FIX="/tmp/center110/fixture/IslandCenter.app"
+          "$FIX/Contents/MacOS/IslandCenter" --no-ax-popup-fixture-ci >/tmp/noax.log 2>&1 &
+          PID=$!
+          trap 'kill "$PID" 2>/dev/null || true' EXIT
+          wait_for() {
+            for i in {1..100}; do grep -q "$1" /tmp/noax.log && return 0; sleep 0.2; done
+            cat /tmp/noax.log; return 1
+          }
+          wait_for 'NO_AX_TRUST false'
+          wait_for 'NO_AX_CALIBRATED'
+          wait_for FIXTURE_ANCHOR
+          X=$(awk '/FIXTURE_ANCHOR/ {print $2; exit}' /tmp/noax.log)
+          Y=$(awk '/FIXTURE_ANCHOR/ {print $3; exit}' /tmp/noax.log)
+          for attempt in 1 2 3; do
+            /tmp/popup-click "$X" "$Y"
+            sleep 0.3
+            grep -q 'FIXTURE_CLICK CGEventSource' /tmp/noax.log && break
+          done
+          wait_for 'FIXTURE_CLICK CGEventSource'
+          wait_for 'FIXTURE_PANEL_VISIBLE true'
+          LEFT=$(awk -v x="$X" 'BEGIN {printf "%d",x-153}')
+          screencapture -x -R "${LEFT},222,306,142" /tmp/noax-card.png || true
+          OUTX=$(awk -v x="$X" 'BEGIN {print x+240}')
+          OUTY=$(awk -v y="$Y" 'BEGIN {print y+250}')
+          for attempt in 1 2 3; do
+            /tmp/popup-click "$OUTX" "$OUTY"
+            sleep 0.3
+            grep -q 'FIXTURE_PANEL_HIDDEN false' /tmp/noax.log && break
+          done
+          wait_for 'FIXTURE_PANEL_HIDDEN false'
+          cat /tmp/noax.log
+      - name: Actual safe 1.9 to 1.10 replacement
+        run: |
+          set -euo pipefail
+          OLD="/tmp/center110/old/IslandCenter.app"
+          NEW="/tmp/center110/new/IslandCenter.app"
+          defaults write media.semenov.islandcenter showQuota -bool false
+          defaults write media.semenov.islandcenter mode -string 'Как в macOS'
+          trap '/tmp/audit-instances --quit || true' EXIT
+          wait_count() {
+            for i in {1..60}; do /tmp/audit-instances >/tmp/instances-now.txt; grep -q "^COUNT $1$" /tmp/instances-now.txt && return 0; sleep 0.2; done
+            cat /tmp/instances-now.txt; return 1
+          }
+          open "$OLD"
+          wait_count 1
+          sleep 1
+          /tmp/audit-instances | tee /tmp/upgrade-before.txt
+          grep -q 'INSTANCE version=1.9' /tmp/upgrade-before.txt
+          "$NEW/Contents/MacOS/IslandCenter" --gate-ci >/tmp/upgrade.log 2>&1 &
+          for i in {1..100}; do grep -q MODEL_STARTED /tmp/upgrade.log && break; sleep 0.2; done
+          cat /tmp/upgrade.log
+          grep -q 'GATE_READY replaced=1.9' /tmp/upgrade.log
+          grep -q MODEL_STARTED /tmp/upgrade.log
+          wait_count 1
+          /tmp/audit-instances | tee /tmp/upgrade-after.txt
+          grep -q 'INSTANCE version=1.10' /tmp/upgrade-after.txt
+          echo "PASS: actual 1.9 gracefully replaced by 1.10, one process"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: original-center-noax-evidence
+          path: |
+            /tmp/noax.log
+            /tmp/noax-card.png
+            /tmp/upgrade-before.txt
+            /tmp/upgrade-after.txt
+            /tmp/upgrade.log
+  exact:
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cd IslandCenter
+          mkdir -p /tmp/iconset
+          xcrun swiftc Tests/Icon.swift -o /tmp/icon
+          /tmp/icon /tmp/iconset AppIcon.icns
+          xcodebuild -project IslandCenter.xcodeproj -target IslandCenter -configuration Release -destination 'platform=macOS,arch=arm64' build
+          CI=true bash build.command
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IslandCenter-1.10-arm64
+          path: IslandCenter/Build-*/IslandCenter-1.10-arm64.zip

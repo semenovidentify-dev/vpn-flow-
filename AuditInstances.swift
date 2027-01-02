@@ -6,6 +6,6 @@ for a in apps.sorted(by:{$0.processIdentifier < $1.processIdentifier}) {
     let b = Bundle(url:url)
     let v = b?.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "?"
     print("INSTANCE version=\(v) pid=\(a.processIdentifier) path=\(url.path)")
-    if CommandLine.arguments.contains("--quit") && (url.path.hasPrefix("/tmp/center-upgrade/") || url.path.hasPrefix("/private/tmp/center-upgrade/")) {_ = a.terminate()}
+    if CommandLine.arguments.contains("--quit") && (url.path.hasPrefix("/tmp/center110/") || url.path.hasPrefix("/private/tmp/center110/")) {_ = a.terminate()}
 }
 print("COUNT \(apps.count)")

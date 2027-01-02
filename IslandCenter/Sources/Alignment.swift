@@ -66,10 +66,7 @@ struct MenuSample {
     }
     var trace = ""
     var denied = false
-    var musicPill: CGRect?
-    var liveItems: [Item] = []
-    var musicPopup: CGRect?
-    var popupEvidence = ""
+    var musicAnchor: CGRect?
     var companions: [Item] = []
     var group: CGRect?
     var count: Int = 0
@@ -82,7 +79,6 @@ struct MenuSample {
             bounds.contains(CGPoint(x:$0.box.midX, y:$0.box.midY)) && $0.box.midY - bounds.minY < 41
         }
         let targets = visible.filter(\.live)
-        liveItems = targets
         let rects = targets.map(\.box)
         for rect in rects {
             group = group.map { $0.union(rect) } ?? rect
@@ -120,8 +116,32 @@ struct MenuSample {
     }
 }
 
-// Quartz coordinates. An unrelated menu item never qualifies on geometry alone:
-// its owner/relationship must first be established by the scoped observer.
+// The original 1.3 spacer algorithm stays untouched. This only converts
+// its measured musical center into a click target for the known monitor.
+struct QuotaAnchor {
+    static func estimated(centerX: CGFloat, appKitScreen: CGRect, quartzScreen: CGRect,
+                          menuHeight: CGFloat) -> CGRect? {
+        guard abs(appKitScreen.width-1920) <= 1, abs(appKitScreen.height-1080) <= 1,
+              abs(quartzScreen.width-1920) <= 1, abs(quartzScreen.height-1080) <= 1,
+              (24...36).contains(menuHeight), abs(centerX-appKitScreen.midX) <= 1 else {return nil}
+        let x = quartzScreen.minX + (centerX-appKitScreen.minX)*quartzScreen.width/appKitScreen.width
+        // Observed 1.3 on the user's display: 59 × 24 pt at y=3.
+        return CGRect(x:x-29.5,y:quartzScreen.minY+3,width:59,height:24)
+    }
+    static func estimatedPopup(anchor: CGRect, display: CGRect) -> CGRect {
+        let w: CGFloat = 306
+        let x = min(display.maxX-w-4,max(display.minX+4,anchor.midX-w/2))
+        return CGRect(x:x,y:display.minY+30,width:w,height:184)
+    }
+}
+struct QuotaClick {
+    private(set) var started: Date?
+    var armed: Bool {started != nil}
+    mutating func begin(_ now: Date) {started = now}
+    mutating func close() {started = nil}
+    func elapsed(_ now: Date) -> TimeInterval {started.map {now.timeIntervalSince($0)} ?? .infinity}
+}
+
 struct MusicPopupPlacement {
     static func select(pill: CGRect, candidates: [CGRect], display: CGRect) -> CGRect? {
         let eligible = candidates.filter { p in
@@ -149,30 +169,7 @@ struct MusicPopupPlacement {
     }
 }
 
-struct PopupClickState {
-    private(set) var armed = false
-    private(set) var openedAt: Date?
-    func elapsed(_ now: Date) -> TimeInterval { openedAt.map {now.timeIntervalSince($0)} ?? .infinity }
-    mutating func click(anchor: Bool, withinPanel: Bool, now: Date) {
-        if anchor { if armed {close()} else {armed = true; openedAt = now} }
-        else if !withinPanel {close()}
-    }
-    mutating func close() {armed = false; openedAt = nil}
-    func estimateAllowed(now: Date, enabled: Bool, actualWasSeen: Bool) -> Bool {
-        armed && enabled && !actualWasSeen && elapsed(now) >= 0.22 && elapsed(now) < 12
-    }
-}
 
-struct MousePressDeduper {
-    private var last: (CGPoint,Bool,Date)?
-    mutating func accept(point: CGPoint,left: Bool,now: Date) -> Bool {
-        if let old = last, old.1 == left, now.timeIntervalSince(old.2) >= 0,
-           now.timeIntervalSince(old.2) < 0.13,
-           hypot(point.x-old.0.x,point.y-old.0.y) < 5 { return false }
-        last = (point,left,now)
-        return true
-    }
-}
 enum DisplayConversion {
     static func quartzPoint(_ point: CGPoint, appKit: CGRect, quartz: CGRect) -> CGPoint {
         CGPoint(x:quartz.minX+(point.x-appKit.minX)*quartz.width/appKit.width,

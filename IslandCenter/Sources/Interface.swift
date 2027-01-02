@@ -50,107 +50,70 @@ struct Usage: View {
 struct Setup: View {
     @ObservedObject var model: Model
     let launchSummary: String
-    @State private var showLaunchDetails = false
+    @State private var advanced = false
     var body: some View {
         ScrollView {
-        VStack(alignment:.leading,spacing:18) {
-            HStack(spacing:12) {
-                Image(systemName:"capsule.fill").font(.system(size:24))
-                    .overlay(Image(systemName:"waveform").font(.system(size:11,weight:.bold)).foregroundStyle(Color(nsColor:.windowBackgroundColor)))
-                VStack(alignment:.leading,spacing:3) {
-                    Text("Island Center").font(.system(size:23,weight:.semibold))
-                    Text("Версия \(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "?") · сборка \(Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "?")")
-                        .font(.system(size:13)).foregroundStyle(.secondary)
+            VStack(alignment:.leading,spacing:18) {
+                HStack {
+                    Text("Island Center").font(.system(size:24,weight:.semibold))
+                    Spacer()
+                    Text("1.10").font(.system(size:13)).foregroundStyle(.secondary)
                 }
-            }
-            HStack(alignment:.top,spacing:8) {
-                Image(systemName:model.interfaceReady ? "checkmark.circle.fill" : "exclamationmark.circle")
-                    .foregroundStyle(model.interfaceReady ? Color.green : Color.secondary)
-                Text(model.permissionStatus).font(.system(size:13,weight:.medium))
-                    .fixedSize(horizontal:false,vertical:true)
-                Spacer(minLength:0)
-            }
-            if model.permissionRetryAvailable {
-                Button("Повторить запрос разрешения",action:model.promptAccess).buttonStyle(.borderedProminent)
-            }
-            DisclosureGroup("Запуск и расположение",isExpanded:$showLaunchDetails) {
-                VStack(alignment:.leading,spacing:5) {
-                    Text(launchSummary)
-                    Text(Bundle.main.bundleURL.path).textSelection(.enabled)
-                    Text("Разрешение проверяется для текущей подписи. При локальной пересборке macOS может не сохранить его.")
-                }.font(.system(size:12)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-            }.font(.system(size:12))
-            Picker("Положение",selection:$model.mode) {
-                ForEach(Mode.allCases,id:\.rawValue) { m in Text(m.rawValue).tag(m) }
-            }.pickerStyle(.segmented).labelsHidden()
-            HStack(alignment:.top,spacing:10) {
-                Circle().fill(model.centered ? Color.green : (model.failed ? Color.orange : Color.secondary)).frame(width:8,height:8).padding(.top,5)
-                Text(model.text).fixedSize(horizontal:false,vertical:true).frame(maxWidth:.infinity,alignment:.leading)
-            }
-            if model.mode != .off {
-                if model.mode == .music {
-                    Toggle("Рядом есть индикатор трансляции экрана",isOn:$model.av)
-                    Text("Расчёт учитывает ширину обычного плеера и положение отступа. Таймеры и группы активностей могут иметь другую ширину.")
-                        .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                } else if model.mode == .size {
+                Toggle("Музыка по центру",isOn:Binding(
+                    get:{model.mode != .off},
+                    set:{on in model.mode = on ? (model.trusted ? .apple : .music) : .off}
+                )).toggleStyle(.switch).font(.system(size:15,weight:.medium))
+                Toggle("Лимиты Codex при открытии музыки",isOn:$model.quotas)
+                    .toggleStyle(.switch).font(.system(size:15,weight:.medium))
+                if model.mode != .off {
                     HStack(spacing:8) {
-                        Text("Отступ, пт")
-                        TextField("Ширина",text:$model.gapEntry).frame(width:74).onSubmit{model.applyWidth()}
-                        Button("−0,5"){model.applyWidth(-0.5)}
-                        Button("+0,5"){model.applyWidth(0.5)}
-                        Button("Применить"){model.applyWidth()}
+                        Circle().fill(model.anchorReady || model.centered ? Color.green : Color.secondary).frame(width:8,height:8)
+                        Text(model.failed ? "Не удалось настроить положение" : (model.anchorReady || model.centered ? "Положение настроено" : "Настраиваю положение…"))
+                            .font(.system(size:13)).foregroundStyle(.secondary)
                     }
-                    Text("Вручную меняется ширина свободного места в строке меню. Если сдвинутся другие значки, выберите «Как в macOS».")
-                        .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                } else {
-                    if model.trusted {Button("Проверить заново",action:model.reset)}
                 }
-                if !model.coordinates.isEmpty {
-                    Text(model.coordinates).monospacedDigit().foregroundStyle(.secondary).font(.system(size:12)).fixedSize(horizontal:false,vertical:true)
+                Divider()
+                DisclosureGroup("Дополнительно",isExpanded:$advanced) {
+                    VStack(alignment:.leading,spacing:12) {
+                        Picker("Положение",selection:$model.mode) {
+                            ForEach(Mode.allCases,id:\.rawValue) { m in Text(m.rawValue).tag(m) }
+                        }.pickerStyle(.segmented).labelsHidden()
+                        if model.mode == .music {
+                            Toggle("Рядом есть системный индикатор",isOn:$model.av)
+                            Text("Положение рассчитано по одной музыкальной капсуле на знакомом экране. Доступ к чужому интерфейсу не требуется; её наличие не проверяется.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        if model.mode == .size {
+                            HStack {
+                                TextField("Отступ",text:$model.gapEntry).frame(width:70).onSubmit{model.applyWidth()}
+                                Button("−0,5"){model.applyWidth(-0.5)}
+                                Button("+0,5"){model.applyWidth(0.5)}
+                                Button("Применить"){model.applyWidth()}
+                            }
+                        }
+                        if model.mode == .apple {
+                            if !model.trusted {Button("Разрешить доступ",action:model.promptAccess)}
+                            else {Button("Проверить заново",action:model.reset)}
+                        }
+                        Text(model.text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                        if !model.coordinates.isEmpty {Text(model.coordinates).font(.caption).foregroundStyle(.secondary)}
+                        Text(launchSummary).font(.caption).foregroundStyle(.secondary)
+                        if model.mode == .music {
+                            Text("Если точная рамка открытого плеера недоступна, панель лимитов располагается приблизительно и скрывается по внешнему нажатию или через 12 секунд.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }.padding(.top,8)
                 }
-                if model.mode != .music { DisclosureGroup("Измерения",isExpanded:$model.measuring) {
-                    Text(model.debugText.isEmpty ? "Координаты Apple недоступны" : model.debugText)
-                        .font(.system(size:11,design:.monospaced)).frame(maxWidth:.infinity,alignment:.leading).fixedSize(horizontal:false,vertical:true)
-                }.font(.caption).foregroundStyle(.secondary) }
-            }
-
-            Divider()
-            Toggle("Лимиты Codex только при открытом плеере",isOn:$model.quotas).toggleStyle(.switch)
-            if model.quotas {
+                Spacer(minLength:0)
                 HStack {
-                    Text(model.error ?? (model.reading ? "Запрашиваю данные…" : "Откройте системный плеер, чтобы увидеть лимиты и время сброса.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    Button("Выйти"){NSApp.terminate(nil)}
                     Spacer()
-                    Button(action:model.loadQuota){Image(systemName:"arrow.clockwise")}.disabled(model.reading).help("Обновить")
+                    Button("Свернуть"){NSApp.keyWindow?.orderOut(nil)}.keyboardShortcut(.defaultAction)
                 }
-                Text(model.popupStatus).font(.system(size:12)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                Text(model.inputDiagnostic).font(.system(size:12)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                HStack {
-                    Button(model.choosingMusic ? "Выберите капсулу" : "Выбрать музыкальную капсулу",action:model.beginChoosingMusic)
-                    Spacer()
-                    Toggle("Показ по нажатию",isOn:$model.estimatedFallback).toggleStyle(.switch)
-                }.font(.caption)
-                if model.estimatedFallback {
-                    HStack {
-                        Text("Отступ сверху, пт")
-                        Slider(value:$model.fallbackOffset,in:170...360,step:2)
-                        Text("\(Int(model.fallbackOffset))").monospacedDigit()
-                    }.font(.caption).foregroundStyle(.secondary)
-                }
-                if let snapshot = model.snapshot, !model.expired {
-                    Text(snapshot.windows.map { $0.windowName + "  " + String($0.remaining) + "%" }.joined(separator:"    ·    ")).font(.callout.monospacedDigit())
-                }
-            }
-            Spacer(minLength:0)
-            HStack {
-                Button("Убрать отступ и выйти"){NSApp.terminate(nil)}
-                Spacer()
-                Button("Свернуть"){ NSApp.keyWindow?.orderOut(nil) }.keyboardShortcut(.defaultAction)
-            }
-        }.padding(24).frame(maxWidth:.infinity,alignment:.topLeading)
-        }.frame(minWidth:445,minHeight:500)
+            }.padding(24).frame(maxWidth:.infinity,alignment:.topLeading)
+        }.frame(minWidth:380,minHeight:340)
     }
 }
-
 @main @MainActor final class CenterApp: NSObject, NSApplicationDelegate {
     private var model: Model?
     private let gate = InstanceGate()
@@ -168,7 +131,7 @@ struct Setup: View {
         signal(SIGPIPE, SIG_IGN)
         Task { @MainActor in
 #if TESTING
-            if CommandLine.arguments.contains("--popup-fixture-ci") || CommandLine.arguments.contains("--permission-fixture-ci") {self.startReady([]);return}
+            if CommandLine.arguments.contains("--no-ax-popup-fixture-ci") {self.startReady([]);return}
 #endif
             switch await gate.prepare() {
             case .ready(let versions): startReady(versions)
@@ -205,14 +168,14 @@ struct Setup: View {
         submenu.addItem(withTitle:"Завершить Island Center",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         main.submenu = submenu
         NSApp.mainMenu = menu
-        let w = NSWindow(contentRect:.init(x:0,y:0,width:468,height:680),styleMask:[.titled,.closable,.miniaturizable,.resizable,.fullSizeContentView],backing:.buffered,defer:false)
+        let w = NSWindow(contentRect:.init(x:0,y:0,width:400,height:460),styleMask:[.titled,.closable,.miniaturizable,.resizable,.fullSizeContentView],backing:.buffered,defer:false)
         w.title = "Island Center"
         w.titleVisibility = .hidden
         w.isReleasedWhenClosed = false
         w.titlebarAppearsTransparent = true
         w.contentView = NSHostingView(rootView:Setup(model:model,launchSummary:launchSummary).padding(.top,22))
-        w.setContentSize(NSSize(width:468,height:680))
-        w.minSize = NSSize(width:445,height:520)
+        w.setContentSize(NSSize(width:400,height:460))
+        w.minSize = NSSize(width:380,height:340)
         w.center()
         window = w
         model.displaySettings = { [weak self] in self?.show() }

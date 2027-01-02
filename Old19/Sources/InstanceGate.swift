@@ -6,7 +6,7 @@ import Security
 // graceful replacement. No forceTerminate, kill, or foreign process action.
 struct InstancePolicy {
     static let id = "media.semenov.islandcenter"
-    static let previousBuilds = ["1.3":"4","1.4":"5","1.5":"6","1.6":"7","1.7":"8"]
+    static let previousBuilds = ["1.3":"4","1.4":"5","1.5":"6","1.6":"7","1.7":"8","1.8":"9"]
     static func approved(version: String, build: String, name: String, executable: String,
                          bundleID: String, purpose: String) -> Bool {
         previousBuilds[version] == build && name == "Island Center" &&
@@ -20,25 +20,33 @@ struct InstancePolicy {
         case ready([String])
         case blocked(String)
     }
-    private var descriptor: Int32 = -1
-    private func lock() -> Bool {
+    private var runtimeDescriptor: Int32 = -1
+    private var upgradeDescriptor: Int32 = -1
+    private func acquire(_ name: String) -> Int32? {
         let home = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask).first
-        guard let directory = home?.appendingPathComponent("media.semenov.islandcenter",isDirectory:true) else {return false}
+        guard let directory = home?.appendingPathComponent("media.semenov.islandcenter",isDirectory:true) else {return nil}
         do { try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700]) }
-        catch {return false}
-        let url = directory.appendingPathComponent("running.lock")
+        catch {return nil}
+        let url = directory.appendingPathComponent(name)
         let fd = open(url.path,O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW,mode_t(0o600))
-        guard fd >= 0 else {return false}
-        guard flock(fd,LOCK_EX | LOCK_NB) == 0 else {close(fd);return false}
-        descriptor = fd
-        return true
+        guard fd >= 0 else {return nil}
+        guard flock(fd,LOCK_EX | LOCK_NB) == 0 else {close(fd);return nil}
+        return fd
+    }
+    private func releaseUpgrade() {
+        if upgradeDescriptor >= 0 {
+            flock(upgradeDescriptor,LOCK_UN)
+            close(upgradeDescriptor)
+            upgradeDescriptor = -1
+        }
     }
     func release() {
-        if descriptor >= 0 {
-            flock(descriptor,LOCK_UN)
-            close(descriptor)
-            descriptor = -1
+        if runtimeDescriptor >= 0 {
+            flock(runtimeDescriptor,LOCK_UN)
+            close(runtimeDescriptor)
+            runtimeDescriptor = -1
         }
+        releaseUpgrade()
     }
     private func peers() -> [NSRunningApplication] {
         NSRunningApplication.runningApplications(withBundleIdentifier:InstancePolicy.id).filter {
@@ -46,7 +54,9 @@ struct InstancePolicy {
         }
     }
     private var verificationFailure = "не удалось определить версию"
+    private var verificationRetryable = false
     private func verifiedOld(_ app:NSRunningApplication) -> String? {
+        verificationRetryable = false
         guard app.bundleIdentifier == InstancePolicy.id, let root = app.bundleURL?.resolvingSymlinksInPath(),
               let executable = app.executableURL?.resolvingSymlinksInPath() else {
             verificationFailure = "не совпадает идентификатор или путь";return nil
@@ -72,6 +82,7 @@ struct InstancePolicy {
         let requirement = "identifier \"media.semenov.islandcenter\""
         let guestStatus = SecCodeCopyGuestWithAttributes(nil,attrs,flags,&code)
         guard guestStatus == errSecSuccess, let code else {
+            verificationRetryable = true
             verificationFailure = "сведения о подписи процесса недоступны (\(guestStatus))";return nil
         }
         let reqStatus = SecRequirementCreateWithString(requirement as CFString,flags,&req)
@@ -112,15 +123,27 @@ struct InstancePolicy {
         guard Bundle.main.bundleIdentifier == InstancePolicy.id else {
             return .blocked("Не подтверждён идентификатор этого экземпляра. Новая копия не запущена.")
         }
-        guard lock() else {
-            return .blocked("Island Center уже запущен или не удалось получить блокировку единственного экземпляра. Вторая копия не стартует.")
+        // Old 1.8 owns running.lock until it exits. A separate lock
+        // serializes the upgrade without requiring its runtime lock first.
+        guard let upgrade = acquire("upgrade.lock") else {
+            return .blocked("Обновление Island Center уже выполняется. Вторая копия не стартует.")
         }
+        upgradeDescriptor = upgrade
+        defer {releaseUpgrade()}
         let deadline = Date().addingTimeInterval(10)
         var requested = Set<pid_t>()
         var versions = Set<String>()
-        while Date() < deadline {
+        var firstVerificationFailure: [pid_t:Date] = [:]
+        upgradeLoop: while Date() < deadline {
             let existing = peers()
             if existing.isEmpty {
+                if runtimeDescriptor < 0 {
+                    guard let runtime = acquire("running.lock") else {
+                        try? await Task.sleep(nanoseconds:150_000_000)
+                        continue
+                    }
+                    runtimeDescriptor = runtime
+                }
                 // AppKit/WindowServer removes the old process's status items
                 // on exit. Allow the menu bar to settle before creating ours.
                 try? await Task.sleep(nanoseconds:250_000_000)
@@ -133,8 +156,18 @@ struct InstancePolicy {
                 if app.isTerminated {continue}
                 guard let version = verifiedOld(app) else {
                     if app.isTerminated {continue}
+                    // Process identity may not yet be published just after
+                    // launch. Retry only an unavailable guest lookup, never
+                    // a failed signature or mismatched metadata.
+                    let first = firstVerificationFailure[app.processIdentifier] ?? Date()
+                    firstVerificationFailure[app.processIdentifier] = first
+                    if verificationRetryable && Date().timeIntervalSince(first) < 2.5 {
+                        try? await Task.sleep(nanoseconds:220_000_000)
+                        continue upgradeLoop
+                    }
                     return .blocked("Не удалось подтвердить старую копию Island Center: \(verificationFailure). Она не будет завершена. Новая копия не запущена.")
                 }
+                firstVerificationFailure.removeValue(forKey:app.processIdentifier)
                 validated.append((app,version))
             }
             for (app,version) in validated where !requested.contains(app.processIdentifier) {
@@ -147,6 +180,31 @@ struct InstancePolicy {
             }
             try? await Task.sleep(nanoseconds:150_000_000)
         }
+        if requested.isEmpty {
+            return .blocked("Не удалось получить блокировку единственного экземпляра Island Center. Новая копия не запущена.")
+        }
         return .blocked("Предыдущая копия Island Center не завершилась за 10 секунд. Новая копия не запущена, чтобы не создавать два отступа.")
+    }
+}
+
+// The system prompt is requested at most once for this signed build.
+// Ad-hoc signing can change the designated requirement after a rebuild.
+struct PermissionAttempt {
+    static func shouldAutoRequest(trusted: Bool, identity: String, attempted: String?) -> Bool {
+        !trusted && identity != attempted
+    }
+    static func currentIdentity() -> String {
+        let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "?"
+        let build = Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "?"
+        var code: SecStaticCode?
+        var req: SecRequirement?
+        var text: CFString?
+        let flags = SecCSFlags(rawValue:0)
+        if SecStaticCodeCreateWithPath(Bundle.main.bundleURL as CFURL,flags,&code) == errSecSuccess, let code,
+           SecCodeCopyDesignatedRequirement(code,flags,&req) == errSecSuccess, let req,
+           SecRequirementCopyString(req,flags,&text) == errSecSuccess, let text {
+            return version + ":" + build + ":" + (text as String)
+        }
+        return version + ":" + build
     }
 }
