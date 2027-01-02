@@ -64,6 +64,7 @@ struct Monitor {
     @Published var inputDiagnostic = "Жду координаты капсулы"
     private var fixtureVisible = false
     private var fixtureTimeoutLogged = false
+    private var fixturePollCount = 0
     private var fixtureMode: Bool {
 #if TESTING
         CommandLine.arguments.contains("--popup-fixture-ci")
@@ -159,6 +160,15 @@ struct Monitor {
         let left = CGEventSource.buttonState(.combinedSessionState,button:.left)
         let right = CGEventSource.buttonState(.combinedSessionState,button:.right)
         let risingLeft = left && !priorLeft, risingRight = right && !priorRight
+#if TESTING
+        if fixtureMode {
+            fixturePollCount += 1
+            if fixturePollCount % 40 == 0 || risingLeft || risingRight {
+                print("FIXTURE_POLL \(fixturePollCount) L=\(left) rise=\(risingLeft) p=\(NSEvent.mouseLocation) anchor=\(String(describing:nativeMusic)) paused=\(paused)")
+                fflush(stdout)
+            }
+        }
+#endif
         priorLeft = left;priorRight = right
         if risingLeft || risingRight, nativeMusic != nil || choosingMusic || clickState.armed {
             mouseDown(NSEvent.mouseLocation,left:risingLeft,source:"CGEventSource")
