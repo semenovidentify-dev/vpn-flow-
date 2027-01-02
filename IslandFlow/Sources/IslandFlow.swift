@@ -185,7 +185,6 @@ struct IslandView: View {
             let shape=RoundedRectangle(cornerRadius:radius,style:.continuous)
             glassSurface(content(size:size,t:t).foregroundStyle(.primary),shape:shape,showGlass:size.height>36 || events.current != nil)
                 .contentShape(shape)
-                .onHover { inside in model.pointerEntered(inside) }
         }
     }
     private func content(size:CGSize,t:CGFloat)->some View {
@@ -694,11 +693,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.interaction={ [weak self] pressed in
             self?.model.manipulating=pressed
             self?.model.events.setBusy(pressed)
+            if !pressed {self?.hoverInside=nil}
         }
-        panel.reverse={ [weak self] in
-            guard let self,self.motion.resizing,self.panel.frame.height<IslandLayout.standard.expanded.height,self.model.events.current==nil else{return false}
-            self.model.setExpanded(!self.model.expanded);return true
-        }
+        panel.reverse={false}
         panel.context = { [weak self] event in
             guard let self,let view=self.panel.contentView else{return}
             self.updateMenuState()
@@ -748,13 +745,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         model.events.onChange={ [weak self] in
             guard let self else{return}
-            if !self.model.expanded {self.model.cancelHover()}
             self.refreshPanel()
         }
         activityCancellable=model.music.$status
             .receive(on:DispatchQueue.main).sink { [weak self] _ in
                 guard let self else{return}
-                self.model.events.music(self.model.music.status,source:self.model.music.source)
                 self.refreshPanel()
             }
         model.setQuiet(blocked)
@@ -834,7 +829,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // (e.g. between letters). Read only current pointer coordinates, without
         // registering a global event tap or requesting Input Monitoring.
         let timer=Timer(timeInterval:interval,repeats:true){[weak self] _ in
-            guard let self else{return}
+            guard let self,!self.model.manipulating else{return}
             let inside=self.pointerZone()?.contains(NSEvent.mouseLocation) ?? false
             if self.hoverInside != inside {
                 self.hoverInside=inside
@@ -851,7 +846,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func refreshPanel(animated:Bool=true){
         guard let screen=currentScreen() else{syncHoverPolling(false);motion.stop();panel.orderOut(nil);return}
         let event=model.events.current != nil && !model.expanded
-        let needed=(!blocked && (model.expanded || model.music.playing || event))
+        let needed=(!blocked && (model.expanded || model.music.trackTitle != nil || event))
         if !needed {
             syncHoverPolling(false)
             if !panel.isVisible {motion.stop();return}

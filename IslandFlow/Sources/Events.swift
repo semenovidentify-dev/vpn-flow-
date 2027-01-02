@@ -161,7 +161,8 @@ final class IslandEvents:NSObject,ObservableObject {
     private var mode:Mode {Mode(rawValue:prefs.string(forKey:"Events.mode") ?? "") ?? .quiet}
     private var apps:[String:String]{prefs.dictionary(forKey:"Events.apps") as? [String:String] ?? [:]}
     private func enabled(_ kind:EventKind)->Bool {
-        prefs.object(forKey:"Events."+kind.rawValue) as? Bool ?? [.test,.launch,.quit].contains(kind)
+        guard kind != .music else{return false}
+        return prefs.object(forKey:"Events."+kind.rawValue) as? Bool ?? [.test,.launch,.quit].contains(kind)
     }
     private var sources=[IslandEventSource]()
     private var queue=EventQueue()
@@ -169,24 +170,13 @@ final class IslandEvents:NSObject,ObservableObject {
     private var suspended=false
     private var busy=false
     private var manual=false
-    private var lastTrack:String?
     func prepare(){
+        prefs.removeObject(forKey:"Events.music")
         for s in sources{s.disconnect()};sources=[]
         if suspended{return}
         sources=[LifecycleSource(apps:apps,kinds:Set(EventKind.allCases.filter{enabled($0)}))]
         if enabled(.banner) && mode == .cards { sources.append(VisibleBannerSource()) }
         for s in sources {s.connect{[weak self] e in self?.post(e)}}
-    }
-    func music(_ value:MusicStatus?,source:MediaSource){
-        guard enabled(.music),!suspended,let state=value?.state,state.playing==true,let name=state.track?.title else{
-            if value==nil {lastTrack=nil}
-            return
-        }
-        let id=[source.rawValue,name,state.track?.artist ?? ""].joined(separator:"\n")
-        defer{lastTrack=id}
-        guard let old=lastTrack,old != id else{return}
-        let bundle=source == .chromeYandex ? "com.google.Chrome" : source.bundleID
-        post(IslandEvent(kind:.music,title:source.name,detail:"Начался следующий трек",bundle:bundle))
     }
     func setSuspended(_ value:Bool){
         guard suspended != value else{return}
@@ -201,7 +191,7 @@ final class IslandEvents:NSObject,ObservableObject {
         if count != n {count=n;onCount?(n)}
     }
     func clear(){
-        expiry?.invalidate();expiry=nil;queue=EventQueue();lastTrack=nil
+        expiry?.invalidate();expiry=nil;queue=EventQueue()
         feed.clear();publishFeed()
         current=nil;manual=false;detailed=false;updateCount();onChange?()
     }
@@ -327,7 +317,7 @@ final class IslandEvents:NSObject,ObservableObject {
         add("Тест карточки",#selector(testCard))
         add("Видимые уведомления macOS (эксперимент)",#selector(toggleBanners),nil,enabled(.banner) && mode == .cards)
         if enabled(.banner) && !AXIsProcessTrusted() { add("Разрешение универсального доступа…",#selector(openAccessibility)) }
-        for k in EventKind.allCases where k != .test && k != .banner {add(k.title,#selector(toggle(_:)),k.rawValue,enabled(k))}
+        for k in EventKind.allCases where k != .test && k != .banner && k != .music {add(k.title,#selector(toggle(_:)),k.rawValue,enabled(k))}
         menu.addItem(.separator())
         add("Добавить приложение…",#selector(choose))
         for (id,name) in apps.sorted(by:{$0.value<$1.value}){add("Убрать «\(name)»",#selector(remove(_:)),id)}
