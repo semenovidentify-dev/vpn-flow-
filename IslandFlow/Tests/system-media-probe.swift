@@ -15,17 +15,20 @@ print("PUBLIC independent title match=\(publicTitle==marker) artwork=\(publicTit
 
 // Ordinary process, ordinary dlopen read only. If the OS returns no data,
 // conclude unavailable; no attempt to impersonate an entitled process.
-typealias ReadNowPlaying=@convention(c) (DispatchQueue,@escaping ([String:Any]?)->Void)->Void
+typealias NowPlayingReply=@convention(block) (CFDictionary?)->Void
+typealias ReadNowPlaying=@convention(c) (DispatchQueue,NowPlayingReply)->Void
 if let handle=dlopen("/System/Library/PrivateFrameworks/MediaRemote.framework/MediaRemote",RTLD_LAZY),
    let symbol=dlsym(handle,"MRMediaRemoteGetNowPlayingInfo") {
     let get=unsafeBitCast(symbol,to:ReadNowPlaying.self)
     let group=DispatchGroup();group.enter()
     let queue=DispatchQueue(label:"island.synthetic.media.read")
-    get(queue){ info in
+    let callback:NowPlayingReply={ raw in
+        let info=raw as? [String:Any]
         let matched=info?["kMRMediaRemoteNowPlayingInfoTitle"] as? String == marker
         print("DIRECT ordinary process callback=true marker=\(matched) artwork=\(matched && info?["kMRMediaRemoteNowPlayingInfoArtworkData"] != nil) position=\(matched && info?["kMRMediaRemoteNowPlayingInfoElapsedTime"] != nil) duration=\(matched && info?["kMRMediaRemoteNowPlayingInfoDuration"] != nil)")
         group.leave()
     }
+    get(queue,callback)
     let complete=group.wait(timeout:.now()+2) == .success
     if !complete {print("DIRECT ordinary process callback=false (timeout); no retry")}
     if complete {dlclose(handle)}
