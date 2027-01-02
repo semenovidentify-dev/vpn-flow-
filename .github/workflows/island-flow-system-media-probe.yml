@@ -1,0 +1,30 @@
+name: Island Flow • read-only system media experiment
+on:
+  push:
+    branches: [dynamic-flow-system-media-probe]
+    paths: ['IslandFlow/Tests/system-media-probe*','.github/workflows/island-flow-system-media-probe.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26-intel, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: IslandFlow
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: IslandFlow/Tests
+          persist-credentials: false
+      - run: |
+          sw_vers; uname -m; xcrun swiftc --version
+          xcrun swiftc Tests/system-media-probe.swift -framework AppKit -framework MediaPlayer -framework ApplicationServices -o "$RUNNER_TEMP/island-media-probe"
+          npm install --prefix "$RUNNER_TEMP/island-playwright" playwright@1.62.1
+          "$RUNNER_TEMP/island-playwright/node_modules/.bin/playwright" install chromium
+          node Tests/system-media-probe.cjs
