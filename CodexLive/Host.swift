@@ -108,6 +108,8 @@ import SwiftUI
 
 struct HostView: View {
     @StateObject private var quota = QuotaController()
+    @State private var showDiagnostics = false
+    @State private var sipStatus = "Не проверено"
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Label("Codex", systemImage: "gauge.with.dots.needle.67percent").font(.title2.weight(.semibold))
@@ -131,9 +133,52 @@ struct HostView: View {
                 Button("Проверить лимиты") { Task { await quota.refresh(start: false) } }.disabled(quota.busy)
                 if quota.active { Button("Завершить") { Task { await quota.stop() } }.disabled(quota.busy) }
             }
+            DisclosureGroup("Диагностика системы", isExpanded: $showDiagnostics) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("macOS " + ProcessInfo.processInfo.operatingSystemVersionString)
+                    #if arch(arm64)
+                    Text("Архитектура приложения: arm64")
+                    #else
+                    Text("Архитектура приложения: x86_64")
+                    #endif
+                    Text("ActivityKit: доступен в SDK 27.3")
+                    Text(ActivityAuthorizationInfo().areActivitiesEnabled ? "Live Activities разрешены системой" : "Live Activities не разрешены системой")
+                    HStack {
+                        Text("SIP: " + sipStatus)
+                        Button("Проверить") {
+                            Task {
+                                let result = await Task.detached(priority: .utility) { SystemDiagnostics.readSIP() }.value
+                                sipStatus = result
+                            }
+                        }
+                    }
+                    Text("Только чтение. Никаких изменений системных настроек.").foregroundStyle(.secondary)
+                }.font(.caption)
+            }
             Text("Только локальный авторизованный Codex CLI. Система определяет место и время показа. Без доступа к перепискам, API-ключам или уведомлениям.").font(.caption).foregroundStyle(.secondary)
         }.padding(24).frame(minWidth: 450, maxWidth: 520)
             .task { quota.restore(); await quota.testFixture() }
+    }
+}
+private enum SystemDiagnostics {
+    static func readSIP() -> String {
+        let p = Process(), pipe = Pipe()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/csrutil")
+        p.arguments = ["status"]
+        p.standardOutput = pipe
+        p.standardError = FileHandle.nullDevice
+        do {
+            try p.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            p.waitUntilExit()
+            guard p.terminationStatus == 0, data.count < 4096,
+                  let s = String(data: data, encoding: .utf8) else { return "Неизвестен" }
+            let lower = s.lowercased()
+            if lower.contains("custom configuration") { return "Особая конфигурация" }
+            if lower.contains("status: enabled") { return "Включён" }
+            if lower.contains("status: disabled") { return "Выключен" }
+            return "Неизвестен"
+        } catch { return "Неизвестен" }
     }
 }
 @main struct CodexLiveApp: App {

@@ -1,0 +1,49 @@
+name: CodexLive
+options:
+  bundleIdPrefix: media.semenov
+  deploymentTarget:
+    macOS: "27.3"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+targets:
+  CodexLive:
+    type: application
+    platform: macOS
+    sources:
+      - Host.swift
+      - QuotaReader.swift
+      - QuotaAttributes.swift
+    info:
+      path: AppInfo.plist
+      properties:
+        NSSupportsLiveActivities: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: media.semenov.codexlive
+    dependencies:
+      - target: CodexQuotaActivity
+        embed: true
+        codeSign: true
+  CodexQuotaActivity:
+    type: app-extension
+    platform: macOS
+    sources:
+      - Widget.swift
+      - QuotaAttributes.swift
+    info:
+      path: WidgetInfo.plist
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Widget.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: media.semenov.codexlive.activity
+        APPLICATION_EXTENSION_API_ONLY: YES

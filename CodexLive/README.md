@@ -8,3 +8,5 @@ References:
 - https://developer.apple.com/documentation/activitykit/displaying-live-data-with-live-activities
 - https://developer.apple.com/documentation/xcode/creating-distribution-signed-code-for-the-mac
 - https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md
+
+For local Xcode development signing, use the included XcodeGen `project.yml` with an installed XcodeGen tool (`xcodegen generate` in CodexLive), then open the generated project and select your legitimate Apple Development team for both targets. The source manifest is provided as a handoff, not a separately tested signing guarantee.
