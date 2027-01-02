@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p telemetry-evidence
 E="$PWD/telemetry-evidence"
+export ISLAND_UPGRADE="${ISLAND_UPGRADE:-0}"
 DMG="$PWD/telemetry-dist/IslandFlow-0.3.6-arm64.dmg";ZIP="$PWD/telemetry-dist/IslandFlow-0.3.6-arm64.zip"
 MOUNT="$RUNNER_TEMP/iflow-dmg";INSTALL="$RUNNER_TEMP/iflow-install/Applications";APP="$INSTALL/IslandFlow.app";PID=""
 MANIFEST="$HOME/Library/Application Support/Google/Chrome/NativeMessagingHosts/media.semenov.islandflow.chrome.json"
@@ -19,6 +20,12 @@ report(){ printf '%s\n' "$*"|tee -a "$E/result.txt"; }
 [[ ! -e "$MANIFEST" && ! -e "$CHROMIUM_MANIFEST" && ! -e "$TESTING_MANIFEST" ]]
 trap cleanup EXIT
 mkdir -p "$MOUNT" "$INSTALL"
+if [[ "$ISLAND_UPGRADE" == 1 ]];then
+  hdiutil attach "$DMG" -readonly -nobrowse -mountpoint "$MOUNT" -quiet
+  ditto "$MOUNT/IslandFlow.app" "$RUNNER_TEMP/NewIslandFlow.app"
+  hdiutil detach "$MOUNT" -quiet
+  DMG="$PWD/previous/IslandFlow-0.3.5-x86_64.dmg"
+fi
 hdiutil verify "$DMG"
 hdiutil attach "$DMG" -readonly -nobrowse -mountpoint "$MOUNT" -quiet
 [[ "$(readlink "$MOUNT/Applications")" == /Applications ]]
@@ -26,8 +33,9 @@ hdiutil attach "$DMG" -readonly -nobrowse -mountpoint "$MOUNT" -quiet
 codesign --display --verbose=4 "$MOUNT/IslandFlow.app" 2>&1 |tee "$E/signature.txt"
 open "$MOUNT";sleep 1;screencapture -x "$E/dmg-finder.png"
 ditto "$MOUNT/IslandFlow.app" "$APP"
-codesign --verify --strict --verbose=2 "$APP";lipo "$APP/Contents/MacOS/IslandFlow" -verify_arch arm64
-report "PASS: DMG mounts read-only, Applications alias correct, drag-copy equivalent verified and signed ARM64 app"
+codesign --verify --strict --verbose=2 "$APP";lipo "$APP/Contents/MacOS/IslandFlow" -verify_arch "$(uname -m)"
+if [[ "$ISLAND_UPGRADE" == 1 ]];then ditto "$APP" "$RUNNER_TEMP/OldIslandFlow.app";fi
+report "PASS: DMG mounts read-only, Applications alias correct, drag-copy equivalent verified and signed app for current runner"
 set +e
 spctl --assess --type execute --verbose=4 "$APP" > "$E/gatekeeper-assess.txt" 2>&1
 assess=$?;set -e
@@ -83,6 +91,7 @@ export E APP PID probe
 xcrun swiftc Tests/keyboard.swift -o "$RUNNER_TEMP/iflow-keyboard"
 export keyboard="$RUNNER_TEMP/iflow-keyboard" MANIFEST
 node Tests/chrome-onboarding.cjs |tee -a "$E/result.txt"
+if [[ "$ISLAND_UPGRADE" == 1 ]];then PID="";exit 0;fi
 open -a Finder;sleep .3
 if "$probe" context "$PID" "Chrome: отключить связь";then
  sleep .4;"$probe" ax "$PID" "OK"||true

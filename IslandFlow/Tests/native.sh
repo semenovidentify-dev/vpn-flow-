@@ -84,6 +84,10 @@ if "$probe" consent "$1" "$2" |tee -a "$E/result.txt";then
     screencapture -x "$E/before-pause.png"
     if [[ "${3:-}" == album ]];then screencapture -x -R 700,0,520,296 "$E/island.png";fi
     read -r px py <<<"$(python3 -c 'import sys;x,y=map(float,sys.argv[1:]);print(x+180,y+122)' "$x" "$y")"
+    if [[ "${3:-}" == album ]];then
+      "$probe" drag "$(python3 -c 'import sys;print(float(sys.argv[1])+65)' "$x")" "$(python3 -c 'import sys;print(float(sys.argv[1])+81)' "$y")" "$(python3 -c 'import sys;print(float(sys.argv[1])+219)' "$x")" "$(python3 -c 'import sys;print(float(sys.argv[1])+81)' "$y")"
+      sleep 1.8;screencapture -x "$E/seek.png"
+    fi
     "$probe" click "$px" "$py";sleep 2;screencapture -x "$E/paused.png"
     "$probe" click "$px" "$py";sleep 2;screencapture -x "$E/resumed.png"
     if [[ "${3:-}" == album ]];then
