@@ -453,7 +453,7 @@ struct Monitor {
             permissionState("Разрешение подтверждено · проверяю интерфейс Apple")
             nextSample = Date()
         }
-        if retryDenied, !permissionFixtureMode, !gateFixtureMode,
+        if manual && (!trusted || retryDenied), !permissionFixtureMode, !gateFixtureMode,
            let url = URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
         }
