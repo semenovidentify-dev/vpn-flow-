@@ -12,6 +12,10 @@ final class VisibleBannerSource: IslandEventSource {
     private var last = Set<String>() // worker only; reset on disconnect
     private var initialized=false
     private static let centerID="com.apple.notificationcenterui"
+    private static let diagnosticLock=NSLock()
+    private static var lastIdentityDiagnostic="Нет нового наблюдаемого баннера."
+    static func identityDiagnostic()->String{diagnosticLock.lock();defer{diagnosticLock.unlock()};return lastIdentityDiagnostic}
+    private static func recordIdentityDiagnostic(_ summary:String){diagnosticLock.lock();lastIdentityDiagnostic=summary;diagnosticLock.unlock()}
 
     static func bannerSubrole(_ role:String)->Bool {
         ["AXNotificationCenterBanner","AXNotificationCenterAlert","AXNotificationCenterBannerWindow"].contains(role)
@@ -99,12 +103,13 @@ final class VisibleBannerSource: IslandEventSource {
     private static func sourceMetadata(_ root:AXUIElement,textFields:[String],messageFields:[String],explicitHeaders:Set<String>,deadline:Date)->(String?,Data?) {
         var identifiers=Set<String>(),labels=Set<String>(),avatar:Data?
         labels.formUnion(explicitHeaders)
+        var formattedIdentity=false,imageBadgeLabel=false
         // NotificationCenter exposes a formatted accessibility description for
         // certain visible banners. Accept an application label only when the
         // complete already-visible message fields are its exact suffix.
         if let formatted=attribute(root,"AXAttributedDescription") {
             let description=(formatted as? NSAttributedString)?.string ?? (formatted as? String ?? "")
-            if let app=applicationPrefix(description,messageFields:messageFields){labels.insert(app)}
+            if let app=applicationPrefix(description,messageFields:messageFields){labels.insert(app);formattedIdentity=true}
         }
         let rootID=string(root,kAXIdentifierAttribute as String)
         if !rootID.isEmpty {identifiers.insert(rootID)}
@@ -138,6 +143,16 @@ final class VisibleBannerSource: IslandEventSource {
                     let value=string(node,kAXValueAttribute as String)
                     if !value.isEmpty {labels.insert(value)}
                 }
+                // An unlabeled small visible app badge can carry its actual
+                // application name as AXDescription. Exclude message/sender
+                // values and avatar semantics; the common resolver still
+                // requires an exact unique installed application identity.
+                if image,!appIcon,let box=frame(node),box.width<=24,box.height<=24,
+                   !description.isEmpty,description.utf8.count<=128,
+                   !["avatar","sender","contact","profile"].contains(where:{semantic.contains($0)}),
+                   !textFields.contains(where:{$0.caseInsensitiveCompare(description) == .orderedSame}) {
+                    labels.insert(description);imageBadgeLabel=true
+                }
                 // A sender image is used only if AX actually exposes encoded
                 // pixels for an explicitly identified avatar element. No URLs,
                 // screen capture, guessed avatars or private database.
@@ -151,7 +166,10 @@ final class VisibleBannerSource: IslandEventSource {
             for child in children(node){walk(child,depth+1)}
         }
         walk(root,0)
-        return (resolveBundle(identifiers:identifiers,labels:labels),avatar)
+        let bundle=resolveBundle(identifiers:identifiers,labels:labels)
+        let yes:(Bool)->String={$0 ? "да":"нет"}
+        recordIdentityDiagnostic("Явный заголовок приложения: "+yes(!explicitHeaders.isEmpty)+"\nФорматированное описание: "+yes(formattedIdentity)+"\nМетка видимого малого значка: "+yes(imageBadgeLabel)+"\nОднозначное приложение: "+yes(bundle != nil)+"\nРеальные пиксели аватара: "+yes(avatar != nil)+"\nТолько признаки последнего видимого баннера; текст сообщения не показывается.")
+        return (bundle,avatar)
     }
     static func scan(previous:Set<String>=[])->[(String,String,String?,Data?)] {
         guard AXIsProcessTrusted(), let process=NSRunningApplication.runningApplications(withBundleIdentifier:centerID).first,
@@ -231,6 +249,7 @@ final class VisibleBannerSource: IslandEventSource {
     }
     func disconnect(){
         generation=UUID();timer?.cancel();timer=nil
+        Self.recordIdentityDiagnostic("Нет нового наблюдаемого баннера.")
         worker.async{[weak self] in self?.last=[];self?.initialized=false}
     }
     deinit{timer?.cancel()}

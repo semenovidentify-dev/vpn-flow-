@@ -26,23 +26,23 @@ waitHeight(){
   done
   "$probe" window "$PID" >&2;return 5
 }
-read -r x y w h <<<"$(waitHeight 452)"
+read -r x y w h <<<"$(waitHeight 466)"
 screencapture -x -R "$(python3 -c 'import sys;print(",".join(str(int(float(v))) for v in sys.argv[1:]))' "$x" "$y" "$w" "$h")" "$E/feed-initial.png"
 echo "PASS synthetic feed sheet includes music row and 4 entries at anchored tile: $x $y $w $h"
 # Group X: group header is immediately beneath the music row and section header.
-"$probe" click "$(python3 -c 'import sys;print(float(sys.argv[1]) +291)' "$x")" "$(python3 -c 'import sys;print(float(sys.argv[1])+200)' "$y")"
-read -r gx gy gw gh <<<"$(waitHeight 328)"
+"$probe" click "$(python3 -c 'import sys;print(float(sys.argv[1]) +277)' "$x")" "$(python3 -c 'import sys;print(float(sys.argv[1])+214)' "$y")"
+read -r gx gy gw gh <<<"$(waitHeight 342)"
 sleep .35
 screencapture -x -R "$(python3 -c 'import sys;print(",".join(str(int(float(v))) for v in sys.argv[1:]))' "$gx" "$gy" "$gw" "$gh")" "$E/feed-group-removed.png"
 python3 -c 'import sys;assert abs(float(sys.argv[1])-float(sys.argv[2]))<=1' "$y" "$gy"
 echo "PASS local group dismissal removed 2 rows, same top"
 # First remaining message local X, second line of right-hand column.
-"$probe" click "$(python3 -c 'import sys;print(float(sys.argv[1]) +289)' "$gx")" "$(python3 -c 'import sys;print(float(sys.argv[1])+219)' "$gy")"
-read -r rx ry rw rh <<<"$(waitHeight 264)"
+"$probe" click "$(python3 -c 'import sys;print(float(sys.argv[1]) +275)' "$gx")" "$(python3 -c 'import sys;print(float(sys.argv[1])+233)' "$gy")"
+read -r rx ry rw rh <<<"$(waitHeight 278)"
 python3 -c 'import sys;assert abs(float(sys.argv[1])-float(sys.argv[2]))<=1' "$y" "$ry"
 echo "PASS local row dismissal removed 1 row, same top"
-"$probe" click "$(python3 -c 'import sys;print(float(sys.argv[1])+276)' "$rx")" "$(python3 -c 'import sys;print(float(sys.argv[1])+171)' "$ry")"
-read -r fx fy fw fh <<<"$(waitHeight 154)"
+"$probe" click "$(python3 -c 'import sys;print(float(sys.argv[1])+262)' "$rx")" "$(python3 -c 'import sys;print(float(sys.argv[1])+185)' "$ry")"
+read -r fx fy fw fh <<<"$(waitHeight 168)"
 python3 -c 'import sys;assert abs(float(sys.argv[1])-float(sys.argv[2]))<=1' "$y" "$fy"
 echo "PASS local clear, player remains anchored; no OS notification operations"
 screencapture -x -R "$(python3 -c 'import sys;print(",".join(str(int(float(v))) for v in sys.argv[1:]))' "$fx" "$fy" "$fw" "$fh")" "$E/feed-cleared.png"

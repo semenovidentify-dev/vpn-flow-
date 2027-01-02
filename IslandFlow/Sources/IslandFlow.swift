@@ -38,7 +38,7 @@ enum IslandPlacement: String, CaseIterable {
 struct IslandLayout: Equatable {
     let compact: CGSize
     let expanded: CGSize
-    static let standard = IslandLayout(compact: CGSize(width: 208, height: 36), expanded: CGSize(width: 320, height: 154))
+    static let standard = IslandLayout(compact: CGSize(width: 208, height: 36), expanded: CGSize(width: 306, height: 168))
     static func forVisibleFrame(_ visible: CGRect) -> IslandLayout {
         func fit(_ size: CGSize) -> CGSize {
             CGSize(width: min(size.width, max(1, visible.width - 16)),
@@ -163,9 +163,6 @@ struct IslandView: View {
     @ObservedObject var music: MediaHub
     @ObservedObject var events:IslandEvents
     let onCollapse: () -> Void
-    let onMenuInteraction:(Bool)->Void
-    @State private var outputFailure:String?
-    @State private var outputMessageExpiry:DispatchWorkItem?
     private var accent: Color { .accentColor }
     private var muted: Color { .secondary }
     private var dissolve:Animation? {reduced ? nil : .easeInOut(duration:0.16)}
@@ -240,11 +237,14 @@ struct IslandView: View {
         }.padding(.horizontal,15).padding(.top,16)
             .frame(width:size.width,height:size.height,alignment:.topLeading)
     }
-    // Standard SwiftUI layout with no per-frame frame interpolation.
+    // Apple native Live Activity player proportions: square art, title and
+    // artist, subdued state glyph, full-width native timeline and three
+    // evenly spaced controls. System output selection lives in the context
+    // menu, not an improvised extra player button.
     private func player(_ size:CGSize,_ t:CGFloat)->some View {
         VStack(spacing:8) {
-            HStack(spacing:12) {
-                artwork(44).contentShape(Rectangle()).onTapGesture(perform:onCollapse)
+            HStack(spacing:11) {
+                artwork(54).contentShape(Rectangle()).onTapGesture(perform:onCollapse)
                 VStack(alignment:.leading,spacing:3) {
                     Text(music.trackTitle ?? "Музыка").font(.headline)
                         .lineLimit(1).truncationMode(.tail)
@@ -252,23 +252,16 @@ struct IslandView: View {
                         Text(artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle()).onTapGesture(perform:onCollapse)
-                AudioOutputButton(interaction:onMenuInteraction,result:{failure in
-                    outputMessageExpiry?.cancel();outputFailure=failure
-                    if failure != nil {
-                        let work=DispatchWorkItem{outputFailure=nil};outputMessageExpiry=work
-                        DispatchQueue.main.asyncAfter(deadline:.now()+4,execute:work)
-                    }
-                }).frame(width:26,height:28)
-            }.frame(height:44)
+                if hasTrack {
+                    Image(systemName:"waveform").font(.system(size:15,weight:.medium))
+                        .foregroundStyle(.secondary).opacity(music.playing ? 0.8:0.35)
+                        .frame(width:24,height:28)
+                        .accessibilityLabel(music.playing ? "Воспроизведение":"На паузе")
+                }
+            }.frame(height:54)
             currentTimeline.frame(height:24)
             controls.frame(height:39)
-                .overlay(alignment:.trailing) {
-                    if let failure=outputFailure {
-                        Image(systemName:"exclamationmark.circle").foregroundStyle(.orange).help(failure)
-                            .accessibilityLabel(failure)
-                    }
-                }
-        }.padding(.horizontal,16).padding(.top,14)
+        }.padding(.horizontal,16).padding(.top,16)
             .frame(width:size.width,height:size.height,alignment:.top)
     }
     @ViewBuilder private var currentTimeline:some View {
@@ -281,7 +274,7 @@ struct IslandView: View {
     private var hasTrack: Bool { music.trackTitle != nil }
 
     @ViewBuilder private func artwork(_ side: CGFloat) -> some View {
-        let shape=RoundedRectangle(cornerRadius: max(2,min(8,side*0.075)), style: .continuous)
+        let shape=RoundedRectangle(cornerRadius: side<28 ? 4:min(12,side*0.21), style: .continuous)
         if hasTrack, let art=music.artwork {
             Image(nsImage: art).resizable().scaledToFill()
                 .frame(width:side,height:side).clipShape(shape)
@@ -301,7 +294,7 @@ struct IslandView: View {
     var controls: some View {
         Group {
             if hasTrack && MusicAction.allCases.contains(where:music.supports) {
-                HStack(spacing:18) {
+                HStack(spacing:31) {
                     musicButton(.previous, icon:"backward.fill", label:"Предыдущий")
                     musicButton(.toggle, icon:music.playing ? "pause.fill" : "play.fill",
                                 label:music.playing ? "Пауза" : "Воспроизвести")
@@ -323,8 +316,8 @@ struct IslandView: View {
     }
     private func musicButton(_ action: MusicAction, icon:String, label:String) -> some View {
         Button(action:{music.send(action)}) {
-            Image(systemName:icon).font(.system(size:action == .toggle ? 23 : 21,weight:.semibold))
-                .foregroundStyle(Color.primary.opacity(0.73))
+            Image(systemName:icon).font(.system(size:action == .toggle ? 27 : 26,weight:.semibold))
+                .foregroundStyle(Color.primary.opacity(0.84))
                 .frame(width:44,height:39)
                 
         }
@@ -438,6 +431,7 @@ private struct PlaybackProgress: View {
     @State private var preview:Double?
     @State private var draggingID:String?
     @State private var editing=false
+    @State private var hovered=false
     @State private var directSeek:DispatchWorkItem?
     private func stamp(_ value:Double)->String {
         let s=Int(min(359999,max(0,value)))
@@ -494,26 +488,36 @@ private struct PlaybackProgress: View {
         }
     }
     @ViewBuilder private func slider(_ elapsed:Double,_ displayed:Double)->some View {
-        if music.canSeek {
-            // Standard system Slider: on macOS 26 the control adopts Apple's
-            // actual Liquid Glass interaction. No custom-drawn track or thumb.
-            Slider(value:binding(elapsed),in:0...max(0.001,duration),
-                   onEditingChanged:{changeEditing($0,displayed)}) {
-                Text("Ход воспроизведения")
-            }
-            .labelsHidden()
-            .controlSize(.regular)
-            .tint(.accentColor)
-            .disabled(music.pending)
-            .accessibilityLabel("Ход воспроизведения")
-            .accessibilityValue(stamp(displayed)+" из "+stamp(duration))
-        } else {
+        let interacting=hovered || editing || preview != nil
+        ZStack {
+            // Apple menu-bar player has an unobtrusive progress track at rest.
+            // Use the system ProgressView, not a painted/faked slider.
             ProgressView(value:max(0,min(displayed,duration)),total:max(0.001,duration))
-                .progressViewStyle(.linear)
-                .tint(.accentColor)
+                .progressViewStyle(.linear).controlSize(.large)
+                .tint(Color.primary.opacity(0.55))
+                .opacity(music.canSeek && interacting ? 0:1)
+                .accessibilityHidden(music.canSeek)
                 .accessibilityLabel("Ход воспроизведения")
                 .accessibilityValue(stamp(displayed)+" из "+stamp(duration))
+            if music.canSeek {
+                // Real standard system Slider takes over on hover, keyboard/
+                // accessibility adjustment or drag. It remains in the hit-test
+                // tree at rest, so a first click never needs a second action.
+                Slider(value:binding(elapsed),in:0...max(0.001,duration),
+                       onEditingChanged:{changeEditing($0,displayed)}) {
+                    Text("Ход воспроизведения")
+                }
+                .labelsHidden().controlSize(.regular)
+                .tint(Color.primary.opacity(0.55))
+                .opacity(interacting ? 1:0.015)
+                .disabled(music.pending)
+                .accessibilityLabel("Ход воспроизведения")
+                .accessibilityValue(stamp(displayed)+" из "+stamp(duration))
+            }
         }
+        .contentShape(Rectangle())
+        .onHover {hovered=$0}
+        .animation(.easeInOut(duration:0.12),value:interacting)
     }
     private func bar(_ elapsed:Double)->some View {
         let displayed=max(0,min(duration,preview ?? elapsed))
@@ -598,6 +602,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var menuItem: NSStatusItem!
     private var actionMenu: NSMenu!
     private var hoverMenuItem: NSMenuItem!
+    private var outputMenuItem:NSMenuItem!
+    private var choosingOutput=false
     private var screenObserver: NSObjectProtocol?
     private var hoverPoll:Timer?
     private var hoverInside:Bool?
@@ -636,7 +642,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSMenu.popUpContextMenu(self.actionMenu,with:event,for:view)
         }
         hosting=NSHostingView(rootView:IslandView(presentation:sheetPresentation,model:model,music:model.music,events:model.events,
-            onCollapse:{[weak self] in self?.model.setExpanded(false)},onMenuInteraction:{[weak self] in self?.setMenuInteraction($0)}))
+            onCollapse:{[weak self] in self?.model.setExpanded(false)}))
         hosting.sizingOptions=[]
         panel.contentView=hosting
         compactPanel=IslandPanel(contentRect:.zero,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
@@ -682,6 +688,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         actionMenu.addItem(.separator())
         let configure = NSMenuItem(title: "Источник музыки…", action: #selector(chooseMediaSource), keyEquivalent: "")
         configure.target = self; actionMenu.addItem(configure)
+        outputMenuItem=NSMenuItem(title:"Устройство вывода звука",action:nil,keyEquivalent:"")
+        actionMenu.addItem(outputMenuItem)
         let coverCheck=NSMenuItem(title:"Проверить обложку…",action:#selector(showCoverDiagnostic),keyEquivalent:"")
         coverCheck.target=self;actionMenu.addItem(coverCheck)
         let disconnect = NSMenuItem(title: "Music Flow: отключить", action: #selector(disconnectMusic), keyEquivalent: "")
@@ -885,9 +893,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.setExpanded(false);refreshPanel()
     }
     private func updateMenuState() {
+        outputMenuItem.submenu=makeOutputMenu()
         eventItem.submenu=model.events.makeMenu()
         eventItem.title=model.events.count>0 ? "События (\(model.events.count))" : "События"
         hoverMenuItem.state = model.hoverExpansion ? .on : .off
+    }
+    private func makeOutputMenu()->NSMenu {
+        let menu=NSMenu(title:"Выход звука");menu.autoenablesItems=false
+        let devices=AudioOutputHAL.devices(),selected=AudioOutputHAL.current()
+        if devices.isEmpty {
+            let item=NSMenuItem(title:"Нет доступных устройств",action:nil,keyEquivalent:"")
+            item.isEnabled=false;menu.addItem(item)
+        } else {
+            for device in devices {
+                let item=NSMenuItem(title:device.name,action:#selector(selectOutputDevice(_:)),keyEquivalent:"")
+                item.target=self;item.representedObject=AudioDeviceItem(device)
+                item.state=device.id==selected ? .on:.off;item.isEnabled = !choosingOutput;menu.addItem(item)
+            }
+        }
+        return menu
+    }
+    @objc private func selectOutputDevice(_ item:NSMenuItem){
+        guard !choosingOutput,let device=(item.representedObject as? AudioDeviceItem)?.device else{return}
+        choosingOutput=true
+        DispatchQueue.global(qos:.utility).async{[weak self] in
+            let failure=AudioOutputHAL.choose(device)
+            DispatchQueue.main.async{[weak self] in
+                guard let self else{return};self.choosingOutput=false
+                if let failure{self.displayMessage("Выход звука",failure)}
+            }
+        }
     }
     @objc private func toggleHover() { model.toggleHoverExpansion();refreshPanel(animated:false) }
     @objc private func chooseMediaSource() {
@@ -1078,7 +1113,7 @@ private enum SingleInstance {
             for visible in [CGRect(x:0,y:0,width:1920,height:1055), CGRect(x:0,y:0,width:2560,height:1415), CGRect(x:-1920,y:0,width:1920,height:1055)] {
                 let layout = IslandLayout.forVisibleFrame(visible)
                 let frame = layout.frame(in: visible, expanded: true)
-                precondition(frame.midX == visible.midX && frame.maxY == visible.maxY && frame.width == 320 && frame.height == 154)
+                precondition(frame.midX == visible.midX && frame.maxY == visible.maxY && frame.width == 306 && frame.height == 168)
                 for placement in IslandPlacement.allCases {
                     let small=layout.frame(in:visible,expanded:false,placement:placement)
                     let large=layout.frame(in:visible,expanded:true,placement:placement)

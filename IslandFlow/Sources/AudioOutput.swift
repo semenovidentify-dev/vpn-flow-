@@ -90,49 +90,7 @@ enum AudioOutputHAL {
         print("PASS CoreAudio default output list, invalid device rejection and current-output no-op (no route changed)")
     }
 }
-private final class AudioDeviceItem:NSObject {
+final class AudioDeviceItem:NSObject {
     let device:AudioOutputDevice
     init(_ device:AudioOutputDevice){self.device=device}
-}
-struct AudioOutputButton:NSViewRepresentable {
-    let interaction:(Bool)->Void
-    let result:(String?)->Void
-    func makeCoordinator()->Coordinator{Coordinator(self)}
-    func makeNSView(context:Context)->NSButton {
-        let symbol=NSImage(systemSymbolName:"airplayaudio",accessibilityDescription:"Устройство вывода звука")
-        let icon=symbol?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize:16,weight:.regular)) ?? symbol ?? NSImage(size:NSSize(width:16,height:16))
-        let button=NSButton(image:icon,target:context.coordinator,action:#selector(Coordinator.open(_:)))
-        button.isBordered=false;button.imageScaling = .scaleProportionallyDown;button.contentTintColor = .secondaryLabelColor
-        button.toolTip="Системное устройство вывода звука"
-        button.setAccessibilityLabel("Выбрать устройство вывода звука")
-        return button
-    }
-    func updateNSView(_ view:NSButton,context:Context){context.coordinator.parent=self}
-    final class Coordinator:NSObject {
-        var parent:AudioOutputButton
-        private var choosing=false
-        init(_ parent:AudioOutputButton){self.parent=parent}
-        @objc func open(_ sender:NSButton){
-            guard !choosing else{return}
-            parent.interaction(true);defer{parent.interaction(false)}
-            let devices=AudioOutputHAL.devices(),selected=AudioOutputHAL.current()
-            let menu=NSMenu(title:"Выход звука");menu.autoenablesItems=false
-            if devices.isEmpty {
-                let item=NSMenuItem(title:"Нет доступных устройств",action:nil,keyEquivalent:"");item.isEnabled=false;menu.addItem(item)
-            } else {
-                for device in devices {
-                    let item=NSMenuItem(title:device.name,action:#selector(choose(_:)),keyEquivalent:"")
-                    item.target=self;item.representedObject=AudioDeviceItem(device);item.state=device.id==selected ? .on:.off;menu.addItem(item)
-                }
-            }
-            menu.popUp(positioning:nil,at:NSPoint(x:0,y:sender.bounds.minY-2),in:sender)
-        }
-        @objc func choose(_ item:NSMenuItem){
-            guard !choosing,let device=(item.representedObject as? AudioDeviceItem)?.device else{return};choosing=true
-            DispatchQueue.global(qos:.utility).async{[weak self] in
-                let failure=AudioOutputHAL.choose(device)
-                DispatchQueue.main.async{[weak self] in self?.choosing=false;self?.parent.result(failure)}
-            }
-        }
-    }
 }

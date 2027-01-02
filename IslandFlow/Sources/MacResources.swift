@@ -38,6 +38,11 @@ enum MacResources {
         precondition(utilization((0,0),(3,7))==30)
         precondition(utilization((10,20),(9,20))==nil)
         if let m=memory(){precondition(m.total>0 && m.used<=m.total)}
+        if ProcessInfo.processInfo.environment["GITHUB_ACTIONS"]=="true",ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"]=="github-hosted" {
+            let start=cpuTicks();Thread.sleep(forTimeInterval:0.22)
+            precondition(utilization(start,cpuTicks()) != nil && memory() != nil)
+            print("PASS actual hosted aggregate Mach CPU/RAM counters; values not persisted")
+        }
         print("PASS aggregate resource snapshot arithmetic; no persistent samples")
     }
 }

@@ -33,7 +33,7 @@ function html(withControls,title){
  'skip(0);go.onclick=async()=>{await audio.play();navigator.mediaSession.playbackState="playing"};audio.onpause=()=>navigator.mediaSession.playbackState="paused";audio.onplay=()=>navigator.mediaSession.playbackState="playing";</script>';
 }
 const compact=()=>{const r=rect();return r&&r[3]>=16&&r[3]<=36};
-const expanded=()=>rect()?.[3]===154;
+const expanded=()=>rect()?.[3]===168;
 function clickAt(x,y){const r=rect();clicks(r[0]+x,r[1]+y)}
 async function expand(){await waitFor(compact);const r=rect();run("move",String(r[0]+r[2]/2),String(r[1]+r[3]/2));await waitFor(expanded);await delay(520)}
 async function collapse(){await waitFor(expanded);run("move","15","400");await waitFor(compact);await delay(170)}
@@ -77,9 +77,9 @@ function screen(name){cp.execFileSync("screencapture",["-x",path.join(E,name+".p
   const host=stats().find(s=>s.pid!==PID).pid;
   for(let i=0;i<20;i++){await expand();assert(windows().some(r=>r[3]<=36&&r[1]<=2));await collapse();assert.equal(stats().find(s=>s.pid!==PID).pid,host)}
   console.log("PASS 20 expand/collapse, same native host");
-  await expand();clickAt(98,122);clickAt(222,122);await delay(400);
+  await expand();clickAt(78,130);clickAt(228,130);await delay(400);
   assert(await page.evaluate(()=>decoy===0&&!audio.paused));
-  clickAt(160,122);await waitFor(()=>page.evaluate(()=>audio.paused));await delay(400);
+  clickAt(153,130);await waitFor(()=>page.evaluate(()=>audio.paused));await delay(400);
   console.log("PASS disabled previous and next, decoy ignored, app pause over Native Messaging");
   await collapse();await delay(800);assert(compact(),"Paused track must stay visible");await expand();console.log("PASS paused current track remains in menu strip and hover reopens it");
   await page.evaluate(()=>{window.ticks=0});
@@ -121,14 +121,14 @@ function screen(name){cp.execFileSync("screencapture",["-x",path.join(E,name+".p
   const at=rect();
   assert((await live()).canSeek,"HTMLAudioElement seekable ranges missing");
   const seekBefore=await q.evaluate(()=>audio.currentTime);
-  run("drag",String(at[0]+64),String(at[1]+79),String(at[0]+210),String(at[1]+79));
+  run("drag",String(at[0]+64),String(at[1]+90),String(at[0]+210),String(at[1]+90));
   await waitFor(()=>q.evaluate(()=>audio.currentTime>110 && audio.currentTime<150),3500);
   console.log("PASS pointer scrub verified on HTMLAudioElement",seekBefore,"=>",await q.evaluate(()=>audio.currentTime));
   await delay(500);
   let latencies=[];
   for(let i=0;i<24;i++){
     const t=Date.now(),expected=i%2===0;
-    clickAt(160,122);
+    clickAt(153,130);
     await waitFor(()=>q.evaluate(v=>audio.paused===v,expected),4500);
     latencies.push(Date.now()-t);
     await delay(240);
@@ -136,14 +136,14 @@ function screen(name){cp.execFileSync("screencapture",["-x",path.join(E,name+".p
   console.log("PASS 24 consecutive play/pause, observed ms including probe startup + pointer dwell",JSON.stringify(latencies));
   for(let i=0;i<12;i++){
     const expected=i%2===0?2:1;
-    clickAt(i%2===0?222:98,122);
+    clickAt(i%2===0?228:78,130);
     await waitFor(async()=>await q.evaluate(n=>window.count===n,expected)&&(await live()).title.endsWith(" "+expected),4500);
     await delay(300);
   }
   assert(await q.evaluate(()=>swaps===12&&decoy===0));console.log("PASS 12 previous/next commands confirmed by real DOM change on isolated synthetic page");
   const previous=await q.evaluate(()=>audio.currentTime);
   await q.evaluate(()=>document.querySelector('[aria-label="Предыдущая песня"]').onclick=()=>audio.currentTime=0);
-  clickAt(98,122);
+  clickAt(78,130);
   await waitFor(()=>q.evaluate(()=>audio.currentTime<4),3000);
   assert(previous>10 && await q.evaluate(()=>count===1));
   console.log("PASS previous restarted the current track",previous,"=>",await q.evaluate(()=>audio.currentTime));
@@ -171,7 +171,7 @@ function screen(name){cp.execFileSync("screencapture",["-x",path.join(E,name+".p
   // automatic path repair. No toolbar click, reload or tab refresh allowed.
   await q.bringToFront();
   if(!await q.evaluate(()=>audio.paused)){
-    await expand();clickAt(160,122);
+    await expand();clickAt(153,130);
     await waitFor(()=>q.evaluate(()=>audio.paused));await collapse();
   }
   await waitFor(ready);await waitFor(compact);

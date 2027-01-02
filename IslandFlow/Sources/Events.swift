@@ -324,6 +324,7 @@ final class IslandEvents:NSObject,ObservableObject {
         menu.addItem(.separator())
         add("Тест карточки",#selector(testCard))
         add("Видимые уведомления macOS (эксперимент)",#selector(toggleBanners),nil,enabled(.banner) && mode == .cards)
+        if enabled(.banner) {add("Проверить значок уведомления…",#selector(bannerDiagnostic))}
         if enabled(.banner) && !AXIsProcessTrusted() { add("Разрешение универсального доступа…",#selector(openAccessibility)) }
         for k in EventKind.allCases where k != .test && k != .banner && k != .music {add(k.title,#selector(toggle(_:)),k.rawValue,enabled(k))}
         menu.addItem(.separator())
@@ -336,6 +337,11 @@ final class IslandEvents:NSObject,ObservableObject {
         manual=true
         let e=IslandEvent(kind:.test,title:"Island Flow",detail:"Тестовая карточка")
         if queue.insert(e) {updateCount();present()}
+    }
+    @objc private func bannerDiagnostic(){
+        let alert=NSAlert();alert.messageText="Источник значка уведомления"
+        alert.informativeText=VisibleBannerSource.identityDiagnostic()
+        alert.addButton(withTitle:"OK");alert.runModal()
     }
     @objc private func openAccessibility(){
         if let url=URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"){NSWorkspace.shared.open(url)}
