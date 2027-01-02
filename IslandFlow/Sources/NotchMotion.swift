@@ -2,6 +2,7 @@
 // Revision 0d91ac0940f679bf306315fa5ba590e11e46cc3c
 // Original license: ThirdParty/NotchKit-LICENSE.txt (also inside the app).
 import SwiftUI
+import AppKit
 
 // MARK: - NotchMotion
 

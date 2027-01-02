@@ -35,7 +35,7 @@ struct IslandMorphSurface<Expanded:View>:View {
     @ObservedObject var presentation:SheetPresentation
     @ViewBuilder let expanded:(CGSize)->Expanded
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.accessibilityContrast) private var contrast
+    @Environment(\.colorSchemeContrast) private var contrast
     @Namespace private var glassNamespace
     private var isOpen:Bool{presentation.phase == .expanded}
     private var motion:NotchMotion{presentation.motion}
