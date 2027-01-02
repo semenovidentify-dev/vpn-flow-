@@ -241,13 +241,30 @@
       const meta=navigator.mediaSession?.metadata;
       if(clean(meta?.title)!==title||clean(meta?.artist)!==artist||
          !meta?.artwork?.some(a=>safeLocalURL(a.src)===url))return;
-      item.art=encodeImage(image);send(true);
+      item.art=encodeImage(image);artworkSnapshot=null;send(true);
     };
     image.onerror=()=>{};
     // Only the exact data/blob supplied in the current MediaMetadata. A blob
     // must belong to this Yandex page; no fetch to any website.
     image.src=url;
     return item.art;
+  }
+  // Same-origin metadata may refer to an image the current document has
+  // already decoded. Exact CSS lookup only; no scanning galleries or fetching
+  // an unapproved address. The resolved currentSrc must match the metadata.
+  function exactDecodedImage(srcs){
+    if(typeof CSS==="undefined"||typeof CSS.escape!=="function")return null;
+    for(const src of srcs){
+      try {
+        if(typeof src!=="string"||src.length>1024)continue;
+        const u=new URL(src,location.href);
+        if(u.origin!==location.origin||u.protocol!=="https:"||u.username||u.password||u.port)continue;
+        const values=[u.href,u.pathname+u.search+u.hash];
+        const img=document.querySelector(values.map(v=>`img[src="${CSS.escape(v)}"]`).join(","));
+        if(img?.complete&&img.naturalWidth&&(img.currentSrc||img.src)===u.href)return img;
+      }catch{}
+    }
+    return null;
   }
   let artworkSnapshot=null;
   function artwork(meta,title,artist){
@@ -265,7 +282,7 @@
     // as fallback if metadata lacks a usable URL.
     const expected=target??dom?.url;
     const probe=coverProbe(srcs[0]??dom?.source);
-    let image=null;
+    let image=target?null:exactDecodedImage(srcs);
     if(!image&&dom&&(!asset||coverKey(dom.url)===asset))image=dom.img;
     if(image){
       const src=image.currentSrc||image.src;
