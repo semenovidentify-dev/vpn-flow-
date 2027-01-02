@@ -66,6 +66,9 @@ struct MenuSample {
     }
     var trace = ""
     var denied = false
+    var musicPill: CGRect?
+    var musicPopup: CGRect?
+    var popupEvidence = ""
     var companions: [Item] = []
     var group: CGRect?
     var count: Int = 0
@@ -115,42 +118,31 @@ struct MenuSample {
     }
 }
 
-// The native pill remains owned by macOS. Our capsule occupies only our
-// own temporary NSStatusItem space; never cover a foreign menu item.
-struct SideBySide {
-    static let quotaWidth: CGFloat = 166
-    static let separation: CGFloat = 6
-
-    struct Layout {
-        let targetNativeMid: CGFloat
-        let quota: CGRect
-        let fits: Bool
-        let combinedMid: CGFloat
-    }
-
-    static func layout(native: CGRect, companions: [CGRect], neighbors: [CGRect],
-                       ownSpace: CGRect?, display: CGRect) -> Layout {
-        var occupied = native
-        // Privacy indicators may be attached to either side. Include only
-        // contiguous protected pills, never merge an unrelated distant icon.
-        var remaining = companions
-        while let i = remaining.firstIndex(where: { c in
-            c.minX <= occupied.maxX + 16 && c.maxX >= occupied.minX - 16
-                && abs(c.midY-native.midY) <= max(native.height,c.height)/2
-        }) {
-            occupied = occupied.union(remaining.remove(at:i))
+// Quartz coordinates. An unrelated menu item never qualifies on geometry alone:
+// its owner/relationship must first be established by the scoped observer.
+struct MusicPopupPlacement {
+    static func select(pill: CGRect, candidates: [CGRect], display: CGRect) -> CGRect? {
+        let eligible = candidates.filter { p in
+            p.width >= 160 && p.width <= 640 && p.height >= 80 && p.height <= 720 &&
+            p.minY >= pill.minY && p.minY <= pill.maxY + 64 &&
+            p.maxY < display.maxY && p.minX >= display.minX && p.maxX <= display.maxX &&
+            p.minX-24 <= pill.midX && p.maxX+24 >= pill.midX
         }
-        let start = max(occupied.maxX + separation, ownSpace?.minX ?? occupied.maxX + separation)
-        let h: CGFloat = 26
-        let quota = CGRect(x:start,y:native.midY-h/2,width:quotaWidth,height:h)
-        let combined = occupied.union(quota)
-        let target = native.midX + display.midX - combined.midX
-        let spaceFits = ownSpace.map { area in
-            quota.minX >= area.minX - 0.5 && quota.maxX <= area.maxX + 0.5 &&
-            quota.midY >= area.minY - 2 && quota.midY <= area.maxY + 2
-        } ?? false
-        let fits = spaceFits && display.contains(quota) &&
-            !neighbors.contains { $0.intersects(quota) } && !companions.contains { $0.intersects(quota) }
-        return Layout(targetNativeMid:target,quota:quota,fits:fits,combinedMid:combined.midX)
+        var unique: [CGRect] = []
+        for r in eligible {
+            if !unique.contains(where: {
+                abs($0.minX-r.minX) <= 3 && abs($0.minY-r.minY) <= 3 &&
+                abs($0.width-r.width) <= 6 && abs($0.height-r.height) <= 6
+            }) { unique.append(r) }
+        }
+        return unique.count == 1 ? unique[0] : nil
+    }
+    static func quotaBelow(popup: CGRect, display: CGRect) -> CGRect? {
+        let height: CGFloat = 142
+        let width = min(420,max(245,popup.width))
+        let x = min(display.maxX-width-4,max(display.minX+4,popup.midX-width/2))
+        let y = popup.maxY+8
+        let r = CGRect(x:x,y:y,width:width,height:height)
+        return display.contains(r) ? r : nil
     }
 }

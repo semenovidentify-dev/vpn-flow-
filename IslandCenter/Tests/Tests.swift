@@ -79,47 +79,24 @@ import Foundation
         }
 
         let screen = CGRect(x:0,y:0,width:1920,height:1080)
-        let native = CGRect(x:931,y:3,width:59,height:24)
-        let space = CGRect(x:998,y:0,width:420,height:30)
-        let initialPair = SideBySide.layout(native:native,companions:[],neighbors:[],ownSpace:space,display:screen)
-        precondition(initialPair.fits && abs(initialPair.targetNativeMid-873.0) < 0.001)
-        let shift = initialPair.targetNativeMid-native.midX
-        let aligned = SideBySide.layout(native:native.offsetBy(dx:shift,dy:0),companions:[],neighbors:[],ownSpace:space.offsetBy(dx:shift,dy:0),display:screen)
-        precondition(aligned.fits && abs(aligned.combinedMid-screen.midX)<0.001)
-        precondition(aligned.quota.minX >= native.offsetBy(dx:shift,dy:0).maxX+6)
-        let companion = CGRect(x:998,y:3,width:54,height:24)
-        let avSpace = CGRect(x:1060,y:0,width:420,height:30)
-        let avPair = SideBySide.layout(native:native,companions:[companion],neighbors:[],ownSpace:avSpace,display:screen)
-        precondition(avPair.fits && !avPair.quota.intersects(companion))
-        let shiftAV = avPair.targetNativeMid-native.midX
-        let avAligned = SideBySide.layout(native:native.offsetBy(dx:shiftAV,dy:0),companions:[companion.offsetBy(dx:shiftAV,dy:0)],neighbors:[],ownSpace:avSpace.offsetBy(dx:shiftAV,dy:0),display:screen)
-        precondition(avAligned.fits && abs(avAligned.combinedMid-screen.midX)<0.001)
-        let leftPrivacy = CGRect(x:870,y:3,width:55,height:24)
-        let leftPair = SideBySide.layout(native:native,companions:[leftPrivacy],neighbors:[],ownSpace:space,display:screen)
-        let dxLeft = leftPair.targetNativeMid-native.midX
-        let leftAligned = SideBySide.layout(native:native.offsetBy(dx:dxLeft,dy:0),companions:[leftPrivacy.offsetBy(dx:dxLeft,dy:0)],neighbors:[],ownSpace:space.offsetBy(dx:dxLeft,dy:0),display:screen)
-        precondition(leftAligned.fits && abs(leftAligned.combinedMid-screen.midX)<0.001)
-        // Removing the private pill must update the target, not retain its width.
-        let withoutPrivacy = SideBySide.layout(native:native.offsetBy(dx:dxLeft,dy:0),companions:[],neighbors:[],ownSpace:space.offsetBy(dx:dxLeft,dy:0),display:screen)
-        precondition(abs(withoutPrivacy.targetNativeMid-leftAligned.targetNativeMid) > 20)
-        precondition(!SideBySide.layout(native:native,companions:[],neighbors:[initialPair.quota],ownSpace:space,display:screen).fits)
-        precondition(!SideBySide.layout(native:native,companions:[],neighbors:[],ownSpace:space.insetBy(dx:165,dy:0),display:screen).fits)
-        precondition(!SideBySide.layout(native:native,companions:[],neighbors:[],ownSpace:nil,display:screen).fits)
-        precondition(!SideBySide.layout(native:native,companions:[CGRect(x:1120,y:3,width:30,height:24)],neighbors:[],ownSpace:space,display:screen).fits)
-        for width: CGFloat in [59,112,210] {
-          for cx: CGFloat in [960,1280] {
-            for offset: CGFloat in [-1920,0] {
-            let display = CGRect(x:offset,y:0,width:cx*2,height:1080)
-            let n = CGRect(x:offset+cx-width/2,y:3,width:width,height:24)
-            let own = CGRect(x:n.maxX+8,y:0,width:420,height:30)
-            let one = SideBySide.layout(native:n,companions:[],neighbors:[],ownSpace:own,display:display)
-            let dx = one.targetNativeMid-n.midX
-            let pair = SideBySide.layout(native:n.offsetBy(dx:dx,dy:0),companions:[],neighbors:[],ownSpace:own.offsetBy(dx:dx,dy:0),display:display)
-            precondition(pair.fits && abs(pair.combinedMid-display.midX)<0.001)
-            }
-          }
-        }
-        print("PASS side by side alignment: real 59 pt native pill, protected indicator, collision and space checks, 12 screen/group combinations")
+        let pill = CGRect(x:931,y:3,width:59,height:24)
+        let actualLike = CGRect(x:810,y:36,width:300,height:168)
+        let expectedQuota = CGRect(x:810,y:212,width:300,height:142)
+        precondition(MusicPopupPlacement.select(pill:pill,candidates:[],display:screen) == nil)
+        precondition(MusicPopupPlacement.select(pill:pill,candidates:[pill],display:screen) == nil)
+        precondition(MusicPopupPlacement.select(pill:pill,candidates:[actualLike],display:screen) == actualLike)
+        precondition(MusicPopupPlacement.select(pill:pill,candidates:[actualLike,actualLike.offsetBy(dx:1,dy:1)],display:screen) == actualLike)
+        precondition(MusicPopupPlacement.select(pill:pill,candidates:[actualLike,actualLike.insetBy(dx:0,dy:-10)],display:screen) == nil)
+        precondition(MusicPopupPlacement.select(pill:pill,candidates:[actualLike.offsetBy(dx:400,dy:0)],display:screen) == nil)
+        precondition(MusicPopupPlacement.select(pill:pill,candidates:[actualLike.offsetBy(dx:0,dy:90)],display:screen) == nil)
+        precondition(MusicPopupPlacement.quotaBelow(popup:actualLike,display:screen) == expectedQuota)
+        precondition(MusicPopupPlacement.quotaBelow(popup:actualLike.offsetBy(dx:0,dy:820),display:screen) == nil)
+        precondition(!actualLike.intersects(expectedQuota) && actualLike.midX == expectedQuota.midX)
+        let offsetScreen = screen.offsetBy(dx:-1920,dy:40)
+        let offsetPopup = actualLike.offsetBy(dx:-1920,dy:40)
+        precondition(MusicPopupPlacement.select(pill:pill.offsetBy(dx:-1920,dy:40),candidates:[offsetPopup],display:offsetScreen) == offsetPopup)
+        precondition(MusicPopupPlacement.quotaBelow(popup:offsetPopup,display:offsetScreen) == expectedQuota.offsetBy(dx:-1920,dy:40))
+        print("PASS popup-only visibility, exact below placement, ambiguity, wrong location, insufficient room and offset display")
         print("PASS menu transitions, 16 pt insets, segment rounding, preserving AV, excluding protection indicator")
         print("PASS one/two activities, timer only, secondary screen, missing/moved/anonymous neighbors, rollback conditions")
         print("PASS 12 convergence cases, reverse and static menu item detection")

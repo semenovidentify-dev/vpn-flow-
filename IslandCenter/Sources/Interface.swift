@@ -4,7 +4,6 @@ import Darwin
 
 struct Usage: View {
     @ObservedObject var model: Model
-    let expanded: Bool
     func tint(_ w: CodexWindowQuota) -> Color {
         if model.error != nil {return .gray}
         return w.remaining <= 10 ? .orange : (w.minutes == 300 ? .mint : .cyan)
@@ -24,60 +23,36 @@ struct Usage: View {
     }
     var body: some View {
         let windows: [CodexWindowQuota] = model.expired ? [] : (model.snapshot?.windows ?? [])
-        Group {
-            if expanded {
-                VStack(spacing:11) {
-                    HStack {
-                        Text("Codex · остаток").font(.headline)
-                        Spacer()
-                        Button(action:model.loadQuota){Image(systemName:"arrow.clockwise")}.disabled(model.reading).help("Обновить лимиты")
-                        Button { model.displaySettings?() } label:{Image(systemName:"gearshape")}.help("Настройки")
-                        Button {model.detail = false} label:{ Image(systemName:"chevron.up") }.help("Свернуть")
-                    }.buttonStyle(.plain)
-                    if windows.isEmpty {
-                        Text(model.error ?? (model.reading ? "Запрашиваю данные…" : "Лимиты пока недоступны")).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                    } else {
-                        ForEach(windows.indices,id:\.self){ i in
-                            let w = windows[i]
-                            HStack(spacing:8) {
-                                ring(w)
-                                Text(w.windowName)
-                                Text("\(w.remaining)%").fontWeight(.semibold).monospacedDigit()
-                                Spacer()
-                                Text(reset(w)).foregroundStyle(.secondary)
-                            }.font(.system(size:12))
-                        }
-                    }
-                    Spacer(minLength:0)
-                    if let sample = model.sampled, !windows.isEmpty {
-                        HStack(spacing:3) {
-                            Text(model.error == nil ? "Остаток на" : "Последние данные на")
-                            Text(sample,style:.time)
-                            Spacer()
-                            Text("Сброс по местному времени")
-                        }.font(.system(size:10)).foregroundStyle(.secondary)
-                    }
-                }.padding(16).frame(width:294,height:152)
+        VStack(spacing:11) {
+            HStack {
+                Text("Codex · остаток").font(.headline)
+                Spacer()
+                Button(action:model.loadQuota){Image(systemName:"arrow.clockwise")}.disabled(model.reading).help("Обновить лимиты")
+            }.buttonStyle(.plain)
+            if windows.isEmpty {
+                Text(model.error ?? (model.reading ? "Запрашиваю данные…" : "Лимиты пока недоступны")).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             } else {
-                Button {model.detail = true} label: {
-                    HStack(spacing:5) {
-                        if windows.isEmpty {
-                            Image(systemName:"gauge.with.dots.needle.50percent")
-                            Text(model.reading ? "Обновляю…" : "Лимит недоступен")
-                        } else {
-                            ForEach(windows.indices,id:\.self) { i in
-                                let w = windows[i]
-                                if i > 0 {Capsule().fill(.white.opacity(0.22)).frame(width:1,height:12)}
-                                ring(w)
-                                Text(w.minutes == 10080 ? "7д" : w.windowName.replacingOccurrences(of:" ",with:"").replacingOccurrences(of:".",with:"")).foregroundStyle(.secondary)
-                                Text("\(w.remaining)%").monospacedDigit().fontWeight(.semibold)
-                            }
-                        }
-                    }.font(.system(size:11)).frame(width:166,height:26).contentShape(Capsule())
-                }.buttonStyle(.plain).help("Остаток Codex. Нажмите, чтобы увидеть время сброса")
+                ForEach(windows.indices,id:\.self){ i in
+                    let w = windows[i]
+                    HStack(spacing:8) {
+                        ring(w)
+                        Text(w.windowName)
+                        Text("\(w.remaining)%").fontWeight(.semibold).monospacedDigit()
+                        Spacer()
+                        Text(reset(w)).foregroundStyle(.secondary)
+                    }.font(.system(size:12))
+                }
             }
-        }
-        .glassEffect(.regular.tint(.black.opacity(0.4)),in:RoundedRectangle(cornerRadius:expanded ? 24 : 13,style:.continuous))
+            Spacer(minLength:0)
+            if let sample = model.sampled, !windows.isEmpty {
+                HStack(spacing:3) {
+                    Text(model.error == nil ? "Остаток на" : "Последние данные на")
+                    Text(sample,style:.time)
+                    Spacer()
+                }.font(.system(size:10)).foregroundStyle(.secondary)
+            }
+        }.padding(16).frame(width:model.quotaWidth,height:142)
+        .glassEffect(.regular.tint(.black.opacity(0.4)),in:RoundedRectangle(cornerRadius:24,style:.continuous))
         .preferredColorScheme(.dark)
         .contextMenu {
             Button("Настройки"){model.displaySettings?()}
@@ -136,13 +111,14 @@ struct Setup: View {
             }
 
             Divider()
-            Toggle("Лимиты Codex рядом с активностями",isOn:$model.quotas).toggleStyle(.switch)
+            Toggle("Лимиты Codex только при открытом плеере",isOn:$model.quotas).toggleStyle(.switch)
             if model.quotas {
                 HStack {
-                    Text(model.error ?? (model.reading ? "Запрашиваю данные…" : "Нажмите на проценты, чтобы увидеть время сброса.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                    Text(model.error ?? (model.reading ? "Запрашиваю данные…" : "Откройте системный плеер, чтобы увидеть лимиты и время сброса.")).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                     Spacer()
                     Button(action:model.loadQuota){Image(systemName:"arrow.clockwise")}.disabled(model.reading).help("Обновить")
                 }
+                Text(model.popupStatus).font(.caption).foregroundStyle(.secondary)
                 if let snapshot = model.snapshot, !model.expired {
                     Text(snapshot.windows.map { $0.windowName + "  " + String($0.remaining) + "%" }.joined(separator:"    ·    ")).font(.callout.monospacedDigit())
                 }

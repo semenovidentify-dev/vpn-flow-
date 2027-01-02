@@ -27,8 +27,8 @@ struct Monitor {
     @Published var quotas = UserDefaults.standard.object(forKey:"showQuota") as? Bool ?? true {
         didSet {
             UserDefaults.standard.set(quotas,forKey:"showQuota")
-            if quotas {loadQuota()} else {snapshot = nil; detail = false}
-            reset()
+            if quotas {loadQuota()} else {snapshot = nil; hideQuota()}
+            place()
         }
     }
     @Published var reading = false
@@ -36,18 +36,18 @@ struct Monitor {
     @Published var error: String?
     @Published var sampled: Date?
     @Published var detail = false {didSet {place()}}
+    @Published var quotaWidth: CGFloat = 294
+    @Published var popupStatus = "Откройте системный плеер Apple"
+    private var nativePopup: CGRect?
     var displaySettings: (() -> Void)?
     private let reader = PillReader()
     private let balance = Balance()
     private var adjust = Alignment()
     private var baseline: MenuSample?
     private var transient: Int = 0
-    private let tile = Overlay(level: .statusBar)
-    private let detailTile = Overlay(level: .floating)
-    private var quotaFrame: CGRect?
+    private let tile = Overlay(level: .floating)
     private var timer: Timer?
     private var quotaTimer: Timer?
-    private var outsideMonitor: Any?
     private var epoch = 0, missing = 0
     private var lastRead: Date?
     private var paused = false
@@ -56,17 +56,10 @@ struct Monitor {
     private var grewGap = false
     private var retry = Date.distantPast
     func start() {
-        let host = NSHostingView(rootView: Usage(model:self,expanded:false))
+        let host = NSHostingView(rootView: Usage(model:self))
         host.sizingOptions = []
         tile.contentView = host
         tile.appearance = NSAppearance(named:.darkAqua)
-        let expanded = NSHostingView(rootView: Usage(model:self,expanded:true))
-        expanded.sizingOptions = []
-        detailTile.contentView = expanded
-        detailTile.appearance = tile.appearance
-        outsideMonitor = NSEvent.addGlobalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown]) { [weak self] _ in
-            if self?.detail == true {self?.detail = false}
-        }
         let nc = NSWorkspace.shared.notificationCenter
         for n in [NSWorkspace.willSleepNotification,NSWorkspace.screensDidSleepNotification,NSWorkspace.sessionDidResignActiveNotification] {
             nc.addObserver(self,selector:#selector(sleepNotice(_:)),name:n,object:nil)
@@ -92,14 +85,17 @@ struct Monitor {
         epoch += 1
         timer?.invalidate()
         quotaTimer?.invalidate()
-        if let m = outsideMonitor {NSEvent.removeMonitor(m)}
         NSWorkspace.shared.notificationCenter.removeObserver(self)
         NotificationCenter.default.removeObserver(self)
         balance.clear()
         baseline = nil
         transient = 0
         tile.orderOut(nil)
-        detailTile.orderOut(nil)
+    }
+    func hideQuota() {
+        nativePopup = nil
+        if detail {detail = false}
+        tile.orderOut(nil)
     }
     func checkQuota() {
         guard !paused, quotas else {return}
@@ -160,20 +156,12 @@ struct Monitor {
         let center = display.screen.frame.midX
         // Observed on the 30 pt menu bar: 8 pt margin, 59 pt music pill.
         let estimated = x - 37.5 - (av ? 62 : 0)
-        let target = quotas ? center - (SideBySide.quotaWidth + 8 + (av ? 62 : 0))/2 : center
-        let delta = estimated - target
+        let delta = estimated - center
         let stats = String(format: "Расчётное X  %.1f     ·     Центр  %.1f",estimated,center)
         if coordinates != stats {coordinates = stats}
         if abs(delta) <= 0.51 {
             calibrationTries = 0
-            if quotas {
-                let top = display.screen.frame.maxY
-                let h: CGFloat = 26
-                let frame = CGRect(x:x,y:top-2-h,width:SideBySide.quotaWidth,height:h)
-                quotaFrame = balance.span.map { $0.minX <= frame.minX + 0.5 && $0.maxX >= frame.maxX - 0.5 } == true ? frame : nil
-                place()
-            }
-            status(quotas ? "Расчётное положение Apple + Codex. Проверьте визуально." : "Отступ рассчитан для одной музыкальной капсулы шириной 59 пт. Проверьте положение визуально.")
+            status("Отступ рассчитан для одной музыкальной капсулы шириной 59 пт. Проверьте положение визуально.")
             return
         }
         let next = referenceWidth + delta
@@ -181,8 +169,6 @@ struct Monitor {
             fail("Не удалось подобрать отступ. Выберите ручной режим.")
             return
         }
-        quotaFrame = nil
-        place()
         calibrationTries += 1
         referenceWidth = next
         balance.change(to:next)
@@ -190,19 +176,16 @@ struct Monitor {
     }
 
     func manualTick() {
-        if quotas, let d = Monitor.current, let free = balance.span, free.width >= SideBySide.quotaWidth {
-            quotaFrame = CGRect(x:free.minX,y:d.screen.frame.maxY-28,width:SideBySide.quotaWidth,height:26)
-        } else {quotaFrame = nil}
-        place()
         let spans = balance.geometry
         let stats = spans.isEmpty ? "" : "Границы отступа  " + spans
         if coordinates != stats {coordinates = stats}
-        nextSample = Date().addingTimeInterval(1)
-        if measuring, trusted, let display = Monitor.current,
+        nextSample = Date().addingTimeInterval(quotas && trusted ? 0.35 : 1)
+        if (measuring || quotas), trusted, let display = Monitor.current,
            let pid = NSRunningApplication.runningApplications(withBundleIdentifier:ApplePill.owner).first?.processIdentifier {
             let token = epoch
             reader.sample(pid:pid,bounds:display.bounds) { [weak self] report in
                 guard let self, self.epoch == token else {return}
+                self.observePopup(report,display)
                 let msg = (report?.trace ?? "Нет данных") + (report?.group.map {String(format:" · X %.1f",$0.midX)} ?? "")
                 if self.debugText != msg {self.debugText = msg}
                 if let r = report, let rect = r.group {
@@ -217,7 +200,7 @@ struct Monitor {
 
     func reset() {
         epoch += 1
-        quotaFrame = nil
+        hideQuota()
         balance.clear()
         baseline = nil
         transient = 0
@@ -237,28 +220,39 @@ struct Monitor {
     }
     private func fail(_ reason:String) {
         epoch += 1
-        quotaFrame = nil
+        hideQuota()
         balance.clear()
         baseline = nil
         transient = 0
         adjust = Alignment()
         failed = true
         retry = Date().addingTimeInterval(20)
-        place()
         status(reason)
     }
     private func tick() {
-        guard !paused, Date() >= nextSample, mode != .off else {return}
-        if mode == .music {if let d = Monitor.current {estimate(d)};return}
+        guard !paused, Date() >= nextSample else {return}
+        if mode == .music || mode == .off {
+            guard let d = Monitor.current else {hideQuota();return}
+            if mode == .music && nativePopup == nil {estimate(d)} else {nextSample = Date().addingTimeInterval(0.35)}
+            if quotas, ApplePill.allowed(), let pid = NSRunningApplication.runningApplications(withBundleIdentifier:ApplePill.owner).first?.processIdentifier {
+                let token = epoch
+                reader.sample(pid:pid,bounds:d.bounds) { [weak self] result in
+                    guard let self, self.epoch == token else {return}
+                    self.observePopup(result,d)
+                }
+            } else {hideQuota()}
+            return
+        }
         let approved = ApplePill.allowed()
         if trusted != approved {trusted = approved;reset();return}
-        if mode == .size {manualTick();return}
+        if mode == .size {if !approved {hideQuota()};manualTick();return}
         guard approved else {
+            hideQuota()
             status("Нужен доступ к положению значков в строке меню.")
             nextSample = Date().addingTimeInterval(1)
             return
         }
-        if failed {if Date() >= retry && text.hasPrefix("При проверке изменилось") {reset()};return}
+        if failed {if Date() >= retry && text.hasPrefix("При проверке изменилось") {reset()};hideQuota();return}
         guard let display = Monitor.current else {return}
         guard let pid = NSRunningApplication.runningApplications(withBundleIdentifier:ApplePill.owner).first?.processIdentifier else {
             handle(nil,display); return
@@ -270,12 +264,12 @@ struct Monitor {
         }
     }
     private func handle(_ report:MenuSample?, _ d:Monitor) {
+        observePopup(report,d)
         let msg = (report?.trace ?? "Нет ответа MenuBarAgent") + (report.map { r in
             " · Значки " + r.neighbors.map { String(format:"%.1f", $0.box.midX) }.joined(separator:" ")
         } ?? "")
         if debugText != msg {debugText = msg}
         if report?.denied == true {
-            quotaFrame = nil;place()
             if grewGap || adjust.locked {reset()}
             status("MenuBarAgent не вернул координаты. Можно выбрать «По музыке» без чтения строки меню.")
             nextSample = Date().addingTimeInterval(2)
@@ -289,8 +283,6 @@ struct Monitor {
                 return
             }
             grewGap = false
-            quotaFrame = nil
-            place()
             balance.clear()
             adjust = Alignment()
             baseline = nil
@@ -301,14 +293,9 @@ struct Monitor {
             return
         }
         missing = 0
+        if quotas && report.musicPopup != nil {nextSample = Date().addingTimeInterval(0.35);return}
         guard report.valid else {fail("Между активностями есть другие значки. Отступ убран."); return}
-        let ownSpace = balance.span.map { r in
-            CGRect(x:d.bounds.minX + r.minX-d.screen.frame.minX, y:d.bounds.minY+d.screen.frame.maxY-r.maxY,width:r.width,height:r.height)
-        }
-        let side = SideBySide.layout(native:rect,companions:report.companions.map(\.box),neighbors:report.neighbors.map(\.box),ownSpace:ownSpace,display:d.bounds)
-        if quotas && (!side.fits || abs(side.combinedMid-d.bounds.midX) > 2) {quotaFrame = nil;place()}
-        let target = quotas ? side.targetNativeMid : d.bounds.midX
-        let delta = rect.midX - target
+        let delta = rect.midX - d.bounds.midX
         let stats = String(format: "Live Activities  %d    ·    X  %.1f    ·    Центр  %.1f    ·    Значков  %d",report.count,rect.midX,d.bounds.midX,report.neighbors.count)
         if coordinates != stats {coordinates = stats}
         if grewGap, let initial = baseline, !report.keptNeighbors(from:initial) {
@@ -320,7 +307,7 @@ struct Monitor {
             return
         }
         transient = 0
-        let step = adjust.update(x:rect.midX,target:target,width:d.bounds.width,scale:d.scale)
+        let step = adjust.update(x:rect.midX,target:d.bounds.midX,width:d.bounds.width,scale:d.scale)
         switch step {
         case .width(let v):
             if !grewGap {
@@ -328,8 +315,6 @@ struct Monitor {
                 baseline = report
             }
             grewGap = true
-            quotaFrame = nil
-            place()
             balance.change(to:v)
             status("Проверяю смещение. До центра \(Int(abs(delta).rounded())) пт.")
             nextSample = Date().addingTimeInterval(0.52)
@@ -337,38 +322,34 @@ struct Monitor {
         case .centered:
             grewGap = false
             baseline = nil
-            if quotas {
-                if side.fits {
-                    let r = side.quota
-                    quotaFrame = CGRect(x:d.screen.frame.minX+r.minX-d.bounds.minX,y:d.screen.frame.maxY-(r.maxY-d.bounds.minY),width:r.width,height:r.height)
-                    status(String(format:"Apple + Codex по центру. Отклонение %.1f пт.",abs(side.combinedMid-d.bounds.midX)),ok:true)
-                } else {
-                    quotaFrame = nil
-                    status("Нет безопасного места для Codex рядом с Apple. Освободите строку меню и проверьте снова.")
-                }
-            } else {
-                quotaFrame = nil
-                status(String(format: "Активности Apple по центру. Отклонение %.1f пт.",abs(delta)),ok:true)
-            }
-            place()
-            nextSample = Date().addingTimeInterval(0.77)
+            status(String(format: "Активности Apple по центру. Отклонение %.1f пт.",abs(delta)),ok:true)
+            nextSample = Date().addingTimeInterval(quotas ? 0.4 : 0.77)
         case .unsupported:
             fail("macOS не сдвинула Live Activities на нужное расстояние. Отступ убран.")
         }
     }
-    func place() {
-        guard !paused, quotas, mode != .off, let d = Monitor.current,
-              let frame = quotaFrame else {tile.orderOut(nil);detailTile.orderOut(nil);return}
-        let s = d.screen
-        let top = s.frame.maxY - s.visibleFrame.maxY
-        guard top >= 10, frame.minY >= s.frame.maxY-max(top,NSStatusBar.system.thickness)-3 else {
-            tile.orderOut(nil);detailTile.orderOut(nil);return
+    private func observePopup(_ report: MenuSample?, _ d: Monitor) {
+        guard quotas, let r = report, let popup = r.musicPopup,
+              MusicPopupPlacement.quotaBelow(popup:popup,display:d.bounds) != nil else {
+            if popupStatus != "Откройте системный плеер Apple" {popupStatus = "Откройте системный плеер Apple"}
+            hideQuota()
+            return
         }
+        let wasHidden = nativePopup == nil
+        nativePopup = popup
+        let width = MusicPopupPlacement.quotaBelow(popup:popup,display:d.bounds)?.width ?? 294
+        if quotaWidth != width {quotaWidth = width}
+        if popupStatus != r.popupEvidence {popupStatus = r.popupEvidence}
+        if !detail {detail = true} else {place()}
+        if wasHidden {checkQuota()}
+    }
+    func place() {
+        guard !paused, quotas, detail, let d = Monitor.current, let popup = nativePopup,
+              let r = MusicPopupPlacement.quotaBelow(popup:popup,display:d.bounds) else {tile.orderOut(nil);return}
+        let s = d.screen
+        let frame = CGRect(x:s.frame.minX+r.minX-d.bounds.minX,
+                           y:s.frame.maxY-(r.maxY-d.bounds.minY),
+                           width:r.width,height:r.height)
         tile.put(frame)
-        if detail {
-            let w: CGFloat = 294, h: CGFloat = 152
-            let x = min(s.frame.maxX-w-4,max(s.frame.minX+4,frame.midX-w/2))
-            detailTile.put(CGRect(x:x,y:s.frame.maxY-top-4-h,width:w,height:h))
-        } else {detailTile.orderOut(nil)}
     }
 }

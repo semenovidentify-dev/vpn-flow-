@@ -33,11 +33,6 @@ enum ApplePill {
             if item.length != v {item.length = v}
         }
     }
-    var span: CGRect? {
-        let spans = items.compactMap { $0.button?.window?.frame }.filter { $0.width > 0 }
-        guard !spans.isEmpty,spans.count == items.count else {return nil}
-        return spans.dropFirst().reduce(spans[0]) { $0.union($1) }
-    }
     var leftEdge: CGFloat? {
         let spans = items.compactMap { $0.button?.window?.frame }.filter { $0.width > 0 && $0.minX > 0 }
         guard !spans.isEmpty,spans.count == items.count else {return nil}
@@ -84,6 +79,8 @@ extension ApplePill {
         let start = ProcessInfo.processInfo.systemUptime
         var seen = Set<AXUIElement>()
         var liveFrames: [String] = []
+        var musicNode: AXUIElement?
+        var musicBox: CGRect?
         var ended = false
         func boxOf(_ node: AXUIElement) -> CGRect? {
             var box = CGRect.zero
@@ -108,6 +105,9 @@ extension ApplePill {
                 else {liveFrames.append("нет рамки")}
             }
             guard let box = frame else {return false}
+            if id == "live-activity-pill-com.apple.MediaRemoteUIService" || id.hasPrefix("live-activity-pill-com.apple.MediaRemoteUIService-") {
+                musicNode = node; musicBox = box
+            }
             let entry = MenuSample.Item(id:id,box:box)
             guard !live || entry.live || entry.protected else {return false}
             if !items.contains(where:{$0.id == entry.id && $0.box == entry.box}) {items.append(entry)}
@@ -141,6 +141,69 @@ extension ApplePill {
             }
         }
         var sample = MenuSample(items,bounds:screen)
+        if let pill = musicBox, let node = musicNode {
+            sample.musicPill = pill
+            // First prefer a public accessibility relation originating from
+            // the exact identified Apple music pill, not a title or a click guess.
+            var linked: [CGRect] = []
+            var pending = [node]
+            var linkedSeen = Set<AXUIElement>()
+            for _ in 0..<4 {
+                var more: [AXUIElement] = []
+                for item in pending {
+                    guard linkedSeen.insert(item).inserted, linkedSeen.count <= 48,
+                          ProcessInfo.processInfo.systemUptime-start < 1.7 else {break}
+                    if item != node, let box = boxOf(item),
+                       let role = attr(item,kAXRoleAttribute) as? String,
+                       ["AXPopover","AXWindow","AXDialog","AXSheet"].contains(role) { linked.append(box) }
+                    more += attr(item,kAXChildrenAttribute) as? [AXUIElement] ?? []
+                    if let ui = attr(item,"AXShownMenuUIElement"),CFGetTypeID(ui)==AXUIElementGetTypeID() {
+                        let element = ui as! AXUIElement
+                        if let box = boxOf(element) {linked.append(box)}
+                        more.append(element)
+                    }
+                }
+                if more.isEmpty {break}
+                pending = more
+            }
+            if let rect = MusicPopupPlacement.select(pill:pill,candidates:linked,display:screen) {
+                sample.musicPopup = rect
+                sample.popupEvidence = "Связанный AX-элемент"
+            } else {
+                let expanded = (attr(node,"AXExpanded") as? NSNumber)?.boolValue == true
+                // Only if the exact music pill reports expanded may a host
+                // window of MenuBarAgent be considered as its companion panel.
+                var candidates: [CGRect] = []
+                if expanded {
+                    for win in (attr(app,kAXWindowsAttribute) as? [AXUIElement] ?? []).prefix(14) {
+                        if let rect = boxOf(win) {candidates.append(rect)}
+                    }
+                }
+                if let rect = MusicPopupPlacement.select(pill:pill,candidates:candidates,display:screen) {
+                    sample.musicPopup = rect
+                    sample.popupEvidence = "AXExpanded + окно MenuBarAgent"
+                } else {
+                    // The native media service may host its own visible popup.
+                    // Read geometry only for its exact Apple bundle/PID, never
+                    // titles, images, content or other apps' window data.
+                    let pids = Set(NSRunningApplication.runningApplications(withBundleIdentifier:"com.apple.MediaRemoteUIService").map(\.processIdentifier))
+                    var mediaRects: [CGRect] = []
+                    if !pids.isEmpty, let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],kCGNullWindowID) as? [[String:Any]] {
+                        for w in windows {
+                            guard let owner = w[kCGWindowOwnerPID as String] as? NSNumber,
+                                  pids.contains(owner.int32Value), ((w[kCGWindowAlpha as String] as? NSNumber)?.doubleValue ?? 1) > 0,
+                                  let bounds = w[kCGWindowBounds as String] as? NSDictionary,
+                                  let rect = CGRect(dictionaryRepresentation:bounds as CFDictionary) else {continue}
+                            mediaRects.append(rect)
+                        }
+                    }
+                    if let rect = MusicPopupPlacement.select(pill:pill,candidates:mediaRects,display:screen) {
+                        sample.musicPopup = rect
+                        sample.popupEvidence = "Видимое окно MediaRemoteUIService"
+                    }
+                }
+            }
+        }
         sample.trace = "AX \(status.rawValue) · \(seen.count) узл. · \(items.count) элем. · " + liveFrames.prefix(3).joined(separator:" / ")
         return sample
     }
