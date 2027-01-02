@@ -45,17 +45,24 @@ struct InstancePolicy {
             $0.processIdentifier != ProcessInfo.processInfo.processIdentifier && !$0.isTerminated
         }
     }
+    private var verificationFailure = "не удалось определить версию"
     private func verifiedOld(_ app:NSRunningApplication) -> String? {
         guard app.bundleIdentifier == InstancePolicy.id, let root = app.bundleURL?.resolvingSymlinksInPath(),
-              let executable = app.executableURL?.resolvingSymlinksInPath(),
-              executable == root.appendingPathComponent("Contents/MacOS/IslandCenter").resolvingSymlinksInPath(),
-              let bundle = Bundle(url:root) else {return nil}
+              let executable = app.executableURL?.resolvingSymlinksInPath() else {
+            verificationFailure = "не совпадает идентификатор или путь";return nil
+        }
+        let expected = root.appendingPathComponent("Contents/MacOS/IslandCenter").resolvingSymlinksInPath()
+        guard executable.path == expected.path, let bundle = Bundle(url:root) else {
+            verificationFailure = "путь исполняемого файла не соответствует приложению";return nil
+        }
         func info(_ key:String) -> String { bundle.object(forInfoDictionaryKey:key) as? String ?? "" }
         let version = info("CFBundleShortVersionString")
         guard InstancePolicy.approved(version:version,build:info("CFBundleVersion"),
             name:info("CFBundleName"),executable:info("CFBundleExecutable"),
             bundleID:info("CFBundleIdentifier"),purpose:info("NSAccessibilityUsageDescription")),
-            info("CFBundlePackageType") == "APPL" else {return nil}
+            info("CFBundlePackageType") == "APPL" else {
+            verificationFailure = "версия/сборка или метаданные не совпадают (версия \(version))";return nil
+        }
         // Verify the identity of the actual running executable, not merely
         // a matching process name or a copy of Info.plist.
         var code: SecCode?
@@ -63,20 +70,42 @@ struct InstancePolicy {
         let flags = SecCSFlags(rawValue:0)
         let attrs = [kSecGuestAttributePid as String:NSNumber(value:app.processIdentifier)] as CFDictionary
         let requirement = "identifier \"media.semenov.islandcenter\""
-        guard SecCodeCopyGuestWithAttributes(nil,attrs,flags,&code) == errSecSuccess, let code,
-              SecRequirementCreateWithString(requirement as CFString,flags,&req) == errSecSuccess, let req,
-              SecCodeCheckValidity(code,flags,req) == errSecSuccess else {return nil}
+        let guestStatus = SecCodeCopyGuestWithAttributes(nil,attrs,flags,&code)
+        guard guestStatus == errSecSuccess, let code else {
+            verificationFailure = "сведения о подписи процесса недоступны (\(guestStatus))";return nil
+        }
+        let reqStatus = SecRequirementCreateWithString(requirement as CFString,flags,&req)
+        guard reqStatus == errSecSuccess, let req else {
+            verificationFailure = "не удалось создать проверку идентификатора (\(reqStatus))";return nil
+        }
+        let dynamicStatus = SecCodeCheckValidity(code,flags,req)
+        guard dynamicStatus == errSecSuccess else {
+            verificationFailure = "подпись работающего процесса не подтверждена (\(dynamicStatus))";return nil
+        }
         // Bind the running code to the on-disk bundle whose version we read.
-        // This is especially important for an ad-hoc app replaced while open.
         var disk: SecStaticCode?
         var runningStatic: SecStaticCode?
         var runningRequirement: SecRequirement?
-        guard SecCodeCopyStaticCode(code,flags,&runningStatic) == errSecSuccess, let runningStatic,
-              SecCodeCopyDesignatedRequirement(runningStatic,flags,&runningRequirement) == errSecSuccess,
-              let runningRequirement,
-              SecStaticCodeCreateWithPath(root as CFURL,flags,&disk) == errSecSuccess, let disk,
-              SecStaticCodeCheckValidity(disk,flags,req) == errSecSuccess,
-              SecStaticCodeCheckValidity(disk,flags,runningRequirement) == errSecSuccess else {return nil}
+        let runningStatus = SecCodeCopyStaticCode(code,flags,&runningStatic)
+        guard runningStatus == errSecSuccess, let runningStatic else {
+            verificationFailure = "не удалось проверить код процесса (\(runningStatus))";return nil
+        }
+        let requirementStatus = SecCodeCopyDesignatedRequirement(runningStatic,flags,&runningRequirement)
+        guard requirementStatus == errSecSuccess, let runningRequirement else {
+            verificationFailure = "не удалось проверить идентичность процесса (\(requirementStatus))";return nil
+        }
+        let diskStatus = SecStaticCodeCreateWithPath(root as CFURL,flags,&disk)
+        guard diskStatus == errSecSuccess, let disk else {
+            verificationFailure = "не удалось проверить bundle на диске (\(diskStatus))";return nil
+        }
+        let idStatus = SecStaticCodeCheckValidity(disk,flags,req)
+        guard idStatus == errSecSuccess else {
+            verificationFailure = "подпись bundle не подтверждена (\(idStatus))";return nil
+        }
+        let match = SecStaticCodeCheckValidity(disk,flags,runningRequirement)
+        guard match == errSecSuccess else {
+            verificationFailure = "код процесса и bundle на диске не совпадают (\(match))";return nil
+        }
         return version
     }
     func prepare() async -> Result {
@@ -104,7 +133,7 @@ struct InstancePolicy {
                 if app.isTerminated {continue}
                 guard let version = verifiedOld(app) else {
                     if app.isTerminated {continue}
-                    return .blocked("Обнаружена неподтверждённая или не более старая копия Island Center. Она не будет завершена. Новая копия не запущена.")
+                    return .blocked("Не удалось подтвердить старую копию Island Center: \(verificationFailure). Она не будет завершена. Новая копия не запущена.")
                 }
                 validated.append((app,version))
             }
