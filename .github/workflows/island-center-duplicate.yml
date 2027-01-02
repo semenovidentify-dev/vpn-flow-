@@ -19,6 +19,7 @@ jobs:
             sed -i '' '/kAXTrustedCheckOptionTargetBundleIdentifier as String:owner,/d' "$tmp/ApplePill.swift"
             mkdir -p "$app/Contents/MacOS"
             cp "$src/Info.plist" "$app/Contents/Info.plist"
+            /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion 26.0" "$app/Contents/Info.plist"
             xcrun swiftc -swift-version 5 -parse-as-library "$tmp"/*.swift -o "$app/Contents/MacOS/IslandCenter"
             codesign --force -s - "$app"
             codesign --verify --strict "$app"
