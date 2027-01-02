@@ -1,0 +1,155 @@
+import AppKit
+import ApplicationServices
+
+enum ApplePill {
+    static let owner = "com.apple.MenuBarAgent"
+
+    static func attr(_ item: AXUIElement, _ name: String) -> CFTypeRef? {
+        var result: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(item, name as CFString, &result) == .success else {return nil}
+        return result
+    }
+}
+
+@MainActor final class Balance {
+    private var items: [NSStatusItem] = []
+    private var segments = 1
+    func change(to width: CGFloat) {
+        if width <= 0 {clear();return}
+        if items.count < 2 {segments = max(1,Int(ceil(width / 190)))}
+        while items.count < segments {
+            let s = NSStatusBar.system.statusItem(withLength: width / CGFloat(segments))
+            s.button?.title = ""
+            s.button?.setAccessibilityIdentifier("IslandCenter.gap.\(items.count)")
+            s.button?.setAccessibilityLabel("Отступ для Live Activities")
+            s.button?.isEnabled = false
+            items.append(s)
+        }
+        // AppKit may round each item's length up independently. Only the
+        // final item carries a fractional point, even when the gap is split.
+        let unit = floor(width / CGFloat(segments))
+        for (index, item) in items.enumerated() {
+            let v = index == items.count-1 ? width - unit * CGFloat(index) : unit
+            if item.length != v {item.length = v}
+        }
+    }
+    var leftEdge: CGFloat? {
+        let spans = items.compactMap { $0.button?.window?.frame }.filter { $0.width > 0 && $0.minX > 0 }
+        guard !spans.isEmpty,spans.count == items.count else {return nil}
+        return spans.map(\.minX).min()
+    }
+    var geometry: String {
+        items.compactMap { item in
+            guard let w = item.button?.window else {return nil}
+            return String(format:"%.1f…%.1f", w.frame.minX, w.frame.maxX)
+        }.joined(separator:"  ")
+    }
+    func clear() {
+        for item in items {NSStatusBar.system.removeStatusItem(item)}
+        items.removeAll()
+        segments = 1
+    }
+}
+extension ApplePill {
+    static func allowed(prompt: Bool = false) -> Bool {
+        let options: [String:Any] = [
+            kAXTrustedCheckOptionTargetBundleIdentifier as String:owner,
+            kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String:prompt
+        ]
+        return AXIsProcessTrustedWithOptions(options as CFDictionary)
+    }
+    static func scan(_ pid: pid_t, _ screen: CGRect) -> MenuSample? {
+        guard allowed() else { return nil }
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app, 0.18)
+        var nodes: [AXUIElement] = [app]
+        for name in [kAXExtrasMenuBarAttribute,kAXMenuBarAttribute,kAXMainWindowAttribute,kAXFocusedWindowAttribute] {
+            if let v = attr(app,name), CFGetTypeID(v) == AXUIElementGetTypeID() {nodes.append(v as! AXUIElement)}
+        }
+        var result: CFTypeRef?
+        let status = AXUIElementCopyAttributeValue(app,kAXWindowsAttribute as CFString,&result)
+        nodes += result as? [AXUIElement] ?? []
+        if status == .apiDisabled {
+            var denied = MenuSample([],bounds:screen)
+            denied.trace = "MenuBarAgent · AX " + String(status.rawValue)
+            denied.denied = true
+            return denied
+        }
+        var items: [MenuSample.Item] = []
+        let start = ProcessInfo.processInfo.systemUptime
+        var seen = Set<AXUIElement>()
+        var liveFrames: [String] = []
+        var ended = false
+        func boxOf(_ node: AXUIElement) -> CGRect? {
+            var box = CGRect.zero
+            if let f = attr(node,"AXFrame"), CFGetTypeID(f) == AXValueGetTypeID(),
+               AXValueGetValue(f as! AXValue,.cgRect,&box), !box.isEmpty {return box}
+            guard let p = attr(node, kAXPositionAttribute), let s = attr(node,kAXSizeAttribute),
+                  CFGetTypeID(p)==AXValueGetTypeID(),CFGetTypeID(s)==AXValueGetTypeID(),
+                  AXValueGetValue(p as! AXValue,.cgPoint,&box.origin),
+                  AXValueGetValue(s as! AXValue,.cgSize,&box.size) else {return nil}
+            return box
+        }
+        func inspect(_ node: AXUIElement) -> Bool {
+            let id = (attr(node,kAXIdentifierAttribute) as? String) ?? ""
+            let role = (attr(node,kAXRoleAttribute) as? String) ?? ""
+            let live = id.hasPrefix("live-activity-")
+            let isIcon = live || id.hasPrefix("com.apple.menuextra.") || id.hasPrefix("av-module-pill-") ||
+                [kAXMenuBarItemRole,kAXButtonRole,kAXCheckBoxRole,"AXMenuExtra","AXToggleButton"].contains(role)
+            guard isIcon else {return false}
+            let frame = boxOf(node)
+            if live {
+                if let b = frame {liveFrames.append(String(format:"%.1f,%.1f %.1f×%.1f",b.minX,b.minY,b.width,b.height))}
+                else {liveFrames.append("нет рамки")}
+            }
+            guard let box = frame else {return false}
+            let entry = MenuSample.Item(id:id,box:box)
+            guard !live || entry.live || entry.protected else {return false}
+            if !items.contains(where:{$0.id == entry.id && $0.box == entry.box}) {items.append(entry)}
+            return live || id.hasPrefix("av-module-pill-")
+        }
+        for _ in 0..<9 {
+            var next: [AXUIElement] = []
+            for item in nodes {
+                guard seen.insert(item).inserted else {continue}
+                if seen.count > 240 || ProcessInfo.processInfo.systemUptime - start > 1.4 {return nil}
+                if inspect(item) {continue}
+                next += attr(item,kAXChildrenAttribute) as? [AXUIElement] ?? []
+            }
+            if next.isEmpty {ended = true; break}
+            nodes = next
+        }
+        // Some window layouts return the bar only through a point query scoped to its owner.
+        if items.isEmpty && ended && status != .apiDisabled {
+            for x in stride(from:screen.maxX-12,through:screen.midX-96,by:-22) {
+                guard ProcessInfo.processInfo.systemUptime-start < 0.85 else {break}
+                var hit: AXUIElement?
+                if AXUIElementCopyElementAtPosition(app,Float(x),Float(screen.minY+14),&hit) != .success {continue}
+                for _ in 0..<6 {
+                    guard let node = hit,seen.insert(node).inserted else {break}
+                    var ownerPID: pid_t = 0
+                    guard AXUIElementGetPid(node,&ownerPID) == .success,ownerPID == pid else {break}
+                    if inspect(node) {break}
+                    guard let v = attr(node,kAXParentAttribute),CFGetTypeID(v)==AXUIElementGetTypeID() else {break}
+                    hit = (v as! AXUIElement)
+                }
+            }
+        }
+        var sample = MenuSample(items,bounds:screen)
+        sample.trace = "AX \(status.rawValue) · \(seen.count) узл. · \(items.count) элем. · " + liveFrames.prefix(3).joined(separator:" / ")
+        return sample
+    }
+}
+
+final class PillReader {
+    private let queue = DispatchQueue(label:"media.semenov.center.apple",qos:.utility)
+    private var busy = false
+    func sample(pid:pid_t,bounds:CGRect,done:@escaping(MenuSample?)->Void) {
+        guard !busy else {return}
+        busy = true
+        queue.async { [self] in
+            let result = ApplePill.scan(pid,bounds)
+            DispatchQueue.main.async { [self] in busy = false; done(result) }
+        }
+    }
+}

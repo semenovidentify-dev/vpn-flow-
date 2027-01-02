@@ -1,0 +1,75 @@
+name: Island Center duplicate process and local signature audit
+on:
+  push:
+    branches: [island-center-duplicate-audit]
+jobs:
+  audit:
+    runs-on: macos-26-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile exact old and new sources on available SDK
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/center-dupe/old /tmp/center-dupe/new
+          build() {
+            local src="$1" app="$2"
+            local tmp=$(mktemp -d)
+            cp "$src"/Sources/*.swift "$tmp"/
+            sed -i '' '/kAXTrustedCheckOptionTargetBundleIdentifier as String:owner,/d' "$tmp/ApplePill.swift"
+            mkdir -p "$app/Contents/MacOS"
+            cp "$src/Info.plist" "$app/Contents/Info.plist"
+            xcrun swiftc -swift-version 5 -parse-as-library "$tmp"/*.swift -o "$app/Contents/MacOS/IslandCenter"
+            codesign --force -s - "$app"
+            codesign --verify --strict "$app"
+          }
+          OLD="/tmp/center-dupe/old/Island Center.app"
+          NEW="/tmp/center-dupe/new/IslandCenter.app"
+          build Old13 "$OLD"
+          build IslandCenter "$NEW"
+          codesign -d -r- "$OLD" 2>&1 | tee /tmp/old-signature.txt
+          codesign -d -r- "$NEW" 2>&1 | tee /tmp/new-signature.txt
+          grep 'designated =>' /tmp/old-signature.txt > /tmp/old-dr.txt
+          grep 'designated =>' /tmp/new-signature.txt > /tmp/new-dr.txt
+          ! cmp -s /tmp/old-dr.txt /tmp/new-dr.txt
+          echo "PASS: same bundle identifier, distinct ad-hoc designated requirements"
+          xcrun swiftc AuditInstances.swift -o /tmp/audit-instances
+      - name: Actual launch and coexistence
+        run: |
+          set -euo pipefail
+          OLD="/tmp/center-dupe/old/Island Center.app"
+          NEW="/tmp/center-dupe/new/IslandCenter.app"
+          # Hosted test app only; prevent real quota reads and AX prompts.
+          defaults write media.semenov.islandcenter showQuota -bool false
+          defaults write media.semenov.islandcenter mode -string 'Как в macOS'
+          trap '/tmp/audit-instances --quit || true' EXIT
+          open "$OLD"
+          sleep 2
+          /tmp/audit-instances | tee /tmp/old-running.txt
+          grep -q 'INSTANCE version=1.3' /tmp/old-running.txt
+          open "$NEW"
+          sleep 2
+          /tmp/audit-instances | tee /tmp/open-new.txt
+          if ! grep -q 'INSTANCE version=1.7' /tmp/open-new.txt; then
+            "$NEW/Contents/MacOS/IslandCenter" >/tmp/direct-new.log 2>&1 &
+            sleep 2
+          fi
+          /tmp/audit-instances | tee /tmp/both-running.txt
+          grep -q 'INSTANCE version=1.3' /tmp/both-running.txt
+          grep -q 'INSTANCE version=1.7' /tmp/both-running.txt
+          grep -q 'COUNT 2' /tmp/both-running.txt
+          open -b media.semenov.islandcenter
+          sleep 1
+          /tmp/audit-instances | tee /tmp/reopen-by-id.txt
+          echo "PASS: actual 1.3 and 1.7 coexist; bundle ID does not enforce single instance"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: island-center-duplicate-evidence
+          path: |
+            /tmp/old-signature.txt
+            /tmp/new-signature.txt
+            /tmp/old-running.txt
+            /tmp/open-new.txt
+            /tmp/both-running.txt
+            /tmp/reopen-by-id.txt
