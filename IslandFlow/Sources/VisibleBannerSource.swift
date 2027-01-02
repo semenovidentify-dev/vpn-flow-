@@ -71,11 +71,18 @@ final class VisibleBannerSource: IslandEventSource {
         })
         return matched.count==1 ? matched.first:nil
     }
-    private static func sourceMetadata(_ root:AXUIElement,deadline:Date)->(String?,Data?) {
+    private static func sourceMetadata(_ root:AXUIElement,textFields:[String],deadline:Date)->(String?,Data?) {
         var identifiers=Set<String>(),labels=Set<String>(),avatar:Data?
         let rootID=string(root,kAXIdentifierAttribute as String)
         if !rootID.isEmpty {identifiers.insert(rootID)}
-        var budget=28
+        // A window title distinct from all visible sender/body fields may be
+        // the source app. Exact installed/running app name matching still applies.
+        let rootRole=string(root,kAXRoleAttribute as String),rootSubrole=string(root,kAXSubroleAttribute as String)
+        if rootRole==kAXWindowRole as String || rootSubrole=="AXNotificationCenterBannerWindow" {
+            let title=cleansed(string(root,kAXTitleAttribute as String))
+            if !title.isEmpty && !textFields.map(cleansed).contains(title){labels.insert(title)}
+        }
+        var budget=40
         func walk(_ node:AXUIElement,_ depth:Int){
             guard budget>0,depth<8,Date()<deadline else{return};budget-=1
             if (attribute(node,"AXHidden") as? Bool)==true {return}
@@ -85,20 +92,18 @@ final class VisibleBannerSource: IslandEventSource {
             let semantic=(id+" "+subrole).lowercased()
             let image=role==kAXImageRole as String
             let appHeader=["AXNotificationCenterAppName","AXNotificationCenterApplicationName","AXNotificationCenterApplicationIcon","AXNotificationCenterAppIcon"].contains(subrole)
-            if (image||appHeader)&&visible(node) {
-                if !id.isEmpty {identifiers.insert(id)}
+            let appIcon=appHeader || ["app-icon","application-icon","appicon","applicationicon","app-name","appname","application-name","applicationname","app-badge","application-badge","appbadge","applicationbadge"].contains(where:{semantic.contains($0)})
+            if (image||appIcon)&&visible(node) {
+                if appIcon && !id.isEmpty {identifiers.insert(id)}
                 let title=string(node,kAXTitleAttribute as String)
                 let description=string(node,kAXDescriptionAttribute as String)
                 // Only a semantically identified app badge/header provides a
                 // name. A sender/avatar label is not an application identity.
-                let appIcon=appHeader || ["app-icon","application-icon","appicon","applicationicon","app-name"].contains(where:{semantic.contains($0)})
                 if appIcon {
                     if !title.isEmpty {labels.insert(title)}
                     if !description.isEmpty {labels.insert(description)}
-                    if appHeader {
-                        let value=string(node,kAXValueAttribute as String)
-                        if !value.isEmpty {labels.insert(value)}
-                    }
+                    let value=string(node,kAXValueAttribute as String)
+                    if !value.isEmpty {labels.insert(value)}
                 }
                 // A sender image is used only if AX actually exposes encoded
                 // pixels for an explicitly identified avatar element. No URLs,
@@ -115,14 +120,14 @@ final class VisibleBannerSource: IslandEventSource {
         walk(root,0)
         return (resolveBundle(identifiers:identifiers,labels:labels),avatar)
     }
-    static func scan()->[(String,String,String?,Data?)] {
+    static func scan(previous:Set<String>=[])->[(String,String,String?,Data?)] {
         guard AXIsProcessTrusted(), let process=NSRunningApplication.runningApplications(withBundleIdentifier:centerID).first,
               let windows=CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],kCGNullWindowID) as? [[String:Any]],
               windows.contains(where:{($0[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value==process.processIdentifier}) else{return []}
         let application=AXUIElementCreateApplication(process.processIdentifier)
         AXUIElementSetMessagingTimeout(application,0.12)
         guard let roots=attribute(application,kAXWindowsAttribute as String) as? [AXUIElement] else{return []}
-        let deadline=Date().addingTimeInterval(0.35)
+        let deadline=Date().addingTimeInterval(0.45)
         var budget=100, result=[(String,String,String?,Data?)]()
         func collect(_ node:AXUIElement,_ depth:Int,_ fields:inout [String]) {
             guard budget>0,depth<9,Date()<deadline,fields.count<4 else{return};budget-=1
@@ -146,7 +151,8 @@ final class VisibleBannerSource: IslandEventSource {
                 guard fields.count>=2 else{return}
                 let name=fields[0], detail=String(fields.dropFirst().joined(separator:" · ").prefix(350))
                 // Text collection remains the original path and has priority.
-                let (bundle,avatar)=sourceMetadata(node,deadline:min(deadline,Date().addingTimeInterval(0.08)))
+                // Do not repeatedly traverse metadata for an unchanged banner.
+                let (bundle,avatar):(String?,Data?)=previous.contains(name+"\n"+detail) ? (nil,nil) : sourceMetadata(node,textFields:fields,deadline:min(deadline,Date().addingTimeInterval(0.18)))
                 result.append((name,detail,bundle,avatar));return
             }
             if (attribute(node,"AXHidden") as? Bool)==true {return}
@@ -166,8 +172,8 @@ final class VisibleBannerSource: IslandEventSource {
         source.schedule(deadline:.now()+1,repeating:1.25,leeway:.milliseconds(250))
         source.setEventHandler{[weak self] in
             guard let self else{return}
-            let values=Self.scan()
             let existing=self.last
+            let values=Self.scan(previous:existing)
             let keys=Set(values.map{$0.0+"\n"+$0.1})
             self.last=keys
             if !self.initialized {self.initialized=true;return} // no history replay

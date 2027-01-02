@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p telemetry-evidence
 E="$PWD/telemetry-evidence"
-DMG="$PWD/telemetry-dist/IslandFlow-0.4.1-arm64.dmg";ZIP="$PWD/telemetry-dist/IslandFlow-0.4.1-arm64.zip"
+DMG="$PWD/telemetry-dist/IslandFlow-0.4.2-arm64.dmg";ZIP="$PWD/telemetry-dist/IslandFlow-0.4.2-arm64.zip"
 MOUNT="$RUNNER_TEMP/iflow-dmg";INSTALL="$RUNNER_TEMP/iflow-install/Applications";APP="$INSTALL/IslandFlow.app";PID=""
 MANIFEST="$HOME/Library/Application Support/Google/Chrome/NativeMessagingHosts/media.semenov.islandflow.chrome.json"
 CHROMIUM_MANIFEST="$HOME/Library/Application Support/Chromium/NativeMessagingHosts/media.semenov.islandflow.chrome.json"

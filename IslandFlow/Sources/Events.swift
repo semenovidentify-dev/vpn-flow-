@@ -30,6 +30,14 @@ struct IslandEvent:Identifiable {
     var senderAvatarData:Data?=nil
     var senderAvatar:NSImage? {senderAvatarData.flatMap(CoverArt.image)}
     var key:String { [kind.rawValue,bundle ?? "",title,detail].joined(separator:"\u{1f}") }
+    var applicationName:String? {
+        guard let bundle,let url=NSWorkspace.shared.urlForApplication(withBundleIdentifier:bundle),
+              let app=Bundle(url:url),app.bundleIdentifier==bundle else{return nil}
+        return (app.localizedInfoDictionary?["CFBundleDisplayName"] as? String) ??
+               (app.localizedInfoDictionary?["CFBundleName"] as? String) ??
+               (app.object(forInfoDictionaryKey:"CFBundleDisplayName") as? String) ??
+               (app.object(forInfoDictionaryKey:"CFBundleName") as? String)
+    }
     var icon:NSImage? {
         if kind == .test {return NSApplication.shared.applicationIconImage}
         guard let bundle,let url=NSWorkspace.shared.urlForApplication(withBundleIdentifier:bundle) else{return nil}

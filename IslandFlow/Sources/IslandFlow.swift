@@ -132,44 +132,9 @@ final class IslandModel: ObservableObject {
     }
     deinit { cancelHover() }
 }
-// A restrained hover response, with the entire visible surface clickable.
-private struct HoverSurface: ViewModifier {
-    let radius: CGFloat
-    @State private var hovering = false
-    @Environment(\.isEnabled) private var enabled
-    func body(content: Content) -> some View {
-        content
-            .background((hovering && enabled ? Color.primary.opacity(0.10) : Color.clear),
-                        in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .onHover { hovering = $0 }
-    }
-}
-// Older-system fallback only. macOS 26 uses native SwiftUI glass with the exact notch silhouette.
-private struct IslandGlass:NSViewRepresentable {
-    func makeNSView(context:Context)->NSView {
-        let view=NSVisualEffectView()
-        view.material = .popover
-        view.blendingMode = .behindWindow
-        view.state = .active
-        return view
-    }
-    func updateNSView(_ view:NSView,context:Context){}
-}
-
-private struct TouchStyle:ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) var reduced
-    func makeBody(configuration:Configuration)->some View {
-        configuration.label
-            .opacity(configuration.isPressed ? 0.72 : 1)
-            .scaleEffect(configuration.isPressed && !reduced ? 0.93 : 1)
-            .animation(reduced ? nil : .spring(response:0.19,dampingFraction:0.84),value:configuration.isPressed)
-    }
-}
 struct IslandView: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduced
-    @Environment(\.colorSchemeContrast) private var contrast
     @ObservedObject var model: IslandModel
     @ObservedObject var music: MediaHub
     @ObservedObject var events:IslandEvents
@@ -218,12 +183,9 @@ struct IslandView: View {
         } else {
             #if compiler(>=6.2)
             if #available(macOS 26,*) {
-                // Apple SwiftUI Liquid Glass, applied to the content and its
-                // actual fully rounded separate tile. Clear is system-provided,
-                // not a hand-drawn blur. Increased Contrast uses regular glass.
-                let glass:Glass=showGlass ? (contrast == .increased ? .regular : .clear) : .identity
-                content.clipShape(shape).glassEffect(glass,in:shape)
-                    .animation(reduced ? nil : .easeInOut(duration:0.16),value:showGlass)
+                // On macOS 26 the AppKit NSGlassEffectView is the single
+                // native glass host. Do not layer a second SwiftUI material.
+                content.clipShape(shape)
             } else {
                 content.background {if showGlass {IslandGlass().allowsHitTesting(false)} else {Color.clear}}.clipShape(shape)
             }
@@ -248,14 +210,15 @@ struct IslandView: View {
                         } else if let icon=event.icon {
                             Image(nsImage:icon).resizable().scaledToFit().frame(width:36,height:36)
                         } else {
-                            Image(systemName:"bell.fill").font(.title2).frame(width:36,height:36)
+                            Image(systemName:"bell").font(.title3).foregroundStyle(.secondary).frame(width:36,height:36)
                         }
                         VStack(alignment:.leading,spacing:3){
+                            if let app=event.applicationName {Text(app).font(.caption2).foregroundStyle(.secondary).lineLimit(1)}
                             Text(event.title).font(.system(size:14,weight:.semibold)).lineLimit(1)
                             Text(event.detail).font(.system(size:12.5)).foregroundStyle(muted).lineLimit(events.detailed && event.kind == .banner ? 3 : 1)
                         }.frame(maxWidth:.infinity,alignment:.leading)
                     }.contentShape(Rectangle())
-                }.buttonStyle(TouchStyle()).accessibilityHint(event.kind == .banner ? "Открыть музыку и уведомления" : (events.detailed ? "Свернуть" : "Подробнее"))
+                }.buttonStyle(.borderless).accessibilityHint(event.kind == .banner ? "Открыть музыку и уведомления" : (events.detailed ? "Свернуть" : "Подробнее"))
                 if events.count>1 {Text("+\(events.count-1)").font(.caption).foregroundStyle(muted)}
                 roundButton("xmark","Закрыть событие"){events.dismiss()}
             }.frame(height:events.detailed && event.kind == .banner ? 75 : 44)
@@ -370,8 +333,8 @@ struct IslandView: View {
     private func roundButton(_ icon:String, _ label:String, _ action:@escaping ()->Void) -> some View {
         Button(action:action) {
             Image(systemName:icon).font(.system(size:12,weight:.semibold))
-                .foregroundStyle(muted).frame(width:31,height:26).modifier(HoverSurface(radius:13))
-        }.buttonStyle(TouchStyle()).accessibilityLabel(label)
+                .foregroundStyle(muted).frame(width:31,height:26)
+        }.buttonStyle(.borderless).accessibilityLabel(label)
     }
     var controls: some View {
         Group {
@@ -401,9 +364,9 @@ struct IslandView: View {
             Image(systemName:icon).font(.system(size:action == .toggle ? 23 : 21,weight:.semibold))
                 .foregroundStyle(Color.primary.opacity(0.73))
                 .frame(width:44,height:39)
-                .modifier(HoverSurface(radius:15))
+                
         }
-        .buttonStyle(TouchStyle()).disabled(!music.canControl(action))
+        .buttonStyle(.borderless).disabled(!music.canControl(action))
         .opacity(!music.supports(action) ? 0 : (music.canControl(action) || music.pending ? 1 : 0.4))
         .accessibilityHidden(!music.supports(action)).accessibilityLabel(label)
     }
@@ -416,8 +379,8 @@ private struct NotificationFeedView:View {
     var body:some View {
         VStack(spacing:0){
             header
-            Divider().overlay(Color.primary.opacity(0.03))
-            ScrollView {
+            Divider()
+            ScrollView(.vertical,showsIndicators:false) {
                 LazyVStack(spacing:0) {
                     ForEach(events.feedGroups){group in
                         groupView(group)
@@ -438,7 +401,7 @@ private struct NotificationFeedView:View {
                     Text("Очистить").font(.system(size:11.5,weight:.medium))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal,6).padding(.vertical,4)
-                }.buttonStyle(TouchStyle()).help("Очистить только этот список. Системные уведомления останутся.")
+                }.buttonStyle(.borderless).help("Очистить только этот список. Системные уведомления останутся.")
                     .accessibilityLabel("Очистить местные уведомления")
             }
         }.frame(height:34)
@@ -452,13 +415,13 @@ private struct NotificationFeedView:View {
                     Spacer()
                     Button(action:{events.dismissFeedGroup(bundle)}) {
                         Image(systemName:"xmark").font(.system(size:10,weight:.semibold)).foregroundStyle(.secondary).frame(width:24,height:22)
-                    }.buttonStyle(TouchStyle()).help("Скрыть группу только в Island Flow")
+                    }.buttonStyle(.borderless).help("Скрыть группу только в Island Flow")
                         .accessibilityLabel("Скрыть группу в Island Flow")
                 }.frame(height:24)
             }
             ForEach(group.entries){event in
                 NotificationFeedRow(event:event,onDismiss:{events.dismissFeed(event.id)})
-                Divider().overlay(Color.primary.opacity(0.03))
+                Divider()
             }
         }
     }
@@ -466,11 +429,11 @@ private struct NotificationFeedView:View {
 private struct NotificationFeedRow:View {
     let event:IslandEvent
     let onDismiss:()->Void
-    @State private var hovering=false
     var body:some View {
         HStack(alignment:.center,spacing:10) {
             icon
             VStack(alignment:.leading,spacing:3) {
+                if let app=event.applicationName {Text(app).font(.caption2).foregroundStyle(.secondary).lineLimit(1)}
                 Text(event.title).font(.system(size:12.5,weight:.semibold)).lineLimit(1)
                 Text(event.detail).font(.system(size:12)).foregroundStyle(.secondary).lineLimit(2)
             }.frame(maxWidth:.infinity,alignment:.leading)
@@ -478,14 +441,12 @@ private struct NotificationFeedRow:View {
                 Text(event.time,style:.time).font(.system(size:10)).monospacedDigit().foregroundStyle(.tertiary)
                 Button(action:onDismiss) {
                     Image(systemName:"xmark").font(.system(size:10,weight:.semibold)).foregroundStyle(.secondary).frame(width:22,height:20)
-                }.buttonStyle(TouchStyle()).help("Скрыть только здесь")
+                }.buttonStyle(.borderless).help("Скрыть только здесь")
                     .accessibilityLabel("Скрыть уведомление в Island Flow")
             }
         }
         .frame(height:63)
         .padding(.horizontal,3)
-        .background(hovering ? Color.primary.opacity(0.035):Color.clear,in:RoundedRectangle(cornerRadius:8,style:.continuous))
-        .onHover{hovering=$0}
     }
     @ViewBuilder private var icon:some View {
         if let avatar=event.senderAvatar {
@@ -661,6 +622,7 @@ final class IslandPanel: NSPanel {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let model = IslandModel()
     private var panel: IslandPanel!
+    private var hosting: NSHostingView<IslandView>!
     private var menuItem: NSStatusItem!
     private var actionMenu: NSMenu!
     private var hoverMenuItem: NSMenuItem!
@@ -701,7 +663,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.updateMenuState()
             NSMenu.popUpContextMenu(self.actionMenu,with:event,for:view)
         }
-        let hosting=NSHostingView(rootView:IslandView(model:model,music:model.music,events:model.events,
+        hosting=NSHostingView(rootView:IslandView(model:model,music:model.music,events:model.events,
             onCollapse:{[weak self] in self?.model.setExpanded(false)}))
         hosting.sizingOptions=[]
         panel.contentView=hosting
@@ -758,8 +720,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.music.setVisible(!userSuppressed)
         if CommandLine.arguments.contains("--feed-fixture-ci"),ProcessInfo.processInfo.environment["GITHUB_ACTIONS"]=="true",ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"]=="github-hosted" {
             model.events.seedFeedFixtureForHostedCI();model.setExpanded(true);refreshPanel(animated:false)
+            #if compiler(>=6.2)
+            if #available(macOS 26,*) {print("Hosted native glass host:",panel.contentView is NSGlassEffectView ? "NSGlassEffectView" : "accessibility fallback", "Reduce Transparency:",NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)}
+            #endif
         }
         observeSleep()
+        workspaceObservers.append(NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,object:nil,queue:.main){[weak self] _ in self?.refreshPanel(animated:false)})
         workspaceObservers.append(NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.didActivateApplicationNotification,object:nil,queue:.main){[weak self] _ in self?.refreshPanel(animated:false)})
         workspaceObservers.append(NSWorkspace.shared.notificationCenter.addObserver(forName:NSWorkspace.activeSpaceDidChangeNotification,object:nil,queue:.main){[weak self] _ in self?.model.setExpanded(false);self?.refreshPanel(animated:false)})
         screenObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
@@ -843,6 +809,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard model.expanded else{return false}
         return pointerZone()?.contains(NSEvent.mouseLocation) ?? false
     }
+    private func syncNativeGlass(_ show:Bool){
+        #if compiler(>=6.2)
+        if #available(macOS 26,*) {
+            let enabled=show && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+            if enabled {
+                let glass:NSGlassEffectView
+                if let current=panel.contentView as? NSGlassEffectView {glass=current}
+                else {
+                    let frame=panel.contentView?.bounds ?? .zero
+                    glass=NSGlassEffectView(frame:frame)
+                    glass.autoresizingMask=[.width,.height]
+                    glass.cornerRadius=26;glass.tintColor=nil;glass.effectIsInteractive=false
+                    panel.alphaValue=0
+                    panel.contentView=glass
+                    hosting.frame=glass.bounds
+                    hosting.autoresizingMask=[.width,.height]
+                    glass.contentView=hosting
+                }
+                let style:NSGlassEffectView.Style=NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? .regular:.clear
+                if glass.style != style {glass.style=style}
+            } else if let old=panel.contentView as? NSGlassEffectView {
+                panel.alphaValue=0;old.contentView=nil
+                panel.contentView=hosting
+                hosting.autoresizingMask=[.width,.height]
+            }
+        }
+        #endif
+    }
     private func refreshPanel(animated:Bool=true){
         guard let screen=currentScreen() else{syncHoverPolling(false);motion.stop();panel.orderOut(nil);return}
         let event=model.events.current != nil && !model.expanded
@@ -876,7 +870,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.level = .statusBar
         // The idle transparent row adopts the same system appearance as the
         // real menu-bar button; the expanded glass inherits normal system appearance.
-        panel.appearance = !model.expanded && !event ? menuItem?.button?.effectiveAppearance : nil
+        let appearance = !model.expanded && !event ? menuItem?.button?.effectiveAppearance : nil
+        if panel.appearance?.name != appearance?.name {panel.appearance=appearance}
+        syncNativeGlass(model.expanded || event)
         motion.go(panel,to:frame,on:screen,visible:true,animated:animated && panel.screen==screen,allowedBounds:screen.frame)
         syncHoverPolling(true)
     }
