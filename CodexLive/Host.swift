@@ -98,7 +98,14 @@ import UniformTypeIdentifiers
         readActivityStatus()
     }
     private func show(_ state: Attributes.ContentState, test: Bool) async throws {
-        let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(test ? 300 : 900))
+        var merged = state
+        if !test {
+            merged.media = MediaCoordinator.shared.current()
+            merged.quotaAvailable = !merged.windows.isEmpty
+            merged = MediaCoordinator.shared.bounded(merged)
+        }
+        let expiry = merged.media != nil ? Date().addingTimeInterval(20) : Date().addingTimeInterval(test ? 300 : 900)
+        let content = ActivityContent(state: merged, staleDate: expiry)
         // Re-use only this application's activities, and only the one of the
         // same kind. End any old test before switching to actual quota.
         for activity in Activity<Attributes>.activities where activity.content.state.fixture != test {
@@ -107,11 +114,24 @@ import UniformTypeIdentifiers
         if let activity = Activity<Attributes>.activities.first(where: { $0.content.state.fixture == test }) {
             await activity.update(content)
         } else {
-            _ = try Activity<Attributes>.request(attributes: .init(name: test ? "Codex · тест" : "Codex"), content: content, pushType: nil)
+            _ = try Activity<Attributes>.request(attributes: .init(name: test ? "Codex · тест" : "Island Flow"), content: content, pushType: nil)
         }
         readActivityStatus()
-        setStatus(test ? "ActivityKit приняла тест. Ищите «Тест» в строке меню macOS. Никаких лимитов не читали." : "ActivityKit приняла реальные лимиты Codex. Ищите активность в строке меню macOS.")
+        setStatus(test ? "ActivityKit приняла тест. Ищите «Тест» в строке меню macOS. Никаких лимитов не читали." : "Системная активность Island Flow запущена. Музыка и лимиты отображаются внутри одной активности.")
         schedule()
+    }
+    func startCombined() async {
+        guard !busy, authorizationCheck() else { return }
+        busy = true
+        do {
+            // Start one native surface even when Codex has not returned data.
+            // No fabricated quota: the widget explicitly shows unavailable.
+            let state = snapshot ?? Attributes.ContentState(windows: [], sampledAt: Date(timeIntervalSince1970:0), fixture: false)
+            try await show(state, test: false)
+        } catch { reportActivityError(error) }
+        busy = false
+        // Explicit start also asks for the locally authorised Codex limits.
+        await refresh(start: false)
     }
     func testActivity() async {
         guard !busy, authorizationCheck() else { return }
@@ -175,13 +195,24 @@ import UniformTypeIdentifiers
 
 struct HostView: View {
     @StateObject private var quota = QuotaController()
+    @StateObject private var media = MediaCoordinator.shared
     @State private var showDiagnostics = true
     @State private var sipStatus = "Не проверено"
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Label("Codex Live", systemImage: "gauge.with.dots.needle.67percent").font(.largeTitle.weight(.semibold))
-                Text("Системная Live Activity macOS").font(.title2)
+                Text("Одна системная Live Activity: музыка и Codex").font(.title2)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Музыка").font(.headline)
+                    Text(media.message).font(.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    if media.connected {
+                        Button("Отключить и вернуть старый Island Flow") { media.disconnect() }
+                    } else {
+                        Button("Подключить существующее расширение Яндекс Музыки") { media.connect() }
+                        Text("Сначала завершите прежний Island Flow. Это перенесёт только уже настроенный локальный Chrome Native Messaging host; расширение не меняется.").font(.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Источник лимитов").font(.headline)
                     Text(quota.sourceLabel).font(.body).foregroundStyle(.secondary)
@@ -207,7 +238,7 @@ struct HostView: View {
                 }.foregroundStyle(quota.isError ? Color.red : Color.primary)
                 VStack(alignment: .leading, spacing: 12) {
                     Button("Проверить лимиты") { Task { await quota.refresh(start: false) } }.disabled(quota.busy)
-                    Button("Показать лимиты в Live Activity") { Task { await quota.refresh(start: true) } }
+                    Button("Запустить одну Live Activity") { Task { await quota.startCombined() } }
                         .buttonStyle(.borderedProminent).disabled(quota.busy)
                     Button("Проверить системное отображение (тест)") { Task { await quota.testActivity() } }.disabled(quota.busy)
                     if quota.active { Button("Завершить Live Activity") { Task { await quota.stop() } }.disabled(quota.busy) }
@@ -224,7 +255,7 @@ struct HostView: View {
                         Text("Архитектура приложения: x86_64")
                         #endif
                         Text(quota.activityDetails).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                        Text("На Mac без Dynamic Island Apple размещает Live Activity в строке меню. Подтверждённого публичного API для принудительного центра нет. Для macOS 27.3.1 (26C91) универсальное перемещение в центр не проверено.").fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
+                        Text("На Mac без Dynamic Island Apple размещает Live Activity в строке меню. Подтверждённого публичного API для принудительного центра нет. Для вашего build 26C91 подтверждения центра нет: сторонние эксперименты документируют только 26C5035r/26C5047e; внешние мониторы без выреза не проверены. Мы не меняем SIP и системные процессы.").fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
                         Button("Обновить статус ActivityKit") { quota.readActivityStatus() }
                         HStack {
                             Text("SIP: " + sipStatus)
@@ -237,9 +268,9 @@ struct HostView: View {
                         Text("Только чтение. Никаких изменений системных настроек.").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }.font(.body).padding(.top,8)
                 }
-                Text("macOS определяет место и время показа. На Mac без Dynamic Island активность появляется в строке меню. Читаем только лимиты авторизованного Codex CLI, без запросов к моделям.").font(.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text("macOS определяет место и время показа. На Mac без Dynamic Island активность появляется в строке меню. Чтобы избежать дублирования, можно штатно скрыть встроенное «Исполняется» в системных настройках. Читаем только данные Яндекс Музыки через ваш уже настроенный bridge и лимиты авторизованного Codex CLI.").font(.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }.padding(28).frame(maxWidth: .infinity, alignment: .leading)
-        }.frame(minWidth: 530, minHeight: 470).task { await quota.restore(); await quota.testFixture() }
+        }.frame(minWidth: 530, minHeight: 470).task { await quota.restore(); media.restoreIfPreviouslyAuthorized(); await quota.testFixture() }
     }
 }
 private enum SystemDiagnostics {
@@ -264,6 +295,9 @@ private enum SystemDiagnostics {
 }
 @main struct CodexLiveApp: App {
     init() {
+        if let origin = CommandLine.arguments.dropFirst().first, origin.hasPrefix("chrome-extension://") {
+            ChromeNativeHost.run(origin: origin)
+        }
         if CommandLine.arguments.contains("--self-test") {
             CodexQuotaReader.selfTest(); CodexQuotaReader.hostedFixture(); exit(0)
         }

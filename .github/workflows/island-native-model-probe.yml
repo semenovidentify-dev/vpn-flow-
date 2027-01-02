@@ -1,0 +1,15 @@
+name: Native combined model and Chrome bridge compile
+on:
+  push:
+    branches: [island-native-combined-lab]
+permissions: { contents: read }
+jobs:
+  model:
+    runs-on: macos-26-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sw_vers
+          xcrun swiftc -swift-version 5 -parse-as-library CodexLive/QuotaData.swift CodexLive/ChromeMedia.swift CodexLive/MediaModel.swift CodexLive/CombinedFixtureMain.swift -o "$RUNNER_TEMP/combined-fixture"
+          "$RUNNER_TEMP/combined-fixture"

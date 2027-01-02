@@ -6,8 +6,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "0.2.0"
+    CURRENT_PROJECT_VERSION: "3"
     CODE_SIGN_STYLE: Automatic
 targets:
   CodexLive:
@@ -17,6 +17,11 @@ targets:
       - Host.swift
       - QuotaReader.swift
       - QuotaAttributes.swift
+      - QuotaData.swift
+      - ChromeMedia.swift
+      - MediaModel.swift
+      - MediaCoordinator.swift
+      - PlaybackIntent.swift
     info:
       path: AppInfo.plist
       properties:
@@ -34,6 +39,7 @@ targets:
     sources:
       - Widget.swift
       - QuotaAttributes.swift
+      - QuotaData.swift
     info:
       path: WidgetInfo.plist
       properties:
@@ -47,3 +53,4 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: media.semenov.codexlive.activity
         APPLICATION_EXTENSION_API_ONLY: YES
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: ACTIVITY_WIDGET

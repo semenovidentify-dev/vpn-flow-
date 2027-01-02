@@ -1,7 +1,7 @@
 name: Codex native Live Activity prototype
 on:
   push:
-    branches: [codex-native-live-activity]
+    branches: [codex-native-live-activity, island-native-combined-lab]
   workflow_dispatch:
 permissions:
   contents: read

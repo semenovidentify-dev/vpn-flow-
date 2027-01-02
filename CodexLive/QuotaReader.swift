@@ -132,7 +132,7 @@ enum CodexQuotaReader {
             do {var data=encoded;data.append(10);try input.fileHandleForWriting.write(contentsOf:data);return true}
             catch{return false}
         }
-        let initParams:[String:Any]=["clientInfo":["name":"codex_live","title":"Codex Live","version":"0.1.1"]]
+        let initParams:[String:Any]=["clientInfo":["name":"codex_live","title":"Codex Live","version":"0.2.0"]]
         guard send(["id":1,"method":"initialize","params":initParams]) else{return .unavailable("Не удалось подключиться к Codex CLI.")}
         let until=ProcessInfo.processInfo.systemUptime+12
         let fd=output.fileHandleForReading.fileDescriptor
