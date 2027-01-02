@@ -4,10 +4,6 @@ import Darwin
 
 struct Usage: View {
     @ObservedObject var model: Model
-    func tint(_ w: CodexWindowQuota) -> Color {
-        if model.error != nil {return .gray}
-        return w.remaining <= 10 ? .orange : (w.minutes == 300 ? .mint : .cyan)
-    }
     func reset(_ w: CodexWindowQuota) -> String {
         guard let date = w.reset else {return "Сброс неизвестен"}
         let f = DateFormatter()
@@ -15,39 +11,34 @@ struct Usage: View {
         f.dateFormat = Calendar.current.isDateInToday(date) ? "'в' HH:mm" : "d MMM, HH:mm"
         return f.string(from:date)
     }
-    @ViewBuilder func ring(_ w: CodexWindowQuota) -> some View {
-        ZStack {
-            Circle().stroke(.white.opacity(0.18),lineWidth:2)
-            Circle().trim(from:0,to:CGFloat(w.remaining)/100).stroke(tint(w),style:.init(lineWidth:2,lineCap:.round)).rotationEffect(.degrees(-90))
-        }.frame(width:12,height:12)
-    }
     var body: some View {
         let windows: [CodexWindowQuota] = model.expired ? [] : (model.snapshot?.windows ?? [])
-        VStack(alignment:.leading,spacing:10) {
-            HStack {
-                Text("Codex").font(.system(size:15,weight:.semibold))
-                Spacer()
-                Button(action:model.loadQuota){Image(systemName:"arrow.clockwise").font(.system(size:12,weight:.medium))}.disabled(model.reading).help("Обновить лимиты")
-            }.buttonStyle(.plain)
+        Group {
             if windows.isEmpty {
-                Text(model.error ?? (model.reading ? "Запрашиваю данные…" : "Лимиты пока недоступны")).font(.system(size:13)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                VStack(spacing:8) {
+                    Text("Лимиты Codex").font(.system(size:15,weight:.semibold))
+                    Text(model.reading ? "Обновление…" : "Данные недоступны")
+                        .font(.system(size:13)).foregroundStyle(.secondary)
+                }.frame(maxWidth:.infinity,maxHeight:.infinity)
             } else {
-                HStack(alignment:.top,spacing:18) {
+                HStack(alignment:.top,spacing:20) {
                     ForEach(windows.indices,id:\.self) { i in
                         let w = windows[i]
-                        VStack(alignment:.leading,spacing:4) {
-                            Text(w.windowName).font(.system(size:11,weight:.medium)).foregroundStyle(.secondary)
-                            Text("\(w.remaining)%").font(.system(size:24,weight:.semibold,design:.rounded)).monospacedDigit()
-                            ProgressView(value:Double(w.remaining),total:100).tint(tint(w)).controlSize(.small)
-                            Text(reset(w)).font(.system(size:11)).foregroundStyle(.secondary).lineLimit(1)
+                        VStack(alignment:.leading,spacing:6) {
+                            Text(w.windowName).font(.system(size:13,weight:.medium))
+                                .foregroundStyle(.secondary)
+                            Text("\(w.remaining)%").font(.system(size:32,weight:.semibold,design:.rounded))
+                                .monospacedDigit().foregroundStyle(.primary)
+                            ProgressView(value:Double(w.remaining),total:100)
+                                .tint(w.remaining <= 10 ? .orange : .blue).controlSize(.small)
+                            Text(reset(w)).font(.system(size:13,weight:.medium))
+                                .foregroundStyle(.secondary).lineLimit(1)
                         }.frame(maxWidth:.infinity,alignment:.leading)
                     }
-                }
+                }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.center)
             }
-            Spacer(minLength:0)
-        }.padding(16).frame(width:model.quotaWidth,height:142,alignment:.topLeading)
+        }.padding(18).frame(width:model.quotaWidth,height:142)
         .glassEffect(.regular,in:RoundedRectangle(cornerRadius:24,style:.continuous))
-        .preferredColorScheme(.dark)
         .contextMenu {
             Button("Настройки"){model.displaySettings?()}
             Button("Обновить лимиты"){model.loadQuota()}
@@ -72,8 +63,16 @@ struct Setup: View {
                         .font(.system(size:13)).foregroundStyle(.secondary)
                 }
             }
-            Text(model.trusted ? "Доступ к интерфейсу Apple: есть" : "Доступ к интерфейсу Apple: не подтверждён")
-                .font(.system(size:13,weight:.medium)).foregroundStyle(model.trusted ? Color.secondary : Color.orange)
+            HStack(alignment:.top,spacing:8) {
+                Image(systemName:model.interfaceReady ? "checkmark.circle.fill" : "exclamationmark.circle")
+                    .foregroundStyle(model.interfaceReady ? Color.green : Color.secondary)
+                Text(model.permissionStatus).font(.system(size:13,weight:.medium))
+                    .fixedSize(horizontal:false,vertical:true)
+                Spacer(minLength:0)
+            }
+            if model.permissionRetryAvailable {
+                Button("Повторить запрос разрешения",action:model.promptAccess).buttonStyle(.borderedProminent)
+            }
             DisclosureGroup("Запуск и расположение",isExpanded:$showLaunchDetails) {
                 VStack(alignment:.leading,spacing:5) {
                     Text(launchSummary)
@@ -104,12 +103,7 @@ struct Setup: View {
                     Text("Вручную меняется ширина свободного места в строке меню. Если сдвинутся другие значки, выберите «Как в macOS».")
                         .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 } else {
-                    if !model.trusted {
-                        Button("Разрешить доступ к MenuBarAgent",action:model.promptAccess).buttonStyle(.borderedProminent)
-                        Text("В разделе «Обход защиты системы и приложений» выберите только MenuBarAgent.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-                    } else {
-                        Button("Проверить заново",action:model.reset)
-                    }
+                    if model.trusted {Button("Проверить заново",action:model.reset)}
                 }
                 if !model.coordinates.isEmpty {
                     Text(model.coordinates).monospacedDigit().foregroundStyle(.secondary).font(.system(size:12)).fixedSize(horizontal:false,vertical:true)
@@ -174,7 +168,7 @@ struct Setup: View {
         signal(SIGPIPE, SIG_IGN)
         Task { @MainActor in
 #if TESTING
-            if CommandLine.arguments.contains("--popup-fixture-ci") {self.startReady([]);return}
+            if CommandLine.arguments.contains("--popup-fixture-ci") || CommandLine.arguments.contains("--permission-fixture-ci") {self.startReady([]);return}
 #endif
             switch await gate.prepare() {
             case .ready(let versions): startReady(versions)

@@ -1,7 +1,7 @@
-name: Island Center 1.8 verified graceful replacement
+name: Island Center 1.9 native permission and quota panel
 on:
   push:
-    branches: [island-center-1.8-safe-upgrade]
+    branches: [island-center-1.9-native-permission]
 jobs:
   audit:
     runs-on: macos-26-intel
@@ -47,7 +47,26 @@ jobs:
           codesign --verify --strict "$NEW"
           xcrun swiftc AuditInstances.swift -o /tmp/audit-instances
           xcrun swiftc IslandCenter/Tests/PopupClickProbe.swift -o /tmp/popup-click
-      - name: Preserve 1.7 direct popup proof
+      - name: Actual app startup permission-request control flow (simulated native grant)
+        run: |
+          set -euo pipefail
+          NEW="/tmp/center-upgrade/new/IslandCenter.app"
+          defaults write media.semenov.islandcenter showQuota -bool true
+          "$NEW/Contents/MacOS/IslandCenter" --permission-fixture-ci >/tmp/permission-fixture.log 2>&1 &
+          PID=$!
+          trap 'kill "$PID" 2>/dev/null || true' EXIT
+          wait_for() {
+            for i in {1..70}; do grep -q "$1" /tmp/permission-fixture.log && return 0; sleep 0.2; done
+            cat /tmp/permission-fixture.log; return 1
+          }
+          wait_for 'PERMISSION_PROMPT count=1 observer=false spacer=false'
+          wait_for 'PERMISSION_READY count=1 observer=true trusted=true'
+          sleep 1
+          test "$(grep -c PERMISSION_PROMPT /tmp/permission-fixture.log)" = 1
+          cat /tmp/permission-fixture.log
+          /tmp/audit-instances --quit
+          sleep 1
+      - name: Preserve 1.7 direct popup proof and capture updated quota card
         run: |
           set -euo pipefail
           NEW="/tmp/center-upgrade/new/IslandCenter.app"
@@ -66,6 +85,8 @@ jobs:
           wait_for 'FIXTURE_CLICK CGEventSource'
           wait_for 'FIXTURE_AX_TIMEOUT'
           wait_for 'FIXTURE_PANEL_VISIBLE true'
+          LEFT=$(awk -v x="$X" 'BEGIN {printf "%d",x-153}')
+          screencapture -x -R "${LEFT},222,306,142" /tmp/quota-card.png || echo "Hosted capture unavailable"
           OUTX=$(awk -v x="$X" 'BEGIN {print x+240}')
           OUTY=$(awk -v y="$Y" 'BEGIN {print y+250}')
           /tmp/popup-click "$OUTX" "$OUTY"
@@ -73,7 +94,7 @@ jobs:
           cat /tmp/popup-fixture.log
           /tmp/audit-instances --quit
           sleep 1
-      - name: Actual graceful 1.3 → 1.8, lock race and refusal
+      - name: Actual graceful 1.3 → 1.9, lock race and refusal
         run: |
           set -euo pipefail
           OLD="/tmp/center-upgrade/old/Island Center.app"
@@ -102,16 +123,16 @@ jobs:
           wait_log /tmp/replace.log 'MODEL_STARTED'
           wait_count 1
           /tmp/audit-instances | tee /tmp/upgrade-after.txt
-          grep -q 'INSTANCE version=1.8' /tmp/upgrade-after.txt
+          grep -q 'INSTANCE version=1.9' /tmp/upgrade-after.txt
           ! grep -q 'INSTANCE version=1.3' /tmp/upgrade-after.txt
           cat /tmp/replace.log
-          echo "PASS: actual 1.3 exited normally before 1.8 model/spacer started"
+          echo "PASS: actual 1.3 exited normally before 1.9 model/spacer started"
           "$NEW/Contents/MacOS/IslandCenter" --gate-ci >/tmp/lock.log 2>&1 &
           wait_log /tmp/lock.log GATE_BLOCKED
           wait_count 1
           ! grep -q MODEL_STARTED /tmp/lock.log
           cat /tmp/lock.log
-          echo "PASS: second 1.8 cannot create another model"
+          echo "PASS: second 1.9 cannot create another model"
           /tmp/audit-instances --quit
           wait_count 0
           ditto "$OLD" "$UNKNOWN"
@@ -143,8 +164,10 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: safe-upgrade-evidence
+          name: native-permission-evidence
           path: |
+            /tmp/permission-fixture.log
+            /tmp/quota-card.png
             /tmp/popup-fixture.log
             /tmp/upgrade-before.txt
             /tmp/upgrade-after.txt
@@ -168,5 +191,5 @@ jobs:
           CI=true bash build.command
       - uses: actions/upload-artifact@v4
         with:
-          name: IslandCenter-1.8-arm64
-          path: IslandCenter/Build-*/IslandCenter-1.8-arm64.zip
+          name: IslandCenter-1.9-arm64
+          path: IslandCenter/Build-*/IslandCenter-1.9-arm64.zip

@@ -18,6 +18,22 @@ struct Monitor {
 @MainActor final class Model: NSObject, ObservableObject {
     @Published var text = "Проверяю строку меню…"
     @Published var trusted = ApplePill.allowed()
+    @Published var interfaceReady = false
+    @Published var permissionStatus = "Проверяю разрешение интерфейса Apple"
+    private var permissionDeadline: Date?
+    private var promptedThisLaunch = false
+    var permissionRetryAvailable: Bool {
+        (!trusted && permissionDeadline == nil) || permissionStatus.contains("отклонил")
+    }
+    private func permissionState(_ value: String) {
+        if permissionStatus != value {permissionStatus = value}
+    }
+    private func setInterfaceReady(_ value: Bool) {
+        if interfaceReady == value {return}
+        interfaceReady = value
+        if !value {closePopup();nativeMusic = nil}
+        updateMouseObservers()
+    }
     @Published var coordinates = ""
     @Published var failed = false
     @Published var centered = false
@@ -72,6 +88,42 @@ struct Monitor {
         false
 #endif
     }
+    private var permissionFixtureMode: Bool {
+#if TESTING
+        CommandLine.arguments.contains("--permission-fixture-ci")
+#else
+        false
+#endif
+    }
+    private var gateFixtureMode: Bool {
+#if TESTING
+        CommandLine.arguments.contains("--gate-ci")
+#else
+        false
+#endif
+    }
+    private var fixtureGrant = false
+    private var fixturePromptCount = 0
+    private var fixturePermissionReadyLogged = false
+    private func checkPermission(prompt:Bool = false) -> Bool {
+#if TESTING
+        if permissionFixtureMode || gateFixtureMode {
+            if prompt {
+                fixturePromptCount += 1
+                print("PERMISSION_PROMPT count=\(fixturePromptCount) observer=\(inputTimer != nil) spacer=\(!balance.geometry.isEmpty)")
+                fflush(stdout)
+                if permissionFixtureMode && fixturePromptCount == 1 {
+                    Task { @MainActor [weak self] in
+                        try? await Task.sleep(nanoseconds:1_100_000_000)
+                        self?.fixtureGrant = true
+                    }
+                }
+            }
+            return fixtureGrant
+        }
+#endif
+        return ApplePill.allowed(prompt:prompt)
+    }
     private var mouseGlobal: Any?
     private var mouseLocal: Any?
     private var nativePopup: CGRect?
@@ -95,7 +147,10 @@ struct Monitor {
         let host = NSHostingView(rootView: Usage(model:self))
         host.sizingOptions = []
         tile.contentView = host
-        tile.appearance = NSAppearance(named:.darkAqua)
+#if TESTING
+        if permissionFixtureMode || gateFixtureMode {trusted = false}
+        if permissionFixtureMode {UserDefaults.standard.removeObject(forKey:"nativeAXPromptIdentity.fixture")}
+#endif
         updateMouseObservers()
         let nc = NSWorkspace.shared.notificationCenter
         nc.addObserver(self,selector:#selector(focusNotice(_:)),name:NSWorkspace.didActivateApplicationNotification,object:nil)
@@ -117,7 +172,7 @@ struct Monitor {
 #if TESTING
         if fixtureMode, let d = Monitor.current {
             sampled = Date()
-            snapshot = CodexQuotaSnapshot(windows:[CodexWindowQuota(used:25,minutes:300,reset:nil),CodexWindowQuota(used:60,minutes:10080,reset:nil)],ordinaryUsageAllowed:true)
+            snapshot = CodexQuotaSnapshot(windows:[CodexWindowQuota(used:25,minutes:300,reset:Date().addingTimeInterval(7200)),CodexWindowQuota(used:60,minutes:10080,reset:Date().addingTimeInterval(259200))],ordinaryUsageAllowed:true)
             let r = fixtureReport(d)
             observePopup(r,d)
             print("FIXTURE_ANCHOR \(r.musicPill!.midX) \(r.musicPill!.midY)")
@@ -126,12 +181,23 @@ struct Monitor {
         }
 #endif
         if quotas {loadQuota()}
+        if trusted {
+            permissionState("Разрешение подтверждено · проверяю интерфейс Apple")
+        } else {
+            permissionState("Нужен системный доступ к интерфейсу Apple")
+            if quotas || mode != .off {
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds:350_000_000)
+                    self?.requestNativePermission(manual:false)
+                }
+            }
+        }
     }
     private func updateMouseObservers() {
         if let m = mouseGlobal {NSEvent.removeMonitor(m);mouseGlobal = nil}
         if let m = mouseLocal {NSEvent.removeMonitor(m);mouseLocal = nil}
         inputTimer?.invalidate();inputTimer = nil
-        guard quotas else {return}
+        guard quotas && (interfaceReady || fixtureMode) else {return}
         priorLeft = CGEventSource.buttonState(.combinedSessionState,button:.left)
         priorRight = CGEventSource.buttonState(.combinedSessionState,button:.right)
         let poll = Timer(timeInterval:0.025,repeats:true) { [weak self] _ in
@@ -275,7 +341,7 @@ struct Monitor {
         return Date().timeIntervalSince(sampled) >= 900 || snapshot?.windows.contains(where:{ ($0.reset ?? .distantFuture) <= Date() }) == true
     }
     func loadQuota() {
-        guard quotas, !paused, !reading, !fixtureMode else {return}
+        guard quotas, !paused, !reading, !fixtureMode, !permissionFixtureMode, !gateFixtureMode else {return}
         lastRead = Date()
         reading = true
         CodexQuotaReader.read(source:nil) { [weak self] result in
@@ -297,7 +363,7 @@ struct Monitor {
     @Published var gapEntry = String(UserDefaults.standard.object(forKey:"points") as? Double ?? 42)
     func applyWidth(_ change: Double = 0) {
         guard mode == .size, let d = Monitor.current,
-              let n = Double(gapEntry.replacingOccurrences(of:",",with:".")),n.isFinite else {return}
+              trusted, let n = Double(gapEntry.replacingOccurrences(of:",",with:".")),n.isFinite else {return}
         let value = min(d.bounds.width*0.42, max(0, ((n+change)*2).rounded()/2))
         gapEntry = String(value)
         UserDefaults.standard.set(value,forKey:"points")
@@ -361,8 +427,36 @@ struct Monitor {
             }
         }
     }
-    func promptAccess() {
-        if !ApplePill.allowed(prompt:true), let u = URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") { NSWorkspace.shared.open(u) }
+    func promptAccess() { requestNativePermission(manual:true) }
+    private func requestNativePermission(manual: Bool) {
+        guard !fixtureMode else {return}
+        let identity = PermissionAttempt.currentIdentity()
+        let key = permissionFixtureMode ? "nativeAXPromptIdentity.fixture" : (gateFixtureMode ? "nativeAXPromptIdentity.gateFixture" : "nativeAXPromptIdentity")
+        let already = UserDefaults.standard.string(forKey:key)
+        if !manual {
+            guard !promptedThisLaunch, PermissionAttempt.shouldAutoRequest(trusted:checkPermission(),identity:identity,attempted:already) else {
+                if !trusted {permissionState("Разрешение не подтверждено · доступен повторный запрос")}
+                return
+            }
+        }
+        let retryDenied = manual && trusted && permissionStatus.contains("отклонил")
+        promptedThisLaunch = true
+        UserDefaults.standard.set(identity,forKey:key)
+        permissionDeadline = Date().addingTimeInterval(15)
+        permissionState("Подтвердите системный запрос доступа Apple")
+        // The native system API owns the prompt and the user's decision.
+        // Never automate approval or open Settings on automatic first launch.
+        _ = checkPermission(prompt:true)
+        if checkPermission() {
+            trusted = true
+            permissionDeadline = nil
+            permissionState("Разрешение подтверждено · проверяю интерфейс Apple")
+            nextSample = Date()
+        }
+        if retryDenied, !permissionFixtureMode, !gateFixtureMode,
+           let url = URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     func reset() {
@@ -385,7 +479,7 @@ struct Monitor {
         referenceWidth = 0
         calibrationTries = 0
         status(mode == .off ? "Отступ убран. Положение снова задаёт macOS." : "Ищу Live Activities в строке меню…")
-        if mode == .size, !paused { applyWidth() }
+        if mode == .size, !paused, trusted { applyWidth() }
         place()
     }
     private func fail(_ reason:String) {
@@ -421,8 +515,41 @@ struct Monitor {
             return
         }
 #endif
-        let currentPermission = ApplePill.allowed()
-        if trusted != currentPermission {trusted = currentPermission;reset();return}
+        let currentPermission = checkPermission()
+        if trusted != currentPermission {
+            trusted = currentPermission
+            permissionDeadline = nil
+            setInterfaceReady(false)
+            reset()
+            permissionState(trusted ? "Разрешение подтверждено · проверяю интерфейс Apple" : "Разрешение не подтверждено · доступен повторный запрос")
+            return
+        }
+        guard currentPermission else {
+            setInterfaceReady(false)
+            closePopup()
+            nativeMusic = nil
+            if let deadline = permissionDeadline {
+                if Date() >= deadline {
+                    permissionDeadline = nil
+                    permissionState("Разрешение не подтверждено · доступен повторный запрос")
+                }
+            }
+            status("Ожидаю разрешение Apple; отступ и наблюдение кликов не активны.")
+            nextSample = Date().addingTimeInterval(0.5)
+            return
+        }
+#if TESTING
+        if permissionFixtureMode, let d = Monitor.current {
+            observePopup(fixtureReport(d),d)
+            if interfaceReady && !fixturePermissionReadyLogged {
+                fixturePermissionReadyLogged = true
+                print("PERMISSION_READY count=\(fixturePromptCount) observer=\(inputTimer != nil) trusted=\(trusted)")
+                fflush(stdout)
+            }
+            nextSample = Date().addingTimeInterval(0.35)
+            return
+        }
+#endif
         if mode == .music || mode == .off {
             guard let d = Monitor.current else {hideQuota();return}
             if mode == .music && nativePopup == nil && !clickState.armed {estimate(d)} else {nextSample = Date().addingTimeInterval(0.35)}
@@ -475,6 +602,9 @@ struct Monitor {
         } ?? "")
         if debugText != msg {debugText = msg}
         if report?.denied == true {
+            setInterfaceReady(false)
+            permissionDeadline = nil
+            permissionState("MenuBarAgent отклонил чтение · доступен повторный запрос")
             if grewGap || adjust.locked {reset()}
             status("MenuBarAgent не вернул координаты. Можно выбрать «По музыке» без чтения строки меню.")
             nextSample = Date().addingTimeInterval(2)
@@ -540,9 +670,11 @@ struct Monitor {
         if popupStatus != message {popupStatus = message}
     }
     private func observePopup(_ report: MenuSample?, _ d: Monitor) {
-        guard quotas else {closePopup();return}
         if report?.denied == true {
+            setInterfaceReady(false)
             closePopup();nativeMusic = nil;observedLive = []
+            permissionDeadline = nil
+            permissionState("MenuBarAgent отклонил чтение · доступен повторный запрос")
             inputDiagnostic = "Доступ к координатам Apple отклонён"
             return
         }
@@ -559,6 +691,15 @@ struct Monitor {
             }
             return
         }
+        if r.group != nil {
+            if trusted || fixtureMode {
+                setInterfaceReady(true)
+                permissionState("Доступ подтверждён · интерфейс Apple отвечает")
+            }
+        } else if !interfaceReady && trusted {
+            permissionState("Разрешение подтверждено · жду системную капсулу")
+        }
+        guard quotas else {closePopup();return}
         observedLive = r.liveItems
         let detected = r.musicPill ?? r.liveItems.first(where:{ $0.id == chosenMusicID })?.box
         if let box = detected {
