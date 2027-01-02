@@ -19,9 +19,10 @@ jobs:
           trap 'kill "$fixture" 2>/dev/null || true' EXIT
           sleep 4
           "$RUNNER_TEMP/ax-media-probe" scan > "$RUNNER_TEMP/ax-media-evidence/compact.txt" || true
-          "$RUNNER_TEMP/ax-media-probe" now > "$RUNNER_TEMP/ax-media-evidence/open.txt" || true
-          sleep 1
-          "$RUNNER_TEMP/ax-media-probe" scan > "$RUNNER_TEMP/ax-media-evidence/expanded.txt" || true
+          "$RUNNER_TEMP/ax-media-probe" clickNow > "$RUNNER_TEMP/ax-media-evidence/open.txt" || true
+          sleep 2
+          "$RUNNER_TEMP/ax-media-probe" scan > "$RUNNER_TEMP/ax-media-evidence/expanded.txt"
+          screencapture -x "$RUNNER_TEMP/ax-media-evidence/first-expanded.png" || true || true
           if ! grep -q AX-MEDIA-FIXTURE-ALPHA "$RUNNER_TEMP/ax-media-evidence/expanded.txt"; then
             "$RUNNER_TEMP/ax-media-probe" control > "$RUNNER_TEMP/ax-media-evidence/control-open.txt" || true
             sleep 1

@@ -55,6 +55,13 @@ for app in apps {
     visit(e,0)
 }
 if mode != "scan" {
-    if let candidate=candidates.first{print("PRESS",AXUIElementPerformAction(candidate,"AXPress" as CFString).rawValue)}
+    if let candidate=candidates.first {
+        if mode=="clickNow",let rect=frame(candidate),rect.width>0,rect.height>0 {
+            let p=CGPoint(x:rect.midX,y:rect.midY)
+            CGEvent(mouseEventSource:nil,mouseType:.leftMouseDown,mouseCursorPosition:p,mouseButton:.left)?.post(tap:.cghidEventTap)
+            CGEvent(mouseEventSource:nil,mouseType:.leftMouseUp,mouseCursorPosition:p,mouseButton:.left)?.post(tap:.cghidEventTap)
+            print("PRESS hosted physical-click fixture")
+        } else {print("PRESS",AXUIElementPerformAction(candidate,"AXPress" as CFString).rawValue)}
+    }
     else{print("UNVERIFIED no matching visible accessible menu control")}
 }
