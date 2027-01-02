@@ -128,6 +128,17 @@ import Foundation
         precondition(abs(q.x+1280)<0.001 && abs(q.y-60)<0.001)
         let qq = DisplayConversion.appKitRect(CGRect(x:q.x-40,y:q.y,width:80,height:32),appKit:appFrame,quartz:quartzFrame)
         precondition(abs(qq.midX+960)<0.001 && abs(qq.maxY-1165)<0.001 && abs(qq.width-60)<0.001)
+
+        let purpose = "Для измерения координат Live Activities и контроля положения остальных значков в строке меню."
+        for (v,b) in [("1.3","4"),("1.4","5"),("1.5","6"),("1.6","7"),("1.7","8")] {
+            precondition(InstancePolicy.approved(version:v,build:b,name:"Island Center",executable:"IslandCenter",bundleID:InstancePolicy.id,purpose:purpose))
+        }
+        precondition(!InstancePolicy.approved(version:"1.8",build:"9",name:"Island Center",executable:"IslandCenter",bundleID:InstancePolicy.id,purpose:purpose))
+        precondition(!InstancePolicy.approved(version:"1.3",build:"99",name:"Island Center",executable:"IslandCenter",bundleID:InstancePolicy.id,purpose:purpose))
+        precondition(!InstancePolicy.approved(version:"1.3",build:"4",name:"Island Center",executable:"Other",bundleID:InstancePolicy.id,purpose:purpose))
+        precondition(!InstancePolicy.approved(version:"1.3",build:"4",name:"Island Center",executable:"IslandCenter",bundleID:"other.app",purpose:purpose))
+        precondition(!InstancePolicy.approved(version:"1.3",build:"4",name:"Island Center",executable:"IslandCenter",bundleID:InstancePolicy.id,purpose:"Other"))
+        print("PASS upgrade allowlist: exact five previous builds; newer, wrong build, executable, identifier and purpose rejected")
         print("PASS coordinate scaling and duplicate global/poll handling")
         print("PASS exact anchor click, outside close, inside keep, repeated click, bounded approximate fallback")
         print("PASS popup-only visibility, exact below placement, ambiguity, wrong location, insufficient room and offset display")

@@ -58,13 +58,29 @@ struct Usage: View {
 
 struct Setup: View {
     @ObservedObject var model: Model
+    let launchSummary: String
+    @State private var showLaunchDetails = false
     var body: some View {
+        ScrollView {
         VStack(alignment:.leading,spacing:18) {
             HStack(spacing:12) {
                 Image(systemName:"capsule.fill").font(.system(size:24))
                     .overlay(Image(systemName:"waveform").font(.system(size:11,weight:.bold)).foregroundStyle(Color(nsColor:.windowBackgroundColor)))
-                Text("Island Center").font(.system(size:23,weight:.semibold))
+                VStack(alignment:.leading,spacing:3) {
+                    Text("Island Center").font(.system(size:23,weight:.semibold))
+                    Text("Версия \(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "?") · сборка \(Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "?")")
+                        .font(.system(size:13)).foregroundStyle(.secondary)
+                }
             }
+            Text(model.trusted ? "Доступ к интерфейсу Apple: есть" : "Доступ к интерфейсу Apple: не подтверждён")
+                .font(.system(size:13,weight:.medium)).foregroundStyle(model.trusted ? Color.secondary : Color.orange)
+            DisclosureGroup("Запуск и расположение",isExpanded:$showLaunchDetails) {
+                VStack(alignment:.leading,spacing:5) {
+                    Text(launchSummary)
+                    Text(Bundle.main.bundleURL.path).textSelection(.enabled)
+                    Text("Разрешение проверяется для текущей подписи. При локальной пересборке macOS может не сохранить его.")
+                }.font(.system(size:12)).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            }.font(.system(size:12))
             Picker("Положение",selection:$model.mode) {
                 ForEach(Mode.allCases,id:\.rawValue) { m in Text(m.rawValue).tag(m) }
             }.pickerStyle(.segmented).labelsHidden()
@@ -136,12 +152,14 @@ struct Setup: View {
                 Spacer()
                 Button("Свернуть"){ NSApp.keyWindow?.orderOut(nil) }.keyboardShortcut(.defaultAction)
             }
-        }.padding(24).frame(width:468,height:622,alignment:.topLeading)
+        }.padding(24).frame(maxWidth:.infinity,alignment:.topLeading)
+        }.frame(minWidth:445,minHeight:500)
     }
 }
 
 @main @MainActor final class CenterApp: NSObject, NSApplicationDelegate {
-    private let model = Model()
+    private var model: Model?
+    private let gate = InstanceGate()
     private var window: NSWindow?
     private static var keepAlive: CenterApp?
     static func main() {
@@ -154,6 +172,37 @@ struct Setup: View {
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
         signal(SIGPIPE, SIG_IGN)
+        Task { @MainActor in
+#if TESTING
+            if CommandLine.arguments.contains("--popup-fixture-ci") {self.startReady([]);return}
+#endif
+            switch await gate.prepare() {
+            case .ready(let versions): startReady(versions)
+            case .blocked(let message):
+#if TESTING
+                if CommandLine.arguments.contains("--gate-ci") {
+                    print("GATE_BLOCKED \(message)");fflush(stdout);NSApp.terminate(nil);return
+                }
+#endif
+                let alert = NSAlert()
+                alert.messageText = "Island Center не запущен"
+                alert.informativeText = message
+                alert.addButton(withTitle:"Закрыть")
+                NSApp.activate()
+                alert.runModal()
+                NSApp.terminate(nil)
+            }
+        }
+    }
+    private func startReady(_ replaced: [String]) {
+        let model = Model()
+        self.model = model
+        let launchSummary = replaced.isEmpty ? "Запущен один экземпляр." : "Предыдущие версии завершены: " + replaced.joined(separator:", ") + "."
+#if TESTING
+        if CommandLine.arguments.contains("--gate-ci") {
+            print("GATE_READY replaced=\(replaced.joined(separator:","))");fflush(stdout)
+        }
+#endif
         let menu = NSMenu()
         let main = NSMenuItem()
         menu.addItem(main)
@@ -162,17 +211,21 @@ struct Setup: View {
         submenu.addItem(withTitle:"Завершить Island Center",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         main.submenu = submenu
         NSApp.mainMenu = menu
-        let w = NSWindow(contentRect:.init(x:0,y:0,width:468,height:622),styleMask:[.titled,.closable,.miniaturizable,.fullSizeContentView],backing:.buffered,defer:false)
+        let w = NSWindow(contentRect:.init(x:0,y:0,width:468,height:680),styleMask:[.titled,.closable,.miniaturizable,.resizable,.fullSizeContentView],backing:.buffered,defer:false)
         w.title = "Island Center"
         w.titleVisibility = .hidden
         w.isReleasedWhenClosed = false
         w.titlebarAppearsTransparent = true
-        w.contentView = NSHostingView(rootView:Setup(model:model).padding(.top,22))
-        w.setContentSize(NSSize(width:468,height:644))
+        w.contentView = NSHostingView(rootView:Setup(model:model,launchSummary:launchSummary).padding(.top,22))
+        w.setContentSize(NSSize(width:468,height:680))
+        w.minSize = NSSize(width:445,height:520)
         w.center()
         window = w
         model.displaySettings = { [weak self] in self?.show() }
         model.start()
+#if TESTING
+        if CommandLine.arguments.contains("--gate-ci") {print("MODEL_STARTED");fflush(stdout)}
+#endif
         show()
     }
     @objc func show() {
@@ -180,5 +233,5 @@ struct Setup: View {
         NSApp.activate()
     }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows flag:Bool) -> Bool {show();return true}
-    func applicationWillTerminate(_ notification: Notification) { model.cleanup() }
+    func applicationWillTerminate(_ notification: Notification) { model?.cleanup();gate.release() }
 }

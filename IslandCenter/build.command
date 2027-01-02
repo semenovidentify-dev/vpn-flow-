@@ -5,7 +5,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export CLANG_MODULE_CACHE_PATH="$tmp/ModuleCache"
 mkdir -p "$CLANG_MODULE_CACHE_PATH"
-xcrun swiftc -swift-version 5 -D TESTING -parse-as-library Sources/Alignment.swift Sources/QuotaReader.swift Tests/Tests.swift -o "$tmp/check"
+xcrun swiftc -swift-version 5 -D TESTING -parse-as-library Sources/Alignment.swift Sources/QuotaReader.swift Sources/InstanceGate.swift Tests/Tests.swift -o "$tmp/check"
 cp Tests/quota.py "$tmp/quota"
 chmod 700 "$tmp/quota"
 "$tmp/check" "$tmp/quota"
@@ -20,7 +20,7 @@ codesign --force -s - "$APP"
 codesign --verify --strict "$APP"
 out="$PWD/Build-$(date +%Y%m%d-%H%M%S)"
 mkdir "$out"
-ditto -c -k --keepParent "$APP" "$out/IslandCenter-1.7-arm64.zip"
+ditto -c -k --keepParent "$APP" "$out/IslandCenter-1.8-arm64.zip"
 ditto "$APP" "$out/Island Center.app"
 echo "Готово. $out"
 if [ -z "${CI:-}" ]; then open "$out/Island Center.app"; fi

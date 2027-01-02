@@ -421,10 +421,12 @@ struct Monitor {
             return
         }
 #endif
+        let currentPermission = ApplePill.allowed()
+        if trusted != currentPermission {trusted = currentPermission;reset();return}
         if mode == .music || mode == .off {
             guard let d = Monitor.current else {hideQuota();return}
-            if mode == .music && nativePopup == nil {estimate(d)} else {nextSample = Date().addingTimeInterval(0.35)}
-            if quotas, ApplePill.allowed(), let pid = NSRunningApplication.runningApplications(withBundleIdentifier:ApplePill.owner).first?.processIdentifier {
+            if mode == .music && nativePopup == nil && !clickState.armed {estimate(d)} else {nextSample = Date().addingTimeInterval(0.35)}
+            if quotas, currentPermission, let pid = NSRunningApplication.runningApplications(withBundleIdentifier:ApplePill.owner).first?.processIdentifier {
                 let token = epoch
                 reader.sample(pid:pid,bounds:d.bounds) { [weak self] result in
                     guard let self, self.epoch == token else {return}
@@ -433,8 +435,7 @@ struct Monitor {
             } else {closePopup();nativeMusic = nil}
             return
         }
-        let approved = ApplePill.allowed()
-        if trusted != approved {trusted = approved;reset();return}
+        let approved = currentPermission
         if mode == .size {if !approved {closePopup();nativeMusic = nil};manualTick();return}
         guard approved else {
             closePopup();nativeMusic = nil
@@ -442,7 +443,21 @@ struct Monitor {
             nextSample = Date().addingTimeInterval(1)
             return
         }
-        if failed {if Date() >= retry && text.hasPrefix("При проверке изменилось") {reset()};hideQuota();return}
+        if failed {
+            if Date() >= retry && text.hasPrefix("При проверке изменилось") {reset();return}
+            // Losing alignment does not disable quota observation; the native
+            // pill may still be visible at its default macOS position.
+            nextSample = Date().addingTimeInterval(0.5)
+            if quotas, let display = Monitor.current,
+               let pid = NSRunningApplication.runningApplications(withBundleIdentifier:ApplePill.owner).first?.processIdentifier {
+                let token = epoch
+                reader.sample(pid:pid,bounds:display.bounds) { [weak self] result in
+                    guard let self, self.epoch == token else {return}
+                    self.observePopup(result,display)
+                }
+            } else {closePopup()}
+            return
+        }
         guard let display = Monitor.current else {return}
         guard let pid = NSRunningApplication.runningApplications(withBundleIdentifier:ApplePill.owner).first?.processIdentifier else {
             handle(nil,display); return

@@ -1,0 +1,172 @@
+name: Island Center 1.8 verified graceful replacement
+on:
+  push:
+    branches: [island-center-1.8-safe-upgrade]
+jobs:
+  audit:
+    runs-on: macos-26-intel
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift policy and original regressions
+        run: |
+          cd IslandCenter
+          xcrun swiftc -swift-version 5 -D TESTING -parse-as-library Sources/Alignment.swift Sources/QuotaReader.swift Sources/InstanceGate.swift Tests/Tests.swift -o /tmp/check
+          cp Tests/quota.py /tmp/quota
+          chmod 700 /tmp/quota
+          /tmp/check /tmp/quota
+      - name: Compile production and hosted fixture, original 1.3 and test app
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/center-upgrade/{old,new,unknown,refusal}
+          OLD="/tmp/center-upgrade/old/Island Center.app"
+          NEW="/tmp/center-upgrade/new/IslandCenter.app"
+          REFUSAL="/tmp/center-upgrade/refusal/Island Center.app"
+          make_bundle() {
+            local src="$1" app="$2"
+            mkdir -p "$app/Contents/MacOS"
+            cp "$src/Info.plist" "$app/Contents/Info.plist"
+            /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion 26.0" "$app/Contents/Info.plist"
+          }
+          mkdir -p /tmp/upgrade-old-sources /tmp/upgrade-new-sources
+          cp Old13/Sources/*.swift /tmp/upgrade-old-sources/
+          cp IslandCenter/Sources/*.swift /tmp/upgrade-new-sources/
+          sed -i '' '/kAXTrustedCheckOptionTargetBundleIdentifier as String:owner,/d' /tmp/upgrade-old-sources/ApplePill.swift
+          sed -i '' '/kAXTrustedCheckOptionTargetBundleIdentifier as String:owner,/d' /tmp/upgrade-new-sources/ApplePill.swift
+          make_bundle Old13 "$OLD"
+          make_bundle IslandCenter "$NEW"
+          make_bundle Old13 "$REFUSAL"
+          xcrun swiftc -swift-version 5 -parse-as-library /tmp/upgrade-old-sources/*.swift -o "$OLD/Contents/MacOS/IslandCenter"
+          xcrun swiftc -swift-version 5 -parse-as-library /tmp/upgrade-new-sources/*.swift -o /tmp/production-check
+          xcrun swiftc -swift-version 5 -D TESTING -parse-as-library /tmp/upgrade-new-sources/*.swift -o "$NEW/Contents/MacOS/IslandCenter"
+          xcrun swiftc -parse-as-library RefusingOld.swift -o "$REFUSAL/Contents/MacOS/IslandCenter"
+          codesign --force -s - "$OLD"
+          codesign --force -s - "$NEW"
+          codesign --force -s - "$REFUSAL"
+          codesign --verify --strict "$OLD"
+          codesign --verify --strict "$NEW"
+          xcrun swiftc AuditInstances.swift -o /tmp/audit-instances
+          xcrun swiftc IslandCenter/Tests/PopupClickProbe.swift -o /tmp/popup-click
+      - name: Preserve 1.7 direct popup proof
+        run: |
+          set -euo pipefail
+          NEW="/tmp/center-upgrade/new/IslandCenter.app"
+          defaults write media.semenov.islandcenter showQuota -bool true
+          "$NEW/Contents/MacOS/IslandCenter" --popup-fixture-ci >/tmp/popup-fixture.log 2>&1 &
+          PID=$!
+          trap 'kill "$PID" 2>/dev/null || true' EXIT
+          wait_for() {
+            for i in {1..50}; do grep -q "$1" /tmp/popup-fixture.log && return 0; sleep 0.2; done
+            cat /tmp/popup-fixture.log; return 1
+          }
+          wait_for FIXTURE_ANCHOR
+          X=$(awk '/FIXTURE_ANCHOR/ {print $2; exit}' /tmp/popup-fixture.log)
+          Y=$(awk '/FIXTURE_ANCHOR/ {print $3; exit}' /tmp/popup-fixture.log)
+          /tmp/popup-click "$X" "$Y"
+          wait_for 'FIXTURE_CLICK CGEventSource'
+          wait_for 'FIXTURE_AX_TIMEOUT'
+          wait_for 'FIXTURE_PANEL_VISIBLE true'
+          OUTX=$(awk -v x="$X" 'BEGIN {print x+240}')
+          OUTY=$(awk -v y="$Y" 'BEGIN {print y+250}')
+          /tmp/popup-click "$OUTX" "$OUTY"
+          wait_for 'FIXTURE_PANEL_HIDDEN false'
+          cat /tmp/popup-fixture.log
+          /tmp/audit-instances --quit
+          sleep 1
+      - name: Actual graceful 1.3 → 1.8, lock race and refusal
+        run: |
+          set -euo pipefail
+          OLD="/tmp/center-upgrade/old/Island Center.app"
+          NEW="/tmp/center-upgrade/new/IslandCenter.app"
+          UNKNOWN="/tmp/center-upgrade/unknown/Island Center.app"
+          REFUSAL="/tmp/center-upgrade/refusal/Island Center.app"
+          defaults write media.semenov.islandcenter showQuota -bool false
+          defaults write media.semenov.islandcenter mode -string 'Вручную'
+          defaults write media.semenov.islandcenter points -float 100
+          wait_log() {
+            local file="$1" pattern="$2"
+            for i in {1..100}; do grep -q "$pattern" "$file" 2>/dev/null && return 0; sleep 0.2; done
+            cat "$file"; return 1
+          }
+          wait_count() {
+            local count="$1"
+            for i in {1..60}; do /tmp/audit-instances >/tmp/instances-now.txt; grep -q "^COUNT $count$" /tmp/instances-now.txt && return 0; sleep 0.2; done
+            cat /tmp/instances-now.txt; return 1
+          }
+          open "$OLD"
+          wait_count 1
+          /tmp/audit-instances | tee /tmp/upgrade-before.txt
+          grep -q 'INSTANCE version=1.3' /tmp/upgrade-before.txt
+          "$NEW/Contents/MacOS/IslandCenter" --gate-ci >/tmp/replace.log 2>&1 &
+          wait_log /tmp/replace.log 'GATE_READY replaced=1.3'
+          wait_log /tmp/replace.log 'MODEL_STARTED'
+          wait_count 1
+          /tmp/audit-instances | tee /tmp/upgrade-after.txt
+          grep -q 'INSTANCE version=1.8' /tmp/upgrade-after.txt
+          ! grep -q 'INSTANCE version=1.3' /tmp/upgrade-after.txt
+          cat /tmp/replace.log
+          echo "PASS: actual 1.3 exited normally before 1.8 model/spacer started"
+          "$NEW/Contents/MacOS/IslandCenter" --gate-ci >/tmp/lock.log 2>&1 &
+          wait_log /tmp/lock.log GATE_BLOCKED
+          wait_count 1
+          ! grep -q MODEL_STARTED /tmp/lock.log
+          cat /tmp/lock.log
+          echo "PASS: second 1.8 cannot create another model"
+          /tmp/audit-instances --quit
+          wait_count 0
+          ditto "$OLD" "$UNKNOWN"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleShortVersionString 9.9' "$UNKNOWN/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleVersion 99' "$UNKNOWN/Contents/Info.plist"
+          codesign --force -s - "$UNKNOWN"
+          open "$UNKNOWN"
+          wait_count 1
+          "$NEW/Contents/MacOS/IslandCenter" --gate-ci >/tmp/unknown.log 2>&1 &
+          wait_log /tmp/unknown.log GATE_BLOCKED
+          wait_count 1
+          /tmp/audit-instances | tee /tmp/unknown-after.txt
+          grep -q 'INSTANCE version=9.9' /tmp/unknown-after.txt
+          ! grep -q MODEL_STARTED /tmp/unknown.log
+          cat /tmp/unknown.log
+          echo "PASS: unknown/newer app with same identifier not terminated"
+          /tmp/audit-instances --quit
+          wait_count 0
+          open "$REFUSAL"
+          wait_count 1
+          "$NEW/Contents/MacOS/IslandCenter" --gate-ci >/tmp/refusal.log 2>&1 &
+          wait_log /tmp/refusal.log GATE_BLOCKED
+          wait_count 1
+          /tmp/audit-instances | tee /tmp/refusal-after.txt
+          grep -q 'INSTANCE version=1.3' /tmp/refusal-after.txt
+          ! grep -q MODEL_STARTED /tmp/refusal.log
+          cat /tmp/refusal.log
+          echo "PASS: refusing old process remains alive; no forced kill and no new model"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: safe-upgrade-evidence
+          path: |
+            /tmp/popup-fixture.log
+            /tmp/upgrade-before.txt
+            /tmp/upgrade-after.txt
+            /tmp/replace.log
+            /tmp/lock.log
+            /tmp/unknown.log
+            /tmp/unknown-after.txt
+            /tmp/refusal.log
+            /tmp/refusal-after.txt
+  exact:
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cd IslandCenter
+          mkdir -p /tmp/iconset
+          xcrun swiftc Tests/Icon.swift -o /tmp/icon
+          /tmp/icon /tmp/iconset AppIcon.icns
+          xcodebuild -project IslandCenter.xcodeproj -target IslandCenter -configuration Release -destination 'platform=macOS,arch=arm64' build
+          CI=true bash build.command
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IslandCenter-1.8-arm64
+          path: IslandCenter/Build-*/IslandCenter-1.8-arm64.zip
