@@ -95,7 +95,29 @@ else if args.count>=4 && args[1]=="ax" {
 else if args.count>=3 && args[1]=="status" {exit(statusAction(Int(args[2]) ?? -1,right:false) ? 0 : 2)}
 else if args.count>=3 && args[1]=="status-frame" {if let w=statusFrame(Int(args[2]) ?? -1){print("\(w.minX) \(w.minY) \(w.width) \(w.height)")}}
 else if args.count>=4 && args[1]=="context" {exit(contextAction(Int(args[2]) ?? -1,args[3]) ? 0 : 2)}
-else if args.count>=2 && args[1]=="permissions" {print("screen_capture=\(CGPreflightScreenCaptureAccess()) events=\(CGPreflightPostEventAccess()) AX=\(AXIsProcessTrusted()) screen_points=\(NSScreen.main?.frame.debugDescription ?? "unknown") display_fps=\(NSScreen.main?.maximumFramesPerSecond ?? 0) reduce_motion=\(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)")}
+else if args.count==6 && args[1]=="drag" {
+    let a=args.dropFirst(2).compactMap(Double.init)
+    guard a.count==4 else{exit(2)}
+    let start=CGPoint(x:a[0],y:a[1]),end=CGPoint(x:a[2],y:a[3])
+    guard mouse(start,false) else{exit(3)};usleep(65000)
+    guard event(.leftMouseDown,start) else{exit(4)}
+    for i in 1...17 {
+        usleep(17000)
+        let t=Double(i)/17
+        guard event(.leftMouseDragged,CGPoint(x:a[0]+(a[2]-a[0])*t,y:a[1]+(a[3]-a[1])*t)) else{exit(5)}
+    }
+    usleep(50000);guard event(.leftMouseUp,end) else{exit(6)}
+}
+else if args.count==4 && args[1]=="burst" {
+    guard let x=Double(args[2]),let y=Double(args[3]) else{exit(3)}
+    let p=CGPoint(x:x,y:y)
+    guard mouse(p,false) else{exit(4)}
+    for _ in 0..<8 {
+        guard event(.leftMouseDown,p) else{exit(5)};usleep(25000)
+        guard event(.leftMouseUp,p) else{exit(6)};usleep(78000)
+    }
+}
+else if args.count>=2 && args[1]=="permissions" {print("screen_capture=\(CGPreflightScreenCaptureAccess()) events=\(CGPreflightPostEventAccess()) AX=\(AXIsProcessTrusted()) screen_points=\(NSScreen.main?.frame.debugDescription ?? "unknown") display_fps=\(NSScreen.main?.maximumFramesPerSecond ?? 0) reduce_transparency=\(NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency) reduce_motion=\(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)")}
 else if args.count>=4 && ["move","click"].contains(args[1]) {guard let x=Double(args[2]),let y=Double(args[3]) else{exit(3)};exit(mouse(CGPoint(x:x,y:y),args[1]=="click") ? 0 : 2)}
 
 else if (args.count==4 || (args.count==5 && args[4]=="PlaylistFixture" && args[2]=="Music")) && args[1]=="consent" {

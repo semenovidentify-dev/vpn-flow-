@@ -4,7 +4,10 @@ const {E,APP,PID,probe,RUNNER_TEMP}=process.env;const ext=path.join(APP,"Content
 const socket="/tmp/islandflow-chrome-"+process.getuid()+"/media.sock";
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 function run(...args){return cp.execFileSync(probe,args,{encoding:"utf8"}).trim()}
-function rect(){return run("window",PID).split("\n").map(v=>v.split(" ").map(Number)).find(r=>r.length===4&&Math.abs(r[0]+r[2]/2-512)<8&&r[1]>=25&&r[2]>=120&&r[2]<=400&&r[3]>=25&&r[3]<=325)||null}
+const pointSize=run("permissions").match(/screen_points=.*?, \(([\d.]+), ([\d.]+)\)/);
+const center=pointSize ? Number(pointSize[1])/2 : 512;
+console.log("Screen",run("permissions"),"centre",center);
+function rect(){return run("window",PID).split("\n").map(v=>v.split(" ").map(Number)).find(r=>r.length===4&&Math.abs(r[0]+r[2]/2-center)<8&&r[1]>=20&&r[2]>=120&&r[2]<=400&&r[3]>=25&&r[3]<=325)||null}
 function clicks(x,y){run("click",String(x),String(y))}
 async function waitFor(fn,timeout=20000){const t=Date.now();while(Date.now()-t<timeout){if(await fn())return;await delay(200)}throw Error("Timed out expected UI")}
 function stats(){
@@ -39,7 +42,7 @@ function html(title){return '<!doctype html><meta charset="utf-8"><button id="go
  async function collapse(){let r=rect();if(r&&r[3]===216){clicks(r[0]+328,r[1]+40)}await waitFor(compact)}
  async function hideRestore(){
   cp.execFileSync("open",["-a","Finder"]);await delay(600);
-  try{run("context",PID,"Скрыть и приостановить опрос")}catch{await delay(350);let m=run("all",PID).split("\n").map(v=>v.split(" ").map(Number)).find(r=>r.length===4&&r[1]<25&&r[2]>120&&r[3]>100);assert(m);clicks(m[0]+m[2]/2,m[1]+36)}
+  phase="hiding";try{run("context",PID,"Скрыть и приостановить опрос")}catch{await delay(350);let m=run("all",PID).split("\n").map(v=>v.split(" ").map(Number)).find(r=>r.length===4&&r[1]<25&&r[2]>120&&r[3]>100);assert(m);clicks(m[0]+m[2]/2,m[1]+36)}
   await waitFor(()=>!rect()&&!fs.existsSync(socket)&&stats().every(x=>x.pid===PID));run("move","15","400");phase="hidden";await hold(35000);
   phase="restore";const t=Date.now();run("status",PID);await waitFor(ready,45000);await delay(1000);await collapse();console.log("PASS soak hide/reveal seconds",(Date.now()-t)/1000);phase="playing";
  }
@@ -48,18 +51,18 @@ function html(title){return '<!doctype html><meta charset="utf-8"><button id="go
   let p=await newPage("Synthetic soak 1");await waitFor(ready);await waitFor(compact);phase="playing";
   console.log("PASS soak started actual browser and app");
   await hold(180000); // 3m stable playback
-  let q=await newPage("Synthetic soak 2");await p.close();p=q;await waitFor(ready);await waitFor(compact);console.log("PASS soak tab switch 1");
+  phase="changing";let q=await newPage("Synthetic soak 2");await p.close();p=q;await waitFor(ready);await waitFor(compact);phase="playing";console.log("PASS soak tab switch 1");
   await hold(120000);await hideRestore(); // 5m + 35s hidden
   await hold(120000); // ~7m
   let r=rect();clicks(r[0]+r[2]/2,r[1]+r[3]/2);await waitFor(()=>rect()&&rect()[3]>200);await delay(400);r=rect();clicks(r[0]+180,r[1]+122);await waitFor(()=>p.locator("#a").evaluate(m=>m.paused));await delay(800);clicks(r[0]+180,r[1]+122);await waitFor(()=>p.locator("#a").evaluate(m=>!m.paused));await collapse();console.log("PASS soak pause/resume");
   await hold(120000); // ~9m
-  q=await newPage("Synthetic soak 3");await p.close();p=q;await waitFor(ready);await waitFor(compact);console.log("PASS soak tab switch 2");
+  phase="changing";q=await newPage("Synthetic soak 3");await p.close();p=q;await waitFor(ready);await waitFor(compact);phase="playing";console.log("PASS soak tab switch 2");
   await hold(60000);await hideRestore(); // ~10m + hidden
   await hold(180000); // ~13m stable
-  await p.close();await waitFor(()=>!rect()&&stats().every(x=>x.pid===PID));phase="idle";await hold(30000);console.log("PASS soak idle after tab close");
+  phase="closing";await p.close();await waitFor(()=>!rect()&&stats().every(x=>x.pid===PID));phase="idle";await hold(30000);console.log("PASS soak idle after tab close");
   p=await newPage("Synthetic soak 4");await waitFor(ready);await waitFor(compact);phase="playing";console.log("PASS soak reopen tab");
   const remaining=1200000-(Date.now()-start);if(remaining>0)await hold(remaining);
-  await p.close();await waitFor(()=>!rect()&&stats().every(x=>x.pid===PID));phase="idle";await hold(15000);
+  phase="closing";await p.close();await waitFor(()=>!rect()&&stats().every(x=>x.pid===PID));phase="idle";await hold(15000);
   if(err)throw err;await sample();
   const app=samples.flatMap(x=>x.rates.filter(r=>r.role==="app"));const host=samples.flatMap(x=>x.rates.filter(r=>r.role==="nativeHost"));
   const med=a=>{a=[...a].sort((a,b)=>a-b);return a[Math.floor(a.length/2)]};

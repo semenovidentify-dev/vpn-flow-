@@ -310,7 +310,7 @@ struct IslandView: View {
         let textX=left+side+8+2*t
         let secondary=min(1,max(0,(t-0.31)/0.42))
         let trailing=52+40*t
-        let title=music.trackTitle ?? (model.running ? model.timeText : music.source.name)
+        let title=music.trackTitle ?? (model.running && t<0.7 ? model.timeText : music.source.name)
         return ZStack(alignment:.topLeading) {
             artwork(side)
                 .id(music.playbackID + (music.artwork==nil ? "0":"1")).transition(.opacity)
@@ -318,7 +318,7 @@ struct IslandView: View {
                 .offset(x:left,y:6+8*t)
             Text(title).lineLimit(1).truncationMode(.tail)
                 .font(.system(size:13+2*t,weight:.semibold))
-                .monospacedDigit().foregroundStyle(!hasTrack && model.running ? timerColor : .white)
+                .monospacedDigit().foregroundStyle(!hasTrack && model.running && t<0.7 ? timerColor : .white)
                 .frame(width:max(1,size.width-textX-trailing),height:20,alignment:.leading)
                 .id(music.playbackID).transition(.opacity).animation(dissolve,value:music.playbackID)
                 .offset(x:textX,y:8+10*t)
@@ -531,6 +531,7 @@ final class IslandPanel: NSPanel {
     var reverse:(()->Bool)?
     var interaction:((Bool)->Void)?
     private var moving=false,intercepted=false
+    var isDraggingPanel:Bool {moving}
     func resetTracking(){moving=false;intercepted=false;interaction?(false)}
     var context:((NSEvent)->Void)?
     private var swipe=UpwardSwipe()
@@ -550,7 +551,7 @@ final class IslandPanel: NSPanel {
         }
         if event.type == .leftMouseUp {
             let consumed=intercepted
-            if moving {drag?(NSEvent.mouseLocation,true)}
+            if moving {moving=false;drag?(NSEvent.mouseLocation,true)}
             if !consumed {super.sendEvent(event)}
             resetTracking()
             return
@@ -700,7 +701,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             motion.go(panel,to:panel.frame,on:screen,visible:false,animated:animated && sleepReasons.isEmpty)
             return
         }
-        if model.manipulating && !model.expanded && !event && !panel.isVisible {return}
+        if panel.isDraggingPanel {return}
         let bounds=screen.visibleFrame
         let layout=IslandLayout.forVisibleFrame(bounds)
         model.setLayout(layout)
@@ -930,6 +931,33 @@ private enum SingleInstance {
                 }
             }
             print("Timer, bridge decode, hover grace, intentional click and logical display geometry: PASS")
+            for area in [CGRect(x:-1920,y:0,width:1920,height:1010),CGRect(x:0,y:-1080,width:1440,height:870)] {
+                for dx in stride(from:-200,through:2000,by:17) {
+                    let r=CGRect(x:area.minX+CGFloat(dx),y:area.maxY-20-CGFloat(dx),width:208,height:36)
+                    let f=FloatingAnchor.place(r,in:area,snap:true)
+                    let a=FloatingAnchor(f,in:area,display:"test")
+                    precondition(area.contains(f) && area.contains(a.frame(IslandLayout.standard.expanded,in:area)))
+                    let same=a.frame(f.size,in:area)
+                    precondition(abs(same.minX-f.minX)<0.001 && abs(same.minY-f.minY)<0.001)
+                }
+                let near=CGRect(x:area.midX-101,y:area.maxY-42,width:208,height:36)
+                let snap=FloatingAnchor.place(near,in:area,snap:true)
+                precondition(snap.midX==area.midX && snap.maxY==area.maxY)
+            }
+            var spring=WindowSpring(value:36)
+            for i in 0..<90 {
+                spring.step(to:i<6 || i>=10 ? 216 : 36,dt:1.0/60)
+                precondition(spring.value>30 && spring.value<220)
+            }
+            precondition(spring.value==216 && spring.speed==0)
+            var q=EventQueue()
+            let t=IslandEvent(kind:.timer,title:"Time",detail:"Done")
+            for n in 0...8 {_ = q.insert(IslandEvent(kind:.launch,title:String(n),detail:"Started"))}
+            precondition(q.waiting.count==6)
+            precondition(q.insert(t))
+            precondition(!q.insert(t))
+            precondition(q.pop()?.id==t.id && q.waiting.count==5)
+            print("PASS movable span, centre / edge snap, reversal, bounded queue, priorities & duplicates")
             MusicSelfTests.run()
             NativeMediaSelfTests.run()
             ChromeMediaSelfTests.run()

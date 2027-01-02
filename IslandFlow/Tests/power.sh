@@ -20,8 +20,8 @@ test -z "$("$probe" window "$PID")";echo "PASS saved bridge file ignored on laun
 SOCK="/tmp/islandflow-chrome-$(id -u)/media.sock"
 test -S "$SOCK"
 echo '{"title":"New local status","kind":"music"}' > "$B/incoming";mv "$B/incoming" "$B/status.json";sleep 1
-test -n "$("$probe" window "$PID")";rm "$B/status.json";sleep 1
-test -z "$("$probe" window "$PID")";echo "PASS fresh atomic status displayed and deletion observed"
+test -z "$("$probe" window "$PID")";rm "$B/status.json";sleep 1
+test -z "$("$probe" window "$PID")";echo "PASS unconfigured bridge ignored even after fresh write"
 "$RUNNER_TEMP/iflow-watcher" > "$E/events.txt" & WATCH=$!
 sleep 1;pmset displaysleepnow || echo "Runner cannot request virtual display sleep"
 sleep 5;if test -S "$SOCK";then during=present;else during=absent;fi;echo "socket during interval: $during"

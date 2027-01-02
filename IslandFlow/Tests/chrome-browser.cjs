@@ -70,6 +70,13 @@ function screen(name){cp.execFileSync("screencapture",["-x",path.join(E,name+".p
   assert((await live()).canNext && (await live()).canPrevious);
   screenshot("chrome-expanded");console.log("PASS switch to playing tab, embedded cover", (await live()).art.length);
   await measure("playing_expanded");
+  const at=rect();
+  assert((await live()).canSeek,"HTMLAudioElement seekable ranges missing");
+  const seekBefore=await q.evaluate(()=>audio.currentTime);
+  run("drag",String(at[0]+71),String(at[1]+81),String(at[0]+240),String(at[1]+81));
+  await waitFor(()=>q.evaluate(()=>audio.currentTime>120 && audio.currentTime<146),3500);
+  console.log("PASS pointer scrub verified on HTMLAudioElement",seekBefore,"=>",await q.evaluate(()=>audio.currentTime));
+  await delay(500);
   let latencies=[];
   for(let i=0;i<24;i++){
     const t=Date.now(),expected=i%2===0;
@@ -86,7 +93,13 @@ function screen(name){cp.execFileSync("screencapture",["-x",path.join(E,name+".p
     await delay(300);
   }
   assert(await q.evaluate(()=>swaps===12&&decoy===0));console.log("PASS 12 previous/next commands confirmed by real DOM change on isolated synthetic page");
-  await collapse();
+  const previous=await q.evaluate(()=>audio.currentTime);
+  await q.evaluate(()=>document.querySelector('[aria-label="Предыдущая песня"]').onclick=()=>audio.currentTime=0);
+  clickAt(120,122);
+  await waitFor(()=>q.evaluate(()=>audio.currentTime<4),3000);
+  assert(previous>10 && await q.evaluate(()=>count===1));
+  console.log("PASS previous restarted the current track",previous,"=>",await q.evaluate(()=>audio.currentTime));
+  await delay(600);await collapse();
   process.kill(Number(PID),"SIGSTOP");await delay(4000);process.kill(Number(PID),"SIGCONT");await delay(1200);
   assert(compact());console.log("PASS process pause/resume (not physical sleep)");
   let assisted=0;
