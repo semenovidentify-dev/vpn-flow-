@@ -243,12 +243,11 @@ struct StablePopupGeometry {
 }
 enum PopupHitRegion {
     static func contains(_ point:CGPoint,actual:CGRect?,anchor:CGRect,display:CGRect) -> Bool {
-        let estimate = QuotaAnchor.estimatedPopup(anchor:anchor,display:display)
-        let candidates = [actual,Optional(estimate)].compactMap{$0}
-        return candidates.contains { r in
-            r.insetBy(dx:-12,dy:-10).contains(point) ||
-                MusicPopupPlacement.quotaBelow(popup:r,display:display)?.insetBy(dx:-8,dy:-8).contains(point) == true
-        }
+        // The separate read-only tile is outside Apple's native popover.
+        // Its visible bounds take priority over forgiving native edge padding.
+        let popup = actual ?? QuotaAnchor.estimatedPopup(anchor:anchor,display:display)
+        if MusicPopupPlacement.quotaBelow(popup:popup,display:display)?.contains(point) == true {return false}
+        return popup.insetBy(dx:-12,dy:-10).contains(point)
     }
 }
 

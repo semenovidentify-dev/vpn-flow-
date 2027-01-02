@@ -526,6 +526,10 @@ struct Monitor {
             case .close:
 #if TESTING
                 if fixtureMode && newLeft && inside {print("FIXTURE_REPEAT_CLOSED_ON_PRESS");fflush(stdout)}
+                if fixtureMode && newLeft, let popup = popupRect,
+                   MusicPopupPlacement.quotaBelow(popup:popup,display:d.bounds)?.contains(q) == true {
+                    print("FIXTURE_CARD_CLOSE_ON_PRESS");fflush(stdout)
+                }
 #endif
                 closeQuotaPopup()
             case .open:
@@ -597,7 +601,9 @@ struct Monitor {
 #if TESTING
         if fixtureMode && !fixtureVisible {
             fixtureVisible = true
+            let clickRect = MusicPopupPlacement.quotaBelow(popup:popup,display:d.bounds)!
             print("FIXTURE_PANEL_VISIBLE \(tile.isVisible) \(Int(frame.width))x\(Int(frame.height))")
+            print("FIXTURE_CARD_RECT \(clickRect.midX) \(clickRect.midY) ignoresMouse=\(tile.ignoresMouseEvents)")
             fflush(stdout)
         }
 #endif

@@ -58,7 +58,7 @@ struct Setup: View {
                 HStack {
                     Text("Island Center").font(.system(size:24,weight:.semibold))
                     Spacer()
-                    Text("1.12").font(.system(size:13)).foregroundStyle(.secondary)
+                    Text("1.13").font(.system(size:13)).foregroundStyle(.secondary)
                 }
                 Toggle("Музыка по центру",isOn:Binding(
                     get:{model.mode != .off},

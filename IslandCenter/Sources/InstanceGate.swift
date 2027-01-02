@@ -6,7 +6,7 @@ import Security
 // graceful replacement. No forceTerminate, kill, or foreign process action.
 struct InstancePolicy {
     static let id = "media.semenov.islandcenter"
-    static let previousBuilds = ["1.3":"4","1.4":"5","1.5":"6","1.6":"7","1.7":"8","1.8":"9","1.9":"10","1.10":"11","1.11":"12"]
+    static let previousBuilds = ["1.3":"4","1.4":"5","1.5":"6","1.6":"7","1.7":"8","1.8":"9","1.9":"10","1.10":"11","1.11":"12","1.12":"13"]
     static func approved(version: String, build: String, name: String, executable: String,
                          bundleID: String, purpose: String) -> Bool {
         previousBuilds[version] == build && name == "Island Center" &&

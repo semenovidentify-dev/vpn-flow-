@@ -93,7 +93,7 @@ import Foundation
         precondition(InstancePolicy.approved(version:"1.9",build:"10",name:"Island Center",executable:"IslandCenter",bundleID:InstancePolicy.id,purpose:purpose))
         precondition(InstancePolicy.approved(version:"1.10",build:"11",name:"Island Center",executable:"IslandCenter",bundleID:InstancePolicy.id,purpose:purpose))
         precondition(InstancePolicy.approved(version:"1.11",build:"12",name:"Island Center",executable:"IslandCenter",bundleID:InstancePolicy.id,purpose:purpose))
-        precondition(!InstancePolicy.approved(version:"1.12",build:"13",name:"Island Center",executable:"IslandCenter",bundleID:InstancePolicy.id,purpose:purpose))
+        precondition(InstancePolicy.approved(version:"1.12",build:"13",name:"Island Center",executable:"IslandCenter",bundleID:InstancePolicy.id,purpose:purpose))
 
         var gesture = QuotaPress()
         precondition(gesture.leftDown(anchor:true,armed:false,withinPanel:false) == .none)
@@ -141,6 +141,12 @@ import Foundation
         precondition(!evidence.stillVisible(in:[:]))
         precondition(PopupHitRegion.contains(CGPoint(x:799,y:40),actual:actualRect,anchor:anchor!,display:screen))
         precondition(!PopupHitRegion.contains(CGPoint(x:700,y:50),actual:actualRect,anchor:anchor!,display:screen))
+        let card = MusicPopupPlacement.quotaBelow(popup:actualRect,display:screen)!
+        precondition(!PopupHitRegion.contains(CGPoint(x:card.midX,y:card.midY),actual:actualRect,anchor:anchor!,display:screen))
+        precondition(!PopupHitRegion.contains(CGPoint(x:card.midX,y:card.minY+1),actual:actualRect,anchor:anchor!,display:screen))
+        precondition(PopupHitRegion.contains(CGPoint(x:actualRect.midX,y:actualRect.midY),actual:actualRect,anchor:anchor!,display:screen))
+        precondition(gesture.leftDown(anchor:false,armed:true,withinPanel:false) == .close)
+        precondition(gesture.leftUp(anchor:false) == .none)
         print("PASS button edge debounce, geometry locks through disappearance, verified window ID and forgiving panel-edge hit test")
         print("PASS click opens only on release, repeat closes on press, no reopen on release, drag/outside/right dismissal and no expiry")
         print("PASS original Work display calibrated anchor, no unverified display selection, exact below placement and upgrade allowlist")

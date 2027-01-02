@@ -5,8 +5,8 @@
 <key>CFBundleDisplayName</key><string>Island Center</string>
 <key>CFBundleExecutable</key><string>IslandCenter</string>
 <key>CFBundleIdentifier</key><string>media.semenov.islandcenter</string>
-<key>CFBundleVersion</key><string>13</string>
-<key>CFBundleShortVersionString</key><string>1.12</string>
+<key>CFBundleVersion</key><string>14</string>
+<key>CFBundleShortVersionString</key><string>1.13</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>27.3</string>
 <key>NSHighResolutionCapable</key><true/>

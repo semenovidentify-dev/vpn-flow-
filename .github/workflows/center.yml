@@ -1,0 +1,192 @@
+name: Island Center 1.13 stable input lifecycle and rearm
+on:
+  push:
+    branches: [island-center-1.13-card-click]
+jobs:
+  audit:
+    runs-on: macos-26-intel
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Original center source identity and Swift regressions
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          old = Path('Original13/Sources')
+          new = Path('IslandCenter/Sources')
+          assert (old/'Alignment.swift').read_text().split('struct MenuSample')[0] == (new/'Alignment.swift').read_text().split('struct MenuSample')[0]
+          def balance(p):
+              return p.read_text().split('@MainActor final class Balance')[1].split('extension ApplePill')[0]
+          assert balance(old/'ApplePill.swift') == balance(new/'ApplePill.swift')
+          print('PASS: Alignment and Balance implementations byte-for-byte identical to original Work 1.3')
+          PY
+          cd IslandCenter
+          xcrun swiftc -swift-version 5 -D TESTING -parse-as-library Sources/Alignment.swift Sources/QuotaReader.swift Sources/InstanceGate.swift Tests/Tests.swift -o /tmp/check
+          cp Tests/quota.py /tmp/quota
+          chmod 700 /tmp/quota
+          /tmp/check /tmp/quota
+      - name: Build production, no-AX fixture and actual older 1.12
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/center110/{old,new,fixture} /tmp/center110-oldsrc /tmp/center110-newsrc
+          OLD="/tmp/center110/old/IslandCenter.app"
+          NEW="/tmp/center110/new/IslandCenter.app"
+          FIX="/tmp/center110/fixture/IslandCenter.app"
+          cp Old112/Sources/*.swift /tmp/center110-oldsrc/
+          cp IslandCenter/Sources/*.swift /tmp/center110-newsrc/
+          sed -i '' '/kAXTrustedCheckOptionTargetBundleIdentifier as String:owner,/d' /tmp/center110-oldsrc/ApplePill.swift
+          sed -i '' '/kAXTrustedCheckOptionTargetBundleIdentifier as String:owner,/d' /tmp/center110-newsrc/ApplePill.swift
+          for APP in "$OLD" "$NEW" "$FIX"; do mkdir -p "$APP/Contents/MacOS"; done
+          cp Old112/Info.plist "$OLD/Contents/Info.plist"
+          cp IslandCenter/Info.plist "$NEW/Contents/Info.plist"
+          cp IslandCenter/Info.plist "$FIX/Contents/Info.plist"
+          for APP in "$OLD" "$NEW" "$FIX"; do /usr/libexec/PlistBuddy -c 'Set :LSMinimumSystemVersion 26.0' "$APP/Contents/Info.plist"; done
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier media.semenov.islandcenter.fixture.noax113' "$FIX/Contents/Info.plist"
+          xcrun swiftc -swift-version 5 -parse-as-library /tmp/center110-oldsrc/*.swift -o "$OLD/Contents/MacOS/IslandCenter"
+          xcrun swiftc -swift-version 5 -parse-as-library /tmp/center110-newsrc/*.swift -o /tmp/production-check
+          xcrun swiftc -swift-version 5 -D TESTING -parse-as-library /tmp/center110-newsrc/*.swift -o "$NEW/Contents/MacOS/IslandCenter"
+          cp "$NEW/Contents/MacOS/IslandCenter" "$FIX/Contents/MacOS/IslandCenter"
+          for APP in "$OLD" "$NEW" "$FIX"; do codesign --force -s - "$APP"; codesign --verify --strict "$APP"; done
+          xcrun swiftc AuditInstances.swift -o /tmp/audit-instances
+          xcrun swiftc IslandCenter/Tests/PopupClickProbe.swift -o /tmp/popup-click
+      - name: Actual no-AX original spacer calibration and click-to-panel test
+        run: |
+          set -euo pipefail
+          FIX="/tmp/center110/fixture/IslandCenter.app"
+          # Official reset for this unique hosted fixture only; no permission is granted.
+          tccutil reset Accessibility media.semenov.islandcenter.fixture.noax113 || true
+          touch /tmp/noax.log /tmp/noax.err
+          open -n --stdout /tmp/noax.log --stderr /tmp/noax.err "$FIX" --args --no-ax-popup-fixture-ci
+          wait_for() {
+            for i in {1..100}; do grep -q "$1" /tmp/noax.log && return 0; sleep 0.2; done
+            cat /tmp/noax.log; return 1
+          }
+          wait_for 'NO_AX_PATH trusted=false'
+          PID=$(awk -F'PID=' '/NO_AX_PATH/ {print $2; exit}' /tmp/noax.log)
+          trap 'kill "$PID" 2>/dev/null || true' EXIT
+          if grep -q 'NO_AX_TRUST false' /tmp/noax.log; then echo "Actual system AX trust=false"; else echo "Hosted system reports ambient trust; fixture explicitly denies any AX scan/prompt"; fi
+          wait_for 'NO_AX_CALIBRATED'
+          wait_for FIXTURE_ANCHOR
+          X=$(awk '/FIXTURE_ANCHOR/ {print $2; exit}' /tmp/noax.log)
+          Y=$(awk '/FIXTURE_ANCHOR/ {print $3; exit}' /tmp/noax.log)
+          wait_count_log() {
+            local pattern="$1" count="$2"
+            for i in {1..100}; do
+              local found=$(grep -c "$pattern" /tmp/noax.log || true)
+              test "$found" -ge "$count" && return 0
+              sleep 0.2
+            done
+            cat /tmp/noax.log; return 1
+          }
+          click_until() {
+            local xx="$1" yy="$2" pattern="$3" count="$4"
+            for attempt in 1 2 3; do
+              /tmp/popup-click "$xx" "$yy"
+              sleep 0.3
+              local found=$(grep -c "$pattern" /tmp/noax.log || true)
+              test "$found" -ge "$count" && return 0
+            done
+            wait_count_log "$pattern" "$count"
+          }
+          click_until "$X" "$Y" 'FIXTURE_PANEL_VISIBLE true' 1
+          wait_for 'FIXTURE_CLICK CGEventSource release'
+          wait_for 'FIXTURE_TRANSIENT_WINDOW_GONE'
+          wait_for 'FIXTURE_TRANSIENT_ANCHOR_LOST'
+          sleep 3
+          test "$(grep -c 'FIXTURE_PANEL_VISIBLE true' /tmp/noax.log)" = 1
+          ! grep -q 'FIXTURE_PANEL_HIDDEN false' /tmp/noax.log
+          click_until "$X" "$Y" 'FIXTURE_PANEL_HIDDEN false' 1
+          wait_for 'FIXTURE_CLOSED_ANCHOR_GAP'
+          # Genuine short click before the current measurement returns.
+          click_until "$X" "$Y" 'FIXTURE_PANEL_VISIBLE true' 2
+          wait_for 'FIXTURE_REARM_LAST_ANCHOR'
+          OUTX=$(awk -v x="$X" 'BEGIN {print x+240}')
+          OUTY=$(awk -v y="$Y" 'BEGIN {print y+250}')
+          click_until "$OUTX" "$OUTY" 'FIXTURE_PANEL_HIDDEN false' 2
+          sleep 0.3
+          test "$(grep -c 'FIXTURE_PANEL_VISIBLE true' /tmp/noax.log)" = 2
+          click_until "$X" "$Y" 'FIXTURE_PANEL_VISIBLE true' 3
+          wait_for 'FIXTURE_FORCED_HIDDEN'
+          wait_for 'FIXTURE_REARM_HIDDEN'
+          wait_count_log 'FIXTURE_PANEL_HIDDEN false' 3
+          sleep 1
+          test "$(grep -c 'FIXTURE_PANEL_VISIBLE true' /tmp/noax.log)" = 3
+          # After actual NSPanel order-out, the next real gesture works again.
+          click_until "$X" "$Y" 'FIXTURE_PANEL_VISIBLE true' 4
+          # Click within the native music controls: retain Codex.
+          CONTROL_Y=$(awk -v y="$Y" 'BEGIN {print y+100}')
+          /tmp/popup-click "$X" "$CONTROL_Y"
+          sleep 0.3
+          test "$(grep -c 'FIXTURE_PANEL_HIDDEN false' /tmp/noax.log)" = 3
+          CARD_X=$(awk '/FIXTURE_CARD_RECT/ {x=$2} END {print x}' /tmp/noax.log)
+          CARD_Y=$(awk '/FIXTURE_CARD_RECT/ {y=$3} END {print y}' /tmp/noax.log)
+          grep -q 'ignoresMouse=true' /tmp/noax.log
+          /tmp/popup-click "$CARD_X" "$CARD_Y" 2 &
+          HOLD_PID=$!
+          wait_for 'FIXTURE_CARD_CLOSE_ON_PRESS'
+          wait_count_log 'FIXTURE_PANEL_HIDDEN false' 4
+          kill -0 "$HOLD_PID"
+          wait "$HOLD_PID"
+          sleep 0.2
+          test "$(grep -c 'FIXTURE_PANEL_VISIBLE true' /tmp/noax.log)" = 4
+          # Actual immediate re-open, then immediate repeat close during/after fade.
+          click_until "$X" "$Y" 'FIXTURE_PANEL_VISIBLE true' 5
+          click_until "$X" "$Y" 'FIXTURE_PANEL_HIDDEN false' 5
+          sleep 1
+          test "$(grep -c 'FIXTURE_PANEL_VISIBLE true' /tmp/noax.log)" = 5
+          echo "PASS: actual click-through tile closes on held mouse-down, release does not reopen, native controls remain open, genuine subsequent click reopens."
+          echo "PASS: short repeated gestures, re-open across transient anchor gap, stable geometry and rearm after actual hidden NSPanel"
+          cat /tmp/noax.log
+      - name: Actual safe 1.12 to 1.13 replacement
+        run: |
+          set -euo pipefail
+          OLD="/tmp/center110/old/IslandCenter.app"
+          NEW="/tmp/center110/new/IslandCenter.app"
+          defaults write media.semenov.islandcenter showQuota -bool false
+          defaults write media.semenov.islandcenter mode -string 'Как в macOS'
+          trap '/tmp/audit-instances --quit || true' EXIT
+          wait_count() {
+            for i in {1..60}; do /tmp/audit-instances >/tmp/instances-now.txt; grep -q "^COUNT $1$" /tmp/instances-now.txt && return 0; sleep 0.2; done
+            cat /tmp/instances-now.txt; return 1
+          }
+          open "$OLD"
+          wait_count 1
+          sleep 1
+          /tmp/audit-instances | tee /tmp/upgrade-before.txt
+          grep -q 'INSTANCE version=1.12' /tmp/upgrade-before.txt
+          "$NEW/Contents/MacOS/IslandCenter" --gate-ci >/tmp/upgrade.log 2>&1 &
+          for i in {1..100}; do grep -q MODEL_STARTED /tmp/upgrade.log && break; sleep 0.2; done
+          cat /tmp/upgrade.log
+          grep -q 'GATE_READY replaced=1.12' /tmp/upgrade.log
+          grep -q MODEL_STARTED /tmp/upgrade.log
+          wait_count 1
+          /tmp/audit-instances | tee /tmp/upgrade-after.txt
+          grep -q 'INSTANCE version=1.13' /tmp/upgrade-after.txt
+          echo "PASS: actual 1.12 gracefully replaced by 1.13, one process"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: original-center-noax-evidence
+          path: |
+            /tmp/noax.log
+            /tmp/noax.err
+            /tmp/noax-card.png
+            /tmp/upgrade-before.txt
+            /tmp/upgrade-after.txt
+            /tmp/upgrade.log
+  exact:
+    runs-on: xcode-27
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cd IslandCenter
+          mkdir -p /tmp/iconset
+          xcrun swiftc Tests/Icon.swift -o /tmp/icon
+          /tmp/icon /tmp/iconset AppIcon.icns
+          xcodebuild -project IslandCenter.xcodeproj -target IslandCenter -configuration Release -destination 'platform=macOS,arch=arm64' build
+          CI=true bash build.command
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IslandCenter-1.13-arm64
+          path: IslandCenter/Build-*/IslandCenter-1.13-arm64.zip
