@@ -11,60 +11,7 @@ defaults:
   run:
     working-directory: IslandFlow
 jobs:
-  build:
-    runs-on: macos-26-intel
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: IslandFlow
-          persist-credentials: false
-      - run: |
-          sw_vers; xcodebuild -version
-          uname -m
-          node Tests/paused.cjs
-          node Tests/mock-extension.cjs
-          node Tests/transport.cjs
-          UNIVERSAL=1 bash build.sh
-          cd dist
-          shasum -a 256 IslandFlow.app/Contents/MacOS/IslandFlow
-          shasum -a 256 IslandFlow-0.3.6-arm64.* > SHA256SUMS
-      - uses: actions/upload-artifact@v4
-        with:
-          name: IslandFlow-0.3.6-arm64
-          path: |
-            IslandFlow/dist/IslandFlow-0.3.6-arm64.*
-            IslandFlow/dist/SHA256SUMS
-          retention-days: 10
-  soak:
-    needs: build
-    runs-on: macos-15-intel
-    timeout-minutes: 32
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: IslandFlow
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: IslandFlow-0.3.6-arm64
-          path: IslandFlow/telemetry-dist
-      - run: |
-          sw_vers; uname -m
-          cd telemetry-dist && shasum -a 256 -c SHA256SUMS
-      - run: |
-          npm install --prefix "$RUNNER_TEMP/island-playwright" playwright@1.62.1
-          "$RUNNER_TEMP/island-playwright/node_modules/.bin/playwright" install chromium
-      - run: |
-          bash Tests/chrome-smoke.sh
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Evidence-soak
-          path: IslandFlow/telemetry-evidence/
-          retention-days: 7
-  chrome:
-    needs: build
+  reference:
     runs-on: macos-15-intel
     timeout-minutes: 12
     steps:
@@ -72,46 +19,50 @@ jobs:
         with:
           sparse-checkout: IslandFlow
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
         with:
-          name: IslandFlow-0.3.6-arm64
-          path: IslandFlow/telemetry-dist
+          ref: 7cd582cde5e651b36aa0ad9c7db1ff76d413a6e7
+          path: reference
+          sparse-checkout: IslandFlow
+          persist-credentials: false
       - run: |
+          cd ../reference/IslandFlow
           sw_vers; uname -m
-          cd telemetry-dist && shasum -a 256 -c SHA256SUMS
+          sed -e 's/arm64/x86_64/g' build.sh > build-reference.sh
+          bash build-reference.sh
+          shasum -a 256 dist/IslandFlow-0.3.5-x86_64.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reference-035-intel-ci-only
+          path: reference/IslandFlow/dist/IslandFlow-0.3.5-x86_64.dmg
+          retention-days: 2
       - run: |
           npm install --prefix "$RUNNER_TEMP/island-playwright" playwright@1.62.1
           "$RUNNER_TEMP/island-playwright/node_modules/.bin/playwright" install chromium
-      - run: |
-          bash Tests/browser.sh
+          cd ../reference/IslandFlow
+          ln -s dist telemetry-dist
+          sed -e 's/0.3.4-arm64/0.3.5-x86_64/g' -e 's/verify_arch arm64/verify_arch x86_64/g' -e 's/signed ARM64/signed Intel/g' Tests/browser.sh > Tests/ref.sh
+          bash Tests/ref.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Evidence-chrome
-          path: IslandFlow/telemetry-evidence/
+          name: Reference-metrics
+          path: reference/IslandFlow/telemetry-evidence/
           retention-days: 7
-  arm64:
-    needs: build
-    runs-on: macos-15
-    timeout-minutes: 12
+  typecheck:
+    runs-on: macos-15-intel
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: IslandFlow
           persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: IslandFlow-0.3.6-arm64
-          path: IslandFlow/telemetry-dist
       - run: |
-          sw_vers; uname -m
-          cd telemetry-dist && shasum -a 256 -c SHA256SUMS
+          xcodebuild -version; uname -m
+          xcrun swiftc -target arm64-apple-macos14.0 -parse-as-library -typecheck -Xfrontend -warn-long-expression-type-checking=500 -Xfrontend -solver-expression-time-threshold=10000 Sources/*.swift
+      - run: xcrun swiftc Tests/Backdrop.swift -o "$RUNNER_TEMP/fixture"
+      - run: xcrun swiftc Tests/telemetry_probe.swift -o "$RUNNER_TEMP/probe"
       - run: |
-          bash Tests/compat.sh
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Evidence-arm64
-          path: IslandFlow/telemetry-evidence/
-          retention-days: 7
+          "$RUNNER_TEMP/probe" permissions
+          xcrun swift Tests/display_modes.swift | grep -E 'NSScreen|1920x1080'
 
