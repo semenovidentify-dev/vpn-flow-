@@ -181,3 +181,29 @@ enum DisplayConversion {
                width:rect.width*appKit.width/quartz.width,height:rect.height*appKit.height/quartz.height)
     }
 }
+
+// The actual button gesture is authoritative. A native window candidate
+// is only geometry, never a signal that the user closed the music panel.
+struct QuotaPress {
+    enum Decision: Equatable {case none, open, close}
+    private var pendingOpen = false
+    mutating func leftDown(anchor: Bool, armed: Bool, withinPanel: Bool) -> Decision {
+        pendingOpen = false
+        if anchor {
+            if armed {return .close}
+            pendingOpen = true
+            return .none
+        }
+        return armed && !withinPanel ? .close : .none
+    }
+    mutating func leftUp(anchor: Bool) -> Decision {
+        let open = pendingOpen && anchor
+        pendingOpen = false
+        return open ? .open : .none
+    }
+    mutating func rightDown(armed: Bool, withinPanel: Bool) -> Decision {
+        pendingOpen = false
+        return armed && !withinPanel ? .close : .none
+    }
+    mutating func cancel() {pendingOpen = false}
+}

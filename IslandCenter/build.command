@@ -20,7 +20,7 @@ codesign --force -s - "$APP"
 codesign --verify --strict "$APP"
 out="$PWD/Build-$(date +%Y%m%d-%H%M%S)"
 mkdir "$out"
-ditto -c -k --keepParent "$APP" "$out/IslandCenter-1.10-arm64.zip"
+ditto -c -k --keepParent "$APP" "$out/IslandCenter-1.11-arm64.zip"
 ditto "$APP" "$out/Island Center.app"
 echo "Готово. $out"
 if [ -z "${CI:-}" ]; then open "$out/Island Center.app"; fi

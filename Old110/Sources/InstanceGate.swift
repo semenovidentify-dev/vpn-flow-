@@ -6,7 +6,7 @@ import Security
 // graceful replacement. No forceTerminate, kill, or foreign process action.
 struct InstancePolicy {
     static let id = "media.semenov.islandcenter"
-    static let previousBuilds = ["1.3":"4","1.4":"5","1.5":"6","1.6":"7","1.7":"8","1.8":"9"]
+    static let previousBuilds = ["1.3":"4","1.4":"5","1.5":"6","1.6":"7","1.7":"8","1.8":"9","1.9":"10"]
     static func approved(version: String, build: String, name: String, executable: String,
                          bundleID: String, purpose: String) -> Bool {
         previousBuilds[version] == build && name == "Island Center" &&
@@ -187,24 +187,3 @@ struct InstancePolicy {
     }
 }
 
-// The system prompt is requested at most once for this signed build.
-// Ad-hoc signing can change the designated requirement after a rebuild.
-struct PermissionAttempt {
-    static func shouldAutoRequest(trusted: Bool, identity: String, attempted: String?) -> Bool {
-        !trusted && identity != attempted
-    }
-    static func currentIdentity() -> String {
-        let version = Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "?"
-        let build = Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "?"
-        var code: SecStaticCode?
-        var req: SecRequirement?
-        var text: CFString?
-        let flags = SecCSFlags(rawValue:0)
-        if SecStaticCodeCreateWithPath(Bundle.main.bundleURL as CFURL,flags,&code) == errSecSuccess, let code,
-           SecCodeCopyDesignatedRequirement(code,flags,&req) == errSecSuccess, let req,
-           SecRequirementCopyString(req,flags,&text) == errSecSuccess, let text {
-            return version + ":" + build + ":" + (text as String)
-        }
-        return version + ":" + build
-    }
-}

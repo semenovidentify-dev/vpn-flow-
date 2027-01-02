@@ -1,7 +1,7 @@
-name: Island Center 1.10 original centering and no-AX popup
+name: Island Center 1.11 stable click synchronization and dark glass
 on:
   push:
-    branches: [island-center-1.10-original-center]
+    branches: [island-center-1.11-popup-sync]
 jobs:
   audit:
     runs-on: macos-26-intel
@@ -25,23 +25,23 @@ jobs:
           cp Tests/quota.py /tmp/quota
           chmod 700 /tmp/quota
           /tmp/check /tmp/quota
-      - name: Build production, no-AX fixture and actual older 1.9
+      - name: Build production, no-AX fixture and actual older 1.10
         run: |
           set -euo pipefail
           mkdir -p /tmp/center110/{old,new,fixture} /tmp/center110-oldsrc /tmp/center110-newsrc
           OLD="/tmp/center110/old/IslandCenter.app"
           NEW="/tmp/center110/new/IslandCenter.app"
           FIX="/tmp/center110/fixture/IslandCenter.app"
-          cp Old19/Sources/*.swift /tmp/center110-oldsrc/
+          cp Old110/Sources/*.swift /tmp/center110-oldsrc/
           cp IslandCenter/Sources/*.swift /tmp/center110-newsrc/
           sed -i '' '/kAXTrustedCheckOptionTargetBundleIdentifier as String:owner,/d' /tmp/center110-oldsrc/ApplePill.swift
           sed -i '' '/kAXTrustedCheckOptionTargetBundleIdentifier as String:owner,/d' /tmp/center110-newsrc/ApplePill.swift
           for APP in "$OLD" "$NEW" "$FIX"; do mkdir -p "$APP/Contents/MacOS"; done
-          cp Old19/Info.plist "$OLD/Contents/Info.plist"
+          cp Old110/Info.plist "$OLD/Contents/Info.plist"
           cp IslandCenter/Info.plist "$NEW/Contents/Info.plist"
           cp IslandCenter/Info.plist "$FIX/Contents/Info.plist"
           for APP in "$OLD" "$NEW" "$FIX"; do /usr/libexec/PlistBuddy -c 'Set :LSMinimumSystemVersion 26.0' "$APP/Contents/Info.plist"; done
-          /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier media.semenov.islandcenter.fixture.noax' "$FIX/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier media.semenov.islandcenter.fixture.noax111' "$FIX/Contents/Info.plist"
           xcrun swiftc -swift-version 5 -parse-as-library /tmp/center110-oldsrc/*.swift -o "$OLD/Contents/MacOS/IslandCenter"
           xcrun swiftc -swift-version 5 -parse-as-library /tmp/center110-newsrc/*.swift -o /tmp/production-check
           xcrun swiftc -swift-version 5 -D TESTING -parse-as-library /tmp/center110-newsrc/*.swift -o "$NEW/Contents/MacOS/IslandCenter"
@@ -54,7 +54,7 @@ jobs:
           set -euo pipefail
           FIX="/tmp/center110/fixture/IslandCenter.app"
           # Official reset for this unique hosted fixture only; no permission is granted.
-          tccutil reset Accessibility media.semenov.islandcenter.fixture.noax || true
+          tccutil reset Accessibility media.semenov.islandcenter.fixture.noax111 || true
           touch /tmp/noax.log /tmp/noax.err
           open -n --stdout /tmp/noax.log --stderr /tmp/noax.err "$FIX" --args --no-ax-popup-fixture-ci
           wait_for() {
@@ -69,25 +69,53 @@ jobs:
           wait_for FIXTURE_ANCHOR
           X=$(awk '/FIXTURE_ANCHOR/ {print $2; exit}' /tmp/noax.log)
           Y=$(awk '/FIXTURE_ANCHOR/ {print $3; exit}' /tmp/noax.log)
+          wait_count_log() {
+            local pattern="$1" count="$2"
+            for i in {1..100}; do
+              local found=$(grep -c "$pattern" /tmp/noax.log || true)
+              test "$found" -ge "$count" && return 0
+              sleep 0.2
+            done
+            cat /tmp/noax.log; return 1
+          }
           for attempt in 1 2 3; do
             /tmp/popup-click "$X" "$Y"
             sleep 0.3
-            grep -q 'FIXTURE_CLICK CGEventSource' /tmp/noax.log && break
+            grep -q 'FIXTURE_CLICK CGEventSource release' /tmp/noax.log && break
           done
-          wait_for 'FIXTURE_CLICK CGEventSource'
+          wait_for 'FIXTURE_CLICK CGEventSource release'
           wait_for 'FIXTURE_PANEL_VISIBLE true'
+          wait_for 'FIXTURE_TRANSIENT_WINDOW_GONE'
+          wait_for 'FIXTURE_TRANSIENT_ANCHOR_LOST'
+          # Longer than the old 12-second timeout; neither transient geometry
+          # nor recalibration may hide the armed card.
+          sleep 13
+          test "$(grep -c 'FIXTURE_PANEL_VISIBLE true' /tmp/noax.log)" = 1
+          ! grep -q 'FIXTURE_PANEL_HIDDEN false' /tmp/noax.log
           LEFT=$(awk -v x="$X" 'BEGIN {printf "%d",x-153}')
           screencapture -x -R "${LEFT},222,306,142" /tmp/noax-card.png || true
+          /tmp/popup-click "$X" "$Y"
+          wait_for 'FIXTURE_REPEAT_CLOSED_ON_PRESS'
+          wait_count_log 'FIXTURE_PANEL_HIDDEN false' 1
+          sleep 1
+          test "$(grep -c 'FIXTURE_PANEL_VISIBLE true' /tmp/noax.log)" = 1
+          /tmp/popup-click "$X" "$Y"
+          wait_count_log 'FIXTURE_PANEL_VISIBLE true' 2
           OUTX=$(awk -v x="$X" 'BEGIN {print x+240}')
           OUTY=$(awk -v y="$Y" 'BEGIN {print y+250}')
-          for attempt in 1 2 3; do
-            /tmp/popup-click "$OUTX" "$OUTY"
-            sleep 0.3
-            grep -q 'FIXTURE_PANEL_HIDDEN false' /tmp/noax.log && break
-          done
-          wait_for 'FIXTURE_PANEL_HIDDEN false'
+          /tmp/popup-click "$OUTX" "$OUTY"
+          wait_count_log 'FIXTURE_PANEL_HIDDEN false' 2
+          sleep 1
+          test "$(grep -c 'FIXTURE_PANEL_VISIBLE true' /tmp/noax.log)" = 2
+          /tmp/popup-click "$X" "$Y"
+          wait_count_log 'FIXTURE_PANEL_VISIBLE true' 3
+          /tmp/popup-click "$X" "$Y"
+          wait_count_log 'FIXTURE_PANEL_HIDDEN false' 3
+          sleep 1
+          test "$(grep -c 'FIXTURE_PANEL_VISIBLE true' /tmp/noax.log)" = 3
+          echo "PASS: transient geometry and anchor loss + old timeout did not hide; repeat and outside close, release never reopens, re-open success"
           cat /tmp/noax.log
-      - name: Actual safe 1.9 to 1.10 replacement
+      - name: Actual safe 1.10 to 1.11 replacement
         run: |
           set -euo pipefail
           OLD="/tmp/center110/old/IslandCenter.app"
@@ -103,16 +131,16 @@ jobs:
           wait_count 1
           sleep 1
           /tmp/audit-instances | tee /tmp/upgrade-before.txt
-          grep -q 'INSTANCE version=1.9' /tmp/upgrade-before.txt
+          grep -q 'INSTANCE version=1.10' /tmp/upgrade-before.txt
           "$NEW/Contents/MacOS/IslandCenter" --gate-ci >/tmp/upgrade.log 2>&1 &
           for i in {1..100}; do grep -q MODEL_STARTED /tmp/upgrade.log && break; sleep 0.2; done
           cat /tmp/upgrade.log
-          grep -q 'GATE_READY replaced=1.9' /tmp/upgrade.log
+          grep -q 'GATE_READY replaced=1.10' /tmp/upgrade.log
           grep -q MODEL_STARTED /tmp/upgrade.log
           wait_count 1
           /tmp/audit-instances | tee /tmp/upgrade-after.txt
-          grep -q 'INSTANCE version=1.10' /tmp/upgrade-after.txt
-          echo "PASS: actual 1.9 gracefully replaced by 1.10, one process"
+          grep -q 'INSTANCE version=1.11' /tmp/upgrade-after.txt
+          echo "PASS: actual 1.10 gracefully replaced by 1.11, one process"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -138,5 +166,5 @@ jobs:
           CI=true bash build.command
       - uses: actions/upload-artifact@v4
         with:
-          name: IslandCenter-1.10-arm64
-          path: IslandCenter/Build-*/IslandCenter-1.10-arm64.zip
+          name: IslandCenter-1.11-arm64
+          path: IslandCenter/Build-*/IslandCenter-1.11-arm64.zip
