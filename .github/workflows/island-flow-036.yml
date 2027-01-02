@@ -11,8 +11,8 @@ defaults:
   run:
     working-directory: IslandFlow
 jobs:
-  build:
-    runs-on: macos-latest
+  cross-check:
+    runs-on: macos-26-intel
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -20,41 +20,11 @@ jobs:
           sparse-checkout: IslandFlow
           persist-credentials: false
       - run: |
-          sw_vers; xcodebuild -version
-          test "$(uname -m)" = arm64
-          node Tests/paused.cjs
-          node Tests/mock-extension.cjs
-          node Tests/transport.cjs
-          bash build.sh
-          cd dist
-          shasum -a 256 IslandFlow.app/Contents/MacOS/IslandFlow
-          shasum -a 256 IslandFlow-0.3.6-arm64.* > SHA256SUMS
-      - uses: actions/upload-artifact@v4
-        with:
-          name: IslandFlow-0.3.6-arm64
-          path: |
-            IslandFlow/dist/IslandFlow-0.3.6-arm64.*
-            IslandFlow/dist/SHA256SUMS
-          retention-days: 10
-  checks:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: read
-      checks: read
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: IslandFlow
-          persist-credentials: false
-      - name: Check media transport and previous build scheduling
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          node Tests/paused.cjs
-          node Tests/mock-extension.cjs
-          node Tests/transport.cjs
-          gh api repos/"$GITHUB_REPOSITORY"/actions/runs/53211044984/jobs --jq '.jobs[]|[.name,.created_at,.started_at,.completed_at,.runner_name,.conclusion]'
-          gh api repos/"$GITHUB_REPOSITORY"/check-runs/164779722017/annotations --jq '.[].message'
+          sw_vers; xcodebuild -version; uname -m
+          bash Tests/sdk.sh
+          for arch in arm64 x86_64;do
+            xcrun swiftc -parse-as-library -target "$arch-apple-macos14.0" Sources/*.swift -o "$RUNNER_TEMP/IslandFlow-$arch"
+            file "$RUNNER_TEMP/IslandFlow-$arch"
+          done
+          "$RUNNER_TEMP/IslandFlow-x86_64" --self-test
 
