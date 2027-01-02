@@ -101,11 +101,11 @@ function screen(name){cp.execFileSync("screencapture",["-x",path.join(E,name+".p
   },coverFixture);
   await q.evaluate(()=>{
     const root=document.querySelector("section");
-    root.setAttribute("data-test-id","PLAYERBAR_DESKTOP");
-    const title=document.createElement("span");title.id="fixture-title";title.setAttribute("data-test-id","TRACK_TITLE");title.textContent=navigator.mediaSession.metadata.title;
+    root.className="PlayerBarDesktopWithBackgroundProgressBar_root__fixture";
+    const title=document.createElement("span");title.id="fixture-title";title.className="Meta_title__fixture";title.textContent=navigator.mediaSession.metadata.title;
     const artist=document.createElement("span");artist.setAttribute("data-test-id","ARTIST_NAME");artist.textContent=navigator.mediaSession.metadata.artist;
-    const wrap=document.createElement("div");wrap.setAttribute("data-test-id","PLAYERBAR_COVER");
-    const img=new Image(40,40);img.src="https://music-avatars.music.yandex.net/get-music-content/123/test.a.1/m1000x1000?tracking=private";wrap.append(img);
+    const wrap=document.createElement("div");wrap.className="PlayerBarDesktopWithBackgroundProgressBar_coverContainer__fixture";
+    const img=new Image(40,40);img.className="PlayerBarDesktopWithBackgroundProgressBar_cover__fixture";img.src="https://music-avatars.music.yandex.net/get-music-content/123/test.a.1/m1000x1000?tracking=private";wrap.append(img);
     root.append(title,artist,wrap);
     const m=navigator.mediaSession.metadata;navigator.mediaSession.metadata=new MediaMetadata({title:m.title,artist:m.artist,artwork:[]});
     window.dispatchEvent(new Event("islandflow:refresh:0"));

@@ -104,11 +104,18 @@
     return r.length===1 && a<=0.01 && b>=m.duration-0.1 &&
       (sec===undefined||(Number.isFinite(sec)&&sec>=a&&sec<=b&&sec<m.duration));
   }
+  function activePlayerRoots(){
+    // Exact class prefixes observed in the user-exported rendered player.
+    // Prefer visible fullscreen so compact hidden controls cannot compete.
+    const fullscreen=[...document.querySelectorAll('[role="dialog"][class*="FullscreenPlayerDesktop_root__"]')].filter(visibleElement);
+    if(fullscreen.length)return fullscreen;
+    return [...document.querySelectorAll('section[class*="PlayerBarDesktopWithBackgroundProgressBar_root__"],[data-test-id="PLAYERBAR_DESKTOP"],[data-test-id="VIBE_PLAYERBAR"],[data-test-id="PLAYERBAR"],[aria-label="Плеер"],[aria-label="Player"],[class*="PlayerBarDesktop_root__"]')].filter(visibleElement);
+  }
   function controls(){
-    const roots=[...document.querySelectorAll('[data-test-id="PLAYERBAR"],[aria-label="Плеер"],[aria-label="Player"],[class*="PlayerBarDesktop_root__"]')];
+    const roots=activePlayerRoots();
     // Official accessibility guide identifies a player landmark, including
     // accessible names provided via aria-labelledby rather than aria-label.
-    for(const root of document.querySelectorAll('section[aria-labelledby],[role="region"][aria-labelledby]')){
+    for(const root of roots.length?[]:document.querySelectorAll('section[aria-labelledby],[role="region"][aria-labelledby]')){
       const labelledBy=root.getAttribute?.("aria-labelledby");
       if(!labelledBy)continue;
       const label=clean(labelledBy.split(/\s+/).map(id=>document.getElementById(id)?.textContent||"").join(" ")).toLowerCase();
@@ -174,14 +181,14 @@
   // Session title + artist. Never take the first image on the page/playlist.
   function playerCover(title,artist){
     if(!title||!artist)return null;
-    const roots=[...new Set(document.querySelectorAll('[data-test-id="PLAYERBAR_DESKTOP"],[data-test-id="VIBE_PLAYERBAR"],[data-test-id="PLAYERBAR"],[aria-label="Плеер"],[aria-label="Player"],[class*="PlayerBarDesktopWithBackgroundProgressBar_root"],[class*="PlayerBarDesktop_root__"]'))].filter(visibleElement);
+    const roots=activePlayerRoots();
     const wantedTitle=normalizedText(title),wantedArtist=normalizedText(artist);
     const matches=[];
     for(const root of roots){
-      const coverElements=[...root.querySelectorAll('[class*="PlayerBarDesktopWithBackgroundProgressBar_cover"] img,[class*="PlayerBarDesktop_cover"] img,[data-test-id="PLAYERBAR_COVER"] img,[data-test-id="TRACK_COVER"] img,img[data-test-id="TRACK_COVER"],img[data-test-id="PLAYERBAR_COVER"],img[class*="PlayerBarDesktopWithBackgroundProgressBar_cover"],[class*="PlayerBarDesktopWithBackgroundProgressBar_cover"] > picture img')].filter(visibleElement);
+      const coverElements=[...root.querySelectorAll('[class*="PlayerBarDesktopWithBackgroundProgressBar_cover"] img,[class*="PlayerBarDesktop_cover"] img,[data-test-id="PLAYERBAR_COVER"] img,[data-test-id="TRACK_COVER"] img,img[data-test-id="TRACK_COVER"],img[data-test-id="PLAYERBAR_COVER"],img[class*="PlayerBarDesktopWithBackgroundProgressBar_cover__"],img[class*="FullscreenPlayerDesktopPoster_cover__"],[class*="PlayerBarDesktopWithBackgroundProgressBar_cover"] > picture img')].filter(visibleElement);
       if(!coverElements.length)continue;
-      const titleElements=[...root.querySelectorAll('[data-test-id="TRACK_TITLE"],[data-test-id="PLAYERBAR_TRACK_TITLE"],[data-test-id="TRACK_NAME"],[class*="Meta_title"],[class*="PlayerBarDesktopWithBackgroundProgressBar_title"],a[href*="/track/"]')].filter(visibleElement);
-      const artistElements=[...root.querySelectorAll('[data-test-id="ARTIST_NAME"],[data-test-id="PLAYERBAR_ARTIST"],[class*="Meta_artist"],[class*="PlayerBarDesktopWithBackgroundProgressBar_artist"],a[href*="/artist/"]')].filter(visibleElement);
+      const titleElements=[...root.querySelectorAll('[data-test-id="TRACK_TITLE"],[data-test-id="PLAYERBAR_TRACK_TITLE"],[data-test-id="TRACK_NAME"],[class*="Meta_title__"],[class*="FullscreenPlayerDesktopContent_title__"],[class*="PlayerBarDesktopWithBackgroundProgressBar_title"],a[href*="/track/"]')].filter(visibleElement);
+      const artistElements=[...root.querySelectorAll('[data-test-id="ARTIST_NAME"],[data-test-id="PLAYERBAR_ARTIST"],[class*="Meta_artists__"],[class*="Meta_artist__"],[class*="FullscreenPlayerDesktopContent_artists__"],[class*="PlayerBarDesktopWithBackgroundProgressBar_artist"],a[href*="/artist/"]')].filter(visibleElement);
       const values=els=>els.flatMap(el=>[normalizedText(el.textContent),normalizedText(el.getAttribute("aria-label"))]).filter(Boolean);
       if(!values(titleElements).includes(wantedTitle))continue;
       const artists=values(artistElements),parts=wantedArtist.split(/\s*[,;·]\s*/).filter(Boolean);
@@ -259,10 +266,6 @@
     const expected=target??dom?.url;
     const probe=coverProbe(srcs[0]??dom?.source);
     let image=null;
-    if(asset||srcs.length){
-      image=Array.from(document.images).find(i=>i.complete&&i.naturalWidth&&
-        ((asset&&coverKey(i.currentSrc||i.src)===asset)||srcs.includes(i.currentSrc)));
-    }
     if(!image&&dom&&(!asset||coverKey(dom.url)===asset))image=dom.img;
     if(image){
       const src=image.currentSrc||image.src;
@@ -340,11 +343,13 @@
           if(canSeek(m,request.position))m.currentTime=request.position;
           else if(handlers.has("seekto"))await handlers.get("seekto")({action:"seekto",seekTime:request.position});
           else return send(true,{id:request.id,ok:false});
-        }else if(buttons[action])buttons[action].click();
-        else if(action==="toggle"&&m){if(m.paused)await m.play();else m.pause()}
-        else {
+        }else {
           const key=action==="toggle"?(value.playing?"pause":"play"):action==="previous"?"previoustrack":"nexttrack";
-          const handler=handlers.get(key);if(!handler)return send(true,{id:request.id,ok:false});await handler({action:key});
+          const handler=handlers.get(key);
+          if(handler)await handler({action:key});
+          else if(buttons[action])buttons[action].click();
+          else if(action==="toggle"&&m){if(m.paused)await m.play();else m.pause()}
+          else return send(true,{id:request.id,ok:false});
         }
         // A click alone is not an ACK. Confirm a state/metadata change, bounded
         // to this one command. Never retry a toggle or a skip.
