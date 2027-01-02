@@ -11,6 +11,7 @@ import Foundation
     private var subscriptions = Set<AnyCancellable>()
     private let oldKey = "previousIslandFlowHostPath"
     private var updateTask: Task<Void, Never>?
+    private var latestQuota: CodexQuotaActivityAttributes.ContentState?
     private init() {
         Publishers.CombineLatest3(remote.$status, remote.$pending, remote.$message)
             .debounce(for: .milliseconds(150), scheduler: RunLoop.main)
@@ -72,13 +73,19 @@ import Foundation
         return .init(title: title, artist: artist, artwork: art, playing: s.playing, position: s.progress, duration: s.duration, sampledAt: Date(),
                      canToggle: remote.canControl(.toggle), canPrevious: remote.canControl(.previous), canNext: remote.canControl(.next), pending: remote.pending, session: remote.session)
     }
+    func rememberQuota(_ state: CodexQuotaActivityAttributes.ContentState) {
+        guard !state.fixture else { return }
+        var quota = state
+        quota.media = nil
+        latestQuota = quota
+    }
     func bounded(_ state: CodexQuotaActivityAttributes.ContentState) -> CodexQuotaActivityAttributes.ContentState { state.bounded() }
     private func updateActivity() {
         updateTask?.cancel()
         updateTask = Task { @MainActor in
             guard !Task.isCancelled,
                   let activity = Activity<CodexQuotaActivityAttributes>.activities.first(where: { !$0.content.state.fixture }) else { return }
-            var state = activity.content.state
+            var state = latestQuota ?? activity.content.state
             state.media = current()
             state = bounded(state)
             let expiry = state.media == nil ? state.sampledAt.addingTimeInterval(900) : Date().addingTimeInterval(20)

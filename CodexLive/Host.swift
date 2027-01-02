@@ -26,6 +26,7 @@ import UniformTypeIdentifiers
             active = true
             testActive = a.content.state.fixture
             snapshot = testActive ? nil : a.content.state
+            if !testActive { MediaCoordinator.shared.rememberQuota(a.content.state) }
             setStatus(testActive ? "Тестовая Live Activity уже запущена." : "Live Activity уже запущена.")
         }
         let source = await Task.detached(priority: .utility) { CodexQuotaReader.discover() }.value
@@ -100,6 +101,7 @@ import UniformTypeIdentifiers
     private func show(_ state: Attributes.ContentState, test: Bool) async throws {
         var merged = state
         if !test {
+            MediaCoordinator.shared.rememberQuota(state)
             merged.media = MediaCoordinator.shared.current()
             merged.quotaAvailable = !merged.windows.isEmpty
             merged = MediaCoordinator.shared.bounded(merged)
