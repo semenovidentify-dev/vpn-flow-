@@ -87,6 +87,7 @@ struct Monitor {
         if fixtureMode {
             print("NO_AX_TRUST \(ApplePill.allowed())");fflush(stdout)
             trusted = false
+            print("NO_AX_PATH trusted=\(trusted) mode=music scan/prompt=forbidden PID=\(ProcessInfo.processInfo.processIdentifier)");fflush(stdout)
             mode = .music
             sampled = Date()
             snapshot = CodexQuotaSnapshot(windows:[CodexWindowQuota(used:25,minutes:300,reset:Date().addingTimeInterval(7200)),CodexWindowQuota(used:60,minutes:10080,reset:Date().addingTimeInterval(259200))],ordinaryUsageAllowed:true)

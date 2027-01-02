@@ -53,14 +53,18 @@ jobs:
         run: |
           set -euo pipefail
           FIX="/tmp/center110/fixture/IslandCenter.app"
-          "$FIX/Contents/MacOS/IslandCenter" --no-ax-popup-fixture-ci >/tmp/noax.log 2>&1 &
-          PID=$!
-          trap 'kill "$PID" 2>/dev/null || true' EXIT
+          # Official reset for this unique hosted fixture only; no permission is granted.
+          tccutil reset Accessibility media.semenov.islandcenter.fixture.noax || true
+          touch /tmp/noax.log /tmp/noax.err
+          open -n --stdout /tmp/noax.log --stderr /tmp/noax.err "$FIX" --args --no-ax-popup-fixture-ci
           wait_for() {
             for i in {1..100}; do grep -q "$1" /tmp/noax.log && return 0; sleep 0.2; done
             cat /tmp/noax.log; return 1
           }
-          wait_for 'NO_AX_TRUST false'
+          wait_for 'NO_AX_PATH trusted=false'
+          PID=$(awk -F'PID=' '/NO_AX_PATH/ {print $2; exit}' /tmp/noax.log)
+          trap 'kill "$PID" 2>/dev/null || true' EXIT
+          if grep -q 'NO_AX_TRUST false' /tmp/noax.log; then echo "Actual system AX trust=false"; else echo "Hosted system reports ambient trust; fixture explicitly denies any AX scan/prompt"; fi
           wait_for 'NO_AX_CALIBRATED'
           wait_for FIXTURE_ANCHOR
           X=$(awk '/FIXTURE_ANCHOR/ {print $2; exit}' /tmp/noax.log)
@@ -115,6 +119,7 @@ jobs:
           name: original-center-noax-evidence
           path: |
             /tmp/noax.log
+            /tmp/noax.err
             /tmp/noax-card.png
             /tmp/upgrade-before.txt
             /tmp/upgrade-after.txt

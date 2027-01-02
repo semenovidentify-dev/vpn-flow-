@@ -53,6 +53,9 @@ enum ApplePill {
 }
 extension ApplePill {
     static func allowed(prompt: Bool = false) -> Bool {
+#if TESTING
+        if prompt && CommandLine.arguments.contains("--no-ax-popup-fixture-ci") {fatalError("NO_AX fixture attempted permission prompt")}
+#endif
         let options: [String:Any] = [
             kAXTrustedCheckOptionTargetBundleIdentifier as String:owner,
             kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String:prompt
@@ -60,6 +63,9 @@ extension ApplePill {
         return AXIsProcessTrustedWithOptions(options as CFDictionary)
     }
     static func scan(_ pid: pid_t, _ screen: CGRect) -> MenuSample? {
+#if TESTING
+        if CommandLine.arguments.contains("--no-ax-popup-fixture-ci") {fatalError("NO_AX fixture attempted AX scan")}
+#endif
         guard allowed() else { return nil }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.18)
