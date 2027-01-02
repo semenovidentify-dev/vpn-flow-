@@ -69,8 +69,10 @@ struct InstancePolicy {
         // Bind the running code to the on-disk bundle whose version we read.
         // This is especially important for an ad-hoc app replaced while open.
         var disk: SecStaticCode?
+        var runningStatic: SecStaticCode?
         var runningRequirement: SecRequirement?
-        guard SecCodeCopyDesignatedRequirement(code,flags,&runningRequirement) == errSecSuccess,
+        guard SecCodeCopyStaticCode(code,flags,&runningStatic) == errSecSuccess, let runningStatic,
+              SecCodeCopyDesignatedRequirement(runningStatic,flags,&runningRequirement) == errSecSuccess,
               let runningRequirement,
               SecStaticCodeCreateWithPath(root as CFURL,flags,&disk) == errSecSuccess, let disk,
               SecStaticCodeCheckValidity(disk,flags,req) == errSecSuccess,
