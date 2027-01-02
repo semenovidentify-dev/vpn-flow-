@@ -278,63 +278,92 @@ struct IslandView: View {
             .overlay(alignment:.top){Handle(side:false)}
     }
     private func player(_ size:CGSize,_ t:CGFloat)->some View {
-        let side=min(24,max(15,size.height-7))+108*t, left=7+9*t
-        let imageY=max(1,(size.height-side)/2)*(1-t)+32*t
-        let titleX=left+side+10
-        let secondary=min(1,max(0,(t-0.31)/0.42))
-        let trailing=52-36*t
-        let title=music.trackTitle ?? "Музыка"
+        let compactSide:CGFloat=min(24,max(15,size.height-7))
+        let side:CGFloat=compactSide+108*t
+        let left:CGFloat=7+9*t
+        let titleX:CGFloat=left+side+10
+        let secondary:CGFloat=min(1,max(0,(t-0.31)/0.42))
+        let title:String=music.trackTitle ?? "Музыка"
+        return ZStack(alignment:.topLeading) {
+            trackHeader(size:size,t:t,side:side,left:left,titleX:titleX,secondary:secondary,title:title)
+            if t<0.7 { compactInteraction(size:size,t:t,title:title) }
+            if t>0.38 { expandedInteraction(size:size,t:t,titleX:titleX,secondary:secondary) }
+        }.frame(width:size.width,height:size.height,alignment:.topLeading)
+    }
+    private func trackHeader(size:CGSize,t:CGFloat,side:CGFloat,left:CGFloat,titleX:CGFloat,
+                             secondary:CGFloat,title:String)->some View {
+        let imageY:CGFloat=max(1,(size.height-side)/2)*(1-t)+32*t
+        let titleY:CGFloat=max(0,(size.height-22)/2)*(1-t)+36*t
+        let titleWidth:CGFloat=max(1,size.width-titleX-(52-36*t))
+        let artistWidth:CGFloat=max(1,size.width-titleX-15)
+        let fontSize:CGFloat=13+3*t
+        let artistY:CGFloat=23+37*t
+        let artID:String=music.playbackID+(music.artwork==nil ? "0":"1")
         return ZStack(alignment:.topLeading) {
             artwork(side)
-                .id(music.playbackID + (music.artwork==nil ? "0":"1")).transition(.opacity)
+                .id(artID).transition(.opacity)
                 .animation(dissolve,value:music.playbackID)
                 .offset(x:left,y:imageY)
             Text(title).lineLimit(1).truncationMode(.tail)
-                .font(.system(size:13+3*t,weight:.semibold))
+                .font(.system(size:fontSize,weight:.semibold))
                 .foregroundStyle(.primary)
-                .frame(width:max(1,size.width-titleX-trailing),height:22,alignment:.leading)
+                .frame(width:titleWidth,height:22,alignment:.leading)
                 .id(music.playbackID).transition(.opacity).animation(dissolve,value:music.playbackID)
-                .offset(x:titleX,y:max(0,(size.height-22)/2)*(1-t)+36*t)
+                .offset(x:titleX,y:titleY)
             if secondary>0,let artist=music.artist,!artist.isEmpty {
                 Text(artist)
                     .font(.system(size:13)).foregroundStyle(muted).lineLimit(1)
-                    .frame(width:max(1,size.width-titleX-15),height:19,alignment:.leading)
-                    .offset(x:titleX,y:23+37*t).opacity(secondary)
-            }
-            if t<0.7 {
-                Image(systemName:"waveform").font(.system(size:13,weight:.medium))
-                    .foregroundStyle(muted)
-                    .frame(width:18,height:min(24,size.height)).offset(x:size.width-49,y:max(0,(size.height-24)/2))
-                    .opacity(max(0,1-t*2)).accessibilityHidden(true)
-                Handle(side:true).frame(width:30,height:size.height).clipped().offset(x:size.width-30,y:0).opacity(max(0,1-t*2))
-                Color.clear.frame(width:max(1,size.width-30),height:size.height)
-                    .contentShape(Rectangle()).onTapGesture{model.setExpanded(true)}
-                    .accessibilityElement(children:.ignore).accessibilityLabel(title)
-                    .accessibilityHint("Нажми, чтобы раскрыть")
-                    .accessibilityAddTraits(.isButton).accessibilityAction {model.setExpanded(true)}
-            }
-            if t>0.38 {
-                // Compact controls beside artwork, no permanent technical/source labels.
-                let origin=max(6,titleX)
-                Handle(side:false).offset(x:size.width/2-38).opacity(secondary)
-                HStack(spacing:4) {
-                    roundButton("gearshape","Выбрать источник музыки",onMusicSettings)
-                    roundButton("chevron.up","Свернуть островок",onCollapse)
-                }.offset(x:size.width-73,y:5).opacity(secondary)
-                    .allowsHitTesting(t>0.96)
-                VStack(spacing:7) {
-                    controls
-                    if hasTrack, music.progressFraction != nil, let state=music.status?.state,
-                       let position=state.progress, let duration=state.duration {
-                        PlaybackProgress(position:position,duration:duration,playing:music.playing,sampledAt:music.sampledAt,music:music).id(music.playbackID)
-                    }
-                }
-                .frame(width:max(1,size.width-origin-16),height:88,alignment:.top)
-                .offset(x:origin,y:86)
-                .opacity(min(1,max(0,(t-0.48)/0.48)))
-                .allowsHitTesting(t>0.97).accessibilityHidden(t<0.97)
+                    .frame(width:artistWidth,height:19,alignment:.leading)
+                    .offset(x:titleX,y:artistY).opacity(Double(secondary))
             }
         }.frame(width:size.width,height:size.height,alignment:.topLeading)
+    }
+    private func compactInteraction(size:CGSize,t:CGFloat,title:String)->some View {
+        let waveHeight:CGFloat=min(24,size.height)
+        let waveY:CGFloat=max(0,(size.height-24)/2)
+        let fade:Double=Double(max(0,1-t*2))
+        let hitWidth:CGFloat=max(1,size.width-30)
+        return ZStack(alignment:.topLeading) {
+            Image(systemName:"waveform").font(.system(size:13,weight:.medium))
+                .foregroundStyle(muted)
+                .frame(width:18,height:waveHeight).offset(x:size.width-49,y:waveY)
+                .opacity(fade).accessibilityHidden(true)
+            Handle(side:true).frame(width:30,height:size.height).clipped()
+                .offset(x:size.width-30,y:0).opacity(fade)
+            Color.clear.frame(width:hitWidth,height:size.height)
+                .contentShape(Rectangle()).onTapGesture{model.setExpanded(true)}
+                .accessibilityElement(children:.ignore).accessibilityLabel(title)
+                .accessibilityHint("Нажми, чтобы раскрыть")
+                .accessibilityAddTraits(.isButton).accessibilityAction {model.setExpanded(true)}
+        }.frame(width:size.width,height:size.height,alignment:.topLeading)
+    }
+    private func expandedInteraction(size:CGSize,t:CGFloat,titleX:CGFloat,secondary:CGFloat)->some View {
+        let origin:CGFloat=max(6,titleX)
+        let width:CGFloat=max(1,size.width-origin-16)
+        let reveal:Double=Double(min(1,max(0,(t-0.48)/0.48)))
+        return ZStack(alignment:.topLeading) {
+            Handle(side:false).offset(x:size.width/2-38).opacity(Double(secondary))
+            HStack(spacing:4) {
+                roundButton("gearshape","Выбрать источник музыки",onMusicSettings)
+                roundButton("chevron.up","Свернуть островок",onCollapse)
+            }.offset(x:size.width-73,y:5).opacity(Double(secondary))
+                .allowsHitTesting(t>0.96)
+            VStack(spacing:7) {
+                controls
+                currentTimeline
+            }
+            .frame(width:width,height:88,alignment:.top)
+            .offset(x:origin,y:86)
+            .opacity(reveal)
+            .allowsHitTesting(t>0.97).accessibilityHidden(t<0.97)
+        }.frame(width:size.width,height:size.height,alignment:.topLeading)
+    }
+    @ViewBuilder private var currentTimeline:some View {
+        if hasTrack, music.progressFraction != nil, let state=music.status?.state,
+           let position=state.progress, let duration=state.duration {
+            PlaybackProgress(position:position,duration:duration,playing:music.playing,sampledAt:music.sampledAt,music:music)
+                .id(music.playbackID)
+        }
     }
     private var hasTrack: Bool { music.trackTitle != nil }
 
