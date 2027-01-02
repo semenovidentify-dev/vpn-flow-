@@ -37,7 +37,7 @@ enum IslandPlacement: String, CaseIterable {
 struct IslandLayout: Equatable {
     let compact: CGSize
     let expanded: CGSize
-    static let standard = IslandLayout(compact: CGSize(width: 208, height: 36), expanded: CGSize(width: 360, height: 216))
+    static let standard = IslandLayout(compact: CGSize(width: 208, height: 36), expanded: CGSize(width: 360, height: 174))
     static func forVisibleFrame(_ visible: CGRect) -> IslandLayout {
         func fit(_ size: CGSize) -> CGSize {
             CGSize(width: min(size.width, max(1, visible.width - 16)),
@@ -59,9 +59,6 @@ struct IslandLayout: Equatable {
 }
 final class IslandModel: ObservableObject {
     @Published private(set) var expanded = false
-    @Published var remaining: Int = 0
-    @Published var running = false
-    @Published private(set) var paused = false
     let events=IslandEvents()
     private var quiet=false
     var manipulating=false
@@ -73,8 +70,6 @@ final class IslandModel: ObservableObject {
         UserDefaults.standard.set(value.rawValue, forKey: "IslandFlow.placement")
     }
     let music = MediaHub()
-    private var deadline: Date?
-    private var ticker: Timer?
     private var hoverCollapse: DispatchWorkItem?
     private var hoverOpen: DispatchWorkItem?
     var onResize: ((Bool) -> Void)?
@@ -118,48 +113,12 @@ final class IslandModel: ObservableObject {
         guard quiet != value else{return}
         quiet=value;events.setSuspended(value)
         if value {cancelHover()}
-        if !value {tick()}
-        reschedule()
     }
     func cancelHover(){
         hoverCollapse?.cancel();hoverCollapse=nil
         hoverOpen?.cancel();hoverOpen=nil
     }
-    private func reschedule(){
-        ticker?.invalidate();ticker=nil
-        guard let deadline,!paused,!quiet else{return}
-        let next=Timer(timeInterval:min(1,max(0.01,deadline.timeIntervalSinceNow)),repeats:false){[weak self] _ in
-            self?.tick();self?.reschedule()
-        }
-        next.tolerance=0.03;ticker=next;RunLoop.main.add(next,forMode:.common)
-    }
-    func start(_ seconds: Int) {
-        guard seconds > 0 else { return }
-        ticker?.invalidate()
-        paused = false; remaining = seconds; deadline = Date().addingTimeInterval(Double(seconds)); running = true
-        reschedule()
-    }
-    private func tick() {
-        guard let deadline else { return }
-        let seconds = max(0, Int(ceil(deadline.timeIntervalSinceNow)))
-        if remaining != seconds { remaining = seconds }
-        if seconds == 0 {
-            events.post(IslandEvent(kind:.timer,title:"Время вышло",detail:"Таймер завершён"))
-            stop()
-        }
-    }
-    func toggleTimer() {
-        guard running else {return}
-        if paused { start(remaining) }
-        else {
-            tick()
-            guard running else {return}
-            ticker?.invalidate(); ticker=nil; deadline=nil; paused=true
-        }
-    }
-    func stop() { paused = false; ticker?.invalidate(); ticker = nil; deadline = nil; running = false; remaining = 0 }
-    var timeText: String { String(format: "%02d:%02d", remaining / 60, remaining % 60) }
-    deinit { ticker?.invalidate(); cancelHover() }
+    deinit { cancelHover() }
 }
 // A restrained hover response, with the entire visible surface clickable.
 private struct HoverSurface: ViewModifier {
@@ -168,35 +127,45 @@ private struct HoverSurface: ViewModifier {
     @Environment(\.isEnabled) private var enabled
     func body(content: Content) -> some View {
         content
-            .background((hovering && enabled ? Color.white.opacity(0.13) : Color.white.opacity(0.075)),
+            .background((hovering && enabled ? Color.primary.opacity(0.10) : Color.clear),
                         in: RoundedRectangle(cornerRadius: radius, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             .onHover { hovering = $0 }
     }
 }
+// Native content hosting (not a glass sibling behind SwiftUI). Apple uses
+// the contentView to adapt material and foreground together as the desktop changes.
+#if compiler(>=6.2)
+@available(macOS 26, *)
+private final class NativeGlassContainer: NSView {
+    private let glass=NSGlassEffectView()
+    init(content:NSView) {
+        super.init(frame:.zero)
+        glass.contentView=content
+        content.autoresizingMask=[.width,.height]
+        glass.cornerRadius=18
+        glass.frame=bounds
+        glass.autoresizingMask=[.width,.height]
+        addSubview(glass)
+    }
+    required init?(coder:NSCoder){fatalError("init(coder:) has not been implemented")}
+    override func layout(){
+        super.layout()
+        glass.frame=bounds
+        let t=min(1,max(0,(bounds.height-36)/138))
+        glass.cornerRadius=min(bounds.height/2,18+10*t)
+    }
+}
+#endif
 private struct IslandGlass:NSViewRepresentable {
-    var radius:CGFloat
     func makeNSView(context:Context)->NSView {
-        #if compiler(>=6.2)
-        if #available(macOS 26,*) {
-            let view=NSGlassEffectView()
-            view.cornerRadius=radius
-            view.appearance=NSAppearance(named:.darkAqua)
-            return view
-        }
-        #endif
         let view=NSVisualEffectView()
-        view.material = .hudWindow
+        view.material = .popover
         view.blendingMode = .behindWindow
         view.state = .active
-        view.appearance=NSAppearance(named:.darkAqua)
         return view
     }
-    func updateNSView(_ view:NSView,context:Context){
-        #if compiler(>=6.2)
-        if #available(macOS 26,*),let glass=view as? NSGlassEffectView {glass.cornerRadius=radius}
-        #endif
-    }
+    func updateNSView(_ view:NSView,context:Context){}
 }
 
 private struct TouchStyle:ButtonStyle {
@@ -219,7 +188,7 @@ private struct Handle:View {
             } else {
                 Capsule().frame(width:36,height:3).frame(width:76,height:14)
             }
-        }.foregroundStyle(.white.opacity(over ? 0.92 : 0.44))
+        }.foregroundStyle(Color.primary.opacity(over ? 0.72 : 0.36))
             .contentShape(Rectangle()).onHover{over=$0}
             .accessibilityLabel("Перетянуть островок")
             .accessibilityHint("Положение также можно выбрать в меню Island Flow")
@@ -234,13 +203,13 @@ struct IslandView: View {
     @ObservedObject var events:IslandEvents
     let onCollapse: () -> Void
     let onMusicSettings: () -> Void
-    private var accent: Color { Color(red: 0.55, green: 0.81, blue: 1) }
-    private var muted: Color { .white.opacity(contrast == .increased ? 0.96 : 0.76) }
+    private var accent: Color { .accentColor }
+    private var muted: Color { .secondary }
     private var dissolve:Animation? {reduced ? nil : .easeInOut(duration:0.16)}
     var body:some View {
         GeometryReader { geo in
             let size=geo.size
-            let t=min(1,max(0,(size.height-36)/180))
+            let t=min(1,max(0,(size.height-36)/138))
             let radius=min(size.height/2,18+10*t)
             let shape=RoundedRectangle(cornerRadius:radius,style:.continuous)
             ZStack(alignment:.topLeading){
@@ -255,22 +224,21 @@ struct IslandView: View {
             .frame(width:size.width,height:size.height,alignment:.topLeading)
             .background {
                 if reduceTransparency {
-                    Color(red:0.063,green:0.074,blue:0.092)
+                    Color(nsColor: .windowBackgroundColor)
                 } else {
-                    IslandGlass(radius:radius)
-                        .overlay(Color(red:0.008,green:0.014,blue:0.033).opacity(contrast == .increased ? 0.70 : 0.34))
-                        .overlay(LinearGradient(colors:[.white.opacity(0.085),.clear,.black.opacity(0.065)],
-                                                startPoint:.topLeading,endPoint:.bottomTrailing))
-                        .allowsHitTesting(false)
+                    #if compiler(>=6.2)
+                    if #available(macOS 26,*) { Color.clear }
+                    else { IslandGlass().allowsHitTesting(false) }
+                    #else
+                    IslandGlass().allowsHitTesting(false)
+                    #endif
                 }
             }
             .clipShape(shape)
-            .overlay(shape.strokeBorder(LinearGradient(colors:[.white.opacity(0.43),.white.opacity(0.10),.white.opacity(0.20)],
-                                                      startPoint:.topLeading,endPoint:.bottomTrailing),lineWidth:0.8).allowsHitTesting(false))
-            .foregroundStyle(.white)
+            .foregroundStyle(.primary)
             .contentShape(shape)
             .onHover { inside in model.pointerEntered(inside) }
-        }.preferredColorScheme(.dark)
+        }
     }
     private func card(_ event:IslandEvent,_ size:CGSize)->some View {
         VStack(spacing:4) {
@@ -284,14 +252,14 @@ struct IslandView: View {
                         }
                         VStack(alignment:.leading,spacing:3){
                             Text(event.title).font(.system(size:14,weight:.semibold)).lineLimit(1)
-                            Text(event.detail).font(.system(size:12.5)).foregroundStyle(muted).lineLimit(1)
+                            Text(event.detail).font(.system(size:12.5)).foregroundStyle(muted).lineLimit(events.detailed && event.kind == .banner ? 3 : 1)
                         }.frame(maxWidth:.infinity,alignment:.leading)
                     }.contentShape(Rectangle())
                 }.buttonStyle(TouchStyle()).accessibilityHint(events.detailed ? "Свернуть" : "Подробнее")
                 if events.count>1 {Text("+\(events.count-1)").font(.caption).foregroundStyle(muted)}
                 roundButton("xmark","Закрыть событие"){events.dismiss()}
-            }.frame(height:44)
-            if events.detailed && size.height>=100 {
+            }.frame(height:events.detailed && event.kind == .banner ? 75 : 44)
+            if events.detailed && size.height>=100 && event.kind != .banner {
                 HStack {
                     Text(event.time,style:.time).monospacedDigit().foregroundStyle(muted)
                     Spacer()
@@ -306,31 +274,32 @@ struct IslandView: View {
             .overlay(alignment:.top){Handle(side:false)}
     }
     private func player(_ size:CGSize,_ t:CGFloat)->some View {
-        let side=24+24*t, left=7+9*t
-        let textX=left+side+8+2*t
+        let side=24+108*t, left=7+9*t
+        let imageY=6+26*t
+        let titleX=left+side+10
         let secondary=min(1,max(0,(t-0.31)/0.42))
-        let trailing=52+40*t
-        let title=music.trackTitle ?? (model.running && t<0.7 ? model.timeText : music.source.name)
+        let trailing=52-36*t
+        let title=music.trackTitle ?? "Музыка"
         return ZStack(alignment:.topLeading) {
             artwork(side)
                 .id(music.playbackID + (music.artwork==nil ? "0":"1")).transition(.opacity)
                 .animation(dissolve,value:music.playbackID)
-                .offset(x:left,y:6+8*t)
+                .offset(x:left,y:imageY)
             Text(title).lineLimit(1).truncationMode(.tail)
-                .font(.system(size:13+2*t,weight:.semibold))
-                .monospacedDigit().foregroundStyle(!hasTrack && model.running && t<0.7 ? timerColor : .white)
-                .frame(width:max(1,size.width-textX-trailing),height:20,alignment:.leading)
+                .font(.system(size:13+3*t,weight:.semibold))
+                .foregroundStyle(.primary)
+                .frame(width:max(1,size.width-titleX-trailing),height:22,alignment:.leading)
                 .id(music.playbackID).transition(.opacity).animation(dissolve,value:music.playbackID)
-                .offset(x:textX,y:8+10*t)
-            if secondary>0 {
-                Text(hasTrack ? ((music.artist?.isEmpty == false ? music.artist : nil) ?? music.source.name) : music.message)
-                    .font(.system(size:12.5)).foregroundStyle(muted).lineLimit(1)
-                    .frame(width:max(1,size.width-textX-trailing),height:18,alignment:.leading)
-                    .offset(x:textX,y:23+16*t).opacity(secondary)
+                .offset(x:titleX,y:7+29*t)
+            if secondary>0,let artist=music.artist,!artist.isEmpty {
+                Text(artist)
+                    .font(.system(size:13)).foregroundStyle(muted).lineLimit(1)
+                    .frame(width:max(1,size.width-titleX-15),height:19,alignment:.leading)
+                    .offset(x:titleX,y:23+37*t).opacity(secondary)
             }
             if t<0.7 {
-                Image(systemName:model.running ? (model.paused ? "pause.fill":"timer") : "waveform")
-                    .font(.system(size:13,weight:.medium)).foregroundStyle(model.running ? timerColor : accent)
+                Image(systemName:"waveform").font(.system(size:13,weight:.medium))
+                    .foregroundStyle(muted)
                     .frame(width:18,height:24).offset(x:size.width-49,y:6)
                     .opacity(max(0,1-t*2)).accessibilityHidden(true)
                 Handle(side:true).offset(x:size.width-30,y:2).opacity(max(0,1-t*2))
@@ -341,110 +310,83 @@ struct IslandView: View {
                     .accessibilityAddTraits(.isButton).accessibilityAction {model.setExpanded(true)}
             }
             if t>0.38 {
-                HStack(spacing:10) {
+                // Compact controls beside artwork, no permanent technical/source labels.
+                let origin=max(6,titleX)
+                Handle(side:false).offset(x:size.width/2-38).opacity(secondary)
+                HStack(spacing:4) {
                     roundButton("gearshape","Выбрать источник музыки",onMusicSettings)
                     roundButton("chevron.up","Свернуть островок",onCollapse)
-                }.offset(x:size.width-90,y:22).opacity(secondary)
+                }.offset(x:size.width-73,y:5).opacity(secondary)
                     .allowsHitTesting(t>0.96)
-                Handle(side:false).offset(x:size.width/2-38).opacity(secondary)
-                controls.frame(width:max(0,size.width-32),height:132,alignment:.top)
-                    .scaleEffect(x:1,y:min(1,max(0,(size.height-76)/139)),anchor:.top)
-                    .offset(x:16,y:72)
-                    .opacity(min(1,max(0,(t-0.48)/0.48)))
-                    .allowsHitTesting(t>0.97).accessibilityHidden(t<0.97)
+                VStack(spacing:7) {
+                    controls
+                    if hasTrack, music.progressFraction != nil, let state=music.status?.state,
+                       let position=state.progress, let duration=state.duration {
+                        PlaybackProgress(position:position,duration:duration,playing:music.playing,sampledAt:music.sampledAt,music:music).id(music.playbackID)
+                    }
+                }
+                .frame(width:max(1,size.width-origin-16),height:88,alignment:.top)
+                .offset(x:origin,y:86)
+                .opacity(min(1,max(0,(t-0.48)/0.48)))
+                .allowsHitTesting(t>0.97).accessibilityHidden(t<0.97)
             }
         }.frame(width:size.width,height:size.height,alignment:.topLeading)
     }
     private var hasTrack: Bool { music.trackTitle != nil }
-    private var timerColor: Color { Color(red: 1, green: 0.67, blue: 0.24) }
 
     @ViewBuilder private func artwork(_ side: CGFloat) -> some View {
-        let shape=RoundedRectangle(cornerRadius: side * 0.23, style: .continuous)
+        let shape=RoundedRectangle(cornerRadius: side * 0.105, style: .continuous)
         if hasTrack, let art=music.artwork {
             Image(nsImage: art).resizable().scaledToFill()
                 .frame(width:side,height:side).clipShape(shape)
-                .overlay(shape.strokeBorder(.white.opacity(0.13),lineWidth:0.6))
                 .accessibilityHidden(true)
         } else {
-            Image(systemName: model.running && !hasTrack ? "timer" : "music.note")
-                .font(.system(size:side * 0.44,weight:.medium))
-                .foregroundStyle(model.running && !hasTrack ? timerColor : accent)
+            Image(systemName:"music.note")
+                .font(.system(size:side * 0.38,weight:.medium))
+                .foregroundStyle(.secondary)
                 .frame(width:side,height:side)
-                .background(.white.opacity(0.09),in:shape).accessibilityHidden(true)
+                .background(Color.primary.opacity(0.07),in:shape).accessibilityHidden(true)
         }
     }
 
     private func roundButton(_ icon:String, _ label:String, _ action:@escaping ()->Void) -> some View {
         Button(action:action) {
-            Image(systemName:icon).font(.system(size:14,weight:.semibold))
-                .foregroundStyle(muted).frame(width:32,height:32).modifier(HoverSurface(radius:16))
+            Image(systemName:icon).font(.system(size:12,weight:.semibold))
+                .foregroundStyle(muted).frame(width:31,height:26).modifier(HoverSurface(radius:13))
         }.buttonStyle(TouchStyle()).accessibilityLabel(label)
     }
     var controls: some View {
-        VStack(spacing:10) {
-            Group {
-                if hasTrack, music.progressFraction != nil, let state=music.status?.state,
-                   let position=state.progress, let duration=state.duration {
-                    PlaybackProgress(position:position,duration:duration,playing:music.playing,sampledAt:music.sampledAt,music:music).id(music.playbackID)
-                } else if hasTrack {
-                    Text(music.source.name).font(.caption).foregroundStyle(muted).lineLimit(1)
-                } else {
-                    Color.clear.accessibilityHidden(true)
-                }
-            }.frame(height:18)
-            Group {
-                if hasTrack && MusicAction.allCases.contains(where:music.supports) {
-                    HStack(spacing:16) {
-                        musicButton(.previous, icon:"backward.fill", label:"Предыдущий")
-                        musicButton(.toggle, icon:music.playing ? "pause.fill" : "play.fill",
-                                    label:music.playing ? "Пауза" : "Воспроизвести")
-                        musicButton(.next, icon:"forward.fill", label:"Следующий")
-                    }.frame(maxWidth:.infinity)
-                    .overlay(alignment:.trailing) {
-                        if music.pending {
-                            Image(systemName:"ellipsis").foregroundStyle(muted).accessibilityLabel("Выполняется команда")
-                        } else if music.message.hasPrefix("Нет ") || music.message.hasPrefix("Плеер отклонил") {
-                            Image(systemName:"exclamationmark.circle").foregroundStyle(.orange).accessibilityLabel(music.message)
-                        }
-                    }
-                } else if hasTrack {
-                    Label("Только информация",systemImage:"info.circle").foregroundStyle(muted).font(.callout)
-                } else {
-                    Button(action:onMusicSettings) {
-                        Text("Выбрать источник музыки").font(.system(size:13,weight:.medium))
-                            .frame(maxWidth:.infinity,minHeight:38).modifier(HoverSurface(radius:19))
-                    }.buttonStyle(TouchStyle()).accessibilityHint("Подключить плеер с разрешения владельца")
-                }
-            }.frame(height:44)
-            Rectangle().fill(.white.opacity(0.12)).frame(height:1)
-            HStack(spacing:8) {
-                Image(systemName:"timer").foregroundStyle(timerColor).font(.system(size:16,weight:.medium)).frame(width:26)
-                    .accessibilityLabel("Таймер")
-                if model.running {
-                    Text(model.timeText).monospacedDigit().font(.system(size:18,weight:.medium,design:.rounded))
-                        .foregroundStyle(timerColor).accessibilityLabel("Осталось " + model.timeText)
-                    Spacer()
-                    roundButton(model.paused ? "play.fill":"pause.fill", model.paused ? "Продолжить таймер":"Приостановить таймер") {model.toggleTimer()}
-                    roundButton("stop.fill","Остановить таймер") {model.stop()}
-                } else {
-                    ForEach([1,5,15],id:\.self) { minute in
-                        Button(action:{model.start(minute*60)}) {
-                            Text("\(minute) мин").font(.system(size:13,weight:.medium)).lineLimit(1)
-                                .frame(maxWidth:.infinity,minHeight:32).modifier(HoverSurface(radius:16))
-                        }.buttonStyle(TouchStyle()).accessibilityLabel("Таймер на \(minute) мин")
+        Group {
+            if hasTrack && MusicAction.allCases.contains(where:music.supports) {
+                HStack(spacing:5) {
+                    musicButton(.previous, icon:"backward.fill", label:"Предыдущий")
+                    musicButton(.toggle, icon:music.playing ? "pause.fill" : "play.fill",
+                                label:music.playing ? "Пауза" : "Воспроизвести")
+                    musicButton(.next, icon:"forward.fill", label:"Следующий")
+                }.frame(maxWidth:.infinity)
+                .overlay(alignment:.trailing) {
+                    if music.pending {
+                        Image(systemName:"ellipsis").foregroundStyle(muted).accessibilityLabel("Выполняется команда")
+                    } else if music.message.hasPrefix("Нет ") || music.message.hasPrefix("Плеер отклонил") {
+                        Image(systemName:"exclamationmark.circle").foregroundStyle(.orange).accessibilityLabel(music.message)
                     }
                 }
-            }.frame(height:37)
-        }
+            } else if hasTrack {
+                Label("Только информация",systemImage:"info.circle").foregroundStyle(muted).font(.callout)
+            } else {
+                Button(action:onMusicSettings) {
+                    Text("Выбрать плеер").font(.system(size:13,weight:.medium))
+                        .frame(maxWidth:.infinity,minHeight:38).modifier(HoverSurface(radius:19))
+                }.buttonStyle(TouchStyle()).accessibilityHint("Подключить плеер с разрешения владельца")
+            }
+        }.frame(height:39)
     }
     private func musicButton(_ action: MusicAction, icon:String, label:String) -> some View {
-        let central=action == .toggle
-        return Button(action:{music.send(action)}) {
-            Image(systemName:icon).font(.system(size:central ? 19 : 17,weight:.semibold))
-                .foregroundStyle(central ? Color.black : Color.white)
-                .frame(width:44,height:44)
-                .background(central ? Color.white : Color.clear,in:Circle())
-                .contentShape(Circle())
+        Button(action:{music.send(action)}) {
+            Image(systemName:icon).font(.system(size:action == .toggle ? 23 : 21,weight:.semibold))
+                .foregroundStyle(Color.primary.opacity(0.73))
+                .frame(width:44,height:39)
+                .modifier(HoverSurface(radius:15))
         }
         .buttonStyle(TouchStyle()).disabled(!music.canControl(action))
         .opacity(!music.supports(action) ? 0 : (music.canControl(action) || music.pending ? 1 : 0.4))
@@ -476,16 +418,15 @@ private struct PlaybackProgress: View {
     private func bar(_ elapsed:Double)->some View {
         let displayed=preview ?? elapsed
         let seekable=music.canSeek && !music.pending
-        return HStack(spacing:9) {
-            Text(stamp(displayed)).fixedSize()
+        return VStack(spacing:0) {
             GeometryReader { geo in
                 let w=max(1,geo.size.width)
                 let offset=w*min(1,max(0,displayed/duration))
                 ZStack(alignment:.leading){
-                    Capsule().fill(.white.opacity(0.22)).frame(height:4)
-                    Capsule().fill(.white.opacity(0.90)).frame(width:offset,height:4)
+                    Capsule().fill(Color.primary.opacity(0.12)).frame(height:4)
+                    Capsule().fill(Color.accentColor).frame(width:offset,height:4)
                     if seekable {
-                        Circle().fill(.white).frame(width:preview==nil ? 7 : 11)
+                        Circle().fill(Color.accentColor).frame(width:preview==nil ? 7 : 11)
                             .offset(x:offset-(preview==nil ? 3.5 : 5.5))
                     }
                 }.frame(width:w,height:24,alignment:.leading)
@@ -497,12 +438,16 @@ private struct PlaybackProgress: View {
                             preview=duration*min(1,max(0,v.location.x/w))
                         }
                         .onEnded{ v in
-                            if let id=draggingID,seekable {music.seek(duration*min(1,max(0,v.location.x/w)),for:id)}
+                            if let id=draggingID,seekable {music.seek(min(max(0,duration-0.05),duration*min(1,max(0,v.location.x/w))),for:id)}
                             preview=nil;draggingID=nil
                         }).allowsHitTesting(seekable)
-            }.frame(height:24)
-            Text(stamp(duration)).fixedSize()
-        }.font(.system(size:11,weight:.medium)).monospacedDigit().foregroundStyle(.white.opacity(0.78))
+            }.frame(height:22)
+            HStack {
+                Text(stamp(displayed)).fixedSize()
+                Spacer()
+                Text("−"+stamp(max(0,duration-displayed))).fixedSize()
+            }
+        }.font(.system(size:11,weight:.medium)).monospacedDigit().foregroundStyle(.secondary)
             .accessibilityElement(children:.ignore).accessibilityLabel("Ход воспроизведения")
             .accessibilityValue(stamp(displayed)+" из "+stamp(duration))
             .accessibilityAdjustableAction{ direction in
@@ -612,7 +557,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onCollapse:{[weak self] in self?.model.setExpanded(false)},
             onMusicSettings:{[weak self] in self?.chooseMediaSource()}))
         hosting.sizingOptions=[]
+        #if compiler(>=6.2)
+        if #available(macOS 26,*) { panel.contentView=NativeGlassContainer(content:hosting) }
+        else { panel.contentView=hosting }
+        #else
         panel.contentView=hosting
+        #endif
         model.onResize={ [weak self] _ in self?.refreshPanel() }
         menuItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = menuItem.button {
@@ -652,8 +602,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.image?.isTemplate=true
         }
         model.events.onChange={ [weak self] in self?.model.cancelHover();self?.refreshPanel() }
-        activityCancellable=Publishers.CombineLatest(model.$running,model.music.$status)
-            .receive(on:DispatchQueue.main).sink { [weak self] _,_ in
+        activityCancellable=model.music.$status
+            .receive(on:DispatchQueue.main).sink { [weak self] _ in
                 guard let self else{return}
                 self.model.events.music(self.model.music.status,source:self.model.music.source)
                 self.refreshPanel()
@@ -695,7 +645,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let anchor=FloatingAnchor.saved
         guard let screen=screenForAnchor(anchor) else{motion.stop();panel.orderOut(nil);return}
         let event=model.events.current != nil
-        let needed=(!blocked && (model.expanded || model.running || model.music.playing || event))
+        let needed=(!blocked && (model.expanded || model.music.playing || event))
         if !needed {
             if !panel.isVisible {motion.stop();return}
             motion.go(panel,to:panel.frame,on:screen,visible:false,animated:animated && sleepReasons.isEmpty)
@@ -797,7 +747,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func configureChrome() {
         let prompt=NSAlert()
         prompt.messageText="Подключить Яндекс Музыку в Chrome"
-        prompt.informativeText="Понадобится один раз установить локальное расширение. Оно имеет доступ только к music.yandex.ru и music.yandex.com и передаёт трек, исполнителя, позицию и доступную обложку локально на Mac. Пароли и история не читаются. Управление зависит от доступных кнопок плеера и аудиоэлемента."
+        prompt.informativeText="Понадобится один раз установить локальное расширение. Оно работает только в Яндекс Музыке, может получить обложку с CDN Яндекса без cookies и передаёт трек, позицию и обложку локально на Mac. Пароли и история не читаются. Управление зависит от доступных функций плеера."
         prompt.addButton(withTitle:"Настроить")
         prompt.addButton(withTitle:"Отмена")
         guard prompt.runModal() == .alertFirstButtonReturn else{return}
@@ -894,16 +844,11 @@ private enum SingleInstance {
         if let origin=CommandLine.arguments.dropFirst().first,origin.hasPrefix("chrome-extension://"){ChromeNativeHost.run(origin:origin)}
         if CommandLine.arguments.contains("--self-test") {
             let model = IslandModel(hoverExpansion: true)
-            precondition(model.timeText == "00:00")
-            model.start(60); precondition(model.running && model.timeText == "01:00")
-            model.toggleTimer(); precondition(model.paused && model.running && model.remaining == 60)
-            model.toggleTimer(); precondition(!model.paused && model.running)
             var gesture=UpwardSwipe()
             precondition(!gesture.feed(dx:1,dy:10,phase:.began))
             precondition(gesture.feed(dx:0,dy:37,phase:.changed))
             precondition(!gesture.feed(dx:0,dy:56,phase:.changed))
             precondition(!gesture.feed(dx:30,dy:60,phase:.began))
-            model.stop(); precondition(!model.running && model.remaining == 0)
             let demo = try! JSONDecoder().decode(BridgeStatus.self, from: Data("{\"title\":\"Тест\",\"kind\":\"music\"}".utf8))
             precondition(demo.kind == "music")
             model.pointerEntered(true)
@@ -922,7 +867,7 @@ private enum SingleInstance {
             for visible in [CGRect(x:0,y:0,width:1920,height:1055), CGRect(x:0,y:0,width:2560,height:1415), CGRect(x:-1920,y:0,width:1920,height:1055)] {
                 let layout = IslandLayout.forVisibleFrame(visible)
                 let frame = layout.frame(in: visible, expanded: true)
-                precondition(frame.midX == visible.midX && frame.maxY == visible.maxY && frame.width == 360 && frame.height == 216)
+                precondition(frame.midX == visible.midX && frame.maxY == visible.maxY && frame.width == 360 && frame.height == 174)
                 for placement in IslandPlacement.allCases {
                     let small=layout.frame(in:visible,expanded:false,placement:placement)
                     let large=layout.frame(in:visible,expanded:true,placement:placement)
@@ -930,7 +875,7 @@ private enum SingleInstance {
                     precondition(placement.bottom ? small.minY==large.minY : small.maxY==large.maxY)
                 }
             }
-            print("Timer, bridge decode, hover grace, intentional click and logical display geometry: PASS")
+            print("Bridge decode, hover grace, intentional click and logical display geometry: PASS")
             for area in [CGRect(x:-1920,y:0,width:1920,height:1010),CGRect(x:0,y:-1080,width:1440,height:870)] {
                 for dx in stride(from:-200,through:2000,by:17) {
                     let r=CGRect(x:area.minX+CGFloat(dx),y:area.maxY-20-CGFloat(dx),width:208,height:36)
@@ -946,12 +891,12 @@ private enum SingleInstance {
             }
             var spring=WindowSpring(value:36)
             for i in 0..<90 {
-                spring.step(to:i<6 || i>=10 ? 216 : 36,dt:1.0/60)
+                spring.step(to:i<6 || i>=10 ? 174 : 36,dt:1.0/60)
                 precondition(spring.value>30 && spring.value<220)
             }
-            precondition(spring.value==216 && spring.speed==0)
+            precondition(spring.value==174 && spring.speed==0)
             var q=EventQueue()
-            let t=IslandEvent(kind:.timer,title:"Time",detail:"Done")
+            let t=IslandEvent(kind:.test,title:"Island Flow",detail:"Тест")
             for n in 0...8 {_ = q.insert(IslandEvent(kind:.launch,title:String(n),detail:"Started"))}
             precondition(q.waiting.count==6)
             precondition(q.insert(t))
@@ -961,6 +906,7 @@ private enum SingleInstance {
             MusicSelfTests.run()
             NativeMediaSelfTests.run()
             ChromeMediaSelfTests.run()
+            VisibleBannerSource.selfTest()
             return
         }
         guard SingleInstance.acquire() else { return }

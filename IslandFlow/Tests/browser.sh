@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p telemetry-evidence
 E="$PWD/telemetry-evidence"
-DMG="$PWD/telemetry-dist/IslandFlow-0.3.6-arm64.dmg";ZIP="$PWD/telemetry-dist/IslandFlow-0.3.6-arm64.zip"
+DMG="$PWD/telemetry-dist/IslandFlow-0.3.7-arm64.dmg";ZIP="$PWD/telemetry-dist/IslandFlow-0.3.7-arm64.zip"
 MOUNT="$RUNNER_TEMP/iflow-dmg";INSTALL="$RUNNER_TEMP/iflow-install/Applications";APP="$INSTALL/IslandFlow.app";PID=""
 MANIFEST="$HOME/Library/Application Support/Google/Chrome/NativeMessagingHosts/media.semenov.islandflow.chrome.json"
 CHROMIUM_MANIFEST="$HOME/Library/Application Support/Chromium/NativeMessagingHosts/media.semenov.islandflow.chrome.json"
@@ -30,11 +30,6 @@ report "PASS: DMG mounts read-only, Applications alias correct, drag-copy equiva
 hdiutil detach "$MOUNT" -quiet
 xcrun swiftc Tests/telemetry_probe.swift -o "$RUNNER_TEMP/island-chrome-probe"
 probe="$RUNNER_TEMP/island-chrome-probe"
-if [[ "${1:-chrome-browser}" == chrome-browser ]];then
-  xcrun swiftc Tests/display_modes.swift -o "$RUNNER_TEMP/iflow-display"
-  "$RUNNER_TEMP/iflow-display" 1920 > "$E/mode.txt" 2>&1 & modePID=$!
-  sleep 4;"$probe" permissions|grep -q "1920.0, 1080.0"
-fi
 "$probe" permissions | tee -a "$E/result.txt"
 defaults delete media.semenov.islandflow IslandFlow.mediaSource 2>/dev/null||true
 defaults delete media.semenov.islandflow IslandFlow.activityHidden 2>/dev/null||true
@@ -45,7 +40,7 @@ for _ in {1..30}; do PID="$(pgrep -x IslandFlow|head -1||true)";[[ -n "$PID" ]]&
 report "PASS: copied app actual entrypoint launches unobtrusively"
 "$probe" status "$PID";sleep 1
 xy="$("$probe" window "$PID"|head -1)";read -r x y w h <<<"$xy"
-read -r px py <<<"$(python3 -c 'import sys;x,y=map(float,sys.argv[1:]);print(x+286,y+38)' "$x" "$y")"
+read -r px py <<<"$(python3 -c 'import sys;x,y=map(float,sys.argv[1:]);print(x+302,y+18)' "$x" "$y")"
 "$probe" click "$px" "$py";sleep .4
 screencapture -x "$E/source-chooser.png"
 "$probe" ax "$PID" "Яндекс Музыка · Chrome";sleep .4
@@ -53,7 +48,7 @@ screencapture -x "$E/source-chooser.png"
 [[ ! -e "$MANIFEST" ]];report "PASS: Chrome setup cancel leaves no registration"
 "$probe" status "$PID";sleep .6
 xy="$("$probe" window "$PID"|head -1)";read -r x y w h <<<"$xy"
-read -r px py <<<"$(python3 -c 'import sys;x,y=map(float,sys.argv[1:]);print(x+286,y+38)' "$x" "$y")"
+read -r px py <<<"$(python3 -c 'import sys;x,y=map(float,sys.argv[1:]);print(x+302,y+18)' "$x" "$y")"
 "$probe" click "$px" "$py";sleep .4
 "$probe" ax "$PID" "Яндекс Музыка · Chrome";sleep .4
 "$probe" ax "$PID" "Настроить";sleep .4
@@ -84,8 +79,8 @@ python3 - "$APP" "$MANIFEST" <<'PY'
 import json,sys,pathlib
 app=pathlib.Path(sys.argv[1]);m=json.loads((app/'Contents/Resources/ChromeExtension/manifest.json').read_text())
 assert m['permissions']==['nativeMessaging']
-assert m['host_permissions']==['https://music.yandex.ru/*','https://music.yandex.com/*']
-assert all(c['matches']==m['host_permissions'] for c in m['content_scripts'])
+assert m['host_permissions']==['https://music.yandex.ru/*','https://music.yandex.com/*','https://avatars.yandex.net/get-music-content/*','https://avatars.mds.yandex.net/get-music-content/*']
+assert all(c['matches']==m['host_permissions'][:2] for c in m['content_scripts'])
 assert 'externally_connectable' not in m
 host=json.load(open(sys.argv[2]));assert host['allowed_origins']==['chrome-extension://amdcpdjaeefeanbfhldhmngcadeijgne/']
 assert host['type']=='stdio' and host['path']==str(app/'Contents/MacOS/IslandFlow')

@@ -1,15 +1,17 @@
 {
   "manifest_version": 3,
   "name": "Island Flow — Яндекс Музыка",
-  "version": "0.3.0",
-  "description": "Текущий трек на локальном Mac. Только Яндекс Музыка.",
+  "version": "0.3.1",
+  "description": "Текущий трек на локальном Mac. Только Яндекс Музыка и её CDN обложек.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAlShqqOvq5IWtdb856O/od9fgbGd/Ct0uv68TPbD1lVMpRE/CA71+BEOTW7rsGBF++MZO2YM3RyrwR8Z6SnXvcHxskV78tGmsbD1iiek+V0j0REDsxEb++5MJCsM6fZ0DjEgnhOZqNqRnMixArP2g7wqHGykvroQBj59+LQ6cQZPQ8qJS22866767+F+wFsfkjtxYKshdvfyd7esbQ31q6bUB1hv3yQ4SF52UoaKA8GQcfQyaldCaER3zYhLIJ4Sh4RN1ilGeynnF5gB1yNaao4pvTjdkttP+E1zdGpauEKBQKQgLEaaK1dr/A0GRiT/KlttQicptpdcdTgeUGYFNnwIDAQAB",
   "permissions": [
     "nativeMessaging"
   ],
   "host_permissions": [
     "https://music.yandex.ru/*",
-    "https://music.yandex.com/*"
+    "https://music.yandex.com/*",
+    "https://avatars.yandex.net/get-music-content/*",
+    "https://avatars.mds.yandex.net/get-music-content/*"
   ],
   "background": {
     "service_worker": "worker.js"

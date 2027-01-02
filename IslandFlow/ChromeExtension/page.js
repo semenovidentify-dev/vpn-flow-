@@ -5,12 +5,77 @@
   let lastMedia=null,lastSent=0,lastSignature="",timer=null,hidden=false,finished=null;
   const clean=x=>typeof x==="string"?x.trim().replace(/[\x00-\x1f\x7f]/g," ").slice(0,250):"";
   const finite=x=>Number.isFinite(x)&&x>=0?x:null;
+  // The actual Media Session position is supplied by the site itself, including
+  // detached audio elements / WebAudio. Wrap only documented MediaSession
+  // methods at document_start. Preserve original receiver, errors and return.
+  let sessionPosition=null;
+  const handlers=new Map();
+  const native=navigator.mediaSession;
+  try {
+    if(native && typeof native.setPositionState==="function"){
+      const original=native.setPositionState;
+      native.setPositionState=function(state){
+        const result=Reflect.apply(original,this,arguments);
+        if(this===native){
+          if(state && Number.isFinite(state.duration) && state.duration>0 && state.duration<=359999 &&
+              Number.isFinite(state.position??0) && (state.position??0)>=0 && (state.position??0)<=state.duration &&
+              Number.isFinite(state.playbackRate??1) && (state.playbackRate??1)>0){
+            sessionPosition={duration:state.duration,position:state.position??0,rate:state.playbackRate??1,
+              at:performance.now(),title:clean(native.metadata?.title),artist:clean(native.metadata?.artist),playing:native.playbackState==="playing"};
+          } else sessionPosition=null;
+          queueMicrotask(()=>send());
+        }
+        return result;
+      };
+    }
+    if(native && typeof native.setActionHandler==="function"){
+      const original=native.setActionHandler;
+      native.setActionHandler=function(action,listener){
+        const result=Reflect.apply(original,this,arguments);
+        if(this===native && ["play","pause","previoustrack","nexttrack","seekto"].includes(action)){
+          if(typeof listener==="function")handlers.set(action,listener);else handlers.delete(action);
+        }
+        return result;
+      };
+    }
+  } catch{}
+  function reportedPosition(title,artist,playing){
+    const p=sessionPosition;
+    // Never use position for a different title or artist. A page may stop
+    // publishing it; do not extend stale samples indefinitely.
+    if(!p||p.title!==title||p.artist!==artist||p.playing!==playing||performance.now()-p.at>60000)return null;
+    return {duration:p.duration,position:Math.min(p.duration,p.position+(playing?Math.max(0,performance.now()-p.at)/1000*p.rate:0))};
+  }
+  // Many web players create their Audio() instance without mounting it in
+  // the DOM. Capture the element only when the page itself invokes play().
+  // Keep a small set of weak references; native play/pause and event delivery
+  // remain unchanged. No private player APIs, stream URLs, or audio data read.
+  const tracked=[];
+  const observed=new WeakSet();
+  function trackElement(m){
+    if(!(m instanceof HTMLMediaElement)||observed.has(m))return;
+    observed.add(m);tracked.push(new WeakRef(m));if(tracked.length>12)tracked.shift();
+    for(const name of ["play","playing","pause","ended","loadedmetadata","durationchange","seeked"])
+      m.addEventListener(name,()=>{
+        if(m.isConnected)return; // document listeners already cover this element
+        if(name==="ended"&&m===lastMedia){
+          const meta=navigator.mediaSession?.metadata;
+          finished={title:clean(meta?.title),artist:clean(meta?.artist)};lastMedia=null;
+        }else if(name==="play"||name==="playing"||name==="loadedmetadata")finished=null;
+        send(name==="seeked");
+      });
+  }
+  try{
+    const original=HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play=function(){trackElement(this);return Reflect.apply(original,this,arguments)};
+  }catch{}
   function media(){
-    const items=[...document.querySelectorAll("audio,video")].filter(m=>!m.ended&&(m.readyState>0||!m.paused));
+    const items=[...new Set([...document.querySelectorAll("audio,video"),...tracked.map(x=>x.deref()).filter(Boolean)])].filter(m=>!m.ended&&(m.readyState>0||!m.paused));
     const active=items.filter(m=>!m.paused);
     if(active.length===1)return lastMedia=active[0];
     if(active.length>1)return null;
     if(items.length===1)return lastMedia=items[0];
+    if(lastMedia && items.includes(lastMedia) && lastMedia.paused)return lastMedia;
     return null;
   }
 
@@ -63,6 +128,16 @@
   // Only an image already decoded on the page, exactly matching MediaMetadata.
   // Cross-origin canvas protection remains in force. No new resource loads.
   let cachedImage=null,cachedSrc="",cachedCover=null;
+  function trustedArtwork(meta){
+    for(const a of meta?.artwork?.slice(0,8)||[]){
+      try{
+        const u=new URL(a.src,location.href);
+        if(u.protocol==="https:"&&["avatars.yandex.net","avatars.mds.yandex.net"].includes(u.hostname)&&
+           !u.username&&!u.password&&!u.port&&!u.search&&!u.hash&&u.pathname.startsWith("/get-music-content/")&&u.href.length<=1024)return u.href;
+      }catch{}
+    }
+    return null;
+  }
   function cover(meta){
     const srcs=meta?.artwork?.slice(0,8).map(a=>a.src).filter(s=>s&&s.length<2048&&s.startsWith("https://"));
     if(!srcs?.length)return null;
@@ -88,16 +163,24 @@
     const stale=finished && finished.title===title && finished.artist===artist && (!m||m.paused);
     const has=Boolean(!stale && title&&(m||playing||session?.playbackState==="paused"));
     const buttons=has?controls():{};
+    const reported=has?reportedPosition(title,artist,playing):null;
+    const directDuration=m?finite(m.duration):null,directPosition=m?finite(m.currentTime):null;
+    const direct=directDuration!==null&&directDuration>0&&directPosition!==null&&directPosition<=directDuration;
+    const position=has?(direct?directPosition:reported?.position??null):null;
+    const duration=has?(direct?directDuration:reported?.duration??null):null;
     const value={type:"state",title:has?title:"",artist:has?artist:"",playing:Boolean(has&&playing),
-      position:has&&m?finite(m.currentTime):null,duration:has&&m?finite(m.duration):null,
-      canSeek:Boolean(has&&canSeek(m)),canToggle:Boolean(has&&(m||buttons.toggle)),canPrevious:!!buttons.previous,canNext:!!buttons.next};
-    if(has){const art=cover(meta);if(art)value.art=art}
+      position,duration,
+      canSeek:Boolean(has&&(canSeek(m)||(reported&&handlers.has("seekto")))),
+      canToggle:Boolean(has&&(m||buttons.toggle||handlers.has(playing?"pause":"play"))),
+      canPrevious:Boolean(buttons.previous||(has&&handlers.has("previoustrack"))),
+      canNext:Boolean(buttons.next||(has&&handlers.has("nexttrack")))};
+    if(has){const art=cover(meta);if(art)value.art=art;else {const u=trustedArtwork(meta);if(u)value.artURL=u}}
     return {value,buttons,m};
   }
   function send(force=false,reply=null){
     if(hidden)return;
     const {value}=state();if(reply)value.reply=reply;
-    const sig=JSON.stringify([value.title,value.artist,value.playing,value.canToggle,value.canSeek,value.canPrevious,value.canNext,value.duration,value.art]);
+    const sig=JSON.stringify([value.title,value.artist,value.playing,value.canToggle,value.canSeek,value.canPrevious,value.canNext,value.duration,value.art,value.artURL]);
     const now=Date.now();
     if(force||sig!==lastSignature||value.title&&now-lastSent>=7000){
       lastSignature=sig;lastSent=now;
@@ -120,7 +203,7 @@
   document.addEventListener("seeked",()=>{if(Date.now()-lastSent>500)send(true)},true);
   window.addEventListener("pageshow",()=>{hidden=false;send(true)});
   window.addEventListener("pagehide",()=>{
-    hidden=true;finished=null;cachedImage=null;cachedCover=null;cachedSrc="";lastMedia=null;
+    hidden=true;finished=null;cachedImage=null;cachedCover=null;cachedSrc="";lastMedia=null;sessionPosition=null;
     if(timer){clearTimeout(timer);timer=null}
     window.dispatchEvent(new CustomEvent(E,{detail:JSON.stringify({type:"state",title:"",artist:"",playing:false,position:null,duration:null,canToggle:false})}));
   });
@@ -133,11 +216,16 @@
     try{
       if(value.title&&request.title===value.title&&request.artist===value.artist){
         if(action==="seek"){
-          if(!value.canSeek||typeof request.position!=="number"||!canSeek(m,request.position))return send(true,{id:request.id,ok:false});
-          m.currentTime=request.position;
+          if(!value.canSeek||typeof request.position!=="number"||!Number.isFinite(request.position)||request.position<0||request.position>=value.duration)return send(true,{id:request.id,ok:false});
+          if(canSeek(m,request.position))m.currentTime=request.position;
+          else if(handlers.has("seekto"))await handlers.get("seekto")({action:"seekto",seekTime:request.position});
+          else return send(true,{id:request.id,ok:false});
         }else if(buttons[action])buttons[action].click();
         else if(action==="toggle"&&m){if(m.paused)await m.play();else m.pause()}
-        else return send(true,{id:request.id,ok:false});
+        else {
+          const key=action==="toggle"?(value.playing?"pause":"play"):action==="previous"?"previoustrack":"nexttrack";
+          const handler=handlers.get(key);if(!handler)return send(true,{id:request.id,ok:false});await handler({action:key});
+        }
         // A click alone is not an ACK. Confirm a state/metadata change, bounded
         // to this one command. Never retry a toggle or a skip.
         for(const ms of [0,80,160,320,500,700]){
@@ -146,7 +234,7 @@
           const after=state().value;
           if(action==="seek"){
             if(after.title+"\n"+after.artist!==before)break;
-            if(!m.seeking && after.position!=null&&Math.abs(after.position-request.position)<1.5){ok=true;break}
+            if(!m?.seeking && after.position!=null&&Math.abs(after.position-request.position)<1.5){ok=true;break}
             continue;
           }
           if(after.title&&(action==="toggle"?after.playing!==value.playing:

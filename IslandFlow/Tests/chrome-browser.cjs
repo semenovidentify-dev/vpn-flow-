@@ -3,7 +3,8 @@ const fs=require("fs"),cp=require("child_process"),path=require("path"),assert=r
 const {E,APP,PID,probe,RUNNER_TEMP}=process.env;
 const ext=path.join(APP,"Contents/Resources/ChromeExtension");
 function run(...args){return cp.execFileSync(probe,args,{encoding:"utf8"}).trim()}
-function panel(){return run("window",PID).split("\n").map(v=>v.split(" ").map(Number)).find(r=>r.length===4 && Math.abs(r[0]+r[2]/2-960)<8 && r[1]>=25 && r[2]<=360 && r[3]<=216)||[]}
+const points=run("permissions").match(/screen_points=\([^,]+,[^,]+, ([\d.]+),/);const center=points?Number(points[1])/2:512;
+function panel(){return run("window",PID).split("\n").map(v=>v.split(" ").map(Number)).find(r=>r.length===4 && Math.abs(r[0]+r[2]/2-center)<8 && r[1]>=25 && r[2]<=360 && r[3]<=174)||[]}
 function screenshot(name){let a=panel();if(a.length===4)cp.execFileSync("screencapture",["-x","-R",a.map(Math.floor).join(","),path.join(E,name+".png")])}
 async function waitFor(fn,timeout=15000){const t=Date.now();while(Date.now()-t<timeout){if(await fn())return;await new Promise(r=>setTimeout(r,60))}throw Error("Timed out waiting for expected UI")}
 function clicks(x,y){run("click",String(x),String(y))}
@@ -31,10 +32,10 @@ function html(withControls,title){
  'skip(0);go.onclick=async()=>{await audio.play();navigator.mediaSession.playbackState="playing"};audio.onpause=()=>navigator.mediaSession.playbackState="paused";audio.onplay=()=>navigator.mediaSession.playbackState="playing";</script>';
 }
 const compact=()=>rect()?.[3]===36;
-const expanded=()=>rect()?.[3]===216;
+const expanded=()=>rect()?.[3]===174;
 function clickAt(x,y){const r=rect();clicks(r[0]+x,r[1]+y)}
 async function expand(){await waitFor(compact);clickAt(100,16);await waitFor(expanded);await delay(220)}
-async function collapse(){await waitFor(expanded);clickAt(328,38);await waitFor(compact);await delay(170)}
+async function collapse(){await waitFor(expanded);clickAt(338,18);await waitFor(compact);await delay(170)}
 function screen(name){cp.execFileSync("screencapture",["-x",path.join(E,name+".png")])}
 (async()=>{
  await measure("selected_chrome_idle");
@@ -47,21 +48,27 @@ function screen(name){cp.execFileSync("screencapture",["-x",path.join(E,name+".p
   await context.route("https://music.yandex.ru/**",route=>{
     const loc=new URL(route.request().url());
     if(loc.pathname==="/art.jpg")return route.fulfill({contentType:"image/jpeg",body:fs.readFileSync(path.join(E,"art.jpg"))});
-    return route.fulfill({contentType:"text/html",body:html(loc.pathname==="/controls",loc.pathname==="/controls"?"Северное сияние":"Тест без переключения")});
+    const h=html(loc.pathname==="/controls",loc.pathname==="/controls"?"Северное сияние":"Тест без переключения");
+    // Make the first actual audio detached; this models the website case
+    // where its MediaSession track is visible but no audio tag is in the DOM.
+    return route.fulfill({contentType:"text/html",body:loc.pathname==="/mock"?h.replace("skip(0);","window.audio=document.getElementById('audio');audio.remove();skip(0);"):h});
   });
   await context.route("https://example.test/**",r=>r.fulfill({contentType:"text/html",body:html(false,"Forbidden")}));
   const other=await context.newPage();await other.goto("https://example.test/mock");await other.click("#go");await delay(1600);assert(!rect());await other.close();
   console.log("PASS unrelated site did not show the island");
   const page=await context.newPage();await page.goto("https://music.yandex.ru/mock");await page.click("#go");await waitFor(ready);await waitFor(compact);await delay(500);
-  const a=await live();console.log("Initial state",a.title,a.canToggle,a.canPrevious,a.canNext,a.art?.length);assert(a.canToggle&&!a.canNext&&!a.canPrevious);
+  const a=await live();console.log("Initial state",a.title,a.canToggle,a.canPrevious,a.canNext,a.art?.length);assert(a.canToggle&&!a.canNext&&!a.canPrevious);assert(a.position!=null&&a.duration>0&&a.canSeek);console.log("PASS detached actual Audio position and seek capability");
+  const coverFixture=fs.readFileSync(path.join(E,"art.jpg")).toString("base64");
+  const cover=await worker().evaluate(async b64=>{const original=globalThis.fetch;try{globalThis.fetch=async (url,options)=>{if(options.credentials!=="omit"||options.redirect!=="error"||options.referrerPolicy!=="no-referrer")throw Error("privacy");return new Response(Uint8Array.from(atob(b64),c=>c.charCodeAt(0)),{headers:{"content-type":"image/jpeg"}})};const allowed=await loadCover("https://avatars.yandex.net/get-music-content/1/test/200x200");return {allowed,evil:safeCoverURL("https://avatars.yandex.net.evil.example/get-music-content/x"),path:safeCoverURL("https://avatars.yandex.net/other"),private:safeCoverURL("https://user@avatars.yandex.net/get-music-content/x")}}finally{globalThis.fetch=original}},coverFixture);
+  assert(cover.allowed&&cover.allowed.startsWith("/9j/")&&!cover.evil&&!cover.path&&!cover.private);console.log("PASS isolated CDN decode fixture, bounded JPEG and no arbitrary URL");
   const before=await page.evaluate(()=>ticks);screenshot("chrome-compact");await measure("playing_compact",24);
   console.log("SNAPSHOTS in 24 s",await page.evaluate(()=>ticks)-before);
   const host=stats().find(s=>s.pid!==PID).pid;
   for(let i=0;i<20;i++){await expand();await collapse();assert.equal(stats().find(s=>s.pid!==PID).pid,host)}
   console.log("PASS 20 expand/collapse, same native host");
-  await expand();clickAt(120,122);clickAt(240,122);await delay(400);
+  await expand();clickAt(202,105);clickAt(300,105);await delay(400);
   assert(await page.evaluate(()=>decoy===0&&!audio.paused));
-  clickAt(180,122);await waitFor(()=>page.evaluate(()=>audio.paused));await delay(400);
+  clickAt(251,105);await waitFor(()=>page.evaluate(()=>audio.paused));await delay(400);
   console.log("PASS disabled previous and next, decoy ignored, app pause over Native Messaging");
   await page.evaluate(()=>{window.ticks=0});
   const q=await context.newPage();await q.goto("https://music.yandex.ru/controls");await q.click("#go");
@@ -73,14 +80,14 @@ function screen(name){cp.execFileSync("screencapture",["-x",path.join(E,name+".p
   const at=rect();
   assert((await live()).canSeek,"HTMLAudioElement seekable ranges missing");
   const seekBefore=await q.evaluate(()=>audio.currentTime);
-  run("drag",String(at[0]+71),String(at[1]+81),String(at[0]+240),String(at[1]+81));
+  run("drag",String(at[0]+166),String(at[1]+143),String(at[0]+292),String(at[1]+143));
   await waitFor(()=>q.evaluate(()=>audio.currentTime>120 && audio.currentTime<146),3500);
   console.log("PASS pointer scrub verified on HTMLAudioElement",seekBefore,"=>",await q.evaluate(()=>audio.currentTime));
   await delay(500);
   let latencies=[];
   for(let i=0;i<24;i++){
     const t=Date.now(),expected=i%2===0;
-    clickAt(180,122);
+    clickAt(251,105);
     await waitFor(()=>q.evaluate(v=>audio.paused===v,expected),4500);
     latencies.push(Date.now()-t);
     await delay(240);
@@ -88,14 +95,14 @@ function screen(name){cp.execFileSync("screencapture",["-x",path.join(E,name+".p
   console.log("PASS 24 consecutive play/pause, observed ms including probe startup + pointer dwell",JSON.stringify(latencies));
   for(let i=0;i<12;i++){
     const expected=i%2===0?2:1;
-    clickAt(i%2===0?240:120,122);
+    clickAt(i%2===0?300:202,105);
     await waitFor(async()=>await q.evaluate(n=>window.count===n,expected)&&(await live()).title.endsWith(" "+expected),4500);
     await delay(300);
   }
   assert(await q.evaluate(()=>swaps===12&&decoy===0));console.log("PASS 12 previous/next commands confirmed by real DOM change on isolated synthetic page");
   const previous=await q.evaluate(()=>audio.currentTime);
   await q.evaluate(()=>document.querySelector('[aria-label="Предыдущая песня"]').onclick=()=>audio.currentTime=0);
-  clickAt(120,122);
+  clickAt(202,105);
   await waitFor(()=>q.evaluate(()=>audio.currentTime<4),3000);
   assert(previous>10 && await q.evaluate(()=>count===1));
   console.log("PASS previous restarted the current track",previous,"=>",await q.evaluate(()=>audio.currentTime));

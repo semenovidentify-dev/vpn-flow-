@@ -2,12 +2,14 @@ import AppKit
 import Combine
 import UserNotifications
 import UniformTypeIdentifiers
+import ApplicationServices
 
 enum EventKind:String,CaseIterable {
-    case timer, mount, launch, quit, music
+    case test, banner, mount, launch, quit, music
     var title:String {
         switch self {
-        case .timer: return "Завершение таймера"
+        case .test: return "Тест карточки"
+        case .banner: return "Видимые уведомления macOS"
         case .mount: return "Подключение внешнего диска"
         case .launch: return "Запуск выбранных приложений"
         case .quit: return "Выход из выбранных приложений"
@@ -15,7 +17,7 @@ enum EventKind:String,CaseIterable {
         }
     }
     var priority:Int {
-        switch self {case .timer:return 3;case .mount:return 2;case .launch,.quit:return 1;case .music:return 0}
+        switch self {case .test,.banner:return 3;case .mount:return 2;case .launch,.quit:return 1;case .music:return 0}
     }
 }
 struct IslandEvent:Identifiable {
@@ -27,7 +29,7 @@ struct IslandEvent:Identifiable {
     var bundle:String?=nil
     var key:String { [kind.rawValue,bundle ?? "",title,detail].joined(separator:"\u{1f}") }
     var icon:NSImage? {
-        if kind == .timer {return NSApplication.shared.applicationIconImage}
+        if kind == .test {return NSApplication.shared.applicationIconImage}
         guard let bundle,let url=NSWorkspace.shared.urlForApplication(withBundleIdentifier:bundle) else{return nil}
         return NSWorkspace.shared.icon(forFile:url.path)
     }
@@ -105,7 +107,7 @@ final class IslandEvents:NSObject,ObservableObject {
     private var mode:Mode {Mode(rawValue:prefs.string(forKey:"Events.mode") ?? "") ?? .quiet}
     private var apps:[String:String]{prefs.dictionary(forKey:"Events.apps") as? [String:String] ?? [:]}
     private func enabled(_ kind:EventKind)->Bool {
-        prefs.object(forKey:"Events."+kind.rawValue) as? Bool ?? [.timer,.launch,.quit].contains(kind)
+        prefs.object(forKey:"Events."+kind.rawValue) as? Bool ?? [.test,.launch,.quit].contains(kind)
     }
     private var sources=[IslandEventSource]()
     private var queue=EventQueue()
@@ -118,6 +120,7 @@ final class IslandEvents:NSObject,ObservableObject {
         for s in sources{s.disconnect()};sources=[]
         if suspended{return}
         sources=[LifecycleSource(apps:apps,kinds:Set(EventKind.allCases.filter{enabled($0)}))]
+        if enabled(.banner) && mode == .cards { sources.append(VisibleBannerSource()) }
         for s in sources {s.connect{[weak self] e in self?.post(e)}}
     }
     func music(_ value:MusicStatus?,source:MediaSource){
@@ -150,12 +153,11 @@ final class IslandEvents:NSObject,ObservableObject {
     func post(_ e:IslandEvent){
         guard !suspended,enabled(e.kind),queue.insert(e) else{return}
         if mode == .system {
-            guard let msg=queue.pop() else{return}
+            guard let msg=queue.pop(),msg.kind != .banner else{return}
             let content=UNMutableNotificationContent()
             content.title="Island Flow"
-            content.body=msg.kind == .timer ? "Время вышло" : msg.kind.title
+            content.body=msg.kind.title
             content.interruptionLevel = .active
-            if msg.kind == .timer {content.sound = .default}
             let request=UNNotificationRequest(identifier:msg.id.uuidString,content:content,trigger:nil)
             UNUserNotificationCenter.current().add(request){[weak self] error in
                 if error != nil {DispatchQueue.main.async{self?.hold(msg)}}
@@ -214,11 +216,36 @@ final class IslandEvents:NSObject,ObservableObject {
         if count>0 {add("Показать события (\(count))",#selector(show));menu.addItem(.separator())}
         for m in Mode.allCases {add(m.title,#selector(changeMode(_:)),m.rawValue,m==mode)}
         menu.addItem(.separator())
-        for k in EventKind.allCases {add(k.title,#selector(toggle(_:)),k.rawValue,enabled(k))}
+        add("Тест карточки",#selector(testCard))
+        add("Видимые уведомления macOS (эксперимент)",#selector(toggleBanners),nil,enabled(.banner) && mode == .cards)
+        if enabled(.banner) && !AXIsProcessTrusted() { add("Разрешение универсального доступа…",#selector(openAccessibility)) }
+        for k in EventKind.allCases where k != .test && k != .banner {add(k.title,#selector(toggle(_:)),k.rawValue,enabled(k))}
         menu.addItem(.separator())
         add("Добавить приложение…",#selector(choose))
         for (id,name) in apps.sorted(by:{$0.value<$1.value}){add("Убрать «\(name)»",#selector(remove(_:)),id)}
         return menu
+    }
+    @objc private func testCard(){
+        guard !suspended else{return}
+        manual=true
+        let e=IslandEvent(kind:.test,title:"Island Flow",detail:"Тестовая карточка")
+        if queue.insert(e) {updateCount();present()}
+    }
+    @objc private func openAccessibility(){
+        if let url=URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"){NSWorkspace.shared.open(url)}
+    }
+    @objc private func toggleBanners(){
+        if enabled(.banner) {
+            prefs.set(false,forKey:"Events.banner");clear();prepare();return
+        }
+        let alert=NSAlert()
+        alert.messageText="Показывать видимые уведомления?"
+        alert.informativeText="Отдельное экспериментальное подключение: Island Flow читает только видимые баннеры процесса «Центр уведомлений» через универсальный доступ. Не открывает Центр уведомлений, не читает историю и не сохраняет тексты; не отправляет их в сеть. macOS может не предоставить текст или скрыть уведомление при Фокусе. macOS выдаёт более широкое разрешение, чем нужно Island Flow; его можно отозвать. Баннеры останутся также на штатном месте."
+        alert.addButton(withTitle:"Включить и проверить разрешение");alert.addButton(withTitle:"Отмена")
+        guard alert.runModal() == .alertFirstButtonReturn else{return}
+        prefs.set(true,forKey:"Events.banner");prefs.set(Mode.cards.rawValue,forKey:"Events.mode");clear();prepare()
+        let key=kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String
+        if !AXIsProcessTrustedWithOptions([key:true] as CFDictionary) {openAccessibility()}
     }
     @objc private func changeMode(_ item:NSMenuItem){
         guard let v=item.representedObject as? String,let next=Mode(rawValue:v),next != mode else{return}
@@ -233,11 +260,11 @@ final class IslandEvents:NSObject,ObservableObject {
             UNUserNotificationCenter.current().requestAuthorization(options:[.alert,.sound]){[weak self] ok,_ in
                 DispatchQueue.main.async{
                     guard let self else{return}
-                    if ok {self.prefs.set(v,forKey:"Events.mode");self.clear()}
+                    if ok {self.prefs.set(v,forKey:"Events.mode");self.clear();self.prepare()}
                     else {let a=NSAlert();a.messageText="Нет разрешения на уведомления";a.informativeText="Проверь «Системные настройки» → «Уведомления» → Island Flow. Текущий режим сохранён.";a.runModal()}
                 }
             }
-        } else {prefs.set(v,forKey:"Events.mode");clear()}
+        } else {prefs.set(v,forKey:"Events.mode");clear();prepare()}
     }
     @objc private func toggle(_ item:NSMenuItem){
         guard let raw=item.representedObject as? String,let k=EventKind(rawValue:raw) else{return}
