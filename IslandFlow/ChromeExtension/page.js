@@ -125,36 +125,121 @@
     return found;
   }
 
-  // Only an image already decoded on the page, exactly matching MediaMetadata.
-  // Cross-origin canvas protection remains in force. No new resource loads.
-  let cachedImage=null,cachedSrc="",cachedCover=null;
-  function trustedArtwork(meta){
-    for(const a of meta?.artwork?.slice(0,8)||[]){
-      try{
-        const u=new URL(a.src,location.href);
-        if(u.protocol==="https:"&&["avatars.yandex.net","avatars.mds.yandex.net"].includes(u.hostname)&&
-           !u.username&&!u.password&&!u.port&&!u.search&&!u.hash&&u.pathname.startsWith("/get-music-content/")&&u.href.length<=1024)return u.href;
-      }catch{}
-    }
-    return null;
-  }
-  function cover(meta){
-    const srcs=meta?.artwork?.slice(0,8).map(a=>a.src).filter(s=>s&&s.length<2048&&s.startsWith("https://"));
-    if(!srcs?.length)return null;
-    if(cachedImage?.isConnected&&cachedImage.currentSrc===cachedSrc&&srcs.includes(cachedSrc))return cachedCover;
-    const image=Array.from(document.images).find(i=>i.complete&&i.naturalWidth&&srcs.includes(i.currentSrc));
-    if(!image)return null;
-    cachedImage=image;cachedSrc=image.currentSrc;cachedCover=null;
+  // Match a public Yandex album-cover asset, not a search, playlist, arbitrary
+  // image or account endpoint. Canonicalize resolution (including mNNNxNNN)
+  // and strip optional query/fragment so no tracking parameters leave the page.
+  function coverURL(source){
+    if(typeof source!=="string"||source.length>2048)return null;
     try{
-      const c=document.createElement("canvas");c.width=c.height=88;
-      const side=Math.min(image.naturalWidth,image.naturalHeight);
-      c.getContext("2d").drawImage(image,(image.naturalWidth-side)/2,(image.naturalHeight-side)/2,side,side,0,0,88,88);
-      for(const q of [.72,.47,.29]){
-        const b=c.toDataURL("image/jpeg",q).split(",")[1];
-        if(b&&b.length<=2800){cachedCover=b;break}
+      const normalized=/^(avatars\.yandex\.net|avatars\.mds\.yandex\.net)\//i.test(source)?"https://"+source:source;
+      const u=new URL(normalized,location.href);
+      if(u.protocol!=="https:"||!["avatars.yandex.net","avatars.mds.yandex.net"].includes(u.hostname)||u.username||u.password||u.port)return null;
+      const p=u.pathname.match(/^\/get-music-content\/(\d{1,15})\/([A-Za-z0-9._-]{1,160})\/(?:m?\d{1,4}x\d{1,4}|orig|%{1,2}|%25(?:%25)?)\/?$/);
+      if(!p||p[2]==="."||p[2]==="..")return null;
+      return "https://"+u.hostname+"/get-music-content/"+p[1]+"/"+p[2]+"/200x200";
+    }catch{return null}
+  }
+  const coverKey=u=>coverURL(u)?.replace(/^https:\/\/[^/]+/,"")??null;
+  const normalizedText=x=>clean(x).normalize("NFKC").toLowerCase().replace(/\s+/g," ");
+  function visibleElement(el){
+    return !!el&&el.getClientRects().length>0&&!el.closest('[hidden],[aria-hidden="true"],[inert]')&&
+      (typeof el.checkVisibility!=="function"||el.checkVisibility({checkOpacity:true,checkVisibilityCSS:true}));
+  }
+  // Current player ONLY, and only if its visible identity matches the Media
+  // Session title + artist. Never take the first image on the page/playlist.
+  function playerCover(title,artist){
+    if(!title||!artist)return null;
+    const roots=[...new Set(document.querySelectorAll('[data-test-id="PLAYERBAR_DESKTOP"],[data-test-id="VIBE_PLAYERBAR"],[data-test-id="PLAYERBAR"],[aria-label="Плеер"],[aria-label="Player"],[class*="PlayerBarDesktopWithBackgroundProgressBar_root"],[class*="PlayerBarDesktop_root__"]'))].filter(visibleElement);
+    const wantedTitle=normalizedText(title),wantedArtist=normalizedText(artist);
+    const matches=[];
+    for(const root of roots){
+      const coverElements=[...root.querySelectorAll('[class*="PlayerBarDesktopWithBackgroundProgressBar_cover"] img,[class*="PlayerBarDesktop_cover"] img,[data-test-id="PLAYERBAR_COVER"] img,[data-test-id="TRACK_COVER"] img,img[data-test-id="TRACK_COVER"],img[data-test-id="PLAYERBAR_COVER"],img[class*="PlayerBarDesktopWithBackgroundProgressBar_cover"],[class*="PlayerBarDesktopWithBackgroundProgressBar_cover"] > picture img')].filter(visibleElement);
+      if(!coverElements.length)continue;
+      const titleElements=[...root.querySelectorAll('[data-test-id="TRACK_TITLE"],[data-test-id="PLAYERBAR_TRACK_TITLE"],[data-test-id="TRACK_NAME"],[class*="Meta_title"],[class*="PlayerBarDesktopWithBackgroundProgressBar_title"],a[href*="/track/"]')].filter(visibleElement);
+      const artistElements=[...root.querySelectorAll('[data-test-id="ARTIST_NAME"],[data-test-id="PLAYERBAR_ARTIST"],[class*="Meta_artist"],[class*="PlayerBarDesktopWithBackgroundProgressBar_artist"],a[href*="/artist/"]')].filter(visibleElement);
+      const values=els=>els.flatMap(el=>[normalizedText(el.textContent),normalizedText(el.getAttribute("aria-label"))]).filter(Boolean);
+      if(!values(titleElements).includes(wantedTitle))continue;
+      const artists=values(artistElements),parts=wantedArtist.split(/\s*[,;·]\s*/).filter(Boolean);
+      if(!artists.includes(wantedArtist)&&(!parts.length||!parts.every(p=>artists.includes(p))))continue;
+      const images=[...new Set(coverElements)].map(img=>({img,url:coverURL(img.currentSrc||img.src)})).filter(x=>x.url);
+      const keys=new Set(images.map(x=>coverKey(x.url)));
+      if(keys.size===1&&images.length)matches.push(images[0]);
+    }
+    const keys=new Set(matches.map(x=>coverKey(x.url)));
+    return keys.size===1&&matches.length?matches[0]:null;
+  }
+  let cachedImage=null,cachedSrc="",cachedCover=null;
+  function encodeImage(image){
+    if(!image?.complete||!image.naturalWidth||!image.naturalHeight||image.naturalWidth>4096||image.naturalHeight>4096)return null;
+    try{
+      for(const size of [112,88,64]){
+        const c=document.createElement("canvas");c.width=c.height=size;
+        const side=Math.min(image.naturalWidth,image.naturalHeight);
+        c.getContext("2d").drawImage(image,(image.naturalWidth-side)/2,(image.naturalHeight-side)/2,side,side,0,0,size,size);
+        for(const q of [.72,.47,.29,.16]){
+          const b=c.toDataURL("image/jpeg",q).split(",")[1];
+          if(b&&b.length<=2800&&/^\/9j\//.test(b))return b;
+        }
       }
     }catch{}
-    return cachedCover;
+    return null;
+  }
+  let localImage=null;
+  function safeLocalURL(source){
+    if(typeof source!=="string")return null;
+    if(source.length<=1398200&&/^data:image\/(?:jpeg|png|webp|avif);base64,[A-Za-z0-9+/]+=*$/i.test(source))return source;
+    try{
+      const u=new URL(source);
+      if(u.protocol==="blob:"&&u.origin===location.origin&&u.href.length<=512&&!u.search&&!u.hash)return u.href;
+    }catch{}
+    return null;
+  }
+  function localArtwork(url,title,artist){
+    if(localImage?.url===url&&localImage.title===title&&localImage.artist===artist)return localImage.art;
+    const item={url,title,artist,art:null};
+    localImage=item;
+    const image=new Image();
+    image.onload=()=>{
+      if(localImage!==item||hidden)return;
+      const meta=navigator.mediaSession?.metadata;
+      if(clean(meta?.title)!==title||clean(meta?.artist)!==artist||
+         !meta?.artwork?.some(a=>safeLocalURL(a.src)===url))return;
+      item.art=encodeImage(image);send(true);
+    };
+    image.onerror=()=>{};
+    // Only the exact data/blob supplied in the current MediaMetadata. A blob
+    // must belong to this Yandex page; no fetch to any website.
+    image.src=url;
+    return item.art;
+  }
+  function artwork(meta,title,artist){
+    const srcs=meta?.artwork?.slice(0,8).map(a=>a.src).filter(s=>typeof s==="string")??[];
+    const targets=srcs.map(coverURL).filter(Boolean);
+    const target=targets[0]??null;
+    const asset=coverKey(target);
+    const local=srcs.map(safeLocalURL).find(Boolean);
+    const dom=target?null:playerCover(title,artist);
+    // MediaMetadata is preferred. A DOM image can match the same asset at a
+    // different resolution; only a verified current-player identity is used
+    // as fallback if metadata lacks a usable URL.
+    const expected=target??dom?.url;
+    let image=null;
+    if(asset||srcs.length){
+      image=Array.from(document.images).find(i=>i.complete&&i.naturalWidth&&
+        ((asset&&coverKey(i.currentSrc||i.src)===asset)||srcs.includes(i.currentSrc)));
+    }
+    if(!image&&dom&&(!asset||coverKey(dom.url)===asset))image=dom.img;
+    if(image){
+      const src=image.currentSrc||image.src;
+      if(cachedImage!==image||cachedSrc!==src){cachedImage=image;cachedSrc=src;cachedCover=encodeImage(image)}
+      if(cachedCover)return {art:cachedCover,artStatus:"ready-page"};
+    }
+    if(local){
+      const art=localArtwork(local,title,artist);
+      if(art)return {art,artStatus:"ready-page"};
+    } else {localImage=null}
+    if(expected)return {artURL:expected,artStatus:target?"metadata-cdn":"player-cdn"};
+    return {artStatus:local?"local-unavailable":srcs.length?"unsupported-source":"no-current-cover"};
   }
   function state(){
     const session=navigator.mediaSession,meta=session?.metadata,m=media();
@@ -174,13 +259,13 @@
       canToggle:Boolean(has&&(m||buttons.toggle||handlers.has(playing?"pause":"play"))),
       canPrevious:Boolean(buttons.previous||(has&&handlers.has("previoustrack"))),
       canNext:Boolean(buttons.next||(has&&handlers.has("nexttrack")))};
-    if(has){const art=cover(meta);if(art)value.art=art;else {const u=trustedArtwork(meta);if(u)value.artURL=u}}
+    if(has)Object.assign(value,artwork(meta,title,artist))
     return {value,buttons,m};
   }
   function send(force=false,reply=null){
     if(hidden)return;
     const {value}=state();if(reply)value.reply=reply;
-    const sig=JSON.stringify([value.title,value.artist,value.playing,value.canToggle,value.canSeek,value.canPrevious,value.canNext,value.duration,value.art,value.artURL]);
+    const sig=JSON.stringify([value.title,value.artist,value.playing,value.canToggle,value.canSeek,value.canPrevious,value.canNext,value.duration,value.art,value.artURL,value.artStatus]);
     const now=Date.now();
     if(force||sig!==lastSignature||value.title&&now-lastSent>=7000){
       lastSignature=sig;lastSent=now;
@@ -203,7 +288,7 @@
   document.addEventListener("seeked",()=>{if(Date.now()-lastSent>500)send(true)},true);
   window.addEventListener("pageshow",()=>{hidden=false;send(true)});
   window.addEventListener("pagehide",()=>{
-    hidden=true;finished=null;cachedImage=null;cachedCover=null;cachedSrc="";lastMedia=null;sessionPosition=null;
+    hidden=true;finished=null;cachedImage=null;cachedCover=null;cachedSrc="";lastMedia=null;sessionPosition=null;localImage=null;
     if(timer){clearTimeout(timer);timer=null}
     window.dispatchEvent(new CustomEvent(E,{detail:JSON.stringify({type:"state",title:"",artist:"",playing:false,position:null,duration:null,canToggle:false})}));
   });

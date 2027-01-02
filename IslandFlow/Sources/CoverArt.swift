@@ -13,7 +13,7 @@ enum CoverArt {
               let h=info[kCGImagePropertyPixelHeight] as? Int,
               (1...4096).contains(w), (1...4096).contains(h) else {return nil}
         let options:[CFString:Any]=[kCGImageSourceCreateThumbnailFromImageAlways:true,
-            kCGImageSourceThumbnailMaxPixelSize:112, kCGImageSourceCreateThumbnailWithTransform:true]
+            kCGImageSourceThumbnailMaxPixelSize:224, kCGImageSourceCreateThumbnailWithTransform:true]
         guard let cg=CGImageSourceCreateThumbnailAtIndex(source,0,options as CFDictionary) else {return nil}
         return NSImage(cgImage:cg,size:NSSize(width:cg.width,height:cg.height))
     }

@@ -59,35 +59,75 @@ function screen(name){cp.execFileSync("screencapture",["-x",path.join(E,name+".p
   const page=await context.newPage();await page.goto("https://music.yandex.ru/mock");await page.click("#go");await waitFor(ready);await waitFor(compact);await delay(500);
   const a=await live();console.log("Initial state",a.title,a.canToggle,a.canPrevious,a.canNext,a.art?.length);assert(a.canToggle&&!a.canNext&&!a.canPrevious);assert(a.position!=null&&a.duration>0&&a.canSeek);console.log("PASS detached actual Audio position and seek capability");
   const coverFixture=fs.readFileSync(path.join(E,"art.jpg")).toString("base64");
-  const cover=await worker().evaluate(async b64=>{const original=globalThis.fetch;try{globalThis.fetch=async (url,options)=>{if(options.credentials!=="omit"||options.redirect!=="error"||options.referrerPolicy!=="no-referrer")throw Error("privacy");return new Response(Uint8Array.from(atob(b64),c=>c.charCodeAt(0)),{headers:{"content-type":"image/jpeg"}})};const allowed=await loadCover("https://avatars.yandex.net/get-music-content/1/test/200x200");return {allowed,evil:safeCoverURL("https://avatars.yandex.net.evil.example/get-music-content/x"),path:safeCoverURL("https://avatars.yandex.net/other"),private:safeCoverURL("https://user@avatars.yandex.net/get-music-content/x")}}finally{globalThis.fetch=original}},coverFixture);
-  assert(cover.allowed&&cover.allowed.startsWith("/9j/")&&!cover.evil&&!cover.path&&!cover.private);console.log("PASS isolated CDN decode fixture, bounded JPEG and no arbitrary URL");
+  const cover=await worker().evaluate(async b64=>{const original=globalThis.fetch;try{globalThis.fetch=async (url,options)=>{if(options.credentials!=="omit"||options.redirect!=="error"||options.referrerPolicy!=="no-referrer")throw Error("privacy");return new Response(Uint8Array.from(atob(b64),c=>c.charCodeAt(0)),{headers:{"content-type":"image/jpeg"}})};const result=await loadCover("https://avatars.yandex.net/get-music-content/1/test/200x200");return {allowed:result.art,status:result.status,normalized:safeCoverURL("https://avatars.yandex.net/get-music-content/1/test/m1000x1000?tracking=bad#xx"),evil:safeCoverURL("https://avatars.yandex.net.evil.example/get-music-content/x"),path:safeCoverURL("https://avatars.yandex.net/other"),private:safeCoverURL("https://user@avatars.yandex.net/get-music-content/x")}}finally{globalThis.fetch=original}},coverFixture);
+  assert(cover.allowed&&cover.allowed.startsWith("/9j/")&&cover.status==="ready-cdn"&&cover.normalized==="https://avatars.yandex.net/get-music-content/1/test/200x200"&&!cover.evil&&!cover.path&&!cover.private);console.log("PASS isolated CDN decode fixture, bounded JPEG and no arbitrary URL");
+  const strip=rect();assert(strip&&strip[1]<=2&&Math.abs(strip[0]+strip[2]/2-center)<2,"compact not flush centred in menu strip");
+  console.log("PASS actual compact menu strip frame",JSON.stringify(strip));
+  run("context",PID,"Раскрывать при наведении");
+  run("move",String(strip[0]+100),String(strip[1]+strip[3]/2));
+  await waitFor(expanded);await delay(850);
+  assert(expanded()&&Math.abs(rect()[1]-strip[1])<=1,"stationary hover changed top or collapsed");
+  let h=rect();run("move",String(h[0]+251),String(h[1]+96));await delay(550);
+  assert(expanded()&&Math.abs(rect()[1]-strip[1])<=1,"move into controls collapsed");
+  run("move","15","400");await waitFor(compact);
+  run("context",PID,"Раскрывать при наведении");
+  console.log("PASS stationary hover, same top edge, down into controls and leave after grace");
   const before=await page.evaluate(()=>ticks);screenshot("chrome-compact");await measure("playing_compact",24);
   console.log("SNAPSHOTS in 24 s",await page.evaluate(()=>ticks)-before);
   const host=stats().find(s=>s.pid!==PID).pid;
   for(let i=0;i<20;i++){await expand();await collapse();assert.equal(stats().find(s=>s.pid!==PID).pid,host)}
   console.log("PASS 20 expand/collapse, same native host");
-  await expand();clickAt(202,105);clickAt(300,105);await delay(400);
+  await expand();clickAt(202,96);clickAt(300,96);await delay(400);
   assert(await page.evaluate(()=>decoy===0&&!audio.paused));
-  clickAt(251,105);await waitFor(()=>page.evaluate(()=>audio.paused));await delay(400);
+  clickAt(251,96);await waitFor(()=>page.evaluate(()=>audio.paused));await delay(400);
   console.log("PASS disabled previous and next, decoy ignored, app pause over Native Messaging");
   await page.evaluate(()=>{window.ticks=0});
   const q=await context.newPage();await q.goto("https://music.yandex.ru/controls");await q.click("#go");
   await waitFor(async()=> (await live()).title.startsWith("Север") && !!(await live()).art);
   await page.close();await delay(600);assert(expanded());
   assert((await live()).canNext && (await live()).canPrevious);
-  screenshot("chrome-expanded");console.log("PASS switch to playing tab, embedded cover", (await live()).art.length);
+  assert(Math.abs(rect()[1]-strip[1])<=1,"track change moved expanded top");
+  screenshot("chrome-expanded");console.log("PASS switch to playing tab, embedded cover and unchanged top", (await live()).art.length);
+  // A real Chromium DOM fixture for the modern player-bar fallback. Only a
+  // title+artist matched player cover may be fetched. Requests stay isolated.
+  await context.route("https://avatars.yandex.net/get-music-content/**",r=>r.fulfill({contentType:"image/jpeg",body:fs.readFileSync(path.join(E,"art.jpg"))}));
+  await worker().evaluate(b64=>{
+    globalThis.__ciOriginalFetch=globalThis.fetch;
+    globalThis.fetch=async (u,o)=>{
+      if(u!=="https://avatars.yandex.net/get-music-content/123/test.a.1/200x200"||o.credentials!=="omit"||o.redirect!=="error")throw Error("unexpected cover request");
+      return new Response(Uint8Array.from(atob(b64),c=>c.charCodeAt(0)),{headers:{"content-type":"image/jpeg"}});
+    };
+  },coverFixture);
+  await q.evaluate(()=>{
+    const root=document.querySelector("section");
+    root.setAttribute("data-test-id","PLAYERBAR_DESKTOP");
+    const title=document.createElement("span");title.id="fixture-title";title.setAttribute("data-test-id","TRACK_TITLE");title.textContent=navigator.mediaSession.metadata.title;
+    const artist=document.createElement("span");artist.setAttribute("data-test-id","ARTIST_NAME");artist.textContent=navigator.mediaSession.metadata.artist;
+    const wrap=document.createElement("div");wrap.setAttribute("data-test-id","PLAYERBAR_COVER");
+    const img=new Image(40,40);img.src="https://avatars.yandex.net/get-music-content/123/test.a.1/m1000x1000?tracking=private";wrap.append(img);
+    root.append(title,artist,wrap);
+    const m=navigator.mediaSession.metadata;navigator.mediaSession.metadata=new MediaMetadata({title:m.title,artist:m.artist,artwork:[]});
+    window.dispatchEvent(new Event("islandflow:refresh:0"));
+  });
+  await waitFor(async()=>((await live()).artStatus==="ready-cdn"&&!!(await live()).art));
+  await q.evaluate(()=>{document.querySelector("#fixture-title").textContent="Wrong track";window.dispatchEvent(new Event("islandflow:refresh:0"))});
+  await waitFor(async()=>((await live()).artStatus==="no-current-cover"&&!(await live()).art));
+  await worker().evaluate(()=>{globalThis.fetch=globalThis.__ciOriginalFetch;delete globalThis.__ciOriginalFetch});
+  await q.evaluate(()=>{skip(0);window.dispatchEvent(new Event("islandflow:refresh:0"))});
+  await waitFor(async()=>!!(await live()).art);
+  console.log("PASS current DOM identity fallback, normalized allowed CDN thumbnail, wrong title never supplies stale art");
   await measure("playing_expanded");
   const at=rect();
   assert((await live()).canSeek,"HTMLAudioElement seekable ranges missing");
   const seekBefore=await q.evaluate(()=>audio.currentTime);
-  run("drag",String(at[0]+166),String(at[1]+143),String(at[0]+292),String(at[1]+143));
+  run("drag",String(at[0]+166),String(at[1]+134),String(at[0]+292),String(at[1]+134));
   await waitFor(()=>q.evaluate(()=>audio.currentTime>120 && audio.currentTime<146),3500);
   console.log("PASS pointer scrub verified on HTMLAudioElement",seekBefore,"=>",await q.evaluate(()=>audio.currentTime));
   await delay(500);
   let latencies=[];
   for(let i=0;i<24;i++){
     const t=Date.now(),expected=i%2===0;
-    clickAt(251,105);
+    clickAt(251,96);
     await waitFor(()=>q.evaluate(v=>audio.paused===v,expected),4500);
     latencies.push(Date.now()-t);
     await delay(240);
@@ -95,14 +135,14 @@ function screen(name){cp.execFileSync("screencapture",["-x",path.join(E,name+".p
   console.log("PASS 24 consecutive play/pause, observed ms including probe startup + pointer dwell",JSON.stringify(latencies));
   for(let i=0;i<12;i++){
     const expected=i%2===0?2:1;
-    clickAt(i%2===0?300:202,105);
+    clickAt(i%2===0?300:202,96);
     await waitFor(async()=>await q.evaluate(n=>window.count===n,expected)&&(await live()).title.endsWith(" "+expected),4500);
     await delay(300);
   }
   assert(await q.evaluate(()=>swaps===12&&decoy===0));console.log("PASS 12 previous/next commands confirmed by real DOM change on isolated synthetic page");
   const previous=await q.evaluate(()=>audio.currentTime);
   await q.evaluate(()=>document.querySelector('[aria-label="Предыдущая песня"]').onclick=()=>audio.currentTime=0);
-  clickAt(202,105);
+  clickAt(202,96);
   await waitFor(()=>q.evaluate(()=>audio.currentTime<4),3000);
   assert(previous>10 && await q.evaluate(()=>count===1));
   console.log("PASS previous restarted the current track",previous,"=>",await q.evaluate(()=>audio.currentTime));

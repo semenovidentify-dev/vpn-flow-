@@ -27,6 +27,8 @@ struct IslandEvent:Identifiable {
     let title:String
     let detail:String
     var bundle:String?=nil
+    var senderAvatarData:Data?=nil
+    var senderAvatar:NSImage? {senderAvatarData.flatMap(CoverArt.image)}
     var key:String { [kind.rawValue,bundle ?? "",title,detail].joined(separator:"\u{1f}") }
     var icon:NSImage? {
         if kind == .test {return NSApplication.shared.applicationIconImage}

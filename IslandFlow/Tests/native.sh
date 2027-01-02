@@ -6,7 +6,7 @@ E="$PWD/telemetry-evidence";APP="$PWD/telemetry-dist/IslandFlow.app";PID="";MUSI
 cleanup(){ if [[ -n "${modePID:-}" ]];then kill "$modePID" 2>/dev/null||true;fi;if [[ -n "$PID" ]];then kill "$PID" 2>/dev/null||true;fi;if [[ -n "$MUSIC" ]];then kill "$MUSIC" 2>/dev/null||true;fi; }
 trap cleanup EXIT
 MOUNT="$RUNNER_TEMP/iflow-native";mkdir -p "$MOUNT"
-hdiutil attach telemetry-dist/IslandFlow-0.3.7-arm64.dmg -readonly -nobrowse -mountpoint "$MOUNT" -quiet
+hdiutil attach telemetry-dist/IslandFlow-0.3.8-arm64.dmg -readonly -nobrowse -mountpoint "$MOUNT" -quiet
 ditto "$MOUNT/IslandFlow.app" "$APP"
 hdiutil detach "$MOUNT" -quiet
 codesign --verify --strict "$APP"
@@ -83,9 +83,9 @@ if "$probe" consent "$1" "$2" |tee -a "$E/result.txt";then
     [[ "$h" == "174.0" ]]
     screencapture -x "$E/before-pause.png"
     if [[ "${3:-}" == album ]];then screencapture -x -R 700,0,520,296 "$E/island.png";fi
-    read -r px py <<<"$(python3 -c 'import sys;x,y=map(float,sys.argv[1:]);print(x+251,y+105)' "$x" "$y")"
+    read -r px py <<<"$(python3 -c 'import sys;x,y=map(float,sys.argv[1:]);print(x+251,y+96)' "$x" "$y")"
     if [[ "${3:-}" == album ]];then
-      "$probe" drag "$(python3 -c 'import sys;print(float(sys.argv[1])+166)' "$x")" "$(python3 -c 'import sys;print(float(sys.argv[1])+143)' "$y")" "$(python3 -c 'import sys;print(float(sys.argv[1])+292)' "$x")" "$(python3 -c 'import sys;print(float(sys.argv[1])+143)' "$y")"
+      "$probe" drag "$(python3 -c 'import sys;print(float(sys.argv[1])+166)' "$x")" "$(python3 -c 'import sys;print(float(sys.argv[1])+134)' "$y")" "$(python3 -c 'import sys;print(float(sys.argv[1])+292)' "$x")" "$(python3 -c 'import sys;print(float(sys.argv[1])+134)' "$y")"
       sleep 1.8;screencapture -x "$E/seek.png"
     fi
     "$probe" click "$px" "$py";sleep 2;screencapture -x "$E/paused.png"

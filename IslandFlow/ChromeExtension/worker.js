@@ -8,41 +8,57 @@ const num=x=>typeof x==="number"&&Number.isFinite(x)&&x>=0?x:null;
 const empty=()=>({type:"state",title:"",artist:"",playing:false,position:null,duration:null,canToggle:false});
 const actions={toggle:"canToggle",seek:"canSeek",previous:"canPrevious",next:"canNext"};
 const covers=new Map();
+const artStatuses=new Set(["ready-page","metadata-cdn","player-cdn","local-unavailable","unsupported-source","no-current-cover","ready-cdn","cdn-unavailable","decode-failed","cover-too-large","frame-limit"]);
 function safeCoverURL(value){
   if(typeof value!=="string"||value.length>1024)return null;
   try {
     const u=new URL(value);
-    return u.protocol==="https:"&&["avatars.yandex.net","avatars.mds.yandex.net"].includes(u.hostname)&&
-      !u.username&&!u.password&&!u.port&&!u.search&&!u.hash&&u.pathname.startsWith("/get-music-content/")?u.href:null;
+    if(u.protocol!=="https:"||!["avatars.yandex.net","avatars.mds.yandex.net"].includes(u.hostname)||u.username||u.password||u.port)return null;
+    const p=u.pathname.match(/^\/get-music-content\/(\d{1,15})\/([A-Za-z0-9._-]{1,160})\/(?:m?\d{1,4}x\d{1,4}|orig|%{1,2}|%25(?:%25)?)\/?$/);
+    if(!p||p[2]==="."||p[2]==="..")return null;
+    return "https://"+u.hostname+"/get-music-content/"+p[1]+"/"+p[2]+"/200x200";
   }catch{return null}
 }
 async function loadCover(url){
-  if(!safeCoverURL(url))return null;
-  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),3500);
-  let image;
-  try{
-    const response=await fetch(url,{credentials:"omit",referrerPolicy:"no-referrer",redirect:"error",signal:controller.signal});
-    if(!response.ok||!["image/jpeg","image/png","image/webp"].includes(response.headers.get("content-type")?.split(";")[0]))return null;
-    const declared=Number(response.headers.get("content-length"));if(declared>1048576||!response.body)return null;
-    const reader=response.body.getReader(), chunks=[];let total=0;
-    for(;;){
-      const {done,value}=await reader.read();if(done)break;
-      total+=value.byteLength;if(total>1048576){await reader.cancel();return null}
-      chunks.push(value);
-    }
-    image=await createImageBitmap(new Blob(chunks,{type:response.headers.get("content-type")?.split(";")[0]}));
-    if(!image.width||!image.height||image.width>4096||image.height>4096)return null;
-    const canvas=new OffscreenCanvas(112,112),side=Math.min(image.width,image.height);
-    canvas.getContext("2d").drawImage(image,(image.width-side)/2,(image.height-side)/2,side,side,0,0,112,112);
-    for(const quality of [.86,.69,.52,.36,.2]){
-      const jpeg=await canvas.convertToBlob({type:"image/jpeg",quality});
-      const bytes=new Uint8Array(await jpeg.arrayBuffer());
-      if(bytes.length>2098)continue;
-      const b64=btoa(String.fromCharCode(...bytes));
-      if(b64.length<=2800&&/^\/9j\/[A-Za-z0-9+/]+=*$/.test(b64))return b64;
-    }
-  }catch{}finally{clearTimeout(timeout);image?.close()}
-  return null;
+  const source=safeCoverURL(url);
+  if(!source)return {art:null,status:"unsupported-source"};
+  const other=source.includes("://avatars.yandex.net/")?source.replace("://avatars.yandex.net/","://avatars.mds.yandex.net/"):source.replace("://avatars.mds.yandex.net/","://avatars.yandex.net/");
+  let failure="cdn-unavailable";
+  for(const candidate of [source,other]){
+    const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),3000);
+    let image;
+    try{
+      // Never follow redirects. An alternate, explicitly allowed CDN hostname
+      // is tried independently, with the exact same public asset path.
+      const response=await fetch(candidate,{credentials:"omit",referrerPolicy:"no-referrer",redirect:"error",signal:controller.signal});
+      const type=response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+      if(!response.ok||!["image/jpeg","image/png","image/webp","image/avif"].includes(type))continue;
+      const declared=Number(response.headers.get("content-length"));
+      if(declared>1048576||!response.body){failure="cover-too-large";continue}
+      const reader=response.body.getReader(), chunks=[];let total=0,oversized=false;
+      for(;;){
+        const {done,value}=await reader.read();if(done)break;
+        total+=value.byteLength;if(total>1048576){await reader.cancel();oversized=true;break}
+        chunks.push(value);
+      }
+      if(oversized){failure="cover-too-large";continue}
+      try{image=await createImageBitmap(new Blob(chunks,{type}));}catch{failure="decode-failed";continue}
+      if(!image.width||!image.height||image.width>4096||image.height>4096){failure="cover-too-large";continue}
+      for(const size of [144,112,88,64]){
+        const canvas=new OffscreenCanvas(size,size),side=Math.min(image.width,image.height);
+        canvas.getContext("2d").drawImage(image,(image.width-side)/2,(image.height-side)/2,side,side,0,0,size,size);
+        for(const quality of [.86,.69,.52,.36,.2,.13]){
+          const jpeg=await canvas.convertToBlob({type:"image/jpeg",quality});
+          const bytes=new Uint8Array(await jpeg.arrayBuffer());
+          if(bytes.length>2098)continue;
+          const b64=btoa(String.fromCharCode(...bytes));
+          if(b64.length<=2800&&/^\/9j\/[A-Za-z0-9+/]+=*$/.test(b64))return {art:b64,status:"ready-cdn"};
+        }
+      }
+      failure="cover-too-large";
+    }catch{}finally{clearTimeout(timeout);image?.close()}
+  }
+  return {art:null,status:failure};
 }
 function requestCover(id,item){
   const u=item.value.artURL;if(!u||item.value.art)return;
@@ -53,13 +69,14 @@ function requestCover(id,item){
   if(!cached){
     if(covers.size>=12)covers.delete(covers.keys().next().value);
     cached=loadCover(u);covers.set(u,cached);
-    cached.then(art=>{if(!art){setTimeout(()=>{if(covers.get(u)===cached)covers.delete(u)},30000)}})
+    cached.then(result=>{if(!result.art){setTimeout(()=>{if(covers.get(u)===cached)covers.delete(u)},30000)}})
   }
-  cached.then(art=>{
+  cached.then(result=>{
     const currentItem=states.get(id);
-    if(!art||!currentItem||active!==id||currentItem.session!==item.session||currentItem.value.artURL!==u)return;
-    if(currentItem.value.art===art)return;
-    currentItem.value.art=art;
+    if(!currentItem||active!==id||currentItem.session!==item.session||currentItem.value.artURL!==u)return;
+    if((currentItem.value.art??null)===result.art&&currentItem.value.artStatus===result.status)return;
+    if(result.art)currentItem.value.art=result.art;
+    currentItem.value.artStatus=result.status;
     select(id,null,true);
   });
 }
@@ -70,6 +87,7 @@ function sanitize(m){
     canSeek:m.canSeek===true&&num(m.duration)>0,canPrevious:m.canPrevious===true,canNext:m.canNext===true};
   if(typeof m.art==="string" && m.art.length<=2800 && /^\/9j\/[A-Za-z0-9+/]+=*$/.test(m.art)) v.art=m.art;
   const artURL=safeCoverURL(m.artURL);if(artURL)v.artURL=artURL;
+  if(artStatuses.has(m.artStatus))v.artStatus=m.artStatus;
   if(m.reply&&typeof m.reply.id==="string"&&m.reply.id.length<=64&&typeof m.reply.ok==="boolean")
     v.reply={id:m.reply.id,ok:m.reply.ok};
   return v;
@@ -106,7 +124,7 @@ function post(value){
   }
   if(!port)return;
   // Bound UTF-8 bytes, not JS characters. Never send a URL or fetch a cover.
-  if(value.art&&new TextEncoder().encode(JSON.stringify(value)).length>4096)delete value.art;
+  if(value.art&&new TextEncoder().encode(JSON.stringify(value)).length>4096){delete value.art;value.artStatus="frame-limit"}
   try{port.postMessage(value)}catch{port=null;ready=false;return}
   if(!value.title){const old=port;port=null;ready=false;retryMs=2000;lastAttempt=0;old.disconnect()}
 }
@@ -132,7 +150,10 @@ chrome.runtime.onMessage.addListener((m,sender)=>{
   const reply=value.reply;delete value.reply;
   const id=sender.tab.id, doc=sender.documentId, old=states.get(id);
   const same=old && doc===old.doc && value.title===old.value.title && value.artist===old.value.artist;
-  if(same&&value.artURL&&value.artURL===old.value.artURL&&!value.art&&old.value.art)value.art=old.value.art;
+  if(same&&value.artURL&&value.artURL===old.value.artURL&&!value.art){
+    if(old.value.art)value.art=old.value.art;
+    if(artStatuses.has(old.value.artStatus)&&!["metadata-cdn","player-cdn"].includes(old.value.artStatus))value.artStatus=old.value.artStatus;
+  }
   if(value.title)states.set(id,{value,doc,time:Date.now(),session:same?old.session:crypto.randomUUID(),
     changed:same&&old.value.playing===value.playing?old.changed:Date.now()});
   else if(old?.doc===doc)states.delete(id);

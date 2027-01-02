@@ -298,6 +298,23 @@ final class MediaHub: ObservableObject {
     private func setMessage(_ value:String){if message != value{message=value}}
     var selectedPort:Int {flow.selectedPort}
     var online:Bool {status?.online==true}
+    var coverDiagnostic:String {
+        if artwork != nil {return "Обложка загружена и декодирована из текущего плеера."}
+        if source != .chromeYandex {return "Текущий источник не передал доступную обложку."}
+        if status?.state?.track?.artwork != nil {return "Изображение передано, но не распознано как допустимая обложка."}
+        switch chrome.artworkStatus {
+        case "no-track":return "Нет текущего трека в Яндекс Музыке."
+        case "no-current-cover":return "Плеер не передал ссылку на обложку, а однозначно связать изображение с текущим треком не удалось."
+        case "unsupported-source":return "Источник обложки не входит в разрешённую область. Чужие адреса не запрашиваются."
+        case "local-unavailable":return "Локальное изображение из MediaSession пока недоступно."
+        case "metadata-cdn","player-cdn":return "Найден адрес обложки текущего трека. Ожидается ответ CDN Яндекса."
+        case "cdn-unavailable":return "CDN Яндекса не вернул доступное изображение. Проверь разрешения расширения для CDN и обнови вкладку."
+        case "decode-failed":return "CDN вернул файл, но браузер не смог декодировать изображение."
+        case "cover-too-large","frame-limit":return "Изображение не прошло ограничение размера локального сообщения."
+        case "ready-page","ready-cdn":return "Источник сообщал о готовой обложке, но изображения нет в текущем состоянии."
+        default:return "Нет диагностических данных. Обнови расширение и вкладку Яндекс Музыки."
+        }
+    }
     var trackTitle:String? {online ? status?.state?.track?.title:nil}
     var artist:String? {online ? status?.state?.track?.artist:nil}
     var playing:Bool {online && status?.state?.playing==true}
