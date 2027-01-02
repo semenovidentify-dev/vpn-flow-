@@ -79,8 +79,8 @@ final class WindowMotion:NSObject {
     var resizing:Bool {link != nil && show && panel?.frame.size != target.size}
     func stop(){link?.invalidate();link=nil;position.removeAll()}
     private func fields(_ f:CGRect)->[CGFloat]{[f.midX,f.maxY,f.width,f.height]}
-    func go(_ p:NSPanel,to frame:CGRect,on screen:NSScreen,visible:Bool,animated:Bool) {
-        panel=p;show=visible;bounds=screen.visibleFrame
+    func go(_ p:NSPanel,to frame:CGRect,on screen:NSScreen,visible:Bool,animated:Bool,allowedBounds:CGRect?=nil) {
+        panel=p;show=visible;bounds=allowedBounds ?? screen.visibleFrame
         target=FloatingAnchor.place(frame,in:bounds)
         if !animated || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             finish();return

@@ -4,6 +4,7 @@ import Foundation
 import Darwin
 import Combine
 import QuartzCore
+import ApplicationServices
 
 struct BridgeStatus: Codable, Equatable {
     let title: String
@@ -71,6 +72,7 @@ final class IslandModel: ObservableObject {
     }
     let music = MediaHub()
     private var hoverCollapse: DispatchWorkItem?
+    private var pointerHasEnteredExpanded=false
     private var hoverOpen: DispatchWorkItem?
     var onResize: ((Bool) -> Void)?
     private static let hoverPreference = "IslandFlow.hoverExpansion"
@@ -88,6 +90,7 @@ final class IslandModel: ObservableObject {
         hoverOpen?.cancel(); hoverOpen = nil
         guard !quiet,!manipulating,events.current==nil else{return}
         if inside {
+            if expanded {pointerHasEnteredExpanded=true}
             // Mac activity details open on click by default; optional hover requires a deliberate dwell.
             if hoverExpansion && !expanded {
                 let work = DispatchWorkItem { [weak self] in self?.setExpanded(true) }
@@ -96,7 +99,7 @@ final class IslandModel: ObservableObject {
             }
             return
         }
-        guard expanded && hoverExpansion else { return }
+        guard expanded && (hoverExpansion || pointerHasEnteredExpanded) else { return }
         let work = DispatchWorkItem { [weak self] in self?.setExpanded(false) }
         hoverCollapse = work
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(180), execute: work)
@@ -106,6 +109,7 @@ final class IslandModel: ObservableObject {
         hoverOpen?.cancel(); hoverOpen = nil
         guard expanded != value else { return }
         expanded=value
+        pointerHasEnteredExpanded=false
         music.setExpanded(value)
         onResize?(value)
     }
@@ -274,8 +278,8 @@ struct IslandView: View {
             .overlay(alignment:.top){Handle(side:false)}
     }
     private func player(_ size:CGSize,_ t:CGFloat)->some View {
-        let side=24+108*t, left=7+9*t
-        let imageY=6+26*t
+        let side=min(24,max(15,size.height-7))+108*t, left=7+9*t
+        let imageY=max(1,(size.height-side)/2)*(1-t)+32*t
         let titleX=left+side+10
         let secondary=min(1,max(0,(t-0.31)/0.42))
         let trailing=52-36*t
@@ -290,7 +294,7 @@ struct IslandView: View {
                 .foregroundStyle(.primary)
                 .frame(width:max(1,size.width-titleX-trailing),height:22,alignment:.leading)
                 .id(music.playbackID).transition(.opacity).animation(dissolve,value:music.playbackID)
-                .offset(x:titleX,y:7+29*t)
+                .offset(x:titleX,y:max(0,(size.height-22)/2)*(1-t)+36*t)
             if secondary>0,let artist=music.artist,!artist.isEmpty {
                 Text(artist)
                     .font(.system(size:13)).foregroundStyle(muted).lineLimit(1)
@@ -300,9 +304,9 @@ struct IslandView: View {
             if t<0.7 {
                 Image(systemName:"waveform").font(.system(size:13,weight:.medium))
                     .foregroundStyle(muted)
-                    .frame(width:18,height:24).offset(x:size.width-49,y:6)
+                    .frame(width:18,height:min(24,size.height)).offset(x:size.width-49,y:max(0,(size.height-24)/2))
                     .opacity(max(0,1-t*2)).accessibilityHidden(true)
-                Handle(side:true).offset(x:size.width-30,y:2).opacity(max(0,1-t*2))
+                Handle(side:true).frame(width:30,height:size.height).clipped().offset(x:size.width-30,y:0).opacity(max(0,1-t*2))
                 Color.clear.frame(width:max(1,size.width-30),height:size.height)
                     .contentShape(Rectangle()).onTapGesture{model.setExpanded(true)}
                     .accessibilityElement(children:.ignore).accessibilityLabel(title)
@@ -613,6 +617,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.music.restore()
         model.music.setVisible(!userSuppressed)
         observeSleep()
+        for note in [NSWorkspace.didActivateApplicationNotification,NSWorkspace.activeSpaceDidChangeNotification] {
+            workspaceObservers.append(NSWorkspace.shared.notificationCenter.addObserver(forName:note,object:nil,queue:.main){[weak self] _ in self?.refreshPanel(animated:false)})
+        }
         screenObserver = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             self?.refreshPanel(animated:false)
         }
@@ -639,7 +646,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     private func screenForAnchor(_ saved:FloatingAnchor?)->NSScreen? {
         if let saved,let matching=NSScreen.screens.first(where:{$0.anchorID==saved.display}){return matching}
+        if saved==nil, model.placement == .topCenter,let id=UserDefaults.standard.string(forKey:"IslandFlow.menuStripDisplay"),
+           let matching=NSScreen.screens.first(where:{$0.anchorID==id}){return matching}
         return menuItem?.button?.window?.screen ?? NSScreen.screens.first ?? NSScreen.main
+    }
+    // The compact capsule can live in the real menu strip, not a synthetic
+    // safe area or a right-hand NSStatusItem. macOS controls all other apps.
+    static func menuStripFrame(screen:CGRect,visible:CGRect,width:CGFloat,centerFraction:CGFloat)->CGRect? {
+        let inset=screen.maxY-visible.maxY
+        guard inset>=18 else{return nil}
+        let height=min(32,max(16,floor(inset-2)))
+        let w=min(width,screen.width-16)
+        let center=max(screen.minX+w/2+8,min(screen.maxX-w/2-8,screen.minX+centerFraction*screen.width))
+        return CGRect(x:center-w/2,y:visible.maxY+floor((inset-height)/2),width:w,height:height)
+    }
+    private var stripFraction:CGFloat {
+        let value=UserDefaults.standard.object(forKey:"IslandFlow.menuStripX") as? NSNumber
+        return value.map{CGFloat($0.doubleValue)} ?? 0.5
     }
     private func refreshPanel(animated:Bool=true){
         let anchor=FloatingAnchor.saved
@@ -662,7 +685,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if let anchor {frame=anchor.frame(frame.size,in:bounds)}
         frame.origin.x=frame.origin.x.rounded();frame.origin.y=frame.origin.y.rounded()
-        motion.go(panel,to:frame,on:screen,visible:true,animated:animated && panel.screen==screen)
+        let menuAligned=anchor==nil && model.placement == .topCenter
+        if menuAligned {
+            if !model.expanded && !event {
+                guard let strip=Self.menuStripFrame(screen:screen.frame,visible:bounds,width:layout.compact.width,centerFraction:stripFraction) else {
+                    if panel.isVisible {motion.go(panel,to:panel.frame,on:screen,visible:false,animated:animated,allowedBounds:screen.frame)} else {motion.stop()}
+                    return
+                }
+                frame=strip
+                panel.level = .statusBar
+            } else {
+                // Expand into the work area, preserving the user's centre.
+                frame.origin.x=screen.frame.minX+screen.frame.width*stripFraction-frame.width/2
+                frame=FloatingAnchor.place(frame,in:bounds)
+                panel.level = .floating
+            }
+        } else {panel.level = .floating}
+        motion.go(panel,to:frame,on:screen,visible:true,animated:animated && panel.screen==screen,
+                  allowedBounds:menuAligned ? screen.frame : bounds)
     }
     private func beginDrag(_ p:CGPoint)->Bool {
         let f=panel.frame
@@ -676,11 +716,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func move(_ point:CGPoint,done:Bool){
         guard let screen=NSScreen.screens.first(where:{$0.frame.contains(point)}) ?? panel.screen else{return}
         let dx=point.x-startMouse.x,dy=point.y-startMouse.y
-        let frame=FloatingAnchor.place(startFrame.offsetBy(dx:dx,dy:dy),in:screen.visibleFrame,snap:true)
-        panel.setFrame(frame,display:true)
-        if done {
-            FloatingAnchor.saved=FloatingAnchor(frame,in:screen.visibleFrame,display:screen.anchorID)
-            refreshPanel(animated:false)
+        let proposed=startFrame.offsetBy(dx:dx,dy:dy)
+        let inStrip=startFrame.height<=44 && point.y>=screen.visibleFrame.maxY
+        if inStrip,let strip=Self.menuStripFrame(screen:screen.frame,visible:screen.visibleFrame,width:proposed.width,
+                                                  centerFraction:(proposed.midX-screen.frame.minX)/screen.frame.width) {
+            panel.level = .statusBar
+            panel.setFrame(strip,display:true)
+            if done {
+                FloatingAnchor.saved=nil;model.setPlacement(.topCenter)
+                UserDefaults.standard.set(Double((strip.midX-screen.frame.minX)/screen.frame.width),forKey:"IslandFlow.menuStripX")
+                UserDefaults.standard.set(screen.anchorID,forKey:"IslandFlow.menuStripDisplay")
+                refreshPanel(animated:false)
+            }
+        } else {
+            panel.level = .floating
+            let frame=FloatingAnchor.place(proposed,in:screen.visibleFrame,snap:true)
+            panel.setFrame(frame,display:true)
+            if done {
+                FloatingAnchor.saved=FloatingAnchor(frame,in:screen.visibleFrame,display:screen.anchorID)
+                refreshPanel(animated:false)
+            }
         }
     }
     @objc private func statusClicked(_ sender: NSStatusBarButton) {
@@ -713,6 +768,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func changePlacement(_ sender: NSMenuItem) {
         guard let raw=sender.representedObject as? String,let placement=IslandPlacement(rawValue:raw) else {return}
         FloatingAnchor.saved=nil
+        UserDefaults.standard.removeObject(forKey:"IslandFlow.menuStripX")
+        UserDefaults.standard.removeObject(forKey:"IslandFlow.menuStripDisplay")
         model.setPlacement(placement)
         refreshPanel(animated:false)
     }
@@ -842,6 +899,20 @@ private enum SingleInstance {
 @main struct IslandFlow {
     static func main() {
         if let origin=CommandLine.arguments.dropFirst().first,origin.hasPrefix("chrome-extension://"){ChromeNativeHost.run(origin:origin)}
+        if CommandLine.arguments.contains("--banner-fixture-ci"),
+           ProcessInfo.processInfo.environment["GITHUB_ACTIONS"]=="true",
+           ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"]=="github-hosted" {
+            guard AXIsProcessTrusted() else{print("UNVERIFIED real banner: Accessibility not granted");return}
+            let until=Date().addingTimeInterval(16)
+            repeat {
+                if VisibleBannerSource.scan().contains(where:{($0.0+" "+$0.1).contains("Island Flow CI verification 037")}) {
+                    print("PASS actual visible macOS notification, synthetic sender and exact text");return
+                }
+                RunLoop.main.run(until:Date().addingTimeInterval(0.7))
+            } while Date()<until
+            print("UNVERIFIED actual banner: OS did not expose synthetic text on AX")
+            return
+        }
         if CommandLine.arguments.contains("--self-test") {
             let model = IslandModel(hoverExpansion: true)
             var gesture=UpwardSwipe()
@@ -875,7 +946,12 @@ private enum SingleInstance {
                     precondition(placement.bottom ? small.minY==large.minY : small.maxY==large.maxY)
                 }
             }
-            print("Bridge decode, hover grace, intentional click and logical display geometry: PASS")
+            let display=CGRect(x:0,y:0,width:1920,height:1080)
+            let visible=CGRect(x:0,y:0,width:1920,height:1055)
+            let strip=AppDelegate.menuStripFrame(screen:display,visible:visible,width:208,centerFraction:0.5)!
+            precondition(strip.midX==960 && strip.minY>=visible.maxY && strip.maxY<=display.maxY && strip.height==23 && !strip.intersects(visible))
+            precondition(AppDelegate.menuStripFrame(screen:display,visible:display,width:208,centerFraction:0.5)==nil)
+            print("Bridge decode, hover grace, intentional click, native menu-strip geometry: PASS")
             for area in [CGRect(x:-1920,y:0,width:1920,height:1010),CGRect(x:0,y:-1080,width:1440,height:870)] {
                 for dx in stride(from:-200,through:2000,by:17) {
                     let r=CGRect(x:area.minX+CGFloat(dx),y:area.maxY-20-CGFloat(dx),width:208,height:36)

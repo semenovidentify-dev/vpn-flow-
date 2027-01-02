@@ -82,7 +82,10 @@ final class VisibleBannerSource: IslandEventSource {
             if (attribute(node,"AXHidden") as? Bool)==true {return}
             for child in children(node){inspect(child,depth+1)}
         }
-        for root in roots.prefix(5){inspect(root,0)}
+        for root in roots.prefix(5) {
+            let subrole=string(root,kAXSubroleAttribute as String)
+            if ["AXSystemDialog","AXNotificationCenterBannerWindow","AXNotificationCenterBanner"].contains(subrole) {inspect(root,0)}
+        }
         return result
     }
     func connect(_ receive:@escaping (IslandEvent)->Void){

@@ -4,7 +4,7 @@ const {E,APP,PID,probe,RUNNER_TEMP}=process.env;
 const ext=path.join(APP,"Contents/Resources/ChromeExtension");
 function run(...args){return cp.execFileSync(probe,args,{encoding:"utf8"}).trim()}
 const points=run("permissions").match(/screen_points=\([^,]+,[^,]+, ([\d.]+),/);const center=points?Number(points[1])/2:512;
-function panel(){return run("window",PID).split("\n").map(v=>v.split(" ").map(Number)).find(r=>r.length===4 && Math.abs(r[0]+r[2]/2-center)<8 && r[1]>=25 && r[2]<=360 && r[3]<=174)||[]}
+function panel(){return run("window",PID).split("\n").map(v=>v.split(" ").map(Number)).find(r=>r.length===4 && Math.abs(r[0]+r[2]/2-center)<8 && r[1]>=0 && r[2]<=360 && r[3]<=174 && r[3]>=16)||[]}
 function screenshot(name){let a=panel();if(a.length===4)cp.execFileSync("screencapture",["-x","-R",a.map(Math.floor).join(","),path.join(E,name+".png")])}
 async function waitFor(fn,timeout=15000){const t=Date.now();while(Date.now()-t<timeout){if(await fn())return;await new Promise(r=>setTimeout(r,60))}throw Error("Timed out waiting for expected UI")}
 function clicks(x,y){run("click",String(x),String(y))}
@@ -31,10 +31,10 @@ function html(withControls,title){
  'const initial='+JSON.stringify(title)+';function skip(n){window.count+=n;if(n)swaps++;navigator.mediaSession.metadata=new MediaMetadata({title:initial+" "+window.count,artist:"Chrome · тестовый плеер",artwork:[{src:location.origin+"/art.jpg",sizes:"100x100",type:"image/jpeg"}]})}'+
  'skip(0);go.onclick=async()=>{await audio.play();navigator.mediaSession.playbackState="playing"};audio.onpause=()=>navigator.mediaSession.playbackState="paused";audio.onplay=()=>navigator.mediaSession.playbackState="playing";</script>';
 }
-const compact=()=>rect()?.[3]===36;
+const compact=()=>{const r=rect();return r&&r[3]>=16&&r[3]<=36};
 const expanded=()=>rect()?.[3]===174;
 function clickAt(x,y){const r=rect();clicks(r[0]+x,r[1]+y)}
-async function expand(){await waitFor(compact);clickAt(100,16);await waitFor(expanded);await delay(220)}
+async function expand(){await waitFor(compact);clickAt(100,Math.floor(rect()[3]/2));await waitFor(expanded);await delay(220)}
 async function collapse(){await waitFor(expanded);clickAt(338,18);await waitFor(compact);await delay(170)}
 function screen(name){cp.execFileSync("screencapture",["-x",path.join(E,name+".png")])}
 (async()=>{

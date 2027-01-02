@@ -12,7 +12,7 @@ func windows(_ pid: Int, onlyPanel: Bool) -> [CGRect] {
           let x=b["X"] as? NSNumber,let y=b["Y"] as? NSNumber,
           let width=b["Width"] as? NSNumber,let height=b["Height"] as? NSNumber,
           width.doubleValue>0,height.doubleValue>0,
-          !onlyPanel || (width.doubleValue>=120 && height.doubleValue>=25) else {return nil}
+          !onlyPanel || (width.doubleValue>=120 && height.doubleValue>=16) else {return nil}
         return CGRect(x:x.doubleValue,y:y.doubleValue,width:width.doubleValue,height:height.doubleValue)
     }
 }
