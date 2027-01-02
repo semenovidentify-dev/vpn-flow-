@@ -10,3 +10,6 @@ References:
 - https://github.com/openai/codex/blob/main/codex-rs/app-server/README.md
 
 For local Xcode development signing, use the included XcodeGen `project.yml` with an installed XcodeGen tool (`xcodegen generate` in CodexLive), then open the generated project and select your legitimate Apple Development team for both targets. The source manifest is provided as a handoff, not a separately tested signing guarantee.
+
+## GUI-only local development handoff
+The included `CodexLive.xcodeproj` opens directly in Xcode 27.3+; no XcodeGen or terminal is required. In Xcode select the CodexLive project, select each of the two targets (CodexLive and CodexQuotaActivity), Signing & Capabilities, enable Automatically manage signing and select your legitimate Apple Development team. Select CodexLive > My Mac and click Run. An Apple Account and a valid development profile may be required by Xcode. This project has not yet been compiled in Xcode: the hosted runners never acquired a machine. Apple system authorization and actual display remain unverified. Do not disable SIP or Gatekeeper.
