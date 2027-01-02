@@ -4,8 +4,11 @@ const {E,APP,PID,probe,RUNNER_TEMP}=process.env;const ext=path.join(APP,"Content
 const socket="/tmp/islandflow-chrome-"+process.getuid()+"/media.sock";
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 function run(...args){return cp.execFileSync(probe,args,{encoding:"utf8"}).trim()}
-const pointSize=run("permissions").match(/screen_points=.*?, \(([\d.]+), ([\d.]+)\)/);
-const center=pointSize ? Number(pointSize[1])/2 : 512;
+const pointSize=run("permissions").match(/screen_points=\(([^)]+)\)/);
+assert(pointSize,"could not measure desktop");
+const dimensions=pointSize[1].split(",").map(Number);
+assert.equal(dimensions.length,4);const center=dimensions[0]+dimensions[2]/2;
+assert(Number.isFinite(center));
 console.log("Screen",run("permissions"),"centre",center);
 function rect(){return run("window",PID).split("\n").map(v=>v.split(" ").map(Number)).find(r=>r.length===4&&Math.abs(r[0]+r[2]/2-center)<8&&r[1]>=20&&r[2]>=120&&r[2]<=400&&r[3]>=25&&r[3]<=325)||null}
 function clicks(x,y){run("click",String(x),String(y))}
@@ -48,7 +51,7 @@ function html(title){return '<!doctype html><meta charset="utf-8"><button id="go
  }
  try{
   await context.route("https://music.yandex.ru/**",r=>r.fulfill({status:200,contentType:"text/html",body:html(decodeURIComponent(new URL(r.request().url()).pathname.slice(1)))}));
-  let p=await newPage("Synthetic soak 1");await waitFor(ready);await waitFor(compact);phase="playing";
+  let p=await newPage("Synthetic soak 1");await waitFor(ready);await delay(600);console.log("Installed panel",run("window",PID));await waitFor(compact);phase="playing";
   console.log("PASS soak started actual browser and app");
   await hold(180000); // 3m stable playback
   phase="changing";let q=await newPage("Synthetic soak 2");await p.close();p=q;await waitFor(ready);await waitFor(compact);phase="playing";console.log("PASS soak tab switch 1");

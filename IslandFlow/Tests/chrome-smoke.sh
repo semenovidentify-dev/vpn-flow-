@@ -28,6 +28,9 @@ report "PASS: DMG mounts read-only, Applications alias correct, drag-copy equiva
 hdiutil detach "$MOUNT" -quiet
 xcrun swiftc Tests/telemetry_probe.swift -o "$RUNNER_TEMP/island-chrome-probe"
 probe="$RUNNER_TEMP/island-chrome-probe"
+defaults write com.apple.universalaccess reduceMotion -bool false
+defaults write com.apple.universalaccess reduceTransparency -bool false
+sleep 1
 "$probe" permissions | tee -a "$E/result.txt"
 defaults delete media.semenov.islandflow IslandFlow.mediaSource 2>/dev/null||true
 defaults delete media.semenov.islandflow IslandFlow.activityHidden 2>/dev/null||true

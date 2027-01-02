@@ -11,9 +11,9 @@ defaults:
   run:
     working-directory: IslandFlow
 jobs:
-  music:
+  session:
     runs-on: macos-15-intel
-    timeout-minutes: 12
+    timeout-minutes: 32
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,121 +28,15 @@ jobs:
       - run: |
           sw_vers; uname -m
           cd telemetry-dist && shasum -a 256 -c SHA256SUMS
-      - run: |
-          bash Tests/native.sh Music allow album queue
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Evidence-music
-          path: IslandFlow/telemetry-evidence/
-          retention-days: 7
-  gate:
-    runs-on: macos-26-intel
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: IslandFlow
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: IslandFlow-0.3.6-arm64
-          path: IslandFlow/telemetry-dist
-          github-token: ${{ github.token }}
-          run-id: 53269728603
-      - run: |
-          sw_vers; uname -m
-          cd telemetry-dist && shasum -a 256 -c SHA256SUMS
-      - run: |
-          bash Tests/compat.sh
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Evidence-gate
-          path: IslandFlow/telemetry-evidence/
-          retention-days: 7
-  reinstall:
-    runs-on: macos-15-intel
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: IslandFlow
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: IslandFlow-0.3.6-arm64
-          path: IslandFlow/telemetry-dist
-          github-token: ${{ github.token }}
-          run-id: 53269728603
-      - run: |
-          sw_vers; uname -m
-          cd telemetry-dist && shasum -a 256 -c SHA256SUMS
-      - run: |
-          bash Tests/reinstall.sh
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Evidence-reinstall
-          path: IslandFlow/telemetry-evidence/
-          retention-days: 7
-  accessibility:
-    runs-on: macos-15-intel
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: IslandFlow
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: IslandFlow-0.3.6-arm64
-          path: IslandFlow/telemetry-dist
-          github-token: ${{ github.token }}
-          run-id: 53269728603
-      - run: |
-          sw_vers; uname -m
-          cd telemetry-dist && shasum -a 256 -c SHA256SUMS
-      - run: |
-          bash Tests/final-motion.sh
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Evidence-accessibility
-          path: IslandFlow/telemetry-evidence/
-          retention-days: 7
-  upgrade:
-    runs-on: macos-15-intel
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: IslandFlow
-          persist-credentials: false
-      - uses: actions/download-artifact@v4
-        with:
-          name: IslandFlow-0.3.6-arm64
-          path: IslandFlow/telemetry-dist
-          github-token: ${{ github.token }}
-          run-id: 53269728603
-      - run: |
-          sw_vers; uname -m
-          cd telemetry-dist && shasum -a 256 -c SHA256SUMS
-      - uses: actions/download-artifact@v4
-        with:
-          name: reference-035-intel-ci-only
-          github-token: ${{ github.token }}
-          run-id: 53269860991
-          path: IslandFlow/previous
       - run: |
           npm install --prefix "$RUNNER_TEMP/island-playwright" playwright@1.62.1
           "$RUNNER_TEMP/island-playwright/node_modules/.bin/playwright" install chromium
       - run: |
-          ISLAND_UPGRADE=1 bash Tests/onboard.sh
+          bash Tests/chrome-smoke.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Evidence-upgrade
+          name: Evidence-session
           path: IslandFlow/telemetry-evidence/
           retention-days: 7
 
