@@ -40,6 +40,18 @@ struct Monitor {
     @Published var anchorReady = false
     @Published var quotaWidth: CGFloat = 306
     private var musicAnchor: CGRect?
+    private var lastGoodAnchor: CGRect?
+    private var lastGoodAt = Date.distantPast
+    private var lastGoodDisplay: CGDirectDisplayID?
+    private var leftFilter = ButtonEdgeFilter()
+    private var rightFilter = ButtonEdgeFilter()
+    private var popupGeometry = StablePopupGeometry()
+    private var lastNativeEvidence: NativePopupEvidence?
+    private var lastNativeDisplay: CGDirectDisplayID?
+    private var fixtureCloseCount = 0
+    private var fixtureOpenCount = 0
+    private var fixtureSuppressAnchorUntil = Date.distantPast
+    private var fixtureForcedHidden = false
     private var anchorSampled = Date.distantPast
     private var anchorEstimated = true
     private var click = QuotaClick()
@@ -47,14 +59,11 @@ struct Monitor {
     private var sessionAnchor: CGRect?
     private var pendingAnchor: CGRect?
     private var popupRect: CGRect?
-    private var lastCandidate: CGRect?
-    private var candidateCount = 0
     private var fixtureTransientReported = false
     private var lastWindows: [CGWindowID:CGRect] = [:]
     private var beforeClick: [CGWindowID:CGRect] = [:]
     private let popupWindows = SystemPopupWindows()
     private var inputTimer: Timer?
-    private var priorLeft = false, priorRight = false
     private var nextPopupSample = Date.distantPast
     private var fixtureLogged = false, fixtureVisible = false
     private var fixtureMode: Bool {
@@ -370,12 +379,23 @@ struct Monitor {
     private func updateAnchor(_ r:CGRect,display:Monitor,estimated:Bool) {
         guard r.width >= 20, r.width<=240, r.height>=12, r.height<=40,
               display.bounds.contains(r) else {clearAnchor(keepOpen:true);return}
+#if TESTING
+        if fixtureMode && Date() < fixtureSuppressAnchorUntil {return}
+#endif
         musicAnchor = r
         anchorSampled = Date()
+        lastGoodAnchor = r
+        lastGoodAt = anchorSampled
+        lastGoodDisplay = display.id
         anchorEstimated = estimated
         if !anchorReady {anchorReady = true}
         if !click.armed && !fixtureMode {
             lastWindows = popupWindows.snapshot(anchor:r,display:display.bounds)
+            if let evidence = lastNativeEvidence,
+               lastNativeDisplay != display.id || !evidence.stillVisible(in:lastWindows) {
+                lastNativeEvidence = nil
+                lastNativeDisplay = nil
+            }
         }
 #if TESTING
         if fixtureMode && !fixtureLogged {
@@ -390,7 +410,22 @@ struct Monitor {
         musicAnchor = nil
         if anchorReady {anchorReady = false}
         // A temporary spacer measurement must not invert the next click.
+        if !keepOpen {
+            lastGoodAnchor = nil
+            lastGoodDisplay = nil
+            lastGoodAt = .distantPast
+            lastNativeEvidence = nil
+            lastNativeDisplay = nil
+        }
         if !(keepOpen && (click.armed || pendingAnchor != nil)) {closeQuotaPopup()}
+    }
+    private func clickableAnchor(_ display: Monitor) -> CGRect? {
+        if let live = musicAnchor, Date().timeIntervalSince(anchorSampled)<3 {return live}
+        // During a short recalibration the measured center remains the
+        // latest trusted local click target, not a reason to disable input.
+        if (mode == .music || mode == .size), lastGoodDisplay == display.id,
+           Date().timeIntervalSince(lastGoodAt)<8 {return lastGoodAnchor}
+        return nil
     }
     private func closeQuotaPopup() {
         click.close()
@@ -398,48 +433,88 @@ struct Monitor {
         sessionAnchor = nil
         pendingAnchor = nil
         popupRect = nil
-        lastCandidate = nil
-        candidateCount = 0
+        popupGeometry = StablePopupGeometry()
         fixtureTransientReported = false
         beforeClick.removeAll()
         if detail {detail = false}
         tile.orderOut(nil)
 #if TESTING
-        if fixtureMode && fixtureVisible {fixtureVisible = false;print("FIXTURE_PANEL_HIDDEN \(tile.isVisible)");fflush(stdout)}
+        if fixtureMode && fixtureVisible {
+            fixtureVisible = false
+            fixtureCloseCount += 1
+            if fixtureCloseCount == 1 {
+                // User reopens during a temporary missing anchor.
+                musicAnchor = nil
+                fixtureSuppressAnchorUntil = Date().addingTimeInterval(2)
+                print("FIXTURE_CLOSED_ANCHOR_GAP")
+            }
+            print("FIXTURE_PANEL_HIDDEN \(tile.isVisible)");fflush(stdout)
+        }
 #endif
     }
     private func updatePopupPolling() {
         inputTimer?.invalidate();inputTimer = nil
         guard quotas else {return}
-        priorLeft = CGEventSource.buttonState(.combinedSessionState,button:.left)
-        priorRight = CGEventSource.buttonState(.combinedSessionState,button:.right)
-        let timer = Timer(timeInterval:0.025,repeats:true) { [weak self] _ in
+        leftFilter = ButtonEdgeFilter(initial:CGEventSource.buttonState(.combinedSessionState,button:.left))
+        rightFilter = ButtonEdgeFilter(initial:CGEventSource.buttonState(.combinedSessionState,button:.right))
+        press.cancel()
+        pendingAnchor = nil
+        let timer = Timer(timeInterval:0.0167,repeats:true) { [weak self] _ in
             Task { @MainActor in self?.pollPopupInput() }
         }
-        timer.tolerance = 0.004
+        timer.tolerance = 0.003
         RunLoop.main.add(timer,forMode:.common)
         inputTimer = timer
     }
     private func pollPopupInput() {
         guard !paused, quotas, let d = Monitor.current else {return}
-        let left = CGEventSource.buttonState(.combinedSessionState,button:.left)
-        let right = CGEventSource.buttonState(.combinedSessionState,button:.right)
-        let newLeft = left && !priorLeft, releasedLeft = !left && priorLeft
-        let newRight = right && !priorRight
-        priorLeft = left;priorRight = right
+        // Unexpected AppKit order-out or lost presentation is CLOSED, not a
+        // stale armed flag. It can only reopen on the next genuine gesture.
+#if TESTING
+        if fixtureMode && fixtureOpenCount == 3 && click.armed &&
+           click.elapsed(Date()) > 0.8 && !fixtureForcedHidden {
+            fixtureForcedHidden = true
+            tile.orderOut(nil)
+            print("FIXTURE_FORCED_HIDDEN");fflush(stdout)
+        }
+#endif
+        if click.armed && (!detail || popupRect == nil || (!tile.isVisible && click.elapsed(Date()) > 0.15)) {
+#if TESTING
+            if fixtureMode {print("FIXTURE_REARM_HIDDEN");fflush(stdout)}
+#endif
+            closeQuotaPopup()
+        }
+        let leftEdge = leftFilter.sample(CGEventSource.buttonState(.combinedSessionState,button:.left))
+        let rightEdge = rightFilter.sample(CGEventSource.buttonState(.combinedSessionState,button:.right))
+        let newLeft = leftEdge == .down, releasedLeft = leftEdge == .up, newRight = rightEdge == .down
         if newLeft || releasedLeft || newRight {
             let q = CGEvent(source:nil)?.location ??
                 DisplayConversion.quartzPoint(NSEvent.mouseLocation,appKit:d.screen.frame,quartz:d.bounds)
-            let liveAnchor = Date().timeIntervalSince(anchorSampled)<3 &&
-                musicAnchor?.insetBy(dx:-1,dy:-1).contains(q) == true
-            let inside = liveAnchor || (click.armed && sessionAnchor?.insetBy(dx:-1,dy:-1).contains(q) == true) || (releasedLeft && pendingAnchor?.insetBy(dx:-1,dy:-1).contains(q) == true)
-            let inPanel = popupRect.map { r in
-                r.contains(q) || MusicPopupPlacement.quotaBelow(popup:r,display:d.bounds)?.contains(q) == true
-            } ?? false
+            let current = clickableAnchor(d)
+            let liveAnchor = current?.insetBy(dx:-1,dy:-1).contains(q) == true
+            let inside = liveAnchor || (click.armed && sessionAnchor?.insetBy(dx:-1,dy:-1).contains(q) == true) ||
+                (releasedLeft && pendingAnchor?.insetBy(dx:-1,dy:-1).contains(q) == true)
+            let inPanel = sessionAnchor.map { PopupHitRegion.contains(q,actual:popupRect,anchor:$0,display:d.bounds) } ?? false
             if newLeft && inside && !click.armed {
-                // Capture before the OS opens Now Playing on button release.
+                // If a *previously stable* Apple window still exists now,
+                // this press is on an already-open native panel. Do not
+                // invert a closing click into an opening of Codex.
+                if !fixtureMode, let anchor = current, let evidence = lastNativeEvidence,
+                   lastNativeDisplay == d.id {
+                    let liveWindows = popupWindows.snapshot(anchor:anchor,display:d.bounds)
+                    if evidence.stillVisible(in:liveWindows) {
+                        press.cancel()
+                        pendingAnchor = nil
+                        return
+                    }
+                    lastNativeEvidence = nil
+                    lastNativeDisplay = nil
+                }
                 beforeClick = lastWindows
-                pendingAnchor = musicAnchor
+                pendingAnchor = current
+#if TESTING
+                if fixtureMode && musicAnchor == nil && pendingAnchor != nil {print("FIXTURE_REARM_LAST_ANCHOR");fflush(stdout)}
+#endif
             }
             let decision: QuotaPress.Decision
             if newLeft {decision = press.leftDown(anchor:inside,armed:click.armed,withinPanel:inPanel)}
@@ -449,71 +524,70 @@ struct Monitor {
             case .none:
                 if releasedLeft || newRight {pendingAnchor = nil}
             case .close:
-                // A repeat press closes immediately; its release is ignored.
 #if TESTING
                 if fixtureMode && newLeft && inside {print("FIXTURE_REPEAT_CLOSED_ON_PRESS");fflush(stdout)}
 #endif
                 closeQuotaPopup()
             case .open:
-                guard let anchor = pendingAnchor ?? musicAnchor else {return}
+                guard let anchor = pendingAnchor ?? current else {return}
                 pendingAnchor = nil
                 sessionAnchor = anchor
                 click.begin(Date())
-                lastCandidate = nil;candidateCount = 0
-                nextPopupSample = Date().addingTimeInterval(0.10)
+                popupGeometry = StablePopupGeometry()
+                // Show immediately at the known geometry; discovery never
+                // gates presentation and cannot cause an automatic reopen.
+                popupRect = QuotaAnchor.estimatedPopup(anchor:anchor,display:d.bounds)
+                quotaWidth = 306
+                detail = true
+                nextPopupSample = Date()
 #if TESTING
-                if fixtureMode {print("FIXTURE_CLICK CGEventSource release");fflush(stdout)}
+                if fixtureMode {fixtureOpenCount += 1;print("FIXTURE_CLICK CGEventSource release");fflush(stdout)}
 #endif
             }
         }
         if click.armed && Date() >= nextPopupSample {
-            nextPopupSample = Date().addingTimeInterval(0.25)
+            nextPopupSample = Date().addingTimeInterval(0.16)
             updatePopup(d)
         }
     }
     private func updatePopup(_ d:Monitor) {
-        guard click.armed, let anchor = sessionAnchor else {return}
+        guard click.armed, detail, let anchor = sessionAnchor else {return}
         let current = fixtureMode ? [:] : popupWindows.snapshot(anchor:anchor,display:d.bounds)
         let changed = current.filter { key,rect in beforeClick[key].map { $0 != rect } ?? true }
         var actual = MusicPopupPlacement.select(pill:anchor,candidates:Array(changed.values),display:d.bounds)
 #if TESTING
         if fixtureMode {
-            // Simulate the real 1.10 failure: an accessible Apple-owned
-            // candidate appears briefly, then disappears while still open.
             if click.elapsed(Date()) < 0.75 {
                 actual = QuotaAnchor.estimatedPopup(anchor:anchor,display:d.bounds).offsetBy(dx:0,dy:-12)
             } else if !fixtureTransientReported {
                 fixtureTransientReported = true
                 print("FIXTURE_TRANSIENT_WINDOW_GONE")
-                // Also simulate a temporary original spacer recalibration.
                 clearAnchor(keepOpen:true)
                 print("FIXTURE_TRANSIENT_ANCHOR_LOST")
                 fflush(stdout)
             }
         }
 #endif
-        // Geometry is advisory. Require two stable observations before using
-        // it, and fall back without hiding if it disappears.
-        if let r = actual {
-            if lastCandidate == r {candidateCount += 1}
-            else {lastCandidate = r;candidateCount = 1}
-            if candidateCount >= 2 {popupRect = r}
-            else if popupRect == nil {popupRect = QuotaAnchor.estimatedPopup(anchor:anchor,display:d.bounds)}
-        } else {
-            lastCandidate = nil
-            candidateCount = 0
-            popupRect = QuotaAnchor.estimatedPopup(anchor:anchor,display:d.bounds)
+        // Confirm one repeatable geometry; neither transient absence nor a
+        // later candidate permits oscillation or an automatic re-open.
+        if let verified = popupGeometry.observe(actual),
+           let quota = MusicPopupPlacement.quotaBelow(popup:verified,display:d.bounds) {
+            if !fixtureMode {
+                let matches = changed.filter { _,r in
+                    abs(r.midX-verified.midX)<=3 && abs(r.midY-verified.midY)<=3 &&
+                        abs(r.width-verified.width)<=4 && abs(r.height-verified.height)<=4
+                }
+                if matches.count == 1, let match = matches.first {
+                    lastNativeEvidence = NativePopupEvidence(id:match.key,box:verified)
+                    lastNativeDisplay = d.id
+                }
+            }
+            if verified != popupRect {
+                popupRect = verified
+                if quotaWidth != quota.width {quotaWidth = quota.width}
+                place()
+            }
         }
-        guard let r = popupRect, let quota = MusicPopupPlacement.quotaBelow(popup:r,display:d.bounds) else {
-            // An unsuitable transient window must not hide a valid fallback.
-            popupRect = QuotaAnchor.estimatedPopup(anchor:anchor,display:d.bounds)
-            if let fallback = popupRect, let q = MusicPopupPlacement.quotaBelow(popup:fallback,display:d.bounds),
-               quotaWidth != q.width {quotaWidth = q.width}
-            if !detail {detail = true} else {place()}
-            return
-        }
-        if quotaWidth != quota.width {quotaWidth = quota.width}
-        if !detail {detail = true} else {place()}
     }
     func place() {
         guard !paused, quotas, detail, let d = Monitor.current, let popup = popupRect,

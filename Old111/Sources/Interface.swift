@@ -39,6 +39,7 @@ struct Usage: View {
             }
         }.padding(18).frame(width:model.quotaWidth,height:142)
         .glassEffect(.regular,in:RoundedRectangle(cornerRadius:24,style:.continuous))
+        .preferredColorScheme(.dark)
         .contextMenu {
             Button("Настройки"){model.displaySettings?()}
             Button("Обновить лимиты"){model.loadQuota()}
@@ -57,7 +58,7 @@ struct Setup: View {
                 HStack {
                     Text("Island Center").font(.system(size:24,weight:.semibold))
                     Spacer()
-                    Text("1.10").font(.system(size:13)).foregroundStyle(.secondary)
+                    Text("1.11").font(.system(size:13)).foregroundStyle(.secondary)
                 }
                 Toggle("Музыка по центру",isOn:Binding(
                     get:{model.mode != .off},
@@ -99,7 +100,7 @@ struct Setup: View {
                         if !model.coordinates.isEmpty {Text(model.coordinates).font(.caption).foregroundStyle(.secondary)}
                         Text(launchSummary).font(.caption).foregroundStyle(.secondary)
                         if model.mode == .music {
-                            Text("Если точная рамка открытого плеера недоступна, панель лимитов располагается приблизительно и скрывается по внешнему нажатию или через 12 секунд.")
+                            Text("Если точная рамка открытого плеера недоступна, панель лимитов располагается приблизительно и скрывается по внешнему или повторному нажатию.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }.padding(.top,8)

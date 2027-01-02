@@ -207,3 +207,57 @@ struct QuotaPress {
     }
     mutating func cancel() {pendingOpen = false}
 }
+
+// Two stable samples reject a momentary state fluctuation without storing
+// input events. Each genuine press/release produces exactly one edge.
+struct ButtonEdgeFilter {
+    enum Edge: Equatable {case none, down, up}
+    private var stable: Bool
+    private var candidate: Bool
+    private var count = 0
+    init(initial: Bool = false) {stable=initial;candidate=initial}
+    mutating func sample(_ raw: Bool) -> Edge {
+        if raw == stable {candidate=raw;count=0;return .none}
+        if raw == candidate {count += 1} else {candidate=raw;count=1}
+        guard count >= 2 else {return .none}
+        stable=raw;count=0
+        return raw ? .down : .up
+    }
+}
+// Window observations are advisory geometry. Confirm one stable frame,
+// then keep it until the user's current open session ends.
+struct StablePopupGeometry {
+    private var candidate: CGRect?
+    private var count=0
+    private(set) var verified: CGRect?
+    mutating func observe(_ next: CGRect?) -> CGRect? {
+        if let verified {return verified}
+        guard let next else {candidate=nil;count=0;return nil}
+        if let old = candidate,
+           abs(old.minX-next.minX)<=2, abs(old.minY-next.minY)<=2,
+           abs(old.width-next.width)<=3, abs(old.height-next.height)<=3 {count += 1}
+        else {candidate=next;count=1}
+        if count>=3 {verified=next}
+        return verified
+    }
+}
+enum PopupHitRegion {
+    static func contains(_ point:CGPoint,actual:CGRect?,anchor:CGRect,display:CGRect) -> Bool {
+        let estimate = QuotaAnchor.estimatedPopup(anchor:anchor,display:display)
+        let candidates = [actual,Optional(estimate)].compactMap{$0}
+        return candidates.contains { r in
+            r.insetBy(dx:-12,dy:-10).contains(point) ||
+                MusicPopupPlacement.quotaBelow(popup:r,display:display)?.insetBy(dx:-8,dy:-8).contains(point) == true
+        }
+    }
+}
+
+struct NativePopupEvidence {
+    let id: UInt32
+    let box: CGRect
+    func stillVisible(in windows: [UInt32:CGRect]) -> Bool {
+        guard let r = windows[id] else {return false}
+        return abs(r.midX-box.midX)<=3 && abs(r.midY-box.midY)<=3 &&
+            abs(r.width-box.width)<=4 && abs(r.height-box.height)<=4
+    }
+}

@@ -43,9 +43,13 @@ struct Monitor {
     private var anchorSampled = Date.distantPast
     private var anchorEstimated = true
     private var click = QuotaClick()
+    private var press = QuotaPress()
+    private var sessionAnchor: CGRect?
+    private var pendingAnchor: CGRect?
     private var popupRect: CGRect?
-    private var lastActual = Date.distantPast
-    private var actualPopup = false
+    private var lastCandidate: CGRect?
+    private var candidateCount = 0
+    private var fixtureTransientReported = false
     private var lastWindows: [CGWindowID:CGRect] = [:]
     private var beforeClick: [CGWindowID:CGRect] = [:]
     private let popupWindows = SystemPopupWindows()
@@ -80,6 +84,7 @@ struct Monitor {
         let host = NSHostingView(rootView: Usage(model:self))
         host.sizingOptions = []
         tile.contentView = host
+        tile.appearance = NSAppearance(named:.darkAqua)
         // Default to the original 1.3 measurement-only music mode when
         // the current signing identity has no permission. No TCC prompt is
         // needed for its own status-item geometry or mouse button state.
@@ -199,7 +204,7 @@ struct Monitor {
             updateEstimatedAnchor(display,centerX:estimated)
             return
         }
-        clearAnchor()
+        clearAnchor(keepOpen:true)
         let next = referenceWidth + delta
         guard next > 0, next < display.screen.frame.width * 0.44, calibrationTries < 7 else {
             fail("Не удалось подобрать отступ. Выберите ручной режим.")
@@ -308,7 +313,7 @@ struct Monitor {
                 return
             }
             grewGap = false
-            clearAnchor()
+            clearAnchor(keepOpen:true)
             balance.clear()
             adjust = Alignment()
             baseline = nil
@@ -340,7 +345,7 @@ struct Monitor {
                 baseline = report
             }
             grewGap = true
-            clearAnchor()
+            clearAnchor(keepOpen:true)
             balance.change(to:v)
             status("Проверяю смещение. До центра \(Int(abs(delta).rounded())) пт.")
             nextSample = Date().addingTimeInterval(0.52)
@@ -358,13 +363,13 @@ struct Monitor {
     private func updateEstimatedAnchor(_ d:Monitor, centerX:CGFloat) {
         let band = d.screen.frame.maxY-d.screen.visibleFrame.maxY
         guard let r = QuotaAnchor.estimated(centerX:centerX,appKitScreen:d.screen.frame,quartzScreen:d.bounds,menuHeight:band) else {
-            clearAnchor();return
+            clearAnchor(keepOpen:true);return
         }
         updateAnchor(r,display:d,estimated:true)
     }
     private func updateAnchor(_ r:CGRect,display:Monitor,estimated:Bool) {
         guard r.width >= 20, r.width<=240, r.height>=12, r.height<=40,
-              display.bounds.contains(r) else {clearAnchor();return}
+              display.bounds.contains(r) else {clearAnchor(keepOpen:true);return}
         musicAnchor = r
         anchorSampled = Date()
         anchorEstimated = estimated
@@ -381,16 +386,21 @@ struct Monitor {
         }
 #endif
     }
-    private func clearAnchor() {
+    private func clearAnchor(keepOpen: Bool = false) {
         musicAnchor = nil
         if anchorReady {anchorReady = false}
-        closeQuotaPopup()
+        // A temporary spacer measurement must not invert the next click.
+        if !(keepOpen && (click.armed || pendingAnchor != nil)) {closeQuotaPopup()}
     }
     private func closeQuotaPopup() {
         click.close()
+        press.cancel()
+        sessionAnchor = nil
+        pendingAnchor = nil
         popupRect = nil
-        actualPopup = false
-        lastActual = .distantPast
+        lastCandidate = nil
+        candidateCount = 0
+        fixtureTransientReported = false
         beforeClick.removeAll()
         if detail {detail = false}
         tile.orderOut(nil)
@@ -412,32 +422,48 @@ struct Monitor {
     }
     private func pollPopupInput() {
         guard !paused, quotas, let d = Monitor.current else {return}
-        // No AX/event-tap/keyboard access. Only the current public button
-        // state and local pointer, used for the measured capsule and dismissal.
         let left = CGEventSource.buttonState(.combinedSessionState,button:.left)
         let right = CGEventSource.buttonState(.combinedSessionState,button:.right)
-        let newLeft = left && !priorLeft, newRight = right && !priorRight
+        let newLeft = left && !priorLeft, releasedLeft = !left && priorLeft
+        let newRight = right && !priorRight
         priorLeft = left;priorRight = right
-        if newLeft || newRight {
+        if newLeft || releasedLeft || newRight {
             let q = CGEvent(source:nil)?.location ??
                 DisplayConversion.quartzPoint(NSEvent.mouseLocation,appKit:d.screen.frame,quartz:d.bounds)
-            let inside = newLeft && Date().timeIntervalSince(anchorSampled)<3 &&
+            let liveAnchor = Date().timeIntervalSince(anchorSampled)<3 &&
                 musicAnchor?.insetBy(dx:-1,dy:-1).contains(q) == true
-            if inside {
-                if click.armed {closeQuotaPopup()}
-                else {
-                    click.begin(Date())
-                    beforeClick = lastWindows
-                    nextPopupSample = Date().addingTimeInterval(0.20)
+            let inside = liveAnchor || (click.armed && sessionAnchor?.insetBy(dx:-1,dy:-1).contains(q) == true) || (releasedLeft && pendingAnchor?.insetBy(dx:-1,dy:-1).contains(q) == true)
+            let inPanel = popupRect.map { r in
+                r.contains(q) || MusicPopupPlacement.quotaBelow(popup:r,display:d.bounds)?.contains(q) == true
+            } ?? false
+            if newLeft && inside && !click.armed {
+                // Capture before the OS opens Now Playing on button release.
+                beforeClick = lastWindows
+                pendingAnchor = musicAnchor
+            }
+            let decision: QuotaPress.Decision
+            if newLeft {decision = press.leftDown(anchor:inside,armed:click.armed,withinPanel:inPanel)}
+            else if releasedLeft {decision = press.leftUp(anchor:inside)}
+            else {decision = press.rightDown(armed:click.armed,withinPanel:inPanel)}
+            switch decision {
+            case .none:
+                if releasedLeft || newRight {pendingAnchor = nil}
+            case .close:
+                // A repeat press closes immediately; its release is ignored.
 #if TESTING
-                    if fixtureMode {print("FIXTURE_CLICK CGEventSource");fflush(stdout)}
+                if fixtureMode && newLeft && inside {print("FIXTURE_REPEAT_CLOSED_ON_PRESS");fflush(stdout)}
 #endif
-                }
-            } else if click.armed {
-                let inPanel = popupRect.map { r in
-                    r.contains(q) || MusicPopupPlacement.quotaBelow(popup:r,display:d.bounds)?.contains(q) == true
-                } ?? false
-                if !inPanel {closeQuotaPopup()}
+                closeQuotaPopup()
+            case .open:
+                guard let anchor = pendingAnchor ?? musicAnchor else {return}
+                pendingAnchor = nil
+                sessionAnchor = anchor
+                click.begin(Date())
+                lastCandidate = nil;candidateCount = 0
+                nextPopupSample = Date().addingTimeInterval(0.10)
+#if TESTING
+                if fixtureMode {print("FIXTURE_CLICK CGEventSource release");fflush(stdout)}
+#endif
             }
         }
         if click.armed && Date() >= nextPopupSample {
@@ -446,24 +472,46 @@ struct Monitor {
         }
     }
     private func updatePopup(_ d:Monitor) {
-        guard let anchor = musicAnchor else {closeQuotaPopup();return}
+        guard click.armed, let anchor = sessionAnchor else {return}
         let current = fixtureMode ? [:] : popupWindows.snapshot(anchor:anchor,display:d.bounds)
         let changed = current.filter { key,rect in beforeClick[key].map { $0 != rect } ?? true }
-        let actual = MusicPopupPlacement.select(pill:anchor,candidates:Array(changed.values),display:d.bounds)
-        if let r = actual {
-            popupRect = r
-            actualPopup = true
-            lastActual = Date()
-        } else if actualPopup {
-            if Date().timeIntervalSince(lastActual)>0.8 {closeQuotaPopup();return}
-        } else if click.elapsed(Date()) >= 0.20 && click.elapsed(Date()) < 12 {
-            // User clicked the measured music location; when the system
-            // hides its popup geometry, use the known panel-sized estimate.
-            popupRect = QuotaAnchor.estimatedPopup(anchor:anchor,display:d.bounds)
-        } else if click.elapsed(Date()) >= 12 {
-            closeQuotaPopup();return
+        var actual = MusicPopupPlacement.select(pill:anchor,candidates:Array(changed.values),display:d.bounds)
+#if TESTING
+        if fixtureMode {
+            // Simulate the real 1.10 failure: an accessible Apple-owned
+            // candidate appears briefly, then disappears while still open.
+            if click.elapsed(Date()) < 0.75 {
+                actual = QuotaAnchor.estimatedPopup(anchor:anchor,display:d.bounds).offsetBy(dx:0,dy:-12)
+            } else if !fixtureTransientReported {
+                fixtureTransientReported = true
+                print("FIXTURE_TRANSIENT_WINDOW_GONE")
+                // Also simulate a temporary original spacer recalibration.
+                clearAnchor(keepOpen:true)
+                print("FIXTURE_TRANSIENT_ANCHOR_LOST")
+                fflush(stdout)
+            }
         }
-        guard let r = popupRect, let quota = MusicPopupPlacement.quotaBelow(popup:r,display:d.bounds) else {return}
+#endif
+        // Geometry is advisory. Require two stable observations before using
+        // it, and fall back without hiding if it disappears.
+        if let r = actual {
+            if lastCandidate == r {candidateCount += 1}
+            else {lastCandidate = r;candidateCount = 1}
+            if candidateCount >= 2 {popupRect = r}
+            else if popupRect == nil {popupRect = QuotaAnchor.estimatedPopup(anchor:anchor,display:d.bounds)}
+        } else {
+            lastCandidate = nil
+            candidateCount = 0
+            popupRect = QuotaAnchor.estimatedPopup(anchor:anchor,display:d.bounds)
+        }
+        guard let r = popupRect, let quota = MusicPopupPlacement.quotaBelow(popup:r,display:d.bounds) else {
+            // An unsuitable transient window must not hide a valid fallback.
+            popupRect = QuotaAnchor.estimatedPopup(anchor:anchor,display:d.bounds)
+            if let fallback = popupRect, let q = MusicPopupPlacement.quotaBelow(popup:fallback,display:d.bounds),
+               quotaWidth != q.width {quotaWidth = q.width}
+            if !detail {detail = true} else {place()}
+            return
+        }
         if quotaWidth != quota.width {quotaWidth = quota.width}
         if !detail {detail = true} else {place()}
     }
