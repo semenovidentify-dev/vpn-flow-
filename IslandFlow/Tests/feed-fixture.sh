@@ -8,7 +8,7 @@ PID=""
 cleanup(){ if [[ -n "$PID" ]];then kill "$PID" 2>/dev/null||true;fi;hdiutil detach "$MOUNT" -quiet 2>/dev/null||true;}
 trap cleanup EXIT
 exec > >(tee "$E/feed-result.txt") 2>&1
-hdiutil attach telemetry-dist/IslandFlow-0.4.3-arm64.dmg -readonly -nobrowse -mountpoint "$MOUNT" -quiet
+hdiutil attach telemetry-dist/IslandFlow-0.4.4-arm64.dmg -readonly -nobrowse -mountpoint "$MOUNT" -quiet
 ditto "$MOUNT/IslandFlow.app" "$APP";hdiutil detach "$MOUNT" -quiet
 codesign --verify --strict "$APP"
 xcrun swiftc Tests/telemetry_probe.swift -o "$RUNNER_TEMP/iflow-feed-probe"
@@ -37,7 +37,7 @@ screencapture -x -R "$(python3 -c 'import sys;print(",".join(str(int(float(v))) 
 python3 -c 'import sys;assert abs(float(sys.argv[1])-float(sys.argv[2]))<=1' "$y" "$gy"
 echo "PASS local group dismissal removed 2 rows, same top"
 # First remaining message local X, second line of right-hand column.
-"$probe" click "$(python3 -c 'import sys;print(float(sys.argv[1]) +289)' "$gx")" "$(python3 -c 'import sys;print(float(sys.argv[1])+230)' "$gy")"
+"$probe" click "$(python3 -c 'import sys;print(float(sys.argv[1]) +289)' "$gx")" "$(python3 -c 'import sys;print(float(sys.argv[1])+219)' "$gy")"
 read -r rx ry rw rh <<<"$(waitHeight 264)"
 python3 -c 'import sys;assert abs(float(sys.argv[1])-float(sys.argv[2]))<=1' "$y" "$ry"
 echo "PASS local row dismissal removed 1 row, same top"

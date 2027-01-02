@@ -82,7 +82,7 @@ enum CodexQuotaReader {
             do {var data=encoded;data.append(10);try input.fileHandleForWriting.write(contentsOf:data);return true}
             catch{return false}
         }
-        let initParams:[String:Any]=["clientInfo":["name":"island_flow","title":"Island Flow","version":"0.4.3"]]
+        let initParams:[String:Any]=["clientInfo":["name":"island_flow","title":"Island Flow","version":"0.4.4"]]
         guard send(["id":1,"method":"initialize","params":initParams]) else{return .unavailable("Не удалось подключиться к Codex CLI.")}
         let until=ProcessInfo.processInfo.systemUptime+12
         let fd=output.fileHandleForReading.fileDescriptor

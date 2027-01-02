@@ -67,34 +67,36 @@ struct WindowSpring {
         if abs(value-goal)<0.20 && abs(speed)<9 {value=goal;speed=0}
     }
 }
-// Separate stationary compact window and one glass sheet. Use AppKit's
-// animator for surface appearance, and Core Animation for a brief, small
-// content spring. There is no production display link or live window resize.
+// Fixed native window, one internal morph (NotchKit). No AppKit animator,
+// window alpha interpolation, geometry display link or repeated NSWindow sizing.
 final class WindowMotion:NSObject {
     private weak var panel:NSPanel?
     private var target=CGRect.zero
     private var show=true,active=false
     private var generation=UUID()
     private let metrics=MotionMetrics()
-    var closing:Bool {active && !show}
-    var resizing:Bool {false}
-    func stop(){generation=UUID();active=false;metrics.finish()}
-    func go(_ p:NSPanel,to frame:CGRect,on screen:NSScreen,visible:Bool,animated:Bool,allowedBounds:CGRect?=nil) {
+    private let presentation:SheetPresentation
+    init(presentation:SheetPresentation){self.presentation=presentation}
+    var closing:Bool{active && !show}
+    var resizing:Bool{false}
+    func stop(){generation=UUID();active=false;metrics.finish();presentation.set(.collapsed,animated:false)}
+    func go(_ p:NSPanel,to frame:CGRect,on screen:NSScreen,visible:Bool,animated:Bool,allowedBounds:CGRect?=nil){
         let goal=FloatingAnchor.place(frame,in:allowedBounds ?? screen.visibleFrame)
         if panel === p && show==visible && target==goal {
-            if active || (visible && p.isVisible && p.frame==goal && p.alphaValue==1) || (!visible && !p.isVisible){return}
+            if active || (visible && p.isVisible && p.frame==goal && presentation.phase == .expanded) || (!visible && !p.isVisible){return}
         }
         let wasVisible=p.isVisible,previousShow=show
         let actualMotion=animated && (!NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || metrics.enabled)
-        if panel === p && show && visible && wasVisible && !closing {
+        if panel === p && show && visible && wasVisible && !closing{
             target=goal
-            if p.frame != goal {p.setFrame(goal,display:true)}
-            return // track changes, feed height and new content cannot restart reveal
+            if p.frame != goal{p.setFrame(goal,display:true)}
+            return // track changes and feed resize never restart the reveal
         }
         generation=UUID();let id=generation
         panel=p;show=visible;target=goal
-        if !actualMotion {
+        if !actualMotion{
             active=false;metrics.finish()
+            presentation.set(visible ? .expanded:.collapsed,animated:false)
             if !visible{p.orderOut(nil)}
             if visible && p.frame != goal{p.setFrame(goal,display:true)}
             p.alphaValue=1
@@ -102,46 +104,37 @@ final class WindowMotion:NSObject {
             return
         }
         if !visible && !wasVisible {active=false;metrics.finish();return}
+        active=true
         if visible {
             if p.frame != goal{p.setFrame(goal,display:true)}
-            if !wasVisible {p.alphaValue=0;p.orderFrontRegardless()}
-        }
-        // Keep the native glass host in its final frame. Animate its content
-        // once, using a small critically-damped spring anchored visually near
-        // the top, then let the optical material settle at its original scale.
-        if visible && (!wasVisible || !previousShow) {
-            let view=p.contentView
-            #if compiler(>=6.2)
-            let content:NSView?
-            if #available(macOS 26,*),let glass=view as? NSGlassEffectView {content=glass.contentView}
-            else {content=view}
-            #else
-            let content=view
-            #endif
-            if let content {
-                content.wantsLayer=true
-                if let layer=content.layer {
-                    let spring=CASpringAnimation(keyPath:"transform")
-                    let current=layer.presentation()?.transform
-                    let reduced=CATransform3DConcat(CATransform3DMakeScale(0.96,0.96,1),CATransform3DMakeTranslation(0,4,0))
-                    spring.fromValue=NSValue(caTransform3D:wasVisible ? (current ?? CATransform3DIdentity):reduced)
-                    spring.toValue=NSValue(caTransform3D:CATransform3DIdentity)
-                    spring.mass=1;spring.stiffness=610;spring.damping=46
-                    spring.duration=0.28
-                    layer.add(spring,forKey:"IslandFlow.sheetAppearance")
+            if !wasVisible {
+                presentation.set(.collapsed,animated:false)
+                p.alphaValue=1;p.orderFrontRegardless()
+                p.contentView?.layoutSubtreeIfNeeded()
+            }
+            // Let the fixed hosting surface commit its initial compact shape
+            // once; a rapid reversal retargets the same SwiftUI presentation.
+            let delay:TimeInterval=wasVisible ? 0:0.018
+            DispatchQueue.main.asyncAfter(deadline:.now()+delay){[weak self] in
+                guard let self,self.generation==id else{return}
+                self.metrics.begin(on:screen,opening:true)
+                self.presentation.set(.expanded,animated:true)
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.52){[weak self] in
+                    guard let self,self.generation==id else{return}
+                    self.active=false;self.metrics.finish()
                 }
             }
+        } else {
+            // Outgoing content fades early while the very same surface
+            // contracts monotonically. Keep it mounted until the close settles.
+            metrics.begin(on:screen,opening:false)
+            presentation.set(.collapsed,animated:true)
+            DispatchQueue.main.asyncAfter(deadline:.now()+presentation.motion.expandedUnmountDelay){[weak self,weak p] in
+                guard let self,let p,self.generation==id else{return}
+                p.orderOut(nil);self.active=false;self.metrics.finish()
+            }
         }
-        active=true;metrics.begin(on:screen,opening:visible)
-        NSAnimationContext.runAnimationGroup{ context in
-            context.duration=visible ? 0.21:0.14
-            context.timingFunction=CAMediaTimingFunction(name:visible ? .easeOut:.easeIn)
-            p.animator().alphaValue=visible ? 1:0
-        } completionHandler:{ [weak self,weak p] in
-            guard let self,let p,self.generation==id else{return}
-            self.active=false;self.metrics.finish()
-            if !self.show{p.orderOut(nil);p.alphaValue=1}
-        }
+        _=previousShow
     }
 }
 // Test-only main-runloop display-link cadence; this measures callback delays,

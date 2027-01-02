@@ -65,15 +65,47 @@ final class VisibleBannerSource: IslandEventSource {
         if direct.count>1{return nil}
         let clean=Set(labels.map{cleansed($0).folding(options:[.caseInsensitive],locale:.current)})
         let matched=Set(NSWorkspace.shared.runningApplications.compactMap{ app -> String? in
-            guard app.activationPolicy == .regular,let name=app.localizedName,let id=app.bundleIdentifier,
+            guard let name=app.localizedName,let id=app.bundleIdentifier,
                   clean.contains(cleansed(name).folding(options:[.caseInsensitive],locale:.current)),installed(id) else{return nil}
             return id
         })
-        return matched.count==1 ? matched.first:nil
+        if matched.count==1{return matched.first}
+        if !matched.isEmpty{return nil}
+        // Header can identify an installed app that is not running. Resolve
+        // only an exact visible app name through Launch Services, then verify
+        // its bundle identity and display name locally; no filesystem scan.
+        let installedMatches=Set(labels.compactMap{ label -> String? in
+            guard let path=NSWorkspace.shared.fullPath(forApplication:label),let bundle=Bundle(path:path),let id=bundle.bundleIdentifier,installed(id) else{return nil}
+            let names=[bundle.object(forInfoDictionaryKey:"CFBundleDisplayName") as? String,bundle.object(forInfoDictionaryKey:"CFBundleName") as? String,URL(fileURLWithPath:path).deletingPathExtension().lastPathComponent].compactMap{$0}
+            let wanted=cleansed(label).folding(options:[.caseInsensitive],locale:.current)
+            guard names.contains(where:{cleansed($0).folding(options:[.caseInsensitive],locale:.current)==wanted}) else{return nil}
+            return id
+        })
+        return installedMatches.count==1 ? installedMatches.first:nil
     }
-    private static func sourceMetadata(_ root:AXUIElement,textFields:[String],explicitHeader:String?,deadline:Date)->(String?,Data?) {
+    static func applicationPrefix(_ description:String,messageFields:[String])->String? {
+        guard !messageFields.isEmpty,messageFields.count<=3,description.utf8.count<=16384 else{return nil}
+        let parts=messageFields.filter{!$0.isEmpty}
+        guard parts.count==messageFields.count else{return nil}
+        for delimiter in [", ","\n"]{
+            let suffix=delimiter+parts.joined(separator:delimiter)
+            guard description.hasSuffix(suffix) else{continue}
+            let prefix=String(description.dropLast(suffix.count)).trimmingCharacters(in:.whitespacesAndNewlines)
+            guard !prefix.isEmpty,prefix.utf8.count<=256 else{return nil}
+            return prefix
+        }
+        return nil
+    }
+    private static func sourceMetadata(_ root:AXUIElement,textFields:[String],messageFields:[String],explicitHeaders:Set<String>,deadline:Date)->(String?,Data?) {
         var identifiers=Set<String>(),labels=Set<String>(),avatar:Data?
-        if let header=explicitHeader,!header.isEmpty{labels.insert(header)}
+        labels.formUnion(explicitHeaders)
+        // NotificationCenter exposes a formatted accessibility description for
+        // certain visible banners. Accept an application label only when the
+        // complete already-visible message fields are its exact suffix.
+        if let formatted=attribute(root,"AXAttributedDescription") {
+            let description=(formatted as? NSAttributedString)?.string ?? (formatted as? String ?? "")
+            if let app=applicationPrefix(description,messageFields:messageFields){labels.insert(app)}
+        }
         let rootID=string(root,kAXIdentifierAttribute as String)
         if !rootID.isEmpty {identifiers.insert(rootID)}
         // A window title distinct from all visible sender/body fields may be
@@ -130,18 +162,19 @@ final class VisibleBannerSource: IslandEventSource {
         guard let roots=attribute(application,kAXWindowsAttribute as String) as? [AXUIElement] else{return []}
         let deadline=Date().addingTimeInterval(0.45)
         var budget=100, result=[(String,String,String?,Data?)]()
-        func collect(_ node:AXUIElement,_ depth:Int,_ fields:inout [String],_ named:inout [String:String]) {
+        func collect(_ node:AXUIElement,_ depth:Int,_ fields:inout [String],_ named:inout [String:Set<String>],hint:String?=nil) {
             guard budget>0,depth<9,Date()<deadline,fields.count<8 else{return};budget-=1
             if (attribute(node,"AXHidden") as? Bool)==true {return}
+            let elementID=string(node,kAXIdentifierAttribute as String).lowercased()
+            let semantic=["header","title","subtitle","body"].contains(elementID) ? elementID:hint
             if string(node,kAXRoleAttribute as String)==kAXStaticTextRole as String, visible(node) {
                 let v=string(node,kAXValueAttribute as String)
                 let t=cleansed(v.isEmpty ? string(node,kAXTitleAttribute as String):v)
                 if !t.isEmpty && !fields.contains(t) {fields.append(t)}
-                let id=string(node,kAXIdentifierAttribute as String).lowercased()
-                if ["header","title","subtitle","body"].contains(id),!t.isEmpty,named[id]==nil {named[id]=t}
+                if let semantic,!t.isEmpty{named[semantic,default:[]].insert(t)}
                 return
             }
-            for child in children(node){collect(child,depth+1,&fields,&named)}
+            for child in children(node){collect(child,depth+1,&fields,&named,hint:semantic)}
         }
         func inspect(_ node:AXUIElement,_ depth:Int) {
             guard budget>0,depth<9,Date()<deadline,result.count<3 else{return};budget-=1
@@ -150,17 +183,18 @@ final class VisibleBannerSource: IslandEventSource {
             if ["AXNotificationCenterNotification","AXNotificationCenterWidget","AXNotificationCenterList","AXNotificationCenterAlertStack"].contains(role) {return}
             if bannerSubrole(role) {
                 guard visible(node),let bounds=frame(node),bounds.height<500,bounds.width<1000 else{return}
-                var fields=[String](),named=[String:String]();collect(node,0,&fields,&named)
+                var fields=[String](),named=[String:Set<String>]();collect(node,0,&fields,&named)
                 guard fields.count>=2 else{return}
                 // On OS versions exposing explicit header/title/body semantics,
                 // preserve them instead of misreading an app header as sender.
                 // Otherwise keep the prior working text-only fallback.
-                let explicit = named["header"] != nil && named["title"] != nil && (named["body"] != nil || named["subtitle"] != nil)
-                let name = explicit ? named["title"]! : fields[0]
-                let detail=String((explicit ? [named["subtitle"],named["body"]].compactMap{$0}.joined(separator:" · ") : fields.dropFirst().joined(separator:" · ")).prefix(350))
+                func only(_ key:String)->String? {guard let values=named[key],values.count==1 else{return nil};return values.first}
+                let explicit = only("title") != nil && (only("body") != nil || only("subtitle") != nil)
+                let name = explicit ? only("title")! : fields[0]
+                let detail=String((explicit ? [only("subtitle"),only("body")].compactMap{$0}.joined(separator:" · ") : fields.dropFirst().joined(separator:" · ")).prefix(350))
                 // Text collection remains the original path and has priority.
                 // Do not repeatedly traverse metadata for an unchanged banner.
-                let (bundle,avatar):(String?,Data?)=previous.contains(name+"\n"+detail) ? (nil,nil) : sourceMetadata(node,textFields:fields,explicitHeader:explicit ? named["header"]:nil,deadline:min(deadline,Date().addingTimeInterval(0.18)))
+                let (bundle,avatar):(String?,Data?)=previous.contains(name+"\n"+detail) ? (nil,nil) : sourceMetadata(node,textFields:fields,messageFields:explicit ? [only("title"),only("subtitle"),only("body")].compactMap{$0}:Array(fields.prefix(3)),explicitHeaders:named["header"] ?? [],deadline:min(deadline,Date().addingTimeInterval(0.18)))
                 result.append((name,detail,bundle,avatar));return
             }
             if (attribute(node,"AXHidden") as? Bool)==true {return}
@@ -208,6 +242,12 @@ final class VisibleBannerSource: IslandEventSource {
         precondition(cleansed(" A\nB ")=="A B")
         precondition(cleansed(String(repeating:"x",count:251)).count==250)
         precondition(resolveBundle(identifiers:["unknown-not-an-app"],labels:["Arbitrary message sender xyz"])==nil)
+        precondition(applicationPrefix("Finder, Synthetic title, Message with, comma",messageFields:["Synthetic title","Message with, comma"])=="Finder")
+        precondition(applicationPrefix("Finder, Different message",messageFields:["Synthetic title","Message"])==nil)
+        if let url=NSWorkspace.shared.urlForApplication(withBundleIdentifier:"com.apple.finder"),Bundle(url:url)?.bundleIdentifier=="com.apple.finder"{
+            let e=IslandEvent(kind:.banner,title:"Synthetic title",detail:"Message with, comma",bundle:resolveBundle(identifiers:[],labels:["Finder"]))
+            if e.bundle=="com.apple.finder"{precondition(e.icon != nil && e.applicationName != nil);print("PASS exact explicit app label, real Finder app icon fixture (not live ChatGPT)")}
+        }
         print("PASS banner opt-in classification and bounded text (fixture, not live OS delivery)")
     }
 }

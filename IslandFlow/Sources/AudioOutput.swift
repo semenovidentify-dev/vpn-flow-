@@ -22,10 +22,10 @@ enum AudioOutputHAL {
     }
     private static func string(_ object:AudioObjectID,_ selector:AudioObjectPropertySelector)->String? {
         var property=address(selector)
-        var value:CFString?
-        var bytes=UInt32(MemoryLayout<CFString?>.size)
+        var value:Unmanaged<CFString>?
+        var bytes=UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
         guard AudioObjectGetPropertyData(object,&property,0,nil,&bytes,&value)==noErr,let value else{return nil}
-        let result=(value as String).trimmingCharacters(in:.whitespacesAndNewlines)
+        let result=(value.takeRetainedValue() as String).trimmingCharacters(in:.whitespacesAndNewlines)
         return !result.isEmpty && result.count<=512 ? result:nil
     }
     private static func hasOutput(_ id:AudioDeviceID)->Bool {
@@ -99,8 +99,10 @@ struct AudioOutputButton:NSViewRepresentable {
     let result:(String?)->Void
     func makeCoordinator()->Coordinator{Coordinator(self)}
     func makeNSView(context:Context)->NSButton {
-        let button=NSButton(image:NSImage(systemSymbolName:"speaker.wave.2",accessibilityDescription:"Устройство вывода звука") ?? NSImage(size:NSSize(width:16,height:16)),target:context.coordinator,action:#selector(Coordinator.open(_:)))
-        button.isBordered=false;button.imageScaling = .scaleProportionallyDown
+        let symbol=NSImage(systemSymbolName:"airplayaudio",accessibilityDescription:"Устройство вывода звука")
+        let icon=symbol?.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize:16,weight:.regular)) ?? symbol ?? NSImage(size:NSSize(width:16,height:16))
+        let button=NSButton(image:icon,target:context.coordinator,action:#selector(Coordinator.open(_:)))
+        button.isBordered=false;button.imageScaling = .scaleProportionallyDown;button.contentTintColor = .secondaryLabelColor
         button.toolTip="Системное устройство вывода звука"
         button.setAccessibilityLabel("Выбрать устройство вывода звука")
         return button

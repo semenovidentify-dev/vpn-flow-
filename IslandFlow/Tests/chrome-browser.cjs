@@ -35,7 +35,7 @@ function html(withControls,title){
 const compact=()=>{const r=rect();return r&&r[3]>=16&&r[3]<=36};
 const expanded=()=>rect()?.[3]===154;
 function clickAt(x,y){const r=rect();clicks(r[0]+x,r[1]+y)}
-async function expand(){await waitFor(compact);const r=rect();run("move",String(r[0]+r[2]/2),String(r[1]+r[3]/2));await waitFor(expanded);await delay(220)}
+async function expand(){await waitFor(compact);const r=rect();run("move",String(r[0]+r[2]/2),String(r[1]+r[3]/2));await waitFor(expanded);await delay(520)}
 async function collapse(){await waitFor(expanded);run("move","15","400");await waitFor(compact);await delay(170)}
 function screen(name){cp.execFileSync("screencapture",["-x",path.join(E,name+".png")])}
 (async()=>{

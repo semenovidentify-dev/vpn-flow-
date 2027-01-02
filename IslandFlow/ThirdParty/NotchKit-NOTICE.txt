@@ -1,0 +1,6 @@
+NotchKit motion vocabulary and adapted NotchContainer morphology
+Source: https://github.com/duongductrong/NotchKit
+Pinned revision: 0d91ac0940f679bf306315fa5ba590e11e46cc3c
+Copyright (c) 2026 Duong Duc Trong
+Licensed under the accompanying MIT license.
+Island Flow adaptation: detached all-rounded native SwiftUI Liquid Glass, independent compact menu-strip row, own existing hover policy and media/notification content. Vendored NotchMotion.swift, phase subset, and adapted composition. No third-party system integrations.

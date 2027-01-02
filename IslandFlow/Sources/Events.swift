@@ -40,7 +40,7 @@ struct IslandEvent:Identifiable {
     }
     var icon:NSImage? {
         if kind == .test {return NSApplication.shared.applicationIconImage}
-        guard let bundle,let url=NSWorkspace.shared.urlForApplication(withBundleIdentifier:bundle) else{return nil}
+        guard let bundle,let url=NSWorkspace.shared.urlForApplication(withBundleIdentifier:bundle),Bundle(url:url)?.bundleIdentifier==bundle else{return nil}
         return NSWorkspace.shared.icon(forFile:url.path)
     }
 }
@@ -270,9 +270,9 @@ final class IslandEvents:NSObject,ObservableObject {
         feed.clear()
         for event in [
             IslandEvent(kind:.banner,title:"Synthetic A",detail:"Hosted CI visual test"),
-            IslandEvent(kind:.banner,title:"Synthetic B",detail:"Hosted CI visual test"),
-            IslandEvent(kind:.banner,title:"Synthetic group message 1",detail:"Hosted CI visual test",bundle:"test.local.feedfixture"),
-            IslandEvent(kind:.banner,title:"Synthetic group message 2",detail:"Hosted CI visual test",bundle:"test.local.feedfixture")
+            IslandEvent(kind:.banner,title:"Synthetic B",detail:"Hosted CI visual test",bundle:"com.apple.Safari"),
+            IslandEvent(kind:.banner,title:"Synthetic group message 1",detail:"Hosted CI visual test",bundle:"com.apple.finder"),
+            IslandEvent(kind:.banner,title:"Synthetic group message 2",detail:"Hosted CI visual test",bundle:"com.apple.finder")
         ] {feed.insert(event)}
         publishFeed()
     }

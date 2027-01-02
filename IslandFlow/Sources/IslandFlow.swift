@@ -132,17 +132,6 @@ final class IslandModel: ObservableObject {
     }
     deinit { cancelHover() }
 }
-// Public older-system native material fallback only.
-private struct IslandGlass:NSViewRepresentable {
-    func makeNSView(context:Context)->NSView {
-        let view=NSVisualEffectView()
-        view.material = .popover
-        view.blendingMode = .behindWindow
-        view.state = .active
-        return view
-    }
-    func updateNSView(_ view:NSView,context:Context){}
-}
 // The compact row is a separate, permanent non-opaque menu-strip window.
 // It never migrates into the native glass host during hover.
 private struct CompactRow:View {
@@ -168,8 +157,8 @@ private struct CompactRow:View {
     }
 }
 struct IslandView: View {
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.accessibilityReduceMotion) private var reduced
+    @ObservedObject var presentation:SheetPresentation
     @ObservedObject var model: IslandModel
     @ObservedObject var music: MediaHub
     @ObservedObject var events:IslandEvents
@@ -181,13 +170,8 @@ struct IslandView: View {
     private var muted: Color { .secondary }
     private var dissolve:Animation? {reduced ? nil : .easeInOut(duration:0.16)}
     var body:some View {
-        GeometryReader { geo in
-            let size=geo.size
-            let t:CGFloat=1
-            let radius:CGFloat=min(size.height/2,26)
-            let shape=RoundedRectangle(cornerRadius:radius,style:.continuous)
-            glassSurface(content(size:size,t:t).foregroundStyle(.primary),shape:shape,showGlass:size.height>36 || events.current != nil)
-                .contentShape(shape)
+        IslandMorphSurface(presentation:presentation){size in
+            content(size:size,t:1)
         }
     }
     private func content(size:CGSize,t:CGFloat)->some View {
@@ -214,23 +198,6 @@ struct IslandView: View {
                     .transition(.opacity)
             }
         }.frame(width:size.width,height:size.height,alignment:.topLeading)
-    }
-    @ViewBuilder private func glassSurface<V:View>(_ content:V,shape:RoundedRectangle,showGlass:Bool)->some View {
-        if reduceTransparency {
-            content.background(showGlass ? Color(nsColor:.windowBackgroundColor):Color.clear).clipShape(shape)
-        } else {
-            #if compiler(>=6.2)
-            if #available(macOS 26,*) {
-                // On macOS 26 the AppKit NSGlassEffectView is the single
-                // native glass host. Do not layer a second SwiftUI material.
-                content.clipShape(shape)
-            } else {
-                content.background {if showGlass {IslandGlass().allowsHitTesting(false)} else {Color.clear}}.clipShape(shape)
-            }
-            #else
-            content.background {if showGlass {IslandGlass().allowsHitTesting(false)} else {Color.clear}}.clipShape(shape)
-            #endif
-        }
     }
     private func card(_ event:IslandEvent,_ size:CGSize)->some View {
         VStack(spacing:4) {
@@ -279,10 +246,10 @@ struct IslandView: View {
             HStack(spacing:12) {
                 artwork(44).contentShape(Rectangle()).onTapGesture(perform:onCollapse)
                 VStack(alignment:.leading,spacing:3) {
-                    Text(music.trackTitle ?? "Музыка").font(.system(size:15,weight:.semibold))
+                    Text(music.trackTitle ?? "Музыка").font(.headline)
                         .lineLimit(1).truncationMode(.tail)
                     if let artist=music.artist,!artist.isEmpty {
-                        Text(artist).font(.system(size:13)).foregroundStyle(.secondary).lineLimit(1)
+                        Text(artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle()).onTapGesture(perform:onCollapse)
                 AudioOutputButton(interaction:onMenuInteraction,result:{failure in
@@ -428,17 +395,18 @@ private struct NotificationFeedRow:View {
         HStack(alignment:.center,spacing:10) {
             icon
             VStack(alignment:.leading,spacing:3) {
-                if let app=event.applicationName {Text(app).font(.caption2).foregroundStyle(.secondary).lineLimit(1)}
-                Text(event.title).font(.system(size:12.5,weight:.semibold)).lineLimit(1)
-                Text(event.detail).font(.system(size:12)).foregroundStyle(.secondary).lineLimit(2)
+                HStack(spacing:5) {
+                    if let app=event.applicationName {Text(app).font(.caption).foregroundStyle(.secondary).lineLimit(1)}
+                    Spacer(minLength:0)
+                    Text(event.time,style:.time).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+                }
+                Text(event.title).font(.callout.weight(.semibold)).lineLimit(1)
+                Text(event.detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
             }.frame(maxWidth:.infinity,alignment:.leading)
-            VStack(alignment:.trailing,spacing:4){
-                Text(event.time,style:.time).font(.system(size:10)).monospacedDigit().foregroundStyle(.tertiary)
-                Button(action:onDismiss) {
-                    Image(systemName:"xmark").font(.system(size:10,weight:.semibold)).foregroundStyle(.secondary).frame(width:22,height:20)
-                }.buttonStyle(.borderless).help("Скрыть только здесь")
-                    .accessibilityLabel("Скрыть уведомление в Island Flow")
-            }
+            Button(action:onDismiss) {
+                Image(systemName:"xmark").font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(width:22,height:22)
+            }.buttonStyle(.borderless).help("Скрыть только здесь")
+                .accessibilityLabel("Скрыть уведомление в Island Flow")
         }
         .frame(height:63)
         .padding(.horizontal,3)
@@ -622,6 +590,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var cachedPointerZone:CGRect?
     private var pointerGlobal:Any?,pointerLocal:Any?
     private var suppressUntilExit=false
+    private var panelMouseTracking=false,menuTracking=false
     private var resourceInspector:ResourceInspector?
     private var codexInspector:CodexQuotaInspector?
     private var lastPointerSample:TimeInterval=0
@@ -636,7 +605,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var activityCancellable: AnyCancellable?
     private var eventItem:NSMenuItem!
     private var userSuppressed=UserDefaults.standard.bool(forKey:"IslandFlow.activityHidden")
-    private let motion=WindowMotion()
+    private let sheetPresentation=SheetPresentation()
+    private lazy var motion=WindowMotion(presentation:sheetPresentation)
     private var blocked:Bool {userSuppressed || !sleepReasons.isEmpty}
     private var workspaceObservers: [NSObjectProtocol] = []
     private var sleepReasons = Set<String>()
@@ -661,11 +631,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.reverse={false}
         panel.context = { [weak self] event in
             guard let self,let view=self.panel.contentView else{return}
+            self.setMenuInteraction(true);defer{self.setMenuInteraction(false)}
             self.updateMenuState()
             NSMenu.popUpContextMenu(self.actionMenu,with:event,for:view)
         }
-        hosting=NSHostingView(rootView:IslandView(model:model,music:model.music,events:model.events,
-            onCollapse:{[weak self] in self?.model.setExpanded(false)},onMenuInteraction:{[weak self] in self?.setPointerInteraction($0)}))
+        hosting=NSHostingView(rootView:IslandView(presentation:sheetPresentation,model:model,music:model.music,events:model.events,
+            onCollapse:{[weak self] in self?.model.setExpanded(false)},onMenuInteraction:{[weak self] in self?.setMenuInteraction($0)}))
         hosting.sizingOptions=[]
         panel.contentView=hosting
         compactPanel=IslandPanel(contentRect:.zero,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:false)
@@ -674,6 +645,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         compactPanel.collectionBehavior=[.canJoinAllSpaces,.stationary];compactPanel.isReleasedWhenClosed=false
         compactPanel.context={ [weak self] event in
             guard let self,let view=self.compactPanel.contentView else{return}
+            self.setMenuInteraction(true);defer{self.setMenuInteraction(false)}
             self.updateMenuState();NSMenu.popUpContextMenu(self.actionMenu,with:event,for:view)
         }
         compactPanel.interaction={ [weak self] pressed in self?.setPointerInteraction(pressed) }
@@ -681,8 +653,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else{return};if self.model.expanded{self.suppressUntilExit=true;self.model.setExpanded(false)}else{self.model.setExpanded(true)}
         }))
         compactHosting.sizingOptions=[];compactPanel.contentView=compactHosting
-        // Build the glass host once. It remains mounted while the window hides.
-        syncNativeGlass(true)
+        // The single native SwiftUI glass effect remains mounted while hidden.
         model.onResize={ [weak self] _ in self?.refreshPanel() }
         model.hoverCorridorContainsMouse={ [weak self] in self?.mouseInsideMenuStripCorridor() ?? false }
         // 0.3.8: permanently centred by the owner\'s explicit preference.
@@ -743,7 +714,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if CommandLine.arguments.contains("--feed-fixture-ci"),ProcessInfo.processInfo.environment["GITHUB_ACTIONS"]=="true",ProcessInfo.processInfo.environment["RUNNER_ENVIRONMENT"]=="github-hosted" {
             model.events.seedFeedFixtureForHostedCI();model.setExpanded(true);refreshPanel(animated:false)
             #if compiler(>=6.2)
-            if #available(macOS 26,*) {print("Hosted native glass host:",panel.contentView is NSGlassEffectView ? "NSGlassEffectView" : "accessibility fallback", "Reduce Transparency:",NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)}
+            if #available(macOS 26,*) {print("Hosted native SwiftUI GlassEffectContainer; Reduce Transparency:",NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency)}
             #endif
         }
         observeSleep()
@@ -796,10 +767,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return CGRect(x:strip.midX-size.width/2,y:top-size.height,width:size.width,height:size.height)
     }
     private func setPointerInteraction(_ pressed:Bool){
-        model.manipulating=pressed;model.events.setBusy(pressed)
-        if !pressed {hoverInside=nil;samplePointer(force:true)}
+        panelMouseTracking=pressed;updatePointerInteraction()
+    }
+    private func setMenuInteraction(_ pressed:Bool){
+        menuTracking=pressed;updatePointerInteraction()
+    }
+    private func updatePointerInteraction(){
+        let busy=panelMouseTracking || menuTracking
+        model.manipulating=busy;model.events.setBusy(busy)
+        if !busy {hoverInside=nil;samplePointer(force:true)}
     }
     private func samplePointer(force:Bool=false){
+        // AppKit/SwiftUI controls can consume mouse-up in their own tracking
+        // loop, so the panel's sendEvent may not receive it. Recover from the
+        // actual public pressed-button state before sampling hover. Native
+        // popup menus have a separate lock so they never collapse mid-choice.
+        if panelMouseTracking && NSEvent.pressedMouseButtons & 1 == 0 {
+            panelMouseTracking=false;model.manipulating=menuTracking
+            model.events.setBusy(menuTracking);hoverInside=nil
+        }
         guard let zone=cachedPointerZone,!model.manipulating else{return}
         let now=ProcessInfo.processInfo.systemUptime
         guard force || now-lastPointerSample>0.025 else{return}
@@ -841,33 +827,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard model.expanded else{return false}
         return cachedPointerZone?.insetBy(dx:-5,dy:-5).contains(NSEvent.mouseLocation) ?? false
     }
-    private func syncNativeGlass(_ show:Bool){
-        #if compiler(>=6.2)
-        if #available(macOS 26,*) {
-            let enabled=show && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-            if enabled {
-                let glass:NSGlassEffectView
-                if let current=panel.contentView as? NSGlassEffectView {glass=current}
-                else {
-                    let frame=panel.contentView?.bounds ?? .zero
-                    glass=NSGlassEffectView(frame:frame)
-                    glass.autoresizingMask=[.width,.height]
-                    glass.cornerRadius=26;glass.tintColor=nil
-                    panel.contentView=glass
-                    hosting.frame=glass.bounds
-                    hosting.autoresizingMask=[.width,.height]
-                    glass.contentView=hosting
-                }
-                let style:NSGlassEffectView.Style=NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? .regular:.clear
-                if glass.style != style {glass.style=style}
-            } else if let old=panel.contentView as? NSGlassEffectView {
-                old.contentView=nil
-                panel.contentView=hosting
-                hosting.autoresizingMask=[.width,.height]
-            }
-        }
-        #endif
-    }
     private func refreshPanel(animated:Bool=true){
         guard let screen=currentScreen() else{
             cachedPointerZone=nil;syncHoverPolling(false);motion.stop();panel.orderOut(nil);compactPanel.orderOut(nil);return
@@ -892,7 +851,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         var frame=Self.sheetFrame(strip:strip,visible:bounds,size:size)
         frame.origin.x=frame.origin.x.rounded();frame.origin.y=frame.origin.y.rounded()
         cachedPointerZone = nativeStrip.flatMap{base in showSheet ? base.union(frame).insetBy(dx:-5,dy:-5):(showCompact ? base:nil)}
-        syncNativeGlass(true)
         // Keep both hosting views in place. Changing the content of a visible
         // sheet never recreates glass or restarts its reveal animation.
         if showSheet {
@@ -907,6 +865,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     @objc private func statusClicked(_ sender: NSStatusBarButton) {
         if NSApp.currentEvent?.type == .rightMouseUp || NSApp.currentEvent?.modifierFlags.contains(.control) == true {
+            setMenuInteraction(true);defer{setMenuInteraction(false)}
             updateMenuState()
             actionMenu.popUp(positioning: nil, at: NSPoint(x: 0, y: 0), in: sender)
         } else if panel.isVisible && model.expanded { model.setExpanded(false) }
@@ -1073,8 +1032,11 @@ private enum SingleInstance {
             guard AXIsProcessTrusted() else{print("UNVERIFIED real banner: Accessibility not granted");return}
             let until=Date().addingTimeInterval(16)
             repeat {
-                if VisibleBannerSource.scan().contains(where:{($0.0+" "+$0.1).contains("Island Flow CI verification 037")}) {
-                    print("PASS actual visible macOS notification, synthetic sender and exact text");return
+                if let match=VisibleBannerSource.scan().first(where:{($0.0+" "+$0.1).contains("Island Flow CI verification 037")}) {
+                    print("PASS actual visible macOS notification, synthetic sender and exact text")
+                    let event=IslandEvent(kind:.banner,title:match.0,detail:match.1,bundle:match.2,senderAvatarData:match.3)
+                    print(event.icon != nil && event.applicationName != nil ? "PASS actual synthetic banner resolved a real installed app icon":"UNVERIFIED source app icon: visible AX did not provide unambiguous identity")
+                    return
                 }
                 RunLoop.main.run(until:Date().addingTimeInterval(0.7))
             } while Date()<until

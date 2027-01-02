@@ -1,0 +1,113 @@
+name: Island Flow • MIT morph visual laboratory 0.4.4
+on:
+  push:
+    branches: [dynamic-flow-morph-lab]
+    paths: ['IslandFlow/**','.github/workflows/island-flow-morph-lab.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+defaults:
+  run:
+    working-directory: IslandFlow
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 18
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: IslandFlow
+          persist-credentials: false
+      - run: |
+          sw_vers; uname -m; xcodebuild -version; xcrun swiftc --version
+          test "$(xcrun --show-sdk-version | cut -d. -f1)" -ge 26
+          UNIVERSAL=1 bash build.sh
+          (cd dist && shasum -a 256 IslandFlow-0.4.4-arm64.dmg IslandFlow-0.4.4-arm64.zip > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IslandFlow-0.4.4-morph-lab-universal
+          path: |
+            IslandFlow/dist/IslandFlow-0.4.4-arm64.dmg
+            IslandFlow/dist/IslandFlow-0.4.4-arm64.zip
+            IslandFlow/dist/SHA256SUMS
+          retention-days: 10
+  visual-comparison:
+    needs: build
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: IslandFlow
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: IslandFlow-0.4.4-morph-lab-universal
+          path: IslandFlow/telemetry-dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: IslandFlow-0.4.3-arm64-universal
+          run-id: 53287827450
+          repository: ${{ github.repository }}
+          github-token: ${{ github.token }}
+          path: IslandFlow/baseline-dist
+      - run: |
+          (cd telemetry-dist && shasum -a 256 -c SHA256SUMS)
+          (cd baseline-dist && shasum -a 256 -c SHA256SUMS)
+          bash Tests/visual.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Evidence-native-morph-comparison
+          path: IslandFlow/visual-evidence/
+          retention-days: 7
+  browser:
+    needs: build
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: IslandFlow
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: IslandFlow-0.4.4-morph-lab-universal
+          path: IslandFlow/telemetry-dist
+      - run: |
+          cd telemetry-dist && shasum -a 256 -c SHA256SUMS
+      - run: |
+          npm install --prefix "$RUNNER_TEMP/island-playwright" playwright@1.62.1
+          "$RUNNER_TEMP/island-playwright/node_modules/.bin/playwright" install chromium
+      - run: bash Tests/browser.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Evidence-chrome-morph-lab
+          path: IslandFlow/telemetry-evidence/
+          retention-days: 7
+  feed:
+    needs: build
+    runs-on: macos-15-intel
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: IslandFlow
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: IslandFlow-0.4.4-morph-lab-universal
+          path: IslandFlow/telemetry-dist
+      - run: |
+          cd telemetry-dist && shasum -a 256 -c SHA256SUMS
+      - run: bash Tests/feed-fixture.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Evidence-feed-morph-lab
+          path: IslandFlow/telemetry-evidence/
+          retention-days: 7
